@@ -29,9 +29,9 @@ library
     ghc-options:       -Wall
     build-depends:
         base ^>=4.20.2.0,
+        bluefin ^>=0.10.1.0,
         bytestring ^>=0.12.2.0,
         containers ^>=0.7,
-        effectful-core ^>=2.7.1.1,
         idna2008 ^>=1.0.0.1,
         network-uri ^>=2.6.4.2,
         text ^>=2.1.3,
@@ -80,7 +80,7 @@ library store-runtime
     ghc-options:      -Wall
     build-depends:
         base ^>=4.20.2.0,
-        effectful-core ^>=2.7.1.1,
+        bluefin ^>=0.10.1.0,
         eselsohr-v2,
         eselsohr-v2:sqlite-internal,
         text ^>=2.1.3,
@@ -101,10 +101,10 @@ library web
     ghc-options:      -Wall
     build-depends:
         base ^>=4.20.2.0,
+        bluefin ^>=0.10.1.0,
         bytestring ^>=0.12.2.0,
         containers ^>=0.7,
         directory ^>=1.3.8.5,
-        effectful-core ^>=2.7.1.1,
         eselsohr-v2,
         eselsohr-v2:store-runtime,
         filepath ^>=1.5.4.0,
@@ -137,8 +137,8 @@ test-suite eselsohr-v2-test
     ghc-options:      -Wall
     build-depends:
         base ^>=4.20.2.0,
+        bluefin ^>=0.10.1.0,
         containers ^>=0.7,
-        effectful-core ^>=2.7.1.1,
         eselsohr-v2,
         tasty ^>=1.5.4,
         tasty-hunit ^>=0.10.2,
@@ -177,11 +177,11 @@ test-suite eselsohr-v2-sqlite-test
     build-depends:
         base ^>=4.20.2.0,
         base64-bytestring ^>=1.2.1.0,
+        bluefin ^>=0.10.1.0,
         bytestring ^>=0.12.2.0,
         containers ^>=0.7,
         direct-sqlite ^>=2.3.29,
         directory ^>=1.3.8.5,
-        effectful-core ^>=2.7.1.1,
         eselsohr-v2,
         eselsohr-v2:sqlite-internal,
         eselsohr-v2:store-runtime,

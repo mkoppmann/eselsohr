@@ -170,9 +170,8 @@ The [development-workflow spec](openspec/specs/development-workflow/spec.md) and
 Dependency versions and the Hackage index state are pinned; machine-local overrides stay untracked.
 The contributor workflow should support Linux and macOS without requiring Nix or a particular developer's container setup.
 
-M1, the local checks of M2, and M3 to M5 are implemented: validated values, article transitions, grant validation, operation policy, a private SQLite adapter with protected article reads and title changes, and read and write Store effects whose runners are bound to one presented bearer.
-The Store still uses `effectful`, and no new feature builds on it before the move to Bluefin.
-`add-native-ci` comes next, because the work moved to cloud sessions, followed by `adopt-bluefin-capabilities` and the rest of `add-manual-bookmark-web` (M6).
+M1, the local checks of M2, and M3 to M5 are implemented: validated values, article transitions, grant validation, operation policy, a private SQLite adapter with protected article reads and title changes, and Bluefin capabilities, each bound to one presented bearer, to describe its grant and to read and write articles.
+`add-native-ci` comes next, because the work moved to cloud sessions, followed by the rest of `adopt-bluefin-capabilities`, which precedes new features, and the rest of `add-manual-bookmark-web` (M6).
 D1–D5 are approved.
 The [reach of the module rules](openspec/decisions/module-authority.md) and the [size of the collection quota](openspec/decisions/collection-quota.md) are open decisions with an assumption.
 

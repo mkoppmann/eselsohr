@@ -10,9 +10,9 @@ The absence of connections, opening functions, SQL, data paths, clocks, and bind
 -}
 module StoreInterface (storeInterfaceTests) where
 
+import Bluefin.Eff (Eff, type (<:))
 import Data.Set qualified as Set
 import Data.Time (UTCTime (..), fromGregorian)
-import Effectful (Eff, (:>))
 import Eselsohr.Article (Article (..), Title, mkTitle, newArticle)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (parseArticleId)
@@ -38,17 +38,17 @@ storeInterfaceTests =
         ]
 
 -- | Whether the bound grant may add articles to its whole collection, using only the grant description.
-_mayAdd :: (GrantReader :> es) => Eff es (Either ReadFailure Bool)
-_mayAdd = fmap allowed <$> describeGrant
+_mayAdd :: (e <: es) => GrantReader e -> Eff es (Either ReadFailure Bool)
+_mayAdd grants = fmap allowed <$> describeGrant grants
   where
     allowed view = AddArticles `Set.member` viewPermissions view && isWhole (viewScope view)
     isWhole = \case
         WholeCollection _ -> True
         OneArticle _ _ -> False
 
--- | Titles of the bound collection, using only the read effect.
-_titlesOf :: (ArticleReader :> es) => Eff es (Either ReadFailure [Title])
-_titlesOf = fmap (map (articleTitle . revisedValue)) <$> listArticles AllArticles
+-- | Titles of the bound collection, using only the capability to read.
+_titlesOf :: (e <: es) => ArticleReader e -> Eff es (Either ReadFailure [Title])
+_titlesOf reader = fmap (map (articleTitle . revisedValue)) <$> listArticles reader AllArticles
 
 sampleArticle :: IO Article
 sampleArticle = either assertFailure pure $ do

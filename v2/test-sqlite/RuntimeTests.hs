@@ -9,13 +9,15 @@ Runner tests use real collection files in a temporary directory and bindings wit
 They check that each operation acts only on the bearer's collection, reloads authority on every call, samples the clock inside its transaction, and opens the collection anew each time.
 Runner tests also describe the bound grant and name its collection.
 Presented-bearer tests check that 'bindPresented' binds a created owner bearer and rejects malformed and oversized text, and that 'resolveDirectory' rejects paths that are not directories.
-'retitleArticle' is shaped like an application function: its type names only the read and write effects, and the tests run it through the production runners with a test binding.
+'retitleArticle' is shaped like an application function: it receives only a reader and a writer, and the tests run it with the ones that the production code makes for a test binding.
 
 Cleanup tests throw from and cancel at the bound clock, while the write transaction holds the collection's write lock, and check that nothing changes, the lock is released, and the exception propagates.
 -}
 module RuntimeTests (runtimeTests) where
 
 import BearerTests (goldenDigest, goldenToken, otherDigest, otherToken, zeroDigest, zeroToken)
+import Bluefin.Eff (Eff, type (<:))
+import Bluefin.IO (runEff)
 import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (AsyncException (..), bracket, bracket_, fromException, throwIO, try)
 import Control.Monad (forM_)
@@ -29,7 +31,6 @@ import Data.Time (UTCTime)
 import Database.SQLite.Simple (Connection, Only (..), SQLError (..))
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite3 qualified as SQLite
-import Effectful (Eff, IOE, runEff, (:>))
 import Eselsohr.Article (Article (..), Title, mkTitle, rename)
 import Eselsohr.Capability
 import Eselsohr.Id
@@ -143,18 +144,18 @@ runnerTests =
             owner <- bindingFor root goldenToken
             url <- requireRight (parseWebUrl "https://example.com/added")
             title <- requireRight (mkTitle "Added through the runner")
-            runEff (runArticleWriter owner (addArticle url title)) >>= (@?= Right ())
+            runEff (\io -> withArticleWriter io owner $ \writer -> addArticle writer url title) >>= (@?= Right ())
             listed <- requireRight =<< readWith owner AllArticles
             map (articleUrl . revisedValue) listed `assertContainsUrl` url
         , testCase "the bound grant is described through the production runner" . withCollections $ \_ root -> do
             owner <- bindingFor root goldenToken
-            runEff (runGrantReader owner describeGrant) >>= (@?= Right ownerView)
+            runEff (\io -> withGrantReader io owner describeGrant) >>= (@?= Right ownerView)
             bindingCollection owner @?= collection
         , testCase "a missing collection is denied without creating a file" . withCollections $ \directory root -> do
             other <- bindingFor root otherToken
             before <- listDirectory directory
 
-            runEff (runGrantReader other describeGrant) >>= (@?= Left ReadDenied)
+            runEff (\io -> withGrantReader io other describeGrant) >>= (@?= Left ReadDenied)
             readWith other AllArticles >>= assertLeft ReadDenied
             changeWith other articleIdentifier (articleTitle (storedArticle articleFixture)) (Revision 0) >>= assertLeft EditDenied
             listDirectory directory >>= (@?= before)
@@ -244,7 +245,7 @@ presentedTests =
             owner <- requireRight =<< Create.createCollection directory
             case bindPresented directory (renderBearer owner) of
                 Nothing -> assertFailure "the owner bearer did not bind"
-                Just binding -> runEff (runArticleReader binding (listArticles AllArticles)) >>= assertSame (Right [])
+                Just binding -> readWith binding AllArticles >>= assertSame (Right [])
         , testCase "malformed and oversized text does not bind" . withSystemTempDirectory "eselsohr-bind" $ \path -> do
             directory <- resolveDirectory path >>= maybe (assertFailure "the directory did not resolve") pure
             forM_ ["", "v2.", Text.dropEnd 1 goldenToken, goldenToken <> "A", Text.replicate 1000000 "A"] $ \presented ->
@@ -269,33 +270,39 @@ applicationTests =
             newTitle <- requireRight (mkTitle "Retitled")
             let expected = revised (retitled newTitle 1 articleFixture)
 
-            runEff (runArticleWriter owner . runArticleReader owner $ retitleArticle articleIdentifier newTitle) >>= assertSame (Right expected)
+            retitleWith owner articleIdentifier newTitle >>= assertSame (Right expected)
             readWith owner AllArticles >>= assertSame (Right [expected])
         , testCase "a missing article stops before the title change" . withCollections $ \_ root -> do
             owner <- bindingFor root goldenToken
             missing <- requireRight (parseArticleId "123e4567-e89b-42d3-a456-426614174099")
 
-            runEff (runArticleWriter owner . runArticleReader owner $ retitleArticle missing (articleTitle (storedArticle articleFixture))) >>= assertLeft NoSingleArticle
+            retitleWith owner missing (articleTitle (storedArticle articleFixture)) >>= assertLeft NoSingleArticle
         , testCase "a read-only route runs with only the reader under an owner bearer" . withCollections $ \_ root -> do
             owner <- bindingFor root goldenToken
-            runEff (runArticleReader owner readOnlyRoute) >>= assertSame (Right [articleTitle (storedArticle articleFixture)])
+            runEff (\io -> withArticleReader io owner readOnlyRoute) >>= assertSame (Right [articleTitle (storedArticle articleFixture)])
         ]
 
--- | A route composed with only the reader: its effects admit no write, whatever the bearer permits.
-readOnlyRoute :: Eff '[ArticleReader, IOE] (Either ReadFailure [Title])
-readOnlyRoute = fmap (map (articleTitle . revisedValue)) <$> listArticles AllArticles
+-- | A route that receives only the reader, which admits no write, whatever the bearer permits.
+readOnlyRoute :: (e <: es) => ArticleReader e -> Eff es (Either ReadFailure [Title])
+readOnlyRoute reader = fmap (map (articleTitle . revisedValue)) <$> listArticles reader AllArticles
 
 data RetitleFailure = ReadFailed ReadFailure | NoSingleArticle | EditFailed EditFailure
     deriving stock (Eq, Show)
 
 -- | Read one article and change its title at the revision just read.
-retitleArticle :: (ArticleReader :> es, ArticleWriter :> es) => ArticleId -> Title -> Eff es (Either RetitleFailure (Revised Article))
-retitleArticle identifier title = do
-    selected <- listArticles (SingleArticle identifier)
+retitleArticle :: (e1 <: es, e2 <: es) => ArticleReader e1 -> ArticleWriter e2 -> ArticleId -> Title -> Eff es (Either RetitleFailure (Revised Article))
+retitleArticle reader writer identifier title = do
+    selected <- listArticles reader (SingleArticle identifier)
     case selected of
         Left failure -> pure (Left (ReadFailed failure))
-        Right [Revised _ current] -> first EditFailed <$> changeTitle identifier title current
+        Right [Revised _ current] -> first EditFailed <$> changeTitle writer identifier title current
         Right _ -> pure (Left NoSingleArticle)
+
+retitleWith :: Binding -> ArticleId -> Title -> IO (Either RetitleFailure (Revised Article))
+retitleWith binding identifier title = runEff $ \io ->
+    withArticleReader io binding $ \reader ->
+        withArticleWriter io binding $ \writer ->
+            retitleArticle reader writer identifier title
 
 ------------------------------------------------------------------------
 -- Cleanup
@@ -349,10 +356,11 @@ assertUnchangedAndReleased directory root = do
 ------------------------------------------------------------------------
 
 readWith :: Binding -> ArticleSelection -> IO (Either ReadFailure [Revised Article])
-readWith binding = runEff . runArticleReader binding . listArticles
+readWith binding selection = runEff $ \io -> withArticleReader io binding (`listArticles` selection)
 
 changeWith :: Binding -> ArticleId -> Title -> Revision -> IO (Either EditFailure (Revised Article))
-changeWith binding identifier title = runEff . runArticleWriter binding . changeTitle identifier title
+changeWith binding identifier title expected = runEff $ \io ->
+    withArticleWriter io binding $ \writer -> changeTitle writer identifier title expected
 
 bindingFor :: CollectionDirectory -> Text.Text -> IO Binding
 bindingFor root token = do

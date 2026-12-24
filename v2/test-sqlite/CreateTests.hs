@@ -7,6 +7,7 @@ Failure cases check that an existing path is never opened or replaced and that a
 -}
 module CreateTests (createTests) where
 
+import Bluefin.IO (runEff)
 import Control.Monad (forM_)
 import Data.Bits ((.&.))
 import Data.ByteString qualified as ByteString
@@ -17,11 +18,10 @@ import Data.Text.Encoding (encodeUtf8)
 import Data.Time (UTCTime)
 import Database.SQLite.Simple (Only (..), SQLData (..))
 import Database.SQLite.Simple qualified as SQL
-import Effectful (runEff)
 import Eselsohr.Capability (GrantSnapshot (..))
 import Eselsohr.Id (CollectionId)
 import Eselsohr.Store (ArticleSelection (..), listArticles)
-import Eselsohr.Store.Runtime (Binding (..), runArticleReader)
+import Eselsohr.Store.Runtime (Binding (..), withArticleReader)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, newBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromTimestamp)
 import Eselsohr.Store.SQLite.Create
@@ -57,7 +57,7 @@ createTests =
             assertBool "hash missing" (bearerHash bearer `ByteString.isInfixOf` contents)
         , testCase "the owner bearer reads the new collection through the production runners" . withDirectory $ \_ root -> do
             bearer <- requireRight =<< createCollection root
-            articles <- runEff . runArticleReader (Binding root bearer (pure now)) $ listArticles AllArticles
+            articles <- runEff $ \io -> withArticleReader io (Binding root bearer (pure now)) (`listArticles` AllArticles)
             assertSame (Right []) articles
         , testCase "two creations differ in identifiers and secrets" . withDirectory $ \directory root -> do
             first' <- requireRight =<< createCollection root

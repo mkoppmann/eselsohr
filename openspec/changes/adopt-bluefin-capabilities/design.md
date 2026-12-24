@@ -2,7 +2,7 @@
 
 ## Context
 
-Application functions use the Store through three effects of `effectful`, whose runners take a `Binding` of one bearer, the collections directory, and the host clock.
+Before this change, application functions used the Store through three effects of `effectful`, whose runners took a `Binding` of one bearer, the collections directory, and the host clock.
 `Eselsohr.Web.Server` handles each request in `IO`, constructs the binding, and calls `runEff` for the Store.
 The archived `add-scoped-store-effects` chose `effectful` for teaching and kept records and function arguments as the simplicity benchmark.
 It also put the clock into the binding, which stays.

@@ -3,7 +3,7 @@ Module      : Eselsohr.Web.Handler
 Description : Application functions behind the web routes
 
 'showPage' gathers what the page of the bound bearer needs: the description of its grant and, when the grant has ReadArticles, the articles of the grant's scope.
-Its type names only the grant and article read effects, so it performs no other IO and cannot change articles; the web entry runs it with effects bound to the presented bearer.
+It receives only the capabilities to describe the grant and to read articles, so it performs no other IO and cannot change articles; the web entry passes it the ones bound to the presented bearer.
 
 A denial from either call makes the outcome 'PageDenied', so an expired, revoked, or unknown bearer looks like any invalid link.
 A revocation between the two calls also ends in 'PageDenied'.
@@ -23,9 +23,9 @@ module Eselsohr.Web.Handler
     , submitTitle
     ) where
 
+import Bluefin.Eff (Eff, type (<:))
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Effectful (Eff, (:>))
 import Eselsohr.Article (Article, mkTitle)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Store
@@ -37,14 +37,14 @@ data PageOutcome
     | PageDenied
     | PageFault StoreFault
 
-showPage :: (GrantReader :> es, ArticleReader :> es) => Eff es PageOutcome
-showPage = do
-    described <- describeGrant
+showPage :: (e1 <: es, e2 <: es) => GrantReader e1 -> ArticleReader e2 -> Eff es PageOutcome
+showPage grants reader = do
+    described <- describeGrant grants
     case described of
         Left failure -> pure (readOutcome failure)
         Right view
             | ReadArticles `Set.member` viewPermissions view -> do
-                listed <- listArticles (selectionFor (viewScope view))
+                listed <- listArticles reader (selectionFor (viewScope view))
                 pure $ either readOutcome (PageShown view . Just) listed
             | otherwise -> pure (PageShown view Nothing)
 
@@ -60,8 +60,8 @@ readOutcome = \case
     ReadFault fault -> PageFault fault
 
 -- | Whether the bound grant permits a submission, with the same denial for a grant that doesn’t and an unusable bearer.
-checkGrant :: (GrantReader :> es) => (GrantView -> Bool) -> Eff es (Either ReadFailure ())
-checkGrant permits = (>>= decide) <$> describeGrant
+checkGrant :: (e <: es) => GrantReader e -> (GrantView -> Bool) -> Eff es (Either ReadFailure ())
+checkGrant grants permits = (>>= decide) <$> describeGrant grants
   where
     decide view = if permits view then Right () else Left ReadDenied
 
@@ -72,15 +72,15 @@ data SubmitOutcome
     | SubmitDenied
     | SubmitFault StoreFault
 
-submitArticle :: (GrantReader :> es, ArticleReader :> es, ArticleWriter :> es) => Text -> Text -> Eff es SubmitOutcome
-submitArticle url title = do
-    permitted <- checkGrant mayAddArticles
+submitArticle :: (e1 <: es, e2 <: es, e3 <: es) => GrantReader e1 -> ArticleReader e2 -> ArticleWriter e3 -> Text -> Text -> Eff es SubmitOutcome
+submitArticle grants reader writer url title = do
+    permitted <- checkGrant grants mayAddArticles
     case permitted of
         Left ReadDenied -> pure SubmitDenied
         Left (ReadFault fault) -> pure (SubmitFault fault)
         Right () -> case validateAdd url title of
-            Left problems -> SubmitRejected (AddInput url title problems) <$> showPage
-            Right (validUrl, validTitle) -> either submitFailure (const Submitted) <$> addArticle validUrl validTitle
+            Left problems -> SubmitRejected (AddInput url title problems) <$> showPage grants reader
+            Right (validUrl, validTitle) -> either submitFailure (const Submitted) <$> addArticle writer validUrl validTitle
 
 -- An addition fails only with a denial or a fault; the other edit failures cannot occur and count as faults.
 submitFailure :: EditFailure -> SubmitOutcome
@@ -101,22 +101,22 @@ data TitleOutcome
       TitleMalformed
     | TitleFault StoreFault
 
-submitTitle :: (GrantReader :> es, ArticleReader :> es, ArticleWriter :> es) => TitleInput -> Eff es TitleOutcome
-submitTitle (TitleInput identifier expected text) = do
-    permitted <- checkGrant (`mayChangeTitle` identifier)
+submitTitle :: (e1 <: es, e2 <: es, e3 <: es) => GrantReader e1 -> ArticleReader e2 -> ArticleWriter e3 -> TitleInput -> Eff es TitleOutcome
+submitTitle grants reader writer (TitleInput identifier expected text) = do
+    permitted <- checkGrant grants (`mayChangeTitle` identifier)
     case permitted of
         Left ReadDenied -> pure TitleDenied
         Left (ReadFault fault) -> pure (TitleFault fault)
         Right () -> case mkTitle text of
-            Left _ -> TitleRejected TitleInvalid <$> showPage
-            Right title -> changeTitle identifier title expected >>= either titleFailure (const (pure TitleChanged))
+            Left _ -> TitleRejected TitleInvalid <$> showPage grants reader
+            Right title -> changeTitle writer identifier title expected >>= either (titleFailure grants reader) (const (pure TitleChanged))
 
 -- An article at the last revision can’t be edited until the operator repairs it, so exhaustion counts as a fault.
-titleFailure :: (GrantReader :> es, ArticleReader :> es) => EditFailure -> Eff es TitleOutcome
-titleFailure = \case
+titleFailure :: (e1 <: es, e2 <: es) => GrantReader e1 -> ArticleReader e2 -> EditFailure -> Eff es TitleOutcome
+titleFailure grants reader = \case
     EditDenied -> pure TitleDenied
-    EditNotFound -> TitleRejected TitleStale <$> showPage
-    EditConflict -> TitleRejected TitleStale <$> showPage
+    EditNotFound -> TitleRejected TitleStale <$> showPage grants reader
+    EditConflict -> TitleRejected TitleStale <$> showPage grants reader
     EditInvalidRevision -> pure TitleMalformed
     EditRevisionExhausted -> pure (TitleFault Unavailable)
     EditFault fault -> pure (TitleFault fault)

@@ -1,14 +1,16 @@
-{-# LANGUAGE TypeFamilies #-}
+{-# LANGUAGE DerivingVia #-}
 
 {- |
 Module      : Eselsohr.Store
-Description : Article read and write effects for one presented capability
+Description : Capabilities to read and change articles for one presented bearer
 
-t'ArticleReader' and t'ArticleWriter' are the effects through which application code reads and changes articles, and t'GrantReader' is the effect through which it learns what the bound grant permits.
-Each operation is one complete protected operation: its handler is bound to one presented bearer, authenticates it, checks current authority, and runs the operation in one transaction.
-Application code names no collection, connection, path, or clock, and this module provides no handler.
-Using an operation grants no authority, because the bound bearer determines what each operation may do.
-Code run with only t'ArticleReader' and t'GrantReader' handled cannot change articles, whatever its bearer permits.
+With an t'ArticleReader' application code reads articles, with an t'ArticleWriter' it changes them, and with a t'GrantReader' it learns what the bound grant permits.
+All three are values bound to one presented bearer, and a function can use only those that its caller passes to it.
+Each operation is one complete protected operation, which authenticates the bearer, checks current authority, and runs in one transaction.
+Application code names no collection, connection, path, or clock, and this module provides no way to bind a bearer.
+Holding a capability proves no current authority, because the bound bearer determines what each operation may do.
+Code that receives only an t'ArticleReader' and a t'GrantReader' cannot change articles, whatever their bearer permits.
+The type parameter is the scope of the computation that a capability was made for, which keeps cooperating code without unrestricted IO from returning or storing the capability beyond it.
 
 'listArticles' selects all articles or one article of the bound collection; an authorized selection of a missing article returns an empty list.
 'addArticle' adds a validated URL and title to the bound collection and returns nothing, so an add-only holder learns neither whether the URL was already stored nor anything else about the collection.
@@ -18,11 +20,11 @@ Results pair each article with its stored revision as t'Revised', outside the ar
 It requires no permission, only a valid grant, so a holder can learn which forms to offer before attempting an operation.
 A submitted revision is untrusted concurrency metadata: it is compared with storage only after authorization, and any mismatch is a conflict, even for an unchanged title.
 
-> retitle :: (ArticleReader :> es, ArticleWriter :> es) => ArticleId -> Title -> Eff es (Maybe (Either EditFailure (Revised Article)))
-> retitle identifier title = do
->     selected <- listArticles (SingleArticle identifier)
+> retitle :: (e1 <: es, e2 <: es) => ArticleReader e1 -> ArticleWriter e2 -> ArticleId -> Title -> Eff es (Maybe (Either EditFailure (Revised Article)))
+> retitle reader writer identifier title = do
+>     selected <- listArticles reader (SingleArticle identifier)
 >     case selected of
->         Right [Revised _ current] -> Just <$> changeTitle identifier title current
+>         Right [Revised _ current] -> Just <$> changeTitle writer identifier title current
 >         _ -> pure Nothing
 
 Expected failures are t'ReadFailure' for reads and descriptions, and t'EditFailure' for additions and revision-checked edits; an addition fails only with 'EditDenied' or 'EditFault'.
@@ -55,9 +57,9 @@ module Eselsohr.Store
     , changeTitle
     ) where
 
+import Bluefin.Compound (Generic, Handle, OneWayCoercible (..), OneWayCoercibleHandle (..), gOneWayCoercible, mapHandle)
+import Bluefin.Eff (Eff, type (<:))
 import Data.Time (UTCTime)
-import Effectful (Dispatch (..), DispatchOf, Eff, Effect, (:>))
-import Effectful.Dispatch.Dynamic (send)
 import Eselsohr.Article (Article, Title)
 import Eselsohr.Capability (Permissions, Scope)
 import Eselsohr.Id (ArticleId)
@@ -102,10 +104,15 @@ data EditFailure
 -- Describing grants
 ------------------------------------------------------------------------
 
-data GrantReader :: Effect where
-    DescribeGrant :: GrantReader m (Either ReadFailure GrantView)
+-- | The authority to describe the bound grant.
+newtype GrantReader e = GrantReader
+    { describeGrantImpl :: Eff e (Either ReadFailure GrantView)
+    }
+    deriving stock (Generic)
+    deriving (Handle) via OneWayCoercibleHandle GrantReader
 
-type instance DispatchOf GrantReader = Dynamic
+instance (e <: es) => OneWayCoercible (GrantReader e) (GrantReader es) where
+    oneWayCoercibleImpl = gOneWayCoercible
 
 -- | What a presented grant permits, without its identifier, parent, depth, or petname.
 data GrantView = GrantView
@@ -116,40 +123,50 @@ data GrantView = GrantView
     deriving stock (Eq, Show)
 
 -- | Describe the bound grant.
-describeGrant :: (GrantReader :> es) => Eff es (Either ReadFailure GrantView)
-describeGrant = send DescribeGrant
+describeGrant :: (e <: es) => GrantReader e -> Eff es (Either ReadFailure GrantView)
+describeGrant = describeGrantImpl . mapHandle
 
 ------------------------------------------------------------------------
 -- Reading articles
 ------------------------------------------------------------------------
 
-data ArticleReader :: Effect where
-    ListArticles :: ArticleSelection -> ArticleReader m (Either ReadFailure [Revised Article])
+-- | The authority to read articles of the bound collection.
+newtype ArticleReader e = ArticleReader
+    { listArticlesImpl :: ArticleSelection -> Eff e (Either ReadFailure [Revised Article])
+    }
+    deriving stock (Generic)
+    deriving (Handle) via OneWayCoercibleHandle ArticleReader
 
-type instance DispatchOf ArticleReader = Dynamic
+instance (e <: es) => OneWayCoercible (ArticleReader e) (ArticleReader es) where
+    oneWayCoercibleImpl = gOneWayCoercible
 
 -- | All articles of the bound collection, or one article identifier in it.
 data ArticleSelection = AllArticles | SingleArticle ArticleId
     deriving stock (Eq, Show)
 
 -- | Read the selected articles with their stored revisions.
-listArticles :: (ArticleReader :> es) => ArticleSelection -> Eff es (Either ReadFailure [Revised Article])
-listArticles = send . ListArticles
+listArticles :: (e <: es) => ArticleReader e -> ArticleSelection -> Eff es (Either ReadFailure [Revised Article])
+listArticles = listArticlesImpl . mapHandle
 
 ------------------------------------------------------------------------
 -- Writing articles
 ------------------------------------------------------------------------
 
-data ArticleWriter :: Effect where
-    AddArticle :: WebUrl -> Title -> ArticleWriter m (Either EditFailure ())
-    ChangeTitle :: ArticleId -> Title -> Revision -> ArticleWriter m (Either EditFailure (Revised Article))
+-- | The authority to change articles of the bound collection.
+data ArticleWriter e = ArticleWriter
+    { addArticleImpl :: WebUrl -> Title -> Eff e (Either EditFailure ())
+    , changeTitleImpl :: ArticleId -> Title -> Revision -> Eff e (Either EditFailure (Revised Article))
+    }
+    deriving stock (Generic)
+    deriving (Handle) via OneWayCoercibleHandle ArticleWriter
 
-type instance DispatchOf ArticleWriter = Dynamic
+instance (e <: es) => OneWayCoercible (ArticleWriter e) (ArticleWriter es) where
+    oneWayCoercibleImpl = gOneWayCoercible
 
 -- | Add an article with a URL and title, unless the collection already stores the URL.
-addArticle :: (ArticleWriter :> es) => WebUrl -> Title -> Eff es (Either EditFailure ())
-addArticle url title = send (AddArticle url title)
+addArticle :: (e <: es) => ArticleWriter e -> WebUrl -> Title -> Eff es (Either EditFailure ())
+addArticle = addArticleImpl . mapHandle
 
 -- | Change the title of an article read at the expected revision.
-changeTitle :: (ArticleWriter :> es) => ArticleId -> Title -> Revision -> Eff es (Either EditFailure (Revised Article))
-changeTitle identifier title expected = send (ChangeTitle identifier title expected)
+changeTitle :: (e <: es) => ArticleWriter e -> ArticleId -> Title -> Revision -> Eff es (Either EditFailure (Revised Article))
+changeTitle = changeTitleImpl . mapHandle
