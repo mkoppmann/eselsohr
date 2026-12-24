@@ -2,7 +2,7 @@
 
 ### Requirement: Store capabilities end with their request
 The Store capabilities of a presented bearer SHALL be usable only while the request that presented it is handled, and requests MUST NOT share them.
-Type checking prevents code without unrestricted IO from returning or storing a capability beyond this point; the test suite does not run negative compilation tests.
+Type checking enforces this for cooperating code without unrestricted IO; the test suite does not run negative compilation tests.
 The bridge to the web server has unrestricted IO, so there only review ensures it.
 Holding a capability proves no current authority, because every operation authorizes the bearer again.
 

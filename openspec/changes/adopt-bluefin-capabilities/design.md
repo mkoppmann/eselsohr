@@ -44,7 +44,7 @@ A function receives the Store of one bearer as an argument, and passing on fewer
 
 | Choice | Alternatives | Reason and cost |
 | --- | --- | --- |
-| Effects | `effectful`; records of functions in `IO` | Bluefin. Records in `IO` also pass authority as values, but every function that uses one can then run arbitrary IO, and nothing ends their lifetime. Bluefin adds `Eff es` without `IOE`, whose code can’t take a capability out of its scope. The costs are longer signatures, an instance per capability type, and an API that is still changing. |
+| Effects | `effectful`; records of functions in `IO` | Bluefin. Records in `IO` also pass authority as values, but every function that uses one can then run arbitrary IO, and nothing ends their lifetime. Bluefin adds `Eff es` without `IOE`, whose code can’t take a capability out of its scope, apart from the bypasses named under [Enforcement](#enforcement). The costs are longer signatures, an instance per capability type, and an API that is still changing. |
 | Capability types | Bluefin’s built-in ones; own records | Own records for the Store, and `Yield Text` for operator messages. |
 
 Pin `bluefin` 0.10.1.0 and move the index state to at least 2026-09-25T15:21:54Z, when it was uploaded.
@@ -205,7 +205,7 @@ The nominal parameter of `ReadTx` and `WriteTx` rejects exactly that, so both st
 | Clock, generator, environment, and directories come from `Main` | HLint restricts the functions that read them |
 | A capability ends with its request | types; code with `IOE` could still turn an operation into a plain `IO` action, so the bridge is reviewed |
 | No storage access from web code | `build-depends` of the components |
-| No bypass of Bluefin’s scopes | `bluefin-internal` is no direct dependency; HLint forbids `oneWayCoercibleTrustMe` and `Unsafe.Coerce` |
+| No bypass of Bluefin’s scopes | `bluefin-internal` is no direct dependency; HLint forbids `Unsafe.Coerce`, `oneWayCoercibleTrustMe`, and the modules `Bluefin.Capability.AskCapability`, `Bluefin.HandleReader`, and `Bluefin.GadtEffect`; the libraries and the executable are built with `-Werror=orphans`; review of `OneWayCoercible` and handwritten `Generic` instances |
 | No effects in pure code | HLint forbids `System.IO.Unsafe`, `GHC.IO`, `GHC.IO.Unsafe`, `Foreign.Marshal.Unsafe`, `Data.ByteString.Internal`, `Data.ByteString.Unsafe`, and `Debug.Trace` |
 | Responses are built from values | HLint forbids `responseFile`, `responseStream`, `responseRaw`, and `Network.Wai.Internal` |
 | Web code can’t construct a `CollectionHost` | HLint restricts `Eselsohr.Store.Runtime.Host` to `Main` and the runtime |
@@ -214,6 +214,10 @@ The nominal parameter of `ReadTx` and `WriteTx` rejects exactly that, so both st
 The restrictions belong in `v2/.hlint.yaml`, because a file in the root would also apply to the legacy code.
 HLint doesn’t find it there by itself, so `scripts/check.sh` runs `hlint` a second time with `--hint`, for the source directories of the libraries and the executable only.
 The first run keeps checking everything in `v2/` with the default hints.
+
+The entries about Bluefin’s scopes come from attempts to use a reader after its scope, which compiled without unrestricted IO.
+`localCapability` and its older name `localHandle` can replace a capability of a longer scope with one of a shorter scope, and an orphan instance of `:>`, the class behind `<:`, turns the check off for every module that imports it.
+`mapHandle` doesn’t evaluate the instance it relies on, so GHC accepts a wrong `OneWayCoercible` instance, and only a review finds it.
 
 ## Risks / Trade-offs
 
