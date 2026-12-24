@@ -2,7 +2,7 @@
 Module      : RawHttp
 Description : Raw HTTP exchanges with a local test listener
 
-'exchange' connects to a port on 127.0.0.1, sends the given bytes unchanged, and reads the reply until its @Content-Length@ is complete, the server closes the connection, or five seconds pass.
+'exchange' connects to a port on 127.0.0.1, sends the given bytes unchanged, closes its sending side, and reads the reply until its @Content-Length@ is complete, the server closes the connection, or five seconds pass.
 Because the bytes are sent unchanged, tests can send malformed request lines that no HTTP client library would produce.
 Warp keeps the connection open after its own error responses even when the request asked to close it, so the reply ends at its declared length rather than at the close.
 Well-formed requests carry @Connection: close@ so that replies without a length end too.
@@ -54,6 +54,7 @@ exchangeBytes :: PortNumber -> ByteString -> IO ByteString
 exchangeBytes port bytes = do
     reply <- timeout 5000000 . bracket open close $ \socket' -> do
         sendAll socket' bytes
+        shutdown socket' ShutdownSend
         receive socket' ""
     maybe (fail "no complete reply within five seconds") pure reply
   where

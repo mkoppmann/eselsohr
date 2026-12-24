@@ -55,6 +55,10 @@ Minimizing assets matters here: embedding small CSS may remove the runtime stati
 Keep the legacy unit's intent, a private state directory, restrictive umask, and privilege restrictions, and test each setting against the replacement rather than copying it.
 The data directory and its writers are trusted; the application is not a sandbox against hostile filesystem replacement.
 
+### Form lengths
+
+The application answers a chunked form with 411, so the proxy has to pass on the `Content-Length` of a form.
+
 ### Proxy logs
 
 Do not put bearer URLs in logs, analytics, exception messages, or outbound metadata requests.

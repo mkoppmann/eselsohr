@@ -13,7 +13,7 @@ Use a planning pass where an operator choice remains.
 
 ## 3. Reverse-proxy TLS and log redaction
 
-- [ ] 3.1 Document a loopback listener behind a TLS reverse proxy with the configured public origin and bearer redaction in access logs; verified by requests through the proxy whose access logs contain no bearer.
+- [ ] 3.1 Document a loopback listener behind a TLS reverse proxy with the configured public origin and bearer redaction in access logs; verified by page requests and form submissions through the proxy whose access logs contain no bearer.
 
 ## 4. Graceful shutdown
 
