@@ -3,11 +3,11 @@
 ## Context
 
 The replacement builds and tests on x86-64 Linux and Apple Silicon macOS with GHC 9.10.3 and Cabal 3.16.1.0, and its formatting, linting, and HLS checks pass on both platforms.
-Those checks currently run only locally.
+The [replacement workflow](../../../.github/workflows/rewrite.yml) runs all of them except HLS on Linux, for pull requests and pushes to `rewrite`.
 They cover the current domain, policy, and SQLite work; SQLite integration uses the bundled engine and needs no separate system SQLite development package.
 On macOS, the local verification also passed from empty Cabal caches, and the SQLite test executable links no SQLite library.
 
-The legacy [CI workflow](../../../.github/workflows/ci.yml) runs on every push.
+The legacy [CI workflow](../../../.github/workflows/ci.yml) runs on every push to `main`.
 Its costly structure is observable, but actual GitHub run timings were not retrieved:
 
 - The build waits for HLint before starting.
@@ -82,7 +82,7 @@ Platform-specific path and library behavior stays an explicit test concern.
 
 ## Risks / Trade-offs
 
-- [A local YAML review looks like a pass] → Count only authorized GitHub run results after the author pushes.
+- [A local YAML review looks like a pass] → Count only the results of actual GitHub runs.
 - [A cache restores a build that no longer matches its inputs] → Key caches by every input listed above and observe cold and warm runs before recording any duration.
 - [Path filters silently permit unchecked merges or leave a required check pending] → Inspect the trigger matrix and actual runs for each change category before relying on the filters.
 - [Narrowing legacy triggers drops scanner coverage] → Keep scanning for every change that affects deployed artifacts, and change triggers only after the replacement workflow is green.
