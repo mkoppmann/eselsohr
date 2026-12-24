@@ -43,7 +43,7 @@ Owner-link recovery UX and deletion and backup retention expectations remain ope
 
 ## Impact
 
-- New protected issuance, inspection, revocation, and collection deletion operations in the private adapter, exposed through Store facets.
+- New protected issuance, inspection, revocation, and collection deletion operations in the private adapter, exposed through Store capabilities.
 - New sharing and management pages and POST routes.
 - Possibly a schema change for deletion metadata, depending on D5, which would need an explicit offline migration.
 - SQLite race tests and HTTP tests for issuance, revocation, and deletion.

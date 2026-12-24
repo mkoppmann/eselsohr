@@ -202,10 +202,10 @@ Until task 3.2 connects the Store, every bearer route answers with the invalid-l
   - Unverified: Apple Silicon macOS; HLS, which the cloud environment doesn’t have; a revocation between the grant description, the edit, and reading the page again.
 - [ ] 4.2 Add the read-state edit.
   - Goal: a holder with ReadArticles and ChangeReadState marks an article read or unread through a protected operation and a form.
-  - Scope: a named operation with a sealed request of article identifier, state, and expected revision; its effect, runner, and result translation; a form per listed article that offers the opposite state; `POST /b/<bearer>/state` with the redirect and the responses of `design.md`.
+  - Scope: a named operation with a sealed request of article identifier, state, and expected revision; the matching function of `ArticleWriter` and its result translation; a form per listed article that offers the opposite state; `POST /b/<bearer>/state` with the redirect and the responses of `design.md`.
   - Non-goals: deletion.
   - Likely files: `v2/persistence/Eselsohr/Store/SQLite/Articles.hs`, `v2/src/Eselsohr/Store.hs`, `v2/runtime/Eselsohr/Store/Runtime.hs`, the web modules of 4.1, `v2/test-sqlite/`, `v2/test-web/`.
-  - Dependencies: 4.1.
+  - Dependencies: 4.1 and `adopt-bluefin-capabilities`.
   - Completion checks: `scripts/check.sh` with SQLite tests of Read plus ChangeReadState, revision comparison and increment, exhaustion, and rollback after an update, and the HTTP cases of 4.1.
   - Security constraints: the write takes its target, state, and revision only from the sealed request; the disclosure rule of 4.1 applies.
 

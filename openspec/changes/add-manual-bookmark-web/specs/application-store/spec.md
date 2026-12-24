@@ -27,15 +27,6 @@ A deletion SHALL succeed in the same way whether or not the article still existe
 
 ## MODIFIED Requirements
 
-### Requirement: Separate read and write interfaces
-Describing the bound grant, reading articles, and writing articles SHALL be separate interfaces, each handled from a binding by its own runner.
-Code run with only the read interfaces MUST NOT be able to call a write operation, whatever the bound bearer permits.
-Type checking enforces this for cooperating code; the test suite checks a compiling positive control and does not run negative compilation tests.
-
-#### Scenario: Read-only composition
-- **WHEN** an application function is run with only the read interfaces handled
-- **THEN** it compiles only if it uses no write operation
-
 ### Requirement: Revision metadata alongside articles
 Reads through the Store SHALL return each article together with its stored revision, kept outside the article value.
 Title and read-state edits SHALL accept an expected revision with their other inputs and return the stored article with its resulting revision.
