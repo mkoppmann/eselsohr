@@ -48,12 +48,26 @@ Permission to create such links therefore carries indirect article authority; de
 
 ## Decisions
 
-### Owner link and everyday links
+### Owner link, device links, and shared links
 
-Keep a long-lived, bookmarkable owner link for management and for issuing shorter everyday links.
+Keep a long-lived, bookmarkable owner link for management and for issuing the links that are used every day.
 The root has all eight permissions and no expiration; every child has a finite deadline, with equality to that deadline already expired.
-Everyday links default to seven days; the owner may explicitly choose longer lifetimes.
-The seven-day default belongs to issuance and its interface, not to the attenuation validator, which accepts any finite deadline no later than the parent's.
+
+The owner’s page offers two forms, one for a link to a device of the owner and one for a link to share.
+Both issue a link through the same operation and accept any lifetime up to the deadline of the presenting link, but they start with different values:
+
+| Form | Lifetime | Permissions and scope |
+| --- | --- | --- |
+| Own device | 90 days | the five article permissions on the whole collection; the owner can add Delegate, InspectLinks, and RevokeLinks |
+| Share | seven days | ReadArticles, if the presenting link has it; the holder chooses the scope and further permissions among its own |
+
+A device link that expires every week would push the owner back to the owner link, which is the one to protect.
+A lost device then exposes the articles for up to 90 days, unless the owner revokes its link, but by default no way to issue or manage links.
+Two forms are used, because without JavaScript a single form couldn’t change the lifetime that it shows with the selected purpose.
+The purpose isn’t stored and has no effect after issuance, unlike the legacy `SharedRef` categories.
+A delegated holder only gets the form to share, and a default never exceeds the deadline of the presenting link.
+The attenuation validator knows none of these defaults and accepts any finite deadline no later than the parent’s.
+
 The owner can manage descendants and inspect its own root metadata; root revocation and replacement belong to the future CLI reset, which revokes the old tree and issues a new one-time owner URL.
 
 ### Collection quota
@@ -124,7 +138,7 @@ Deleted-file cleanup itself belongs to `add-offline-maintenance` (M9).
 
 ## Risks / Trade-offs
 
-- [A stolen link acts as its holder until expiration or revocation] → Short default lifetimes for everyday links and descendant revocation; no account identity can distinguish a thief.
+- [A stolen link acts as its holder until expiration or revocation] → Default lifetimes, device links without link permissions, and descendant revocation; no account identity can distinguish a thief.
 - [Revocation cannot retract downloaded data] → State the limit in the interface and operator guidance.
 - [Restoring an old backup restores revoked links or a deleted collection] → Explain this limit; preventing rollback needs external trusted state that this design does not supply.
 - [Link lists become an authority-discovery channel, as in the legacy application] → Return descendant metadata only and never reconstruct bearers.
