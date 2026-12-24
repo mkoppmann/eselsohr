@@ -76,16 +76,62 @@ jobs:
       - name: Build and test
         run: scripts/check.sh build
 
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      legacy: ${{ steps.diff.outputs.legacy }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Only the listed paths are known not to affect the legacy application.
+      # An unknown path or a missing base runs its checks.
+      # A pull request that is based on another one is compared with rewrite too,
+      # because its result stays valid when its base changes.
+      - name: Look for changes outside the replacement
+        id: diff
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && 'origin/rewrite' || github.event.before }}
+        run: |
+          legacy=true
+          if git diff --quiet "$BASE" HEAD -- . \
+            ':!v2' ':!cabal-v2.project' ':!cabal-v2.project.freeze' ':!hie.yaml' \
+            ':!openspec' ':!scripts' ':!.agents' ':!.claude' ':!.gitignore' \
+            ':!AGENTS.md' ':!CLAUDE.md' ':!README.md'
+          then legacy=false
+          fi
+          echo "legacy=$legacy" | tee -a "$GITHUB_OUTPUT"
+
+  legacy:
+    needs: changes
+    if: needs.changes.outputs.legacy == 'true'
+    uses: ./.github/workflows/ci.yml
+
+  image:
+    needs: changes
+    if: needs.changes.outputs.legacy == 'true'
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/code-scanning.yml
+
   # The ruleset of the rewrite branch requires this job by its name.
   gate:
     if: always()
-    needs: [quality, build]
+    needs: [quality, build, changes, legacy, image]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      # The legacy jobs may only be skipped if the changes don’t need them.
       - name: Require every job
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          RESULTS: ${{ needs.quality.result }} ${{ needs.build.result }} ${{ needs.changes.result }}
+          LEGACY_RESULTS: ${{ needs.legacy.result }} ${{ needs.image.result }}
+          LEGACY_EXPECTED: ${{ needs.changes.outputs.legacy == 'false' && 'skipped' || 'success' }}
         run: |
-          echo "$RESULTS"
+          echo "$RESULTS, legacy: $LEGACY_RESULTS"
           for result in $RESULTS; do [ "$result" = success ]; done
+          for result in $LEGACY_RESULTS; do [ "$result" = "$LEGACY_EXPECTED" ]; done
