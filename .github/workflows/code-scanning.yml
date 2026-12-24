@@ -1,11 +1,8 @@
 name: Code Scanning
 
 on:
-  push:
-    branches: ["main"]
-  pull_request:
-    # The branches below must be a subset of the branches above
-    branches: ["main"]
+  # Called by rewrite.yml, whose gate then covers these jobs.
+  workflow_call:
   schedule:
     # Runs at 13:16 UTC on Fri.
     - cron: "16 13 * * 5"
@@ -37,6 +34,7 @@ jobs:
         uses: github/codeql-action/upload-sarif@87557b9c84dde89fdd9b10e88954ac2f4248e463
         with:
           sarif_file: hadolint-results.sarif
+          category: hadolint
           wait-for-processing: true
 
   trivy:
@@ -67,5 +65,6 @@ jobs:
         uses: github/codeql-action/upload-sarif@87557b9c84dde89fdd9b10e88954ac2f4248e463
         with:
           sarif_file: "trivy-results.sarif"
+          category: trivy
           wait-for-processing: true
 

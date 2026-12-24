@@ -1,8 +1,7 @@
 name: CI
 
-on:
-  push:
-    branches: [main]
+# Called by rewrite.yml, whose gate then covers these jobs.
+on: workflow_call
 
 permissions:
   contents: read

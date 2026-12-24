@@ -43,7 +43,8 @@ Runner results come from the runs of pull requests and of `rewrite`.
 ## Impact
 
 - New workflows under `.github/workflows/` for native Linux and macOS checks of the replacement.
-- Changed triggers and paths in `.github/workflows/ci.yml` and `.github/workflows/code-scanning.yml`.
+- `.github/workflows/ci.yml` and `.github/workflows/code-scanning.yml` are called by the replacement workflow when a change needs them.
+- The badge in the README shows the replacement workflow.
 - A shorter setup in `scripts/cloud-setup.sh`.
 - Concise command notes where the workflows need them.
 - No source, dependency, or freeze changes.

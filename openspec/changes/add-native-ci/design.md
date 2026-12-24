@@ -7,8 +7,8 @@ The [replacement workflow](../../../.github/workflows/rewrite.yml) runs all of t
 They cover the current domain, policy, and SQLite work; SQLite integration uses the bundled engine and needs no separate system SQLite development package.
 On macOS, the local verification also passed from empty Cabal caches, and the SQLite test executable links no SQLite library.
 
-The legacy [CI workflow](../../../.github/workflows/ci.yml) runs on every push to `main`.
-Its costly structure is observable, but actual GitHub run timings were not retrieved:
+The legacy [CI workflow](../../../.github/workflows/ci.yml) ran on pushes to `main`, which is frozen, so changes to the legacy package on `rewrite` were not checked at all.
+Without a cache its build took between 26 and 30 minutes, and its structure is costly:
 
 - The build waits for HLint before starting.
 - It updates and freezes dependencies before restoring the cache, so the cache key follows whatever the index offers that day rather than committed pins.
@@ -16,7 +16,7 @@ Its costly structure is observable, but actual GitHub run timings were not retri
 - It generates Haddock, a static install, and artifacts on every push.
 - It targets the legacy package, whose GHC 9.8 constraint does not solve with the replacement's toolchain.
 
-The legacy [code scanning workflow](../../../.github/workflows/code-scanning.yml) also rebuilds the Docker image for Trivy on its configured pull request, main, and scheduled events.
+The legacy [code scanning workflow](../../../.github/workflows/code-scanning.yml) builds the Docker image for Trivy, which took about 13 minutes, on pushes and pull requests to `main` and once a week from the default branch.
 
 ## Goals / Non-Goals
 
@@ -76,10 +76,29 @@ An optional Nix check must build the same package; do not leave the native path 
 
 ### Scoping the legacy jobs
 
-After the replacement workflow is green on an actual runner, review the triggers and paths of `ci.yml` and `code-scanning.yml`.
-Build a trigger matrix for v2-only, legacy-only, shared-configuration, and packaging changes, and check each against actual runs.
-Scanner coverage remains for deployed artifacts, and required check names and path filters must not silently permit unchecked merges.
-Repository branch-protection settings stay with the author.
+`rewrite.yml` calls `ci.yml` and `code-scanning.yml` as reusable workflows if a change touches anything outside the replacement, and `gate` requires their success in that case.
+With path filters on separate workflows, a merge could pass while a legacy check fails, because the ruleset only requires `gate`.
+Requiring the legacy jobs by name would leave them pending on every change that a filter skips, and it needs a change of the ruleset, which stays with the author.
+
+The paths that belong to the replacement are listed, not those of the legacy package.
+A file that nobody thought of, or a comparison that fails, therefore runs the legacy checks instead of skipping them.
+A list per check would avoid the image build for a change of `fourmolu.yaml`, but such changes are too rare to pay for it.
+
+| Change | Quality and build | Legacy CI and image scan |
+| --- | --- | --- |
+| Only `v2/`, its project files, specs, scripts, or agent instructions | runs | skipped |
+| Legacy sources, such as `src/` | runs | runs |
+| Shared configuration, such as `fourmolu.yaml`, or a workflow | runs | runs |
+| Packaging, such as `Dockerfile` or `.dockerignore` | runs | runs |
+
+A pull request that is based on another one is compared with `rewrite` as well.
+GitHub keeps its result when its base changes, so a comparison with the other branch would let the changes of that branch pass unchecked.
+
+The legacy Fourmolu and HLint jobs use pinned versions, since a new release would otherwise fail `gate` without a change, and cover only the legacy sources.
+
+The image is still scanned once a week, since new vulnerabilities appear without a change.
+This run starts from the default branch, whose legacy application is the one on `main`.
+Both scanners report to the code scanning alerts and don’t fail on a finding, so `gate` shows that a scan took place, not that it found nothing.
 
 ### macOS workflow
 
@@ -91,8 +110,9 @@ Platform-specific path and library behavior stays an explicit test concern.
 
 - [A local YAML review looks like a pass] → Count only the results of actual GitHub runs.
 - [A cache restores a build that no longer matches its inputs] → Key caches by every input listed above and observe cold and warm runs before recording any duration.
-- [Path filters silently permit unchecked merges or leave a required check pending] → Inspect the trigger matrix and actual runs for each change category before relying on the filters.
-- [Narrowing legacy triggers drops scanner coverage] → Keep scanning for every change that affects deployed artifacts, and change triggers only after the replacement workflow is green.
+- [The path list silently permits unchecked merges] → List only the paths of the replacement, let `gate` accept skipped legacy jobs only if the list says so, and observe a run for each change category.
+- [The legacy build resolves its dependencies anew and can fail without a change] → Accept it for changes that affect the legacy application, since repairing its dependencies is no goal; the cutover removes it.
+- [A push to `rewrite` cancels the legacy checks of the previous one and may skip its own] → Accept it, since `gate` has already covered each pull request; only the combination of several merges goes unchecked.
 - [Pinning improves repeatability, not dependency trust] → Review pin updates deliberately.
 
 ## Open Questions

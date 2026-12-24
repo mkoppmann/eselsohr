@@ -51,6 +51,8 @@ A key MUST NOT name inputs, such as a compiler matrix, that the workflow does no
 The legacy build and scanning workflows SHALL NOT rebuild the legacy application or its image for changes confined to the replacement.
 Legacy-only, shared-configuration, and packaging changes MUST still trigger the checks they need, and scanner coverage MUST remain for deployed artifacts.
 Required check names and path filters MUST NOT leave a required check pending forever or let a merge pass without the relevant checks.
+A path that is not known to belong to the replacement counts as legacy.
+The scanners report their findings without failing the run.
 
 #### Scenario: Replacement-only change
 - **WHEN** a change touches only files in `v2/`
@@ -63,6 +65,14 @@ Required check names and path filters MUST NOT leave a required check pending fo
 #### Scenario: Shared configuration change
 - **WHEN** a change touches configuration shared by both packages, such as `fourmolu.yaml`
 - **THEN** the checks of every package that uses it run
+
+#### Scenario: A needed legacy check does not succeed
+- **WHEN** a change needs the legacy checks and one of them fails, is cancelled, or is skipped
+- **THEN** the required check `gate` fails
+
+#### Scenario: Weekly scan
+- **WHEN** the weekly schedule starts the code scanning workflow
+- **THEN** it scans the image of the default branch without a change to it
 
 ### Requirement: Native macOS continuous verification
 A manual or scheduled workflow SHALL run Build, Test, and Version on an actual macOS runner with native GHCup tools and without Nix.
