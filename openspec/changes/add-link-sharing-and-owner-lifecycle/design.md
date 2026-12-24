@@ -56,6 +56,24 @@ Everyday links default to seven days; the owner may explicitly choose longer lif
 The seven-day default belongs to issuance and its interface, not to the attenuation validator, which accepts any finite deadline no later than the parent's.
 The owner can manage descendants and inspect its own root metadata; root revocation and replacement belong to the future CLI reset, which revokes the old tree and issues a new one-time owner URL.
 
+### Collection quota
+
+An add-only link lets its holder add articles without seeing them, and without a limit it could fill the disk and make the owner’s page too large to use.
+A collection therefore holds at most 5,000 articles, which is the assumption of an [open decision](../../decisions/collection-quota.md).
+Since titles and URLs have their own limits, this also bounds the space that articles take.
+
+| Choice | Alternatives | Reason and cost |
+| --- | --- | --- |
+| What is counted | articles per collection; articles per link | Per collection. A limit per link would need a stored origin for every article, and issuing more links would raise the total. The cost is that a contributor can use up the quota, until the owner revokes the link and deletes articles. |
+| Order of the checks | authority, quota, stored URL; authority, stored URL, quota | Quota before the stored URL. Otherwise a full collection would accept a stored URL and reject a new one, which tells an add-only holder which URLs are stored. |
+| Response | 409 with the holder’s page; the usual receipt | 409 with a message and the submitted values. A receipt for an article that was not stored would mislead the contributor. |
+
+The count and the insertion run in the same write transaction, so simultaneous additions can’t exceed the quota.
+A holder without ReadArticles learns from one response only whether the collection is full.
+With many additions it learns more: until the collection is full, it can count the places that were free, and at the last one, it can find out whether a URL is stored, again after each deletion.
+This is accepted, because the owner sees the articles that it takes, and hiding it would need a separate allowance for every link.
+The Store reports it as a failure of its own, next to a denial and a fault.
+
 ### Issuance
 
 Generate a fresh secret in trusted code, validate the parent and requested child in a write transaction, insert the child's metadata, permissions, and hash, commit, and show the new URL once.
@@ -117,4 +135,5 @@ Deleted-file cleanup itself belongs to `add-offline-maintenance` (M9).
 - D5: tombstone with later controlled cleanup or draining handles and deleting immediately; tombstone is preferred, but retention and cleanup behavior remain open and need the author's approval before any deletion task.
 - How an owner who loses the owner link recovers access, beyond the CLI root reset, is an open human choice.
 - What deletion and backup retention operators should expect remains open.
+- The size of the collection quota, see [collection-quota](../../decisions/collection-quota.md).
 - Numeric limits on grants, such as the number of links per collection, remain decisions for the slice that needs them.
