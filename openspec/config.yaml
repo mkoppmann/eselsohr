@@ -47,7 +47,7 @@ context: |
   Quality: `rg --files v2 -g '*.hs' -0 | xargs -0 fourmolu-0.20.1.0 --mode check` and `hlint-3.10 v2`; unversioned `fourmolu` and `hlint` are fine when their `--version` matches.
   HLS: `rg --files v2 -g '*.hs' -0 | xargs -0 haskell-language-server-wrapper -j 2`
   Diff checks: `git status --short --untracked-files=all`, `git diff --check`, and inspection of every changed and untracked file; for staged work also `git diff --cached --check` and `git diff --cached --stat`.
-  A focused test filter must actually select tests; an empty suite is not evidence.
+  A focused test filter needs the name of its suite instead of `all`, since a suite fails if the filter selects none of its tests.
   Environment version checks and offline solver diagnostics are separate evidence from executed builds and tests.
   Specs: `openspec validate --all --strict`
 

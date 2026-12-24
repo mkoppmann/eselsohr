@@ -3,7 +3,7 @@
 ### Requirement: Native Linux continuous integration
 Pushes and pull requests SHALL run Build and Test natively on Linux for the `eselsohr-v2` project selected by `cabal-v2.project`, using the pinned GHC and Cabal versions.
 The formatting and linting checks MUST run in parallel with Build and Test rather than gating them.
-A run MUST NOT report success when the test suite selects no tests.
+A run MUST NOT report success when a test suite selects no tests.
 A local review of the workflow file is not a runner pass.
 
 #### Scenario: Pull request changes replacement source
@@ -14,6 +14,10 @@ A local review of the workflow file is not a runner pass.
 #### Scenario: Build does not wait for linting
 - **WHEN** the workflow starts
 - **THEN** the build and test job and the quality jobs start without waiting for each other
+
+#### Scenario: A suite selects no tests
+- **WHEN** a test suite runs with a pattern that matches none of its tests, or without any tests
+- **THEN** it reports that no test is selected and fails
 
 ### Requirement: Least-privilege workflow permissions
 The replacement workflows SHALL use read-only default token permissions.

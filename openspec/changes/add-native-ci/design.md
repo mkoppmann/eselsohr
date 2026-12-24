@@ -43,7 +43,9 @@ This keeps each step reviewable and avoids a window in which neither package is 
 
 Run Build and Test in one job and the Fourmolu and HLint checks in parallel jobs, using the commands and tool versions from the Verification vocabulary.
 The legacy workflow's build waits for HLint, which delays the more expensive feedback without making it more trustworthy.
-A run must fail if the suite selects no tests, so an empty suite never reads as success.
+A run must fail if a suite selects no tests, which Tasty reports as success.
+All suites therefore start through a shared entry point that fails if the tree and the test pattern leave nothing to run.
+Searching the output in `scripts/check.sh` would need no Haskell, but it depends on Tasty’s wording and doesn’t protect a filtered run of a single suite.
 
 ### Committed pins and honest cache keys
 

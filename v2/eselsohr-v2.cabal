@@ -133,7 +133,7 @@ test-suite eselsohr-v2-test
     import:           language
     type:             exitcode-stdio-1.0
     main-is:          Main.hs
-    hs-source-dirs:   test
+    hs-source-dirs:   test, test-support
     ghc-options:      -Wall
     build-depends:
         base ^>=4.20.2.0,
@@ -152,13 +152,15 @@ test-suite eselsohr-v2-test
         Capabilities
         Chains
         StoreInterface
+        Suite
+        SuiteTests
         Values
 
 test-suite eselsohr-v2-sqlite-test
     import:           language
     type:             exitcode-stdio-1.0
     main-is:          Main.hs
-    hs-source-dirs:   test-sqlite
+    hs-source-dirs:   test-sqlite, test-support
     ghc-options:      -Wall -threaded
     other-modules:
         AddTests
@@ -170,6 +172,7 @@ test-suite eselsohr-v2-sqlite-test
         RuntimeTests
         SchemaTests
         SqliteFixtures
+        Suite
         TitleTests
     build-depends:
         base ^>=4.20.2.0,
@@ -196,7 +199,7 @@ test-suite eselsohr-v2-web-test
     import:           language
     type:             exitcode-stdio-1.0
     main-is:          Main.hs
-    hs-source-dirs:   test-web
+    hs-source-dirs:   test-web, test-support
     ghc-options:      -Wall -threaded
     other-modules:
         AdditionTests
@@ -206,6 +209,7 @@ test-suite eselsohr-v2-web-test
         RawHttp
         RouteTests
         ServerTests
+        Suite
         WebFixtures
     build-depends:
         base ^>=4.20.2.0,
