@@ -186,6 +186,14 @@ Until task 3.2 connects the Store, every bearer route answers with the invalid-l
   - Decisions made while implementing: the handler describes the grant before it validates the input, as in 4.1, so a grant that may not add receives the invalid-link page for valid and invalid input and never starts a write transaction; the URL is trimmed of surrounding whitespace before validation; a missing field counts as empty, the first occurrence of a repeated field wins, the content type is not checked, and a form needs a body of the declared length, which replaced the limited reader of 1.5. `Eselsohr.Web.Form` holds decoding and validation, `submitArticle` joins `showPage` in `Eselsohr.Web.Handler`, and `submitResult` joins `pageResult` as a pure response decision.
   - The check of the grant’s description came with 4.1 and was verified on x86-64 Linux with `scripts/check.sh`, including denied additions beside a writer, a corrupt article, and an expired, revoked, or unknown bearer.
   - Unverified: a browser with JavaScript disabled, which task 7.1 reviews; timing differences between receipts for new and stored URLs; a revocation between the grant description and the addition; forms over HTTP/2, which were only sent by hand, complete and cut off.
+- [ ] 3.7 Tell readers about a URL that the collection already stores.
+  - Goal: a holder with ReadArticles learns that an addition was not stored and keeps the submitted title; the form of 3.6 answers with the same receipt for every holder.
+  - Scope: a result of the protected addition that names the outcome only if the acting grant has ReadArticles; its counterpart in `ArticleWriter`; the 409 page with the message and the submitted values.
+  - Non-goals: changing the stored article, linking to it, and the collection quota.
+  - Likely files: `v2/persistence/Eselsohr/Store/SQLite/Articles.hs`, `v2/src/Eselsohr/Store.hs`, `v2/runtime/Eselsohr/Store/Runtime.hs`, `v2/web/Eselsohr/Web/Handler.hs`, `v2/web/Eselsohr/Web/Page.hs`, `v2/web/Eselsohr/Web/Server.hs`, `v2/test-sqlite/`, `v2/test-web/`.
+  - Dependencies: 3.6 and `adopt-bluefin-capabilities`.
+  - Completion checks: `scripts/check.sh` with SQLite tests of the results for grants with and without ReadArticles, and HTTP tests of the 409 for the owner, escaped submitted values, an unchanged stored article, and byte-identical receipts of an add-only holder for a new and a stored URL.
+  - Security constraints: the adapter drops the outcome for a grant without ReadArticles, before the result leaves the transaction; the grant is the one that authorized the addition.
 
 ## 4. Title and read-state edits
 

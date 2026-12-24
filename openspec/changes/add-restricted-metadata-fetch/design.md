@@ -67,6 +67,7 @@ Review connection reuse before enabling it.
 ### Authorization around the fetch
 
 Adding with metadata checks permission to add and the collection quota, fetches through PublicWeb outside the transaction, then repeats those checks in the insertion transaction.
+It doesn’t skip the fetch for a stored URL if the holder lacks ReadArticles, since the site and the response time would show it.
 Revocation during fetching must prevent the final insert.
 The first check keeps unauthorized requests away from the network, unlike the legacy order.
 

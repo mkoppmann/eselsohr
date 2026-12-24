@@ -13,12 +13,17 @@ An unknown, expired, or revoked bearer and a bearer for a missing collection MUS
 - **WHEN** application code describes a bound bearer whose ancestor has been revoked
 - **THEN** it receives ReadDenied
 
-### Requirement: Additions and deletions return no stored data
-An addition SHALL succeed in the same way for a new URL and a URL the collection already stores, returning no article or revision.
+### Requirement: Results of additions and deletions
+An addition SHALL tell whether the collection already stored the URL only if the bound grant has ReadArticles, and otherwise return the same result for a new and a stored URL.
 A deletion SHALL succeed in the same way whether or not the article still existed.
+Neither returns an article or a revision.
 
-#### Scenario: Add a stored URL
-- **WHEN** application code adds a URL that the collection already stores
+#### Scenario: Reader adds a stored URL
+- **WHEN** application code adds a URL that the collection already stores through a bearer with ReadArticles
+- **THEN** the result says that the URL was already stored
+
+#### Scenario: Add-only holder adds a stored URL
+- **WHEN** application code adds a URL that the collection already stores through a bearer without ReadArticles
 - **THEN** it receives the same result as for a new URL
 
 #### Scenario: Delete a missing article

@@ -135,10 +135,15 @@ The application SHALL bound the number of metadata fetches in progress at once.
 ### Requirement: Authorization before and after fetching
 Adding an article with fetched metadata SHALL check Add permission and the collection quota before fetching, perform the fetch outside any database transaction, and repeat both checks in the insertion transaction.
 A request that fails the first check MUST NOT reach the network.
+For a holder without ReadArticles, a stored URL MUST be fetched like a new one, because the site and the response time would otherwise show whether it is stored.
 
 #### Scenario: Holder without Add permission
 - **WHEN** a holder without AddArticles on the whole collection submits a URL for fetching
 - **THEN** the request is denied and no fetch occurs
+
+#### Scenario: Stored URL from an add-only holder
+- **WHEN** a holder with only AddArticles submits a stored URL for fetching
+- **THEN** it is fetched, and nothing changes
 
 #### Scenario: Quota exhausted before fetching
 - **WHEN** the collection quota is already reached

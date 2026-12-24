@@ -49,20 +49,20 @@ Adding requires no Read permission and never fetches the URL.
 - **THEN** it receives the invalid-link response, not the response of a busy collection
 
 ### Requirement: Duplicate URLs
-Adding a URL whose canonical rendering matches an article already in the collection SHALL store no second article and leave the existing article unchanged, discarding the submitted title.
-The duplicate check SHALL cover the whole collection, not only the holder's scope.
-The response MUST NOT differ according to whether such an article exists.
+Adding a URL whose canonical rendering matches an article already in the collection SHALL store no second article and leave the existing article unchanged.
+To a holder with ReadArticles, whose grant covers the whole collection because it may add, the response SHALL be 409 with its page, a message that the collection already contains the URL, and the submitted values filled back into the form as escaped text.
+To a holder without ReadArticles, the response MUST NOT differ according to whether such an article exists, except that only a new URL fails while storage can be read but not written.
 
-#### Scenario: Add a URL twice
-- **WHEN** a holder adds the same URL twice
-- **THEN** the collection contains one article with that URL and both responses are the same
+#### Scenario: Reader adds a stored URL
+- **WHEN** a holder with ReadArticles and AddArticles submits a URL that the collection already contains, with a different title
+- **THEN** the collection still contains one article with that URL and its old title, and the 409 response says so and shows the submitted title in the form
 
 #### Scenario: Add-only holder submits a stored URL
 - **WHEN** a holder with only AddArticles submits a URL that the collection already contains, with a different title
 - **THEN** the receipt matches the receipt for a new article, and the stored article's title, read state, and revision are unchanged
 
 ### Requirement: Add-only receipt
-After an addition, the holder SHALL return to its page with a fixed notice that the submission was received.
+After an addition that is not rejected, the holder SHALL return to its page with a fixed notice that the submission was received.
 The receipt MUST NOT disclose existing titles, article counts, other article details, or reusable read authority, and submitting an article MUST NOT issue read authority to the submitter.
 
 #### Scenario: Add-only contributor
