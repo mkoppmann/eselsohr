@@ -2,11 +2,13 @@
 Module      : AdditionTests
 Description : Tests of the add form through the whole application
 
-Each test submits the add form to the application in process, with real collections in a temporary directory, and checks the redirect, the submission notice, the stored articles, and the 422, 400, and 413 responses.
+Each test submits the add form to the application in process, with real collections in a temporary directory, and checks the redirect, the submission notice, the stored articles, and the 422, 400, 413, and 503 responses.
+Every bearer that may not add must receive the invalid-link page for valid and invalid input.
 Receipts for new and stored URLs must be identical, and an add-only holder's receipt page must show no stored article, count, or other bearer URL.
 -}
 module AdditionTests (additionTests) where
 
+import Control.Monad (forM_)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
@@ -76,14 +78,31 @@ additionTests =
             owner <- newCollection directory
             target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Target" "https://example.com/target" (day 1)
             holder <- addGrant owner 3 (Set.fromList [ReadArticles, AddArticles]) (OneArticle (collectionIdentifier owner) target) later
-            invalidLink <- runApplication (application ignoreMessages directory) (pageRequest "v2.malformed")
-
-            valid <- submit directory holder [("url", "https://example.com/other"), ("title", "Other")]
-            invalid <- submit directory holder [("url", ""), ("title", "")]
-            mapM_ (\response -> (exchangeStatus response, exchangeBody response) @?= (404, exchangeBody invalidLink)) [valid, invalid]
+            assertDenied directory holder
 
             page <- runApplication (application ignoreMessages directory) (pageRequest (ownerToken owner))
-            assertMissing (exchangeBody page) "Other"
+            assertMissing (exchangeBody page) "https://example.com/new"
+        , testCase "a denied addition gets the same response beside a writer or a corrupt article" . withCollections $ \_ directory -> do
+            owner <- newCollection directory
+            let whole = WholeCollection (collectionIdentifier owner)
+            reader <- addGrant owner 1 (Set.delete AddArticles (Set.fromList [minBound .. maxBound])) whole later
+            expired <- addGrant owner 2 (Set.singleton AddArticles) whole (day 1)
+            revoked <- addGrant owner 3 (Set.singleton AddArticles) whole later
+            removeGrant owner revoked
+            unknown <- unknownBearer owner
+            let denied = forM_ [reader, expired, revoked, unknown] (assertDenied directory)
+
+            denied
+            holdWriteLock owner denied
+            corruptArticle owner "123e4567-e89b-42d3-a456-426614174002" (day 1)
+            denied
+        , testCase "a permitted addition beside a writer gives 503 and stores nothing" . withCollections $ \_ directory -> do
+            owner <- newCollection directory
+            busy <- holdWriteLock owner (submit directory (ownerToken owner) [("url", "https://example.com/new"), ("title", "New")])
+            (exchangeStatus busy, lookup "Retry-After" (exchangeHeaders busy)) @?= (503, Just "1")
+
+            page <- runApplication (application ignoreMessages directory) (pageRequest (ownerToken owner))
+            assertContains (exchangeBody page) "No articles yet."
         , testCase "an undecodable body gives 400 and an oversized one 413" . withCollections $ \_ directory -> do
             owner <- newCollection directory
             undecodable <- formRequest (ownerToken owner) "add" "url=%FF&title=x"
@@ -96,6 +115,15 @@ submit :: CollectionDirectory -> Text -> [(ByteString, ByteString)] -> IO Exchan
 submit directory token fields = do
     request <- formRequest token "add" (renderSimpleQuery False fields)
     runApplication (application ignoreMessages directory) request
+
+-- | A valid and an invalid addition receive the same response as a malformed link.
+assertDenied :: CollectionDirectory -> Text -> Assertion
+assertDenied directory token = do
+    reference <- runApplication (application ignoreMessages directory) (pageRequest "v2.malformed")
+    forM_ [[("url", "https://example.com/new"), ("title", "New")], [("url", ""), ("title", "")]] $ \fields -> do
+        response <- submit directory token fields
+        (exchangeStatus response, exchangeHeaders response, exchangeBody response)
+            @?= (exchangeStatus reference, exchangeHeaders reference, exchangeBody reference)
 
 day :: Integer -> UTCTime
 day n = UTCTime (toEnum (fromEnum (fromGregorian 2026 1 1) + fromInteger n)) 0

@@ -13,6 +13,7 @@ module WebFixtures
     , withCollections
     , newCollection
     , addGrant
+    , unknownBearer
     , addArticle
     , removeGrant
     , corruptArticle
@@ -89,6 +90,10 @@ addGrant collection seed permissions scope deadline = do
         SQL.execute connection "INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname) VALUES (?, ?, ?, ?, ?, ?, ?)" row
         SQL.executeMany connection "INSERT INTO capability_permission (capability_id, permission) VALUES (?, ?)" rows
     pure (renderBearer bearer)
+
+-- | A well-formed bearer of the collection whose secret belongs to no grant.
+unknownBearer :: Collection -> IO Text
+unknownBearer collection = renderBearer <$> requireRight (newBearer (collectionIdentifier collection) (ByteString.replicate 32 0xee))
 
 -- | Add an unread article at revision zero.
 addArticle :: Collection -> Text -> Text -> Text -> UTCTime -> IO ArticleId

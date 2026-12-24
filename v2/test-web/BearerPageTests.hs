@@ -27,14 +27,13 @@ import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Config (Listener (..))
 import Eselsohr.Id (ArticleId, parseArticleId, renderArticleId, renderCollectionId)
 import Eselsohr.Store.Runtime (CollectionDirectory)
-import Eselsohr.Store.SQLite.Bearer (newBearer, renderBearer)
 import Eselsohr.Web.Server (application, securityHeaders, serverSettings)
 import Network.HTTP.Types (renderSimpleQuery)
 import Network.Wai.Handler.Warp (testWithApplicationSettings)
 import RawHttp (RawResponse (..), exchange, header, request)
 import System.Directory (listDirectory)
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, testCase, (@?=))
+import Test.Tasty.HUnit (Assertion, assertBool, testCase, (@?=))
 import WebFixtures
 
 bearerPageTests :: TestTree
@@ -121,7 +120,7 @@ bearerPageTests =
             expired <- addGrant owner 4 (Set.singleton ReadArticles) (WholeCollection (collectionIdentifier owner)) (day 1)
             revoked <- addGrant owner 5 (Set.singleton ReadArticles) (WholeCollection (collectionIdentifier owner)) later
             removeGrant owner revoked
-            unknownSecret <- either (assertFailure . show) (pure . renderBearer) (newBearer (collectionIdentifier owner) (ByteString.replicate 32 0xee))
+            unknownSecret <- unknownBearer owner
             before <- listDirectory path
 
             reference <- runApplication (application ignoreMessages directory) (pageRequest "v2.malformed")
@@ -314,7 +313,7 @@ titleFormTests =
             expired <- addGrant owner 1 editor (WholeCollection (collectionIdentifier owner)) (day 1)
             revoked <- addGrant owner 2 editor (WholeCollection (collectionIdentifier owner)) later
             removeGrant owner revoked
-            unknown <- either (assertFailure . show) (pure . renderBearer) (newBearer (collectionIdentifier owner) (ByteString.replicate 32 0xee))
+            unknown <- unknownBearer owner
 
             forM_ [unknown, expired, revoked] $ \token -> assertDenied directory token (editsOf target)
             page <- ownerPage directory owner

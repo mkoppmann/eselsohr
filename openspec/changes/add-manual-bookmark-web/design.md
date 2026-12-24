@@ -179,9 +179,10 @@ An edit that isn’t applied also answers with the holder’s page, because ever
 
 A stale read-state edit has no typed text to keep, so its form only shows the stored state again.
 A redirect to the page with a notice flag was rejected for stale edits, because it loses the submitted title, and so was a fixed conflict page, which also hides what changed.
-A grant that may not edit the article receives the invalid-link page for every well-formed edit, valid or not, so the response doesn’t reveal which check failed.
-The handler therefore describes the grant before it validates the edit, and only an edit that the grant permits starts a write transaction.
-This costs one more read per edit and doesn’t replace the authorization inside the protected operation.
+A submission that the grant doesn’t permit receives the invalid-link page, whether its values are valid or not, so the response doesn’t reveal which check failed.
+The handler therefore describes the grant before it validates the submission, and only a submission that the grant permits starts a write transaction.
+Otherwise a denied submission would compete for the write lock like a permitted one, and answer 503 as long as another connection holds it, not only while that connection commits.
+This costs one more read per submission and doesn’t replace the authorization inside the protected operation.
 
 Redirects after a mutation are a pure function of the action and the grant's scope.
 An addition redirects to `/b/<bearer>?added`, whose page shows a fixed notice that is the same for new and stored URLs.
@@ -244,14 +245,14 @@ TLS termination and HSTS belong to the reverse proxy contract of `add-native-dep
 Loading a page: the route function matches `GET /b/<bearer>`; the entry step parses the bearer and binds it; the grant description verifies metadata, hash lookup, root and ancestor validity, and expiry; with Read, the protected read selects all articles or the one article of the grant's scope; the pure page function renders escaped text and only the forms the grant permits.
 Application logic never chooses an unrelated file, and invalid locators must not create files or provide a useful collection-existence oracle.
 
-Changing a title: parse the ID, expected revision, and Title; enter a write transaction; resolve the presented capability and current ancestry; check Read plus title permission and target scope; load the current article and its separate revision; reject a revision mismatch; apply `rename`; persist a changed article with an incremented revision or accept a matching no-op; commit; issue a server-generated redirect.
+Changing a title: parse the ID and expected revision; check the grant’s description; validate the Title; enter a write transaction; resolve the presented capability and current ancestry; check Read plus title permission and target scope; load the current article and its separate revision; reject a revision mismatch; apply `rename`; persist a changed article with an incremented revision or accept a matching no-op; commit; issue a server-generated redirect.
 Changing the read state follows the same steps with ChangeReadState and `setReadState`.
 Failures cannot leave partial state.
 
 Deleting an article: parse the ID; enter a write transaction; resolve the presented capability and current ancestry; check DeleteArticles and target scope; delete the article and, through the cascade, the grants scoped to it; commit; issue the redirect chosen from the grant's scope.
 Read is not required, so the response and the page that offers deletion show no article contents.
 
-Adding manually: validate the submitted values and call the protected Add operation, which checks collection-wide Add authority inside the write transaction and inserts with `INSERT ... ON CONFLICT(url) DO NOTHING`.
+Adding manually: check the grant’s description, validate the submitted values, and call the protected Add operation, which checks collection-wide Add authority inside the write transaction and inserts with `INSERT ... ON CONFLICT(url) DO NOTHING`.
 If the collection already contains an article with the same canonical URL, the operation stores nothing and leaves that article unchanged.
 The duplicate check covers the whole collection, and the receipt is the same as for a new article, so an add-only holder learns nothing about stored articles and cannot change their titles.
 An add-only receipt must not disclose existing titles, counts, details, or reusable read authority.

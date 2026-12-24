@@ -9,17 +9,17 @@ A bearer page runs 'showPage' with the grant and article readers bound to the pr
 
 Submissions are read within 'bodyLimit' and decoded with "Eselsohr.Web.Form" before any Store call; an undecodable body gives 400, and a body over the limit gives 413.
 
-An addition validates the @url@ and @title@ fields before any Store call.
-Valid input runs 'submitArticle' with the article writer and redirects with 303 to @/b/\<bearer\>?added@, the same for a new and an already stored URL.
-Invalid input shows the page again with 422, the submitted values, and a message for each failed field, but only to a grant that may add; any other grant receives the invalid-link page, as a denied addition does.
+An addition runs 'submitArticle' and redirects with 303 to @/b/\<bearer\>?added@, the same for a new and an already stored URL.
+Invalid input gives 422 with the page, the submitted values, and a message for each failed field.
 
 A title edit runs 'submitTitle' and redirects with 303 to @/b/\<bearer\>@.
 An invalid title gives 422 and a stale edit 409, both with the page and the submitted title, or with a notice when the article no longer exists.
-A grant that may not change that title receives the invalid-link page for every decodable edit.
+
+A decodable submission that the grant doesn’t permit receives the invalid-link page, whether its values are valid or not.
 
 The other bearer actions are not served yet, so they answer like an invalid link, with the same page as a request that matches no route.
 
-'pageResult', 'rejectedResult', 'submitResult', and 'titleResult' decide the responses to outcomes without effects.
+'pageResult', 'submitResult', and 'titleResult' decide the responses to outcomes without effects.
 A denial gives the invalid-link page; a busy collection gives 503 with @Retry-After: 1@; corrupt or unavailable storage gives the error page with 500 and an operator message naming the fault and the collection identifier, never the bearer.
 HEAD requests route like GET, and Warp sends their headers without a body.
 
@@ -42,7 +42,6 @@ module Eselsohr.Web.Server
     ( -- * Application
       application
     , pageResult
-    , rejectedResult
     , submitResult
     , titleResult
 
@@ -76,10 +75,10 @@ import Eselsohr.Config (Config (..), Listener (..), renderPublicOrigin)
 import Eselsohr.Id (CollectionId, renderCollectionId)
 import Eselsohr.Store (StoreFault (..))
 import Eselsohr.Store.Runtime (Binding, CollectionDirectory, bindPresented, bindingCollection, runArticleReader, runArticleWriter, runGrantReader)
-import Eselsohr.Web.Form (AddInput (..), RejectedTitle (..), TitleInput, TitleProblem (..), decodeAddForm, decodeTitleForm, validateAdd)
+import Eselsohr.Web.Form (RejectedTitle (..), TitleInput, TitleProblem (..), decodeAddForm, decodeTitleForm)
 import Eselsohr.Web.Handler (PageOutcome (..), SubmitOutcome (..), TitleOutcome (..), showPage, submitArticle, submitTitle)
 import Eselsohr.Web.Html (Page (..), renderPage)
-import Eselsohr.Web.Page (PageExtras (..), mayAddArticles, plainPage, renderBearerPage)
+import Eselsohr.Web.Page (PageExtras (..), plainPage, renderBearerPage)
 import Eselsohr.Web.Route (Action (..), Route (..), route)
 import Network.HTTP.Types
 import Network.Wai
@@ -121,18 +120,12 @@ servePage logMessage presented extras binding = do
     outcome <- runEff . runArticleReader binding . runGrantReader binding $ showPage
     respondWith logMessage (pageResult (bindingCollection binding) presented extras outcome)
 
--- | Read and validate the add form, then submit it or show the page again with its problems.
+-- | Read the add form and submit it, with the readers that show the page again when the addition is rejected.
 serveAddition :: (Text -> IO ()) -> Text -> Request -> Binding -> IO Response
 serveAddition logMessage presented request binding =
-    withForm decodeAddForm request $ \(url, title) -> case validateAdd url title of
-        Left problems -> do
-            outcome <- runEff . runArticleReader binding . runGrantReader binding $ showPage
-            respondWith logMessage (rejectedResult collection presented (AddInput url title problems) outcome)
-        Right (validUrl, validTitle) -> do
-            outcome <- runEff . runArticleWriter binding $ submitArticle validUrl validTitle
-            respondWith logMessage (submitResult collection presented outcome)
-  where
-    collection = bindingCollection binding
+    withForm decodeAddForm request $ \(url, title) -> do
+        outcome <- runEff . runArticleWriter binding . runArticleReader binding . runGrantReader binding $ submitArticle url title
+        respondWith logMessage (submitResult (bindingCollection binding) presented outcome)
 
 -- | Read the title form and submit it, with the readers that show the page again when the edit is rejected.
 serveTitleEdit :: (Text -> IO ()) -> Text -> Request -> Binding -> IO Response
@@ -160,18 +153,12 @@ pageResult collection presented extras = \case
     PageDenied -> (Nothing, invalidLink)
     PageFault fault -> faultResult collection fault
 
--- | The page with invalid input for a grant that may add, or the invalid-link page for any other grant.
-rejectedResult :: CollectionId -> Text -> AddInput -> PageOutcome -> (Maybe Text, Response)
-rejectedResult collection presented input = \case
-    PageShown view articles
-        | mayAddArticles view -> (Nothing, htmlResponse status422 (renderBearerPage presented plainPage{extrasInput = input} view articles))
-        | otherwise -> (Nothing, invalidLink)
-    outcome -> pageResult collection presented plainPage outcome
-
--- | The redirect to the page with the submission notice, or the response to a denial or fault.
+-- | The redirect to the page with the submission notice, or the response to an addition that was not applied.
 submitResult :: CollectionId -> Text -> SubmitOutcome -> (Maybe Text, Response)
 submitResult collection presented = \case
     Submitted -> (Nothing, redirect ("/b/" <> presented <> "?added"))
+    SubmitRejected input (PageShown view articles) -> (Nothing, htmlResponse status422 (renderBearerPage presented plainPage{extrasInput = input} view articles))
+    SubmitRejected _ outcome -> pageResult collection presented plainPage outcome
     SubmitDenied -> (Nothing, invalidLink)
     SubmitFault fault -> faultResult collection fault
 
