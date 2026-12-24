@@ -58,7 +58,8 @@ rules:
     - A change corresponds to one milestone; keep its tasks reviewable and split the milestone rather than inflating a task.
   specs:
     - Specs contain only behavior that is implemented and verified, or that an active change will implement; mark nothing as a guarantee that tests do not establish.
-    - Name the data and checks directly; keep library choices, module layout, and type signatures in design.md unless an identifier is the observable contract, such as an error value.
+    - Name the data and checks directly; keep library choices, module layout, and type signatures in design.md.
+    - State what a holder, an operator, or a calling component can rely on, and leave details that a test already shows, such as SQL, row limits, error constructors, and the order of checks, to this test.
     - State the limits of each property honestly, including what a check does not establish.
     - Cite the test module that verifies an implemented requirement where that helps a reviewer.
   design:
