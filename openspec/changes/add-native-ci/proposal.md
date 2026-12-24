@@ -2,10 +2,9 @@
 
 ## Why
 
-The replacement's native path is verified only by local runs, so nothing checks it continuously as branches change.
+Without a replacement workflow, the native path is verified only by local runs, and nothing checks it as branches change.
 The legacy CI rebuilds the legacy application, its documentation, and its Docker image for work that only touches `v2/`, and its cache keys do not reflect the actual build inputs.
 This change covers the deferred GitHub part of milestone M2: tasks 2.2 and 2.3 and the workflow of task 2.4.
-It is deferred while local development is the priority; the local build, test, formatting, linting, and HLS checks from `add-local-quality-checks` are sufficient to continue without it.
 
 ## What Changes
 
@@ -13,6 +12,7 @@ It is deferred while local development is the priority; the local build, test, f
 - Give the workflow read-only default token permissions and no publication credentials in pull request jobs.
 - After that workflow is green on an actual runner, scope the triggers and paths of the existing `ci.yml` and `code-scanning.yml` so that v2-only changes do not rebuild the legacy application or image, without dropping scanner coverage.
 - Add a manual or scheduled native macOS workflow that runs Build, Test, and Version without Nix.
+- Check the cloud environment, which shares its scripts and tool versions with the Linux workflow, and keep its setup short enough to be cached.
 
 ## Capabilities
 
@@ -38,11 +38,12 @@ Depends on `establish-replacement-package` (pinned resolution) and `add-local-qu
 Scoping the legacy jobs depends on the new workflow being demonstrated green on an actual runner, not merely merged.
 No approval gate is consumed.
 The supported platform matrix remains an open human choice, to be settled by what CI proves affordable.
-Runner results require the author to push; agents never push.
+Runner results come from the runs of pull requests and of `rewrite`.
 
 ## Impact
 
 - New workflows under `.github/workflows/` for native Linux and macOS checks of the replacement.
 - Changed triggers and paths in `.github/workflows/ci.yml` and `.github/workflows/code-scanning.yml`.
+- A shorter setup in `scripts/cloud-setup.sh`.
 - Concise command notes where the workflows need them.
 - No source, dependency, or freeze changes.
