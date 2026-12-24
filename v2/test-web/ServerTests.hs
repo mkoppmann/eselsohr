@@ -6,9 +6,11 @@ Most tests start the application under Warp on an ephemeral port for the duratio
 Each test serves its own empty temporary collections directory.
 The tests check the security headers on page, error, and Warp-generated responses, HEAD without a body, the declared body length and its limit, that presented text on bearer routes creates no file, and that operator messages never contain request data.
 Warp closes the connection without a reply when it cannot split the request line, so that case is checked for the absence of a reply and of a log.
+Client and server run in the same process, whose single capability is checked here because "Suite" relies on it.
 -}
 module ServerTests (serverTests) where
 
+import Control.Concurrent (getNumCapabilities)
 import Control.Exception (ErrorCall (..), throwIO)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
@@ -155,6 +157,7 @@ warpTests =
             assertPageHeaders response
             messages @?= ["A request failed with an exception of type ErrorCall."]
             assertNoBearer messages
+        , testCase "client and server share one capability" $ getNumCapabilities >>= (@?= 1)
         ]
   where
     failing :: Application

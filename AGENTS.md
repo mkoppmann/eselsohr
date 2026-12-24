@@ -173,7 +173,7 @@ The contributor workflow should support Linux and macOS without requiring Nix or
 M1, the local checks of M2, and M3 to M5 are implemented: validated values, article transitions, grant validation, operation policy, a private SQLite adapter with protected article reads and title changes, and Bluefin capabilities, each bound to one presented bearer, to describe its grant and to read and write articles.
 `add-native-ci` comes next, because the work moved to cloud sessions, followed by the rest of `adopt-bluefin-capabilities`, which precedes new features, and the rest of `add-manual-bookmark-web` (M6).
 D1–D5 are approved.
-The [reach of the module rules](openspec/decisions/module-authority.md) and the [size of the collection quota](openspec/decisions/collection-quota.md) are open decisions with an assumption.
+The [reach of the module rules](openspec/decisions/module-authority.md), the [size of the collection quota](openspec/decisions/collection-quota.md), and the [GHC version](openspec/decisions/ghc-version.md) are open decisions with an assumption.
 
 For documentation-only changes, run `openspec validate --all --strict`, inspect new files and relative links, run `git status --short` and `git diff --check`, and check untracked files explicitly.
 `git diff` does not show their contents.
