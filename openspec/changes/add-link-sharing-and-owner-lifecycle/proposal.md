@@ -14,7 +14,7 @@ This change covers milestone M7: make delegated access and its limits observable
 - Let the owner issue links for their own devices, which default to 90 days, and links to share, which default to seven.
 - Issue add-only links for contributors, who submit articles through the add-only receipt from `add-manual-bookmark-web`.
 - Show descendant link metadata and revoke selected subtrees.
-- Let the owner delete the whole collection through the web interface, once D5 settles the deletion lifecycle.
+- Let the owner delete the whole collection through the web interface.
 
 ## Capabilities
 
@@ -39,15 +39,13 @@ This change covers milestone M7: make delegated access and its limits observable
 ## Dependencies and approval gates
 
 Depends on `add-scoped-store-effects` and `add-manual-bookmark-web` for the transaction and web foundations, and on the approved pure policy in [operation-policy](../../specs/operation-policy/spec.md) and [capability-grants](../../specs/capability-grants/spec.md).
-D5 (deletion lifecycle) gates collection deletion: no deletion task starts until the author approves a deletion and cleanup contract.
-Issuance, inspection, and revocation do not depend on D5.
+The author approved D5, the deletion lifecycle described in `design.md`.
 The size of the collection quota is an [open decision](../../decisions/collection-quota.md) with an assumption.
-Owner-link recovery UX and deletion and backup retention expectations remain open human choices; see `design.md`.
+Owner-link recovery UX and backup retention expectations remain open human choices; see `design.md`.
 
 ## Impact
 
 - New protected issuance, inspection, revocation, and collection deletion operations in the private adapter, exposed through Store capabilities.
 - The quota check in the protected addition, with its result in the Store and its response.
 - New sharing and management pages and POST routes.
-- Possibly a schema change for deletion metadata, depending on D5, which would need an explicit offline migration.
 - SQLite race tests and HTTP tests for issuance, revocation, and deletion.

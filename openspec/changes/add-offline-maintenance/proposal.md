@@ -38,8 +38,8 @@ None.
 Depends on a stable schema, the grant and deletion semantics of `add-link-sharing-and-owner-lifecycle` (M7), and a reviewed maintenance lock.
 Root reset needs the operator CLI from `add-manual-bookmark-web` (M6).
 This change consumes the agreed offline migrations and the preferred per-collection SQLite files.
-D5 gates deleted-file cleanup; the other slices do not depend on it.
-Owner-link recovery UX and deletion and backup retention expectations remain open human choices; see design.md.
+Root reset and deleted-file cleanup rely on D5, by which a collection without grants and articles is deleted; see the design of [add-link-sharing-and-owner-lifecycle](../add-link-sharing-and-owner-lifecycle/design.md).
+Owner-link recovery UX and backup retention expectations remain open human choices; see design.md.
 
 ## Impact
 

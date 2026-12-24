@@ -6,7 +6,7 @@ The pure operation policy decides IssueChild, InspectLink, RevokeLink, and Delet
 The schema stores grants with an immutable parent ID, a nullable article scope, a finite deadline for children, an optional petname, and a 32-byte token hash.
 Deleting a grant cascades to its descendants and permission rows, and a unique index allows at most one root.
 Bearers use the canonical `v2.<base64url-uuid>.<base64url-secret>` format, and storage keeps only the collection-bound SHA-256 digest of the secret.
-Migrations and deletion metadata are deferred, and D5 will settle the deletion lifecycle.
+Migrations are deferred.
 
 ### Legacy evidence
 
@@ -122,19 +122,30 @@ An operation ordered before revocation may finish; one whose protected authoriza
 Reload and check the grants for each operation, and do not change parent IDs automatically.
 Revocation cannot recall bytes already delivered.
 
-### D5: collection deletion lifecycle
+### D5: a collection without grants and articles is deleted
 
-D5 is an approval gate: before owner deletion, review transactional deletion with later controlled file cleanup against draining requests and deleting the file immediately.
+An owner-only POST removes every article and every grant of the collection in one write transaction, and its receipt doesn’t depend on the owner URL, which is unknown from then on like any other bearer of the collection.
+The file stays, with its identity and schema version, until an offline cleanup of `add-offline-maintenance` removes it.
 
-| Option | Description | Cost |
+There is no other mark of a deleted collection, because no other operation of the application leaves an intact file without grants:
+
+- Creation installs the schema and the owner grant in one transaction, and an interrupted creation leaves at most a file without an identity and schema version.
+- Revocation refuses the root, and deleting an article only removes the grants scoped to it, which the root never is.
+- The root reset replaces the grant tree in one transaction and refuses a collection without a root.
+
+A file that has articles but no grants was therefore damaged and not deleted, and the cleanup leaves it alone.
+Deletion removes all rows of articles, grants, and permissions instead of relying on the cascade from the root, so malformed rows can’t survive it.
+
+| Choice | Alternatives | Reason and cost |
 | --- | --- | --- |
-| Tombstone with controlled cleanup | An owner-only POST marks the collection deleted and removes articles and grants in one transaction, then returns a receipt without depending on the now-invalid owner URL. The tombstone file remains until controlled startup or offline cleanup can establish that no handles are active. | Needs deletion metadata and a cleanup step; file removal is delayed. |
-| Drain and delete | Drain the requests that hold the collection, then delete the file immediately. | Needs a way to establish that every handle has closed before deletion. |
+| Mark of a deleted collection | absent grants and articles; a column or a schema version of its own | Their absence. A separate mark needs a schema change, and it could contradict the grants that authorization reads. Every operation that writes grants has to keep one root instead. |
+| Removal of the file | offline cleanup; drain the requests, then delete at once | Offline cleanup. Deleting at once depends on proving that every handle is closed. The file stays longer, but without articles and grants. |
 
-The tombstone approach is preferred, subject to retention and recovery expectations, which remain open.
-Either way, do not unlink a live database while other requests may still hold it.
+There is no time to undo a deletion, because the articles go with its transaction; only a backup can bring them back.
+It uses the write settings of the other protected operations, since a power loss could otherwise restore the journal and with it the collection.
+Like for them, durability after a power loss isn’t verified.
+Never unlink a live database while other requests may still hold it.
 File removal and backup retention must be explained separately from logical deletion.
-Deleted-file cleanup itself belongs to `add-offline-maintenance` (M9).
 
 ## Risks / Trade-offs
 
@@ -142,12 +153,12 @@ Deleted-file cleanup itself belongs to `add-offline-maintenance` (M9).
 - [Revocation cannot retract downloaded data] → State the limit in the interface and operator guidance.
 - [Restoring an old backup restores revoked links or a deleted collection] → Explain this limit; preventing rollback needs external trusted state that this design does not supply.
 - [Link lists become an authority-discovery channel, as in the legacy application] → Return descendant metadata only and never reconstruct bearers.
+- [A later operation leaves a collection without grants by mistake, and the cleanup removes its file] → The cleanup also requires that no articles are left, and the operations that write grants are tested to keep one root.
 - [Races between revoke, edit, delegate, and delete] → Test them with barriers between real connections and authorize each operation inside its own transaction.
 
 ## Open Questions
 
-- D5: tombstone with later controlled cleanup or draining handles and deleting immediately; tombstone is preferred, but retention and cleanup behavior remain open and need the author's approval before any deletion task.
 - How an owner who loses the owner link recovers access, beyond the CLI root reset, is an open human choice.
-- What deletion and backup retention operators should expect remains open.
+- What backup retention operators should expect remains open.
 - The size of the collection quota, see [collection-quota](../../decisions/collection-quota.md).
 - Numeric limits on grants, such as the number of links per collection, remain decisions for the slice that needs them.

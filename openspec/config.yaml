@@ -16,7 +16,7 @@ context: |
   D2: the first usable version supports manually entered URLs and titles; automatic metadata fetching does not block it.
   D3: protected operations seal their exact inputs in private, operation-specific requests that execute only in the transaction that checked them; no generic authorized-action framework or dispatcher.
   D4: use the SQLite engine bundled with `direct-sqlite`, with `systemlib` disabled.
-  D5 (deletion lifecycle) is open. Work continues with the assumption in `openspec/decisions/collection-deletion.md`.
+  D5: deleting a collection removes all its articles and grants in one transaction; an intact collection without both is deleted, and an offline cleanup removes its file.
   Do not reopen these without new evidence: single-set permissions, add-only access, bounded recursive delegation, hash-only bearer storage, operator collection creation, descendant management, owner deletion, offline migrations, the use of Bluefin, and object-capability rules for modules.
 
   Constraints:

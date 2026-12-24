@@ -45,7 +45,8 @@ A migration SHALL take a consistent backup of the collection before applying a r
 - **THEN** a consistent backup of the collection exists before that step runs
 
 ### Requirement: Transactional migration steps
-A migration SHALL apply its steps in order, each inside a transaction, and MUST advance the schema version only after every step succeeds.
+A migration SHALL apply its steps in order and advance the schema version in one transaction, which commits only after every step and check succeeds.
+It MUST keep every article, grant, and permission.
 A failed or interrupted step leaves the collection at its previous version and contents.
 
 #### Scenario: Interrupted step
@@ -55,6 +56,10 @@ A failed or interrupted step leaves the collection at its previous version and c
 #### Scenario: Successful migration
 - **WHEN** every migration step succeeds
 - **THEN** the schema version advances to the target version
+
+#### Scenario: Rebuilt table
+- **WHEN** a migration rebuilds the table of articles or grants, to which other rows refer
+- **THEN** every grant and permission is still stored afterward
 
 ### Requirement: Integrity check before advancing
 A migration SHALL check constraints and database integrity before advancing the schema version, and MUST NOT advance it when a check fails.
@@ -86,6 +91,14 @@ Backups and restores MUST NOT store recoverable bearer URLs.
 - **WHEN** the operator restores a backup
 - **THEN** the restored collection contains the articles, grant hashes, and grant metadata from the time of the backup
 
+### Requirement: Restore without a leftover journal
+A restore SHALL replace the collection file together with any leftover journal, because SQLite would apply this journal to the restored file.
+It MUST check the restored collection like a migration before it reports success.
+
+#### Scenario: Restore after an interrupted write
+- **WHEN** the operator restores a backup over a file whose last write was interrupted and left a journal
+- **THEN** the restored collection has the contents of the backup
+
 ### Requirement: Article-only export
 An article-only export SHALL contain the collection's articles and MUST exclude grant hashes and grant metadata.
 
@@ -96,18 +109,41 @@ An article-only export SHALL contain the collection's articles and MUST exclude 
 ### Requirement: Root reset
 A CLI root reset SHALL revoke the collection's existing grant tree and issue a new root grant whose owner URL is shown once.
 The previous owner URL and all its descendants MUST stop authorizing access.
+The revocation and the new root commit together, with the write settings of protected operations, and a reset MUST refuse a collection without exactly one root grant, because it was deleted or damaged.
 
 #### Scenario: Reset a lost owner link
 - **WHEN** the operator resets the root of a collection
 - **THEN** the command prints a new owner URL once, and the old owner URL and its descendants are denied
 
+#### Scenario: Reset a deleted collection
+- **WHEN** the operator resets the root of a collection that its owner deleted
+- **THEN** the command fails, prints no URL, and leaves the file unchanged
+
+#### Scenario: Interrupted reset
+- **WHEN** a reset fails or is interrupted before it commits
+- **THEN** the old owner URL still works
+
 ### Requirement: Deleted-file cleanup
 Cleanup of deleted collection files SHALL run only when it can establish that no request holds the database.
 It MUST NOT unlink a live database.
+It SHALL first let SQLite recover an interrupted transaction, and remove a file only if its identity then matches its name, its schema version is supported, the integrity and foreign-key checks pass, and it stores no article, grant, or permission.
+Every other file keeps its recovered contents, and those that can’t be recovered, fail a check, or have no root grant are reported.
 
 #### Scenario: Cleanup with possible active handles
 - **WHEN** cleanup cannot establish that no request holds a deleted collection's file
 - **THEN** the file is not removed
+
+#### Scenario: Collection deleted by its owner
+- **WHEN** cleanup finds the file of a collection that its owner deleted
+- **THEN** it removes the file
+
+#### Scenario: Interrupted deletion
+- **WHEN** cleanup finds a file whose deletion was interrupted before it committed and left a journal
+- **THEN** the collection has its articles and grants again, and its file stays
+
+#### Scenario: Damaged collection
+- **WHEN** cleanup finds a file that is empty, fails the integrity check, or stores articles but no grant
+- **THEN** it reports the file and leaves it unchanged
 
 ### Requirement: Other collections remain unchanged
 Maintenance of one collection SHALL leave every other collection file unchanged, including collections that reuse the same article or grant IDs.

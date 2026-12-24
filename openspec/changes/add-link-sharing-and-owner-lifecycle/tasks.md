@@ -24,14 +24,10 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
 - [ ] 5.1 Add descendant link inspection for holders with InspectLinks, including expired descendants and the owner's root metadata; verified by tests that lists contain no bearer URLs and no ancestor, sibling, or self grants for delegated holders.
 - [ ] 5.2 Add transactional subtree revocation for holders with RevokeLinks; verified by SQLite tests with barriers showing that operations authorized after revocation commits fail while earlier ones may finish, that parents never change, and that the root cannot be revoked, and by HTTP tests of denied revocation attempts.
 
-## 6. Deletion contract
+## 6. Root-only collection deletion
 
-- [ ] 6.1 Settle D5 in a Plan pass comparing the tombstone and drain-and-delete lifecycles, including retention, cleanup, and any schema change, and record the author's approval in `design.md`; no deletion code before approval.
+- [ ] 6.1 Add owner-only collection deletion, which removes all articles and grants in one transaction, through an explicit POST route with a receipt independent of the owner URL; verified by race tests with real connections showing that no bearer authorizes after deletion commits and no live database is unlinked, by tests of rollback after a failure and a cancellation, and by HTTP tests that delegated holders with every permission are denied.
 
-## 7. Root-only collection deletion
+## 7. Review
 
-- [ ] 7.1 After D5 is approved, add owner-only collection deletion through an explicit POST route with a receipt independent of the owner URL; verified by race tests with real connections showing that no bearer authorizes after deletion commits and no live database is unlinked, and by HTTP tests that delegated holders with every permission are denied.
-
-## 8. Review
-
-- [ ] 8.1 Review M7 with end-to-end owner, delegate, and contributor flows through HTML forms, negative paths, and races with real transactions and HTTP boundaries, and the stated limits of revocation, copying, and backups; run Build, Test, Version, Offline, Quality, HLS, and Diff checks, and record unverified platforms and cases.
+- [ ] 7.1 Review M7 with end-to-end owner, delegate, and contributor flows through HTML forms, negative paths, and races with real transactions and HTTP boundaries, and the stated limits of revocation, copying, and backups; run Build, Test, Version, Offline, Quality, HLS, and Diff checks, and record unverified platforms and cases.

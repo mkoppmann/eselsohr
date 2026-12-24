@@ -5,7 +5,7 @@ Defines how an operator creates a collection and receives its owner URL, and kee
 ## ADDED Requirements
 
 ### Requirement: Operator collection creation
-An operator command SHALL create a new collection file in the configured `collections` directory, with its identity, the current schema, and one root grant.
+An operator command SHALL create a new collection file in the configured `collections` directory, with its identity, the current schema, and one root grant, all committed in one transaction.
 The root grant MUST have all eight permissions, whole-collection scope, and no expiration.
 The command MUST NOT create the data or collections directory.
 
