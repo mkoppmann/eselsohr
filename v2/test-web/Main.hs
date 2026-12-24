@@ -12,7 +12,8 @@ import ConfigTests (configTests)
 import PageTests (pageTests)
 import RouteTests (routeTests)
 import ServerTests (serverTests)
-import Test.Tasty (defaultMain, testGroup)
+import Suite (suiteMain)
+import Test.Tasty (testGroup)
 
 main :: IO ()
-main = defaultMain $ testGroup "Web" [configTests, routeTests, pageTests, bearerPageTests, additionTests, titleFormTests, serverTests]
+main = suiteMain $ testGroup "Web" [configTests, routeTests, pageTests, bearerPageTests, additionTests, titleFormTests, serverTests]
