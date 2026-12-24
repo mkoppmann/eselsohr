@@ -29,8 +29,14 @@ haskell() {
     }
     chmod 755 "$bin/ghcup"
     ghcup install cabal "$CABAL_VERSION" --set || return 1
-    ghcup install ghc "$GHC_VERSION" --set || return 1
+    timeout 120 /opt/.ghcup/bin/cabal update &
+    index=$!
+    # Without its documentation, GHC installs in about two thirds of the time.
+    ghcup install ghc "$GHC_VERSION" --set \
+        --install-targets "install_bin install_lib update_package_db"
+    local installed=$?
     ln -sf /opt/.ghcup/bin/* "$bin/"
+    return "$installed"
 }
 
 system_packages >/tmp/cloud-setup-apt.log 2>&1 || note "apt failed, see /tmp/cloud-setup-apt.log"
@@ -41,13 +47,12 @@ tools=$!
 haskell >/tmp/cloud-setup-haskell.log 2>&1 || note "Haskell failed, see /tmp/cloud-setup-haskell.log"
 note "Haskell toolchain done"
 wait "$tools" || note "tools failed, see /tmp/cloud-setup-tools.log"
+[ -z "${index:-}" ] || wait "$index" || note "the package index is missing, run cabal update"
 
 left=$((budget - SECONDS))
 if command -v cabal >/dev/null && [ "$left" -gt 30 ]; then
-    timeout "$left" bash -c '
-        cabal update &&
-            cabal build --project-file=cabal-v2.project --enable-tests --only-dependencies all
-    ' >/tmp/cloud-setup-dependencies.log 2>&1 ||
+    timeout "$left" cabal build --project-file=cabal-v2.project --enable-tests --only-dependencies \
+        --semaphore all >/tmp/cloud-setup-dependencies.log 2>&1 ||
         note "dependencies incomplete, the first build finishes them"
 fi
 note "finished"
