@@ -80,7 +80,7 @@ The interface MUST NOT honour method override parameters such as `_method`.
 ### Requirement: Server-generated redirects
 After a mutation, the interface SHALL redirect to a location that the server generates from the operation and the grant's scope.
 It MUST NOT accept a redirect target, such as `goto`, from the request.
-An addition redirects to the bearer page with the `added` notice flag, edits redirect to the bearer page, and a deletion that removed the holder's own grant redirects to the public deletion notice.
+An addition that is not rejected redirects to the bearer page with the `added` notice flag, edits redirect to the bearer page, and a deletion that removed the holder’s own grant redirects to the public deletion notice.
 
 #### Scenario: Submitted redirect target
 - **WHEN** a mutation request includes a field naming an external or arbitrary redirect target

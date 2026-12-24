@@ -18,7 +18,7 @@ Use a planning pass first and an experiment worktree; never an open-ended goal s
 
 ## 4. Preauthorization and final reauthorization
 
-- [ ] 4.1 Check Add permission and quota before fetching outside the transaction, and again in the insertion transaction through the sealed insert; verified by real database tests showing that unauthorized requests make no fetch and that barrier-coordinated revocation during a fetch prevents the insert.
+- [ ] 4.1 Check Add permission and quota before fetching outside the transaction, and again in the insertion transaction through the sealed insert; verified by real database tests showing that unauthorized requests make no fetch, that an add-only holder’s stored URL is fetched like a new one, and that barrier-coordinated revocation during a fetch prevents the insert.
 
 ## 5. Failure and manual fallback integration
 

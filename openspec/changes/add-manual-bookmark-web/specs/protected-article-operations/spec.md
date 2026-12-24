@@ -15,7 +15,7 @@ It returns the acting grant's permissions, scope, and expiration, and MUST NOT r
 ### Requirement: Adding an article
 A protected addition SHALL run in an immediate transaction and require AddArticles on the whole collection.
 It inserts a new unread article at revision zero with a fresh random UUIDv4 identifier, unless the collection already stores an article with the same canonical URL, in which case it changes nothing.
-Both outcomes return the same result, and the operation fetches nothing.
+The result tells these outcomes apart only if the acting grant has ReadArticles, and the operation fetches nothing.
 
 #### Scenario: Add a new URL
 - **WHEN** an authorized addition submits a URL the collection does not store
@@ -23,7 +23,11 @@ Both outcomes return the same result, and the operation fetches nothing.
 
 #### Scenario: Add a stored URL
 - **WHEN** an authorized addition submits a URL the collection already stores, with another title
-- **THEN** the stored article's title, read state, and revision are unchanged, and the result equals that of a new addition
+- **THEN** the stored article's title, read state, and revision are unchanged
+
+#### Scenario: Result for an add-only grant
+- **WHEN** a grant with only AddArticles adds a new URL and then a stored one
+- **THEN** both results are the same
 
 #### Scenario: Add without whole-collection scope
 - **WHEN** a one-article grant holding AddArticles requests an addition

@@ -186,7 +186,8 @@ Otherwise a denied submission would compete for the write lock like a permitted 
 This costs one more read per submission and doesn’t replace the authorization inside the protected operation.
 
 Redirects after a mutation are a pure function of the action and the grant's scope.
-An addition redirects to `/b/<bearer>?added`, whose page shows a fixed notice that is the same for new and stored URLs.
+An addition redirects to `/b/<bearer>?added`, whose page shows a fixed notice.
+For a holder without ReadArticles, this includes a URL that the collection already stores.
 Edits redirect to `/b/<bearer>`.
 A deletion redirects to `/b/<bearer>`, except when the grant's scope is the deleted article: deleting a scoped article cascades to the grants scoped to it, so the presented bearer no longer exists and the redirect goes to the public deletion notice.
 Scope cannot widen down a grant chain, so a whole-collection grant never loses itself through an article deletion.
@@ -266,8 +267,12 @@ Read is not required, so the response and the page that offers deletion show no 
 
 Adding manually: check the grant’s description, validate the submitted values, and call the protected Add operation, which checks collection-wide Add authority inside the write transaction and inserts with `INSERT ... ON CONFLICT(url) DO NOTHING`.
 If the collection already contains an article with the same canonical URL, the operation stores nothing and leaves that article unchanged.
-The duplicate check covers the whole collection, and the receipt is the same as for a new article, so an add-only holder learns nothing about stored articles and cannot change their titles.
-An add-only receipt must not disclose existing titles, counts, details, or reusable read authority.
+
+A holder with ReadArticles learns this from a 409 with its page, a message, and the submitted values, since the title would otherwise be discarded without notice.
+Such a grant covers the whole collection, because adding requires it, so the page already lists the article, and a one-article reader never gets this far.
+Any other holder gets the usual receipt, which must not disclose existing titles, counts, details, or reusable read authority.
+The protected operation makes this distinction itself: it returns the outcome only for an acting grant with ReadArticles, so the web component can’t disclose it by mistake.
+A redirect with a second notice flag was rejected, because it loses the submitted title.
 
 ### Protected add, read-state, delete, and description operations
 
@@ -283,7 +288,6 @@ The add, read-state, and delete operations run in an immediate write transaction
 
 The UNIQUE index on `article(url)` is added to schema version 1 in place, because no collection exists outside tests and there is no compatibility requirement.
 Stored URLs are already canonical, so the index compares canonical renderings.
-A successful add returns no stored data, so its result cannot reveal whether the URL was new.
 ID generation stays within the trusted add operation instead of giving application code a capability for random values: a UUIDv4 article identifier comes from 16 random bytes with the version and variant bits set.
 
 | Choice | Alternatives | Recommendation and cost |
