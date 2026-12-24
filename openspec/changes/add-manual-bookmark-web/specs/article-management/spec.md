@@ -27,7 +27,8 @@ A holder without ReadArticles MUST see no article title, URL, read state, or cou
 
 ### Requirement: Manual article addition
 A holder with AddArticles on the whole collection SHALL be able to submit a manually entered URL and title, both required and validated before the addition.
-When a value fails validation, the response SHALL be 422 with the holder's page, a message naming the field, and the submitted values filled back into the form as escaped text.
+When a value fails validation, the response to such a holder SHALL be 422 with its page, a message naming the field, and the submitted values filled back into the form as escaped text.
+Any other holder MUST receive the same response for valid and invalid values, also while another connection writes to the collection.
 A new article starts unread at revision zero.
 Adding requires no Read permission and never fetches the URL.
 
@@ -40,8 +41,12 @@ Adding requires no Read permission and never fetches the URL.
 - **THEN** the request is denied and nothing is inserted
 
 #### Scenario: Invalid input
-- **WHEN** the submitted URL or title fails validation or is empty
+- **WHEN** a holder with collection-wide AddArticles submits a URL or title that is empty or fails validation
 - **THEN** nothing is inserted, and the 422 response names the field and shows the submitted values as text
+
+#### Scenario: Denied addition during a write
+- **WHEN** a holder without AddArticles, or with a revoked bearer, submits an addition while another connection holds the collection’s write lock without blocking readers
+- **THEN** it receives the invalid-link response, not the response of a busy collection
 
 ### Requirement: Duplicate URLs
 Adding a URL whose canonical rendering matches an article already in the collection SHALL store no second article and leave the existing article unchanged, discarding the submitted title.

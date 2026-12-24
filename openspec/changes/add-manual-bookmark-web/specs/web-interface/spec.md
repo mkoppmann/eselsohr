@@ -134,7 +134,7 @@ Contention SHALL produce 503 with `Retry-After: 1` and a page asking the holder 
 Corrupt or unavailable storage MUST produce an operator message that names the fault and the collection identifier and never contains the bearer.
 
 #### Scenario: Busy collection
-- **WHEN** another connection holds a collection's write lock while a holder opens its page
+- **WHEN** another connection holds a collection exclusively, as during a commit, while a holder opens its page
 - **THEN** the response is 503 with `Retry-After: 1`, and no operator message is written
 
 #### Scenario: Corrupt collection
