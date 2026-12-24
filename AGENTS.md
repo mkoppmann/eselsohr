@@ -40,6 +40,9 @@ Describe the module's current types, entry points, semantics, and caller contrac
 Keep the overview proportional to the module's complexity; avoid task-style instructions, a repeated export list, or descriptions of planned behavior.
 Use section dividers for distinct concepts within a module, following the style in Capability.hs and matching export and body headings where applicable.
 Leave focused modules unsectioned, and keep small helpers beside the code they support.
+Follow object-capability rules in modules: an import gives no authority, and a function is pure or takes the authority it uses as an argument.
+Treat `IO` and `IOE` as all authority of the process, pass on only what the callee uses, and let the executable choose the clock, the random generator, the environment, and the directories.
+The design of [adopt-bluefin-capabilities](openspec/changes/adopt-bluefin-capabilities/design.md) explains these rules; code that doesn’t follow them yet is moved by its tasks.
 Keep substantive decisions in pure functions and sequence effects in short, named steps (Pure Core, Imperative Shell).
 Use explicit Either matches where a result determines whether another effect may run, and keep resource cleanup and exception handling visible.
 Prefer short function composition such as `f . g $ argument` over nested parentheses or repeated `$` when it makes the expression easier to follow.
@@ -57,7 +60,7 @@ The integration branch is `rewrite`, which is also the default branch for the ti
 
 1. Repair what slows everyone down: a red `rewrite` branch, a stuck pull request, a flaky test, a broken tool, or a warm `gate` run above ten minutes.
 2. Apply answers that the author gave to open decisions.
-3. Take the next open task from `openspec/changes/`, in this order: `add-native-ci`, `add-manual-bookmark-web`, `add-link-sharing-and-owner-lifecycle`, `add-restricted-metadata-fetch`, `add-offline-maintenance`, `add-native-deployment`, `cut-over-to-root-package`.
+3. Take the next open task from `openspec/changes/`, in this order: `add-native-ci`, `adopt-bluefin-capabilities`, `add-manual-bookmark-web`, `add-link-sharing-and-owner-lifecycle`, `add-restricted-metadata-fetch`, `add-offline-maintenance`, `add-native-deployment`, `cut-over-to-root-package`.
 4. Between two milestones, do a health pass: read the code, tests, specs, and docs of the finished milestone again with fresh eyes, then simplify, remove what is unused or outdated, and close gaps in the tests.
 
 At most two pull requests are in progress at once, and only one of them touches the manifests, the freeze file, or the schema.
@@ -168,8 +171,9 @@ Dependency versions and the Hackage index state are pinned; machine-local overri
 The contributor workflow should support Linux and macOS without requiring Nix or a particular developer's container setup.
 
 M1, the local checks of M2, and M3 to M5 are implemented: validated values, article transitions, grant validation, operation policy, a private SQLite adapter with protected article reads and title changes, and read and write Store effects whose runners are bound to one presented bearer.
-`add-native-ci` comes next, because the work moved to cloud sessions, followed by the rest of `add-manual-bookmark-web` (M6).
-D1–D4 are approved. D5 is an [open decision](openspec/decisions/collection-deletion.md) with an assumption.
+The Store still uses `effectful`, and no new feature builds on it before the move to Bluefin.
+`add-native-ci` comes next, because the work moved to cloud sessions, followed by `adopt-bluefin-capabilities` and the rest of `add-manual-bookmark-web` (M6).
+D1–D4 are approved. D5, the [deletion of a whole collection](openspec/decisions/collection-deletion.md), and the [reach of the module rules](openspec/decisions/module-authority.md) are open decisions with an assumption.
 
 For documentation-only changes, run `openspec validate --all --strict`, inspect new files and relative links, run `git status --short` and `git diff --check`, and check untracked files explicitly.
 `git diff` does not show their contents.

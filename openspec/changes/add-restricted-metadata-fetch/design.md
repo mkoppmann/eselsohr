@@ -37,11 +37,11 @@ Protected operations check authority inside the transaction that executes their 
 Expose metadata retrieval through a restricted `PublicWeb` interface.
 `Fetch` is the narrow metadata interface, `Fetch.Http` owns the network handler, and Runtime alone composes network authority.
 Application code never receives a connection manager or arbitrary `IO`.
-An illustrative metadata-fetch operation, not a committed effect declaration:
+An illustrative metadata-fetch operation, not a committed declaration:
 
 ```haskell
-fetchMetadata :: PublicWeb :> es
-              => WebUrl -> Eff es (Either FetchFailure Metadata)
+fetchMetadata :: (e <: es)
+              => PublicWeb e -> WebUrl -> Eff es (Either FetchFailure Metadata)
 ```
 
 Use `Either` and a small ADT for expected fetch failures.

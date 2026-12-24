@@ -98,19 +98,20 @@ request
 route (pure, total) --> invalid-link page | deletion notice | (raw bearer, action)
    |
    v
-entry: parse the bearer, construct the binding, run the Store runners    runtime composition
+entry: turn the bearer into the capabilities of its grant                runtime
    |
    v
-handler: action -> Eff es Page, with only Store interfaces in es           application code
+handler: capabilities -> action -> Eff es Page, without IOE               application code
 ```
 
 The route function recognizes the bearer pages and the deletion notice; everything else receives the invalid-link page.
 The entry step parses the bearer totally before any file is opened and is the only code that constructs bindings, as the application-store spec already requires of runtime composition.
-Handlers carry no `IOE`, so for cooperating code they can reach articles and grants only through effects bound to the presented bearer.
+Handlers receive no `IOE`, so for cooperating code they can reach articles and grants only through the capabilities bound to the presented bearer.
+The design of [adopt-bluefin-capabilities](../adopt-bluefin-capabilities/design.md) describes these capabilities and the entry step.
 The entry step authorizes nothing: each Store call remains a named protected operation with its own sealed request, so this is not the generic authorized-action framework that D3 rules out.
 The web component is the private library `web` in `web/`, holding `Eselsohr.Config` and the `Eselsohr.Web` modules; the executable depends on it, and the test suite `eselsohr-v2-web-test` in `test-web/` covers it.
 Its `build-depends` exclude `sqlite-internal`, `direct-sqlite`, and `sqlite-simple`, so no web module can open a file or a connection, and collection creation stays in code the web component cannot import.
-`Eselsohr.Store.Runtime` gives the entry step an opaque collections directory, a function that resolves it once when the server starts, and `bindPresented`, which turns the presented bearer text into a binding with the host clock or into nothing when the text is not a well-formed bearer.
+`Eselsohr.Store.Runtime` gives the entry step `present`, which turns the presented bearer text into its capabilities or into nothing when the text is not a well-formed bearer; the executable supplies the collections directory and the clock behind it.
 The web component never sees the bearer type, the bearer parser, or a function that opens files.
 A property test checks that every path without a well-formed bearer segment, other than the deletion notice, receives the invalid-link response.
 These boundaries prevent honest mistakes such as a route that forgets authorization; handlers run in a process with IO, so they are not a sandbox.
@@ -203,7 +204,7 @@ The page needs to know what the presented grant allows, so a new protected read 
 | Interface | a separate read-only grant interface beside `ArticleReader` and `ArticleWriter` | the spec keeps article reads and writes separate, and M9's link inspection extends this interface |
 | Transaction | its own deferred read transaction | a describe-then-read page needs no combined operation |
 
-The interface is the effect `GrantReader` in `Eselsohr.Store`, whose `describeGrant` returns a `GrantView` of permissions, scope, and expiration, or `ReadDenied` or `ReadFault`.
+The interface is `GrantReader` in `Eselsohr.Store`, whose `describeGrant` returns a `GrantView` of permissions, scope, and expiration, or `ReadDenied` or `ReadFault`.
 A separate module `Eselsohr.Store.Grants` and an operation inside `ArticleReader` were considered; the first splits a small interface across modules, and the second would give every article reader a description operation outside the article interface.
 The protected read reuses the authorization step through a variant that also returns the acting grant, from which the view is taken.
 
@@ -278,12 +279,12 @@ The add, read-state, and delete operations run in an immediate write transaction
 The UNIQUE index on `article(url)` is added to schema version 1 in place, because no collection exists outside tests and there is no compatibility requirement.
 Stored URLs are already canonical, so the index compares canonical renderings.
 A successful add returns no stored data, so its result cannot reveal whether the URL was new.
-ID generation stays within the trusted add operation rather than becoming a global Random effect: a UUIDv4 article identifier comes from 16 random bytes with the version and variant bits set.
+ID generation stays within the trusted add operation instead of giving application code a capability for random values: a UUIDv4 article identifier comes from 16 random bytes with the version and variant bits set.
 
 | Choice | Alternatives | Recommendation and cost |
 | --- | --- | --- |
-| Add in the interface | `addArticle` in `ArticleWriter`; a separate `ArticleAdder` effect | `ArticleWriter`, as the M5 design planned. The bearer already decides what a holder may do; a separate effect would add a runner and interface without adding a check. |
-| Identifier source | a generator parameter like the clock; drawn inside the operation | A parameter. The named SQLite operation takes an `IO ArticleId` and samples it inside the transaction, like the clock; the runtime runner passes a `crypton` generator, and SQLite tests pass fixed identifiers, so a primary-key collision can be tested. |
+| Add in the interface | `addArticle` in `ArticleWriter`; a separate `ArticleAdder` | `ArticleWriter`, as the M5 design planned. The bearer already decides what a holder may do; a separate capability would add an interface without adding a check. |
+| Identifier source | a generator parameter like the clock; drawn inside the operation | A parameter. The named SQLite operation takes an `IO ArticleId` and samples it inside the transaction, like the clock; the executable supplies the `crypton` generator, and SQLite tests pass fixed identifiers, so a primary-key collision can be tested. |
 
 The article's creation time is the clock sample of the add transaction.
 
@@ -295,11 +296,11 @@ The executable parses `serve`, `create-collection`, and `--version` by pattern m
 | Choice | Alternatives | Recommendation and cost |
 | --- | --- | --- |
 | Location | a module in `sqlite-internal`; a private administration library; `store-runtime` | `Eselsohr.Store.SQLite.Create` in `sqlite-internal`. The web component does not depend on `sqlite-internal`, so it cannot import creation; a separate library would hold one function, and `store-runtime` is a dependency of the web component. |
-| Randomness | inside the creation module; in the executable | Inside the module, so the trusted creation code owns it and the test suite can check that two collections differ; a variant taking explicit identifiers and secret serves tests. |
+| Randomness | drawn inside the creation module; by the executable | Inside the module, so the trusted creation code decides about the format of identifiers and secret; `adopt-bluefin-capabilities` passes the generator as an argument. A variant taking explicit identifiers and secret serves tests. |
 | Atomicity | one transaction; `initializeSchema` followed by a second transaction | One transaction, so a collection never exists without its owner grant. |
 
-`createCollection` takes the resolved collections directory and generates the collection identifier, the root grant identifier, and the 256-bit secret from `getRandomBytes` of `crypton`, which reads the operating system's generator; UUIDv4 identifiers come from 16 random bytes with the version and variant bits set.
-`warp` already brings `crypton` into the plan, so the direct dependency of `sqlite-internal` adds no package.
+`createCollection` takes the resolved collections directory and the random generator, from which it draws the collection identifier, the root grant identifier, and the 256-bit secret; the executable passes `getRandomBytes` of `crypton`, which reads the operating system's generator; UUIDv4 identifiers come from 16 random bytes with the version and variant bits set.
+`warp` already brings `crypton` into the plan, so the direct dependency adds no package.
 It creates `<collection-id>.sqlite` exclusively with mode 0600, so it never opens or overwrites an existing file, and other local users cannot read titles and URLs.
 In one immediate transaction it installs the schema and identity and inserts a root grant with all eight permissions, whole-collection scope, no expiration, depth zero, and no petname.
 The schema module therefore provides its installation as a step without its own transaction, which both `initializeSchema` and creation use.

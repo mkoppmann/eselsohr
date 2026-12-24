@@ -17,7 +17,7 @@ context: |
   D3: protected operations seal their exact inputs in private, operation-specific requests that execute only in the transaction that checked them; no generic authorized-action framework or dispatcher.
   D4: use the SQLite engine bundled with `direct-sqlite`, with `systemlib` disabled.
   D5 (deletion lifecycle) is open. Work continues with the assumption in `openspec/decisions/collection-deletion.md`.
-  Do not reopen these without new evidence: single-set permissions, add-only access, bounded recursive delegation, hash-only bearer storage, operator collection creation, descendant management, owner deletion, offline migrations, and the use of `effectful`.
+  Do not reopen these without new evidence: single-set permissions, add-only access, bounded recursive delegation, hash-only bearer storage, operator collection creation, descendant management, owner deletion, offline migrations, the use of Bluefin, and object-capability rules for modules.
 
   Constraints:
   Persistence ignorance: domain values and transitions do not depend on revision metadata, storage formats, or database limits.
@@ -27,6 +27,7 @@ context: |
   Whole-collection deletion is owner-only and cannot be delegated.
   Do not log bearer tokens or make stored hashes recoverable sharing links.
   Public-web fetching must not grant arbitrary network access to application code.
+  Importing a module gives no authority: a function is pure or receives its authority as an argument, `IO` and `IOE` stand for all authority of the process, and only the executable chooses the clock, the random generator, the environment, and the directories.
   Effects, private constructors, and separate collection files are not a sandbox or operating-system isolation.
   Parse untrusted input totally, and bound input, query results, and database work.
   Protected operations use short transactions, read back important connection settings, and make no network requests while holding a transaction.

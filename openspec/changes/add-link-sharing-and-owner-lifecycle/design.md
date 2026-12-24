@@ -60,7 +60,7 @@ The owner can manage descendants and inspect its own root metadata; root revocat
 
 Generate a fresh secret in trusted code, validate the parent and requested child in a write transaction, insert the child's metadata, permissions, and hash, commit, and show the new URL once.
 The secret has 256 bits from a CSPRNG; a password-style slow hash is unnecessary for a uniformly random secret.
-Secret and ID generation stay within the trusted issuance operation rather than becoming a global Random effect.
+Secret and ID generation stay within the trusted issuance operation, which receives the generator from the executable; application code gets no capability for random values.
 An interrupted response does not justify storing a recoverable bearer: the holder or operator can revoke the unseen grant and issue another.
 Parent and child IDs used by the interface are metadata, not secrets.
 Issuance follows D3 with its own sealed request, and the policy validates the complete proposed chain, including rejection of any reused ancestor ID.
