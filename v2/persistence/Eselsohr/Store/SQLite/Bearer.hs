@@ -91,6 +91,7 @@ bearerCollection (Bearer _ collection _) = collection
 bearerHash :: Bearer -> ByteString
 bearerHash (Bearer _ _ digest) = digest
 
+-- | The input is fixed, since a change would invalidate every link, and binds the secret to its collection.
 tokenHash :: ByteString -> ByteString -> ByteString
 tokenHash collectionBytes secret = SHA256.hash ("eselsohr:bearer:v2\0" <> collectionBytes <> secret)
 
