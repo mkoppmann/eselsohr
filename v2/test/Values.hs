@@ -159,6 +159,7 @@ validUrls =
     , ("https://BU\x308\&CHER.example/", "https://xn--bcher-kva.example/")
     , ("https://b%C3%BCcher.example/", "https://xn--bcher-kva.example/")
     , ("https://faß.de/", "https://xn--fa-hia.de/")
+    , ("https://BÜCHER.example/STRAẞE/Ä", "https://xn--bcher-kva.example/STRA%E1%BA%9EE/%C3%84")
     , ("https://example.com/😀", "https://example.com/%F0%9F%98%80")
     , ("http://localhost/", "http://localhost/")
     , ("http://192.168.0.1/", "http://192.168.0.1/")
