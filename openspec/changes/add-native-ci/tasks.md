@@ -5,14 +5,13 @@ These are outlined slices; before `/opsx:apply`, expand the next slice into boun
 ## 1. Native Linux workflow
 
 - [x] 1.1 Add `rewrite.yml` with pinned GHC and Cabal, explicit `cabal-v2.project` selection, a job for Build, Test, and Version, and a parallel job for Fourmolu, HLint, and Specs; verified by `scripts/check.sh` and by [run 51634873769](https://github.com/mkoppmann/eselsohr/actions/runs/51634873769) on `rewrite`, in which both jobs started at the same time and the suites passed with 64, 136, and 216 tests.
-- [ ] 1.2 Set read-only default token permissions, keep publication credentials out of pull request jobs, and cancel superseded runs; verified by workflow inspection and an actual run cancelled by a newer push.
-  A newer push to the same pull request cancelled [run 51672079481](https://github.com/mkoppmann/eselsohr/actions/runs/51672079481).
-  Pushes to `rewrite` are grouped by commit and never cancelled, although the spec requires cancellation for branches as well; one of the two needs a correction.
-- [ ] 1.3 Cache dependencies with keys for the operating system, architecture, compiler, Cabal version, and dependency inputs, using the committed pins; verified by observed cold and warm runs showing useful cache reuse without a stale build, recording durations only after observing them.
-  The cold run 51634873769 took 6.5 minutes, of which the dependencies took 221 seconds and the installation of GHC and Cabal about 2 minutes.
-  The warm [run 51671647210](https://github.com/mkoppmann/eselsohr/actions/runs/51671647210) took 2.6 minutes, of which the dependencies took 3 seconds.
-  After a change of the pins, `restore-keys` still restores the store built from the old ones, although the spec rules out its reuse; one of the two needs a correction.
-- [ ] 1.4 Fail a run whose test suite selects no tests; Tasty reports success for an empty selection, and nothing in `scripts/check.sh` or the workflow notices it.
+- [x] 1.2 Set read-only default token permissions, keep publication credentials out of pull request jobs, and cancel superseded runs of a branch or a pull request; verified by inspecting the workflow, which grants `contents: read` and references no secret, and by a newer push cancelling [run 51676065915](https://github.com/mkoppmann/eselsohr/actions/runs/51676065915).
+  Pushes to `rewrite` share the expression with pull requests, but a cancellation there has not been observed yet.
+- [x] 1.3 Cache dependencies with keys for the operating system, architecture, compiler, Cabal version, and the committed pins; verified by a cold and a warm run.
+  The cold [run 51674977467](https://github.com/mkoppmann/eselsohr/actions/runs/51674977467) took 7.3 minutes, of which the dependencies took 267 seconds and the installation of GHC and Cabal about 2 minutes.
+  The warm [run 51676118766](https://github.com/mkoppmann/eselsohr/actions/runs/51676118766) took 3.3 minutes, of which the dependencies took 2 seconds, and it still built and tested the current source.
+  A run after a change of the pins has not been observed yet.
+- [x] 1.4 Fail a run whose test suite selects no tests; verified by `SuiteTests`, and by all three suites and `scripts/check.sh build` failing with a pattern that matches nothing.
 
 ## 2. Scoped legacy jobs
 
