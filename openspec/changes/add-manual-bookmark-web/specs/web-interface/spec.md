@@ -34,7 +34,7 @@ The page MUST offer only the forms that grant permits, and every link and form t
 
 ### Requirement: No operation without a capability
 Every request SHALL present a well-formed bearer in its path before any operation runs, except requests for the public deletion notice.
-Any other request MUST receive the invalid-link response, whatever its method or path.
+Any other request MUST receive the invalid-link response, whatever its method or path, unless its body is rejected first.
 
 #### Scenario: Path without a bearer
 - **WHEN** a request names a path that does not start with a bearer segment and is not the deletion notice
@@ -198,8 +198,11 @@ TLS termination and HSTS belong to the reverse proxy, which the operator configu
 - **WHEN** a developer configures `http://localhost:6979` as the public origin
 - **THEN** the application starts and shows HTTP links to that origin
 
-### Requirement: Invalid locators reveal nothing
-A request with a malformed, oversized, unknown, expired, or revoked bearer MUST NOT create a file and MUST NOT give a useful oracle for whether the named collection exists.
+### Requirement: One response for invalid bearers
+A request with a malformed, oversized, unknown, expired, or revoked bearer MUST NOT create a file and SHALL receive the invalid-link response, whether or not the named collection exists.
+This also holds while another connection writes to the collection, because a submission checks its grant before it starts to write.
+If a storage fault prevents checking the bearer, the response is that of the fault instead, and a body or form field that is rejected before the check receives the response for this error.
+A fault tells anyone who knows a collection identifier that the collection exists, which is accepted because identifiers are random and grant nothing.
 
 #### Scenario: Malformed bearer
 - **WHEN** a request presents a malformed or oversized bearer
@@ -208,3 +211,7 @@ A request with a malformed, oversized, unknown, expired, or revoked bearer MUST 
 #### Scenario: Unknown collection, unknown secret, and expired grant
 - **WHEN** one request names a collection that does not exist, another presents a wrong secret for an existing collection, and a third presents an expired or revoked bearer
 - **THEN** all three receive the same response
+
+#### Scenario: Unknown secret for a busy collection
+- **WHEN** a request presents an unknown secret for a collection that another connection holds exclusively
+- **THEN** it receives the response of a busy collection, as the holder of a valid bearer does

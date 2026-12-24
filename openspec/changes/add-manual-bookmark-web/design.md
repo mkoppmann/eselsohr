@@ -250,13 +250,18 @@ TLS termination and HSTS belong to the reverse proxy contract of `add-native-dep
 ### Representative flows
 
 Loading a page: the route function matches `GET /b/<bearer>`; the entry step parses the bearer and binds it; the grant description verifies metadata, hash lookup, root and ancestor validity, and expiry; with Read, the protected read selects all articles or the one article of the grant's scope; the pure page function renders escaped text and only the forms the grant permits.
-Application logic never chooses an unrelated file, and invalid locators must not create files or provide a useful collection-existence oracle.
+Application logic never chooses an unrelated file, and invalid locators create no files.
+
+An invalid bearer receives the invalid-link page, whether or not its collection exists, unless a storage fault prevents the check or the body or a form field is rejected before it.
+The 503 or 500 of such a fault tells anyone who knows a collection identifier that the collection exists.
+Answering it with the invalid-link page would hide this, but it would also tell the holder of a valid link that the link no longer works.
+The disclosure is accepted, because collection identifiers are random and grant nothing.
 
 Changing a title: parse the ID and expected revision; check the grant’s description; validate the Title; enter a write transaction; resolve the presented capability and current ancestry; check Read plus title permission and target scope; load the current article and its separate revision; reject a revision mismatch; apply `rename`; persist a changed article with an incremented revision or accept a matching no-op; commit; issue a server-generated redirect.
 Changing the read state follows the same steps with ChangeReadState and `setReadState`.
 Failures cannot leave partial state.
 
-Deleting an article: parse the ID; enter a write transaction; resolve the presented capability and current ancestry; check DeleteArticles and target scope; delete the article and, through the cascade, the grants scoped to it; commit; issue the redirect chosen from the grant's scope.
+Deleting an article: parse the ID; check the grant’s description; enter a write transaction; resolve the presented capability and current ancestry; check DeleteArticles and target scope; delete the article and, through the cascade, the grants scoped to it; commit; issue the redirect chosen from the grant's scope.
 Read is not required, so the response and the page that offers deletion show no article contents.
 
 Adding manually: check the grant’s description, validate the submitted values, and call the protected Add operation, which checks collection-wide Add authority inside the write transaction and inserts with `INSERT ... ON CONFLICT(url) DO NOTHING`.

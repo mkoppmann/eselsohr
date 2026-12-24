@@ -129,13 +129,15 @@ bearerPageTests =
                 page <- runApplication (application ignoreMessages directory) (pageRequest token)
                 (exchangeStatus page, exchangeBody page) @?= (exchangeStatus reference, exchangeBody reference)
             listDirectory path >>= (@?= before)
-        , testCase "a busy collection gives 503 with Retry-After and no operator message" . withCollections $ \_ directory -> do
+        , testCase "a busy collection gives 503 with Retry-After for a valid and an unknown secret, and no operator message" . withCollections $ \_ directory -> do
             owner <- newCollection directory
+            unknownSecret <- unknownBearer owner
             (logMessage, logged) <- capturingMessages
 
-            page <- holdExclusive owner (runApplication (application logMessage directory) (pageRequest (ownerToken owner)))
-            exchangeStatus page @?= 503
-            lookup "Retry-After" (exchangeHeaders page) @?= Just "1"
+            forM_ [ownerToken owner, unknownSecret] $ \token -> do
+                page <- holdExclusive owner (runApplication (application logMessage directory) (pageRequest token))
+                exchangeStatus page @?= 503
+                lookup "Retry-After" (exchangeHeaders page) @?= Just "1"
             logged >>= (@?= [])
         , testCase "a corrupt collection gives 500 and an operator message naming the collection" . withCollections $ \_ directory -> do
             owner <- newCollection directory
