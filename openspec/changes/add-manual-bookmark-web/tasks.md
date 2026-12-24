@@ -188,7 +188,7 @@ Until task 3.2 connects the Store, every bearer route answers with the invalid-l
 
 ## 4. Title and read-state edits
 
-- [ ] 4.1 Add the title edit forms.
+- [x] 4.1 Add the title edit forms.
   - Goal: `POST /b/<bearer>/title` changes a title through the existing protected operation and redirects to the page; it comes first because the read-state form reuses its responses to rejected edits.
   - Scope: a title form per listed article for grants with ReadArticles and ChangeTitles, decoding of the article identifier, revision, and title, the 303 redirect to `/b/<bearer>`, and the 422, 409, and 400 responses of `design.md`.
   - Non-goals: the read state, deletion, and changes to the protected title change.
@@ -196,6 +196,9 @@ Until task 3.2 connects the Store, every bearer route answers with the invalid-l
   - Dependencies: 3.6.
   - Completion checks: `scripts/check.sh` with HTTP tests of missing Read, missing ChangeTitles, stale forms, matching no-ops, invalid titles, `_method` and `goto` fields, other articles and collections, missing articles, and malformed input.
   - Security constraints: a rejected edit appears only on the page of a grant that may change that title; every other grant receives the invalid-link page before a write transaction starts.
+  - Verified on x86-64 Linux with GHC 9.10.3 and Cabal 3.16.1.0: `scripts/check.sh` passed, with 14 new HTTP tests and 4 new pure tests in the web suite; Chromium with JavaScript disabled changed a title, received the conflict page for a stale form, and replaced the title by submitting that page again.
+  - The HTTP tests live in `BearerPageTests` for now, because `add-native-ci` was changing the manifests at the same time.
+  - Unverified: Apple Silicon macOS; HLS, which the cloud environment doesn’t have; a revocation between the grant description, the edit, and reading the page again.
 - [ ] 4.2 Add the read-state edit.
   - Goal: a holder with ReadArticles and ChangeReadState marks an article read or unread through a protected operation and a form.
   - Scope: a named operation with a sealed request of article identifier, state, and expected revision; its effect, runner, and result translation; a form per listed article that offers the opposite state; `POST /b/<bearer>/state` with the redirect and the responses of `design.md`.
