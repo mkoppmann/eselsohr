@@ -13,17 +13,17 @@ These two and the opaque t'CollectionDirectory' are all the web server needs, so
 
 > fmap (`bindPresented` "v2.Ej5FZ-ibQtOkVkJmFBdAAA.AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8") (resolveDirectory "/srv/eselsohr/collections")
 
-'runGrantReader', 'runArticleReader', and 'runArticleWriter' handle the effects of "Eselsohr.Store" from a binding, and 'bindingCollection' names the bound collection for operator messages without revealing the bearer.
+'withGrantReader', 'withArticleReader', and 'withArticleWriter' each run a computation with one capability of "Eselsohr.Store" for a binding, and 'bindingCollection' names the bound collection for operator messages without revealing the bearer.
 Each operation opens the collection the bearer names, runs one protected operation with the bound clock, and closes the connection before returning, so no connection outlives an operation.
 A binding holds the bearer but no checked authority: every operation reloads the bearer's grants in a fresh transaction, so revocation and expiry apply to the next call.
-The runners catch no exceptions; unexpected exceptions and cancellation propagate after the opening and transaction brackets roll back and close the connection.
+The capabilities catch no exceptions; unexpected exceptions and cancellation propagate after the opening and transaction brackets roll back and close the connection.
 
-> runEff . runArticleReader binding $ listArticles AllArticles
+> runEff $ \io -> withArticleReader io binding (`listArticles` AllArticles)
 
 'describeResult', 'readResult', 'addResult', and 'editResult' translate the result of opening a collection and running a protected operation into the application-facing results of "Eselsohr.Store".
 A missing collection file and a denied bearer both become a denial, so an unknown collection cannot be told apart from an unknown secret by its result.
 Every other opening or storage failure becomes a t'StoreFault', never a denial; results a read or an addition cannot produce are faults as well.
-The add runner passes 'randomArticleId' as the identifier generator.
+The writer of 'withArticleWriter' draws article identifiers with 'randomArticleId'.
 -}
 module Eselsohr.Store.Runtime
     ( -- * Bindings
@@ -33,10 +33,10 @@ module Eselsohr.Store.Runtime
     , bindPresented
     , bindingCollection
 
-      -- * Running effects
-    , runGrantReader
-    , runArticleReader
-    , runArticleWriter
+      -- * Binding capabilities
+    , withGrantReader
+    , withArticleReader
+    , withArticleWriter
 
       -- * Result translation
     , describeResult
@@ -46,10 +46,11 @@ module Eselsohr.Store.Runtime
     , revised
     ) where
 
+import Bluefin.Compound (useImplIn)
+import Bluefin.Eff (Eff, (:&), type (<:))
+import Bluefin.IO (IOE, effIO)
 import Data.Text (Text)
 import Data.Time (UTCTime, getCurrentTime)
-import Effectful (Eff, IOE, liftIO, (:>))
-import Effectful.Dispatch.Dynamic (interpret_)
 import Eselsohr.Article (Article, Title)
 import Eselsohr.Capability (Scope (..))
 import Eselsohr.Id (ArticleId, CollectionId)
@@ -88,21 +89,22 @@ bindPresented directory presented = case parseBearer presented of
     Right bearer -> Just (Binding directory bearer getCurrentTime)
 
 ------------------------------------------------------------------------
--- Running effects
+-- Binding capabilities
 ------------------------------------------------------------------------
 
-runGrantReader :: (IOE :> es) => Binding -> Eff (GrantReader : es) a -> Eff es a
-runGrantReader binding = interpret_ $ \case
-    DescribeGrant -> liftIO (describeBound binding)
+withGrantReader :: (e1 <: es) => IOE e1 -> Binding -> (forall e. GrantReader e -> Eff (e :& es) a) -> Eff es a
+withGrantReader io binding use = useImplIn use $ GrantReader (effIO io (describeBound binding))
 
-runArticleReader :: (IOE :> es) => Binding -> Eff (ArticleReader : es) a -> Eff es a
-runArticleReader binding = interpret_ $ \case
-    ListArticles selection -> liftIO (readSelection binding selection)
+withArticleReader :: (e1 <: es) => IOE e1 -> Binding -> (forall e. ArticleReader e -> Eff (e :& es) a) -> Eff es a
+withArticleReader io binding use = useImplIn use $ ArticleReader (effIO io . readSelection binding)
 
-runArticleWriter :: (IOE :> es) => Binding -> Eff (ArticleWriter : es) a -> Eff es a
-runArticleWriter binding = interpret_ $ \case
-    AddArticle url title -> liftIO (addStored binding url title)
-    ChangeTitle identifier title (Revision expected) -> liftIO (changeStoredTitle binding identifier title expected)
+withArticleWriter :: (e1 <: es) => IOE e1 -> Binding -> (forall e. ArticleWriter e -> Eff (e :& es) a) -> Eff es a
+withArticleWriter io binding use =
+    useImplIn use $
+        ArticleWriter
+            { addArticleImpl = \url title -> effIO io (addStored binding url title)
+            , changeTitleImpl = \identifier title expected -> effIO io (changeStoredTitle binding identifier title expected)
+            }
 
 describeBound :: Binding -> IO (Either ReadFailure GrantView)
 describeBound (Binding directory bearer clock) = do
@@ -123,8 +125,8 @@ addStored (Binding directory bearer clock) url title = do
         SQLite.addArticle connection bearer clock SQLite.randomArticleId url title
     pure (addResult result)
 
-changeStoredTitle :: Binding -> ArticleId -> Title -> Integer -> IO (Either EditFailure (Revised Article))
-changeStoredTitle (Binding directory bearer clock) identifier title expected = do
+changeStoredTitle :: Binding -> ArticleId -> Title -> Revision -> IO (Either EditFailure (Revised Article))
+changeStoredTitle (Binding directory bearer clock) identifier title (Revision expected) = do
     result <- withExistingCollection directory (bearerCollection bearer) $ \connection ->
         SQLite.changeTitle connection bearer clock identifier title expected
     pure (editResult result)

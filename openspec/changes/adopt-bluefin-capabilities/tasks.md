@@ -5,7 +5,7 @@ Each one leaves a working application whose responses are unchanged, and gets it
 
 ## 1. Swap the library
 
-- [ ] 1.1 Replace `effectful` with Bluefin in the existing modules.
+- [x] 1.1 Replace `effectful` with Bluefin in the existing modules.
   - Goal: the Store interfaces are capability values, and no component depends on `effectful-core`; this comes first, because every later task uses the new types.
   - Scope: the pins and the index state of `design.md`; `GrantReader`, `ArticleReader`, and `ArticleWriter` as records with one function per operation; for now, a runner per capability in the runtime, of the form `withArticleReader :: (e1 <: es) => IOE e1 -> Binding -> (forall e. ArticleReader e -> Eff (e :& es) a) -> Eff es a`, built with `useImplIn`; handlers that take capabilities as arguments.
   - Non-goals: moving request handling out of `IO`, changing exports, and changing which code picks the clock and the generator.
@@ -14,6 +14,8 @@ Each one leaves a working application whose responses are unchanged, and gets it
   - Completion checks: `scripts/check.sh`; Offline; a freeze diff that only replaces `effectful-core` and `strict-mutable-base` with `bluefin` and `bluefin-internal` and moves the index state; no remaining `effectful-core` or `Effectful` module in `v2/`; a throwaway module that returns a capability from its scope and one that writes with only the readers, both rejected by GHC.
   - Security constraints: the protected operations, their sealed requests, and the result translation stay unchanged.
   - Execution: owns the manifests and the freeze file.
+  - Verified on x86-64 Linux with GHC 9.10.3 and Cabal 3.16.1.0: `scripts/check.sh` and Offline passed with 88, 139, and 217 tests, the web suite without any change; the freeze diff is the expected one; a search of `v2/` and the pins found no `effectful-core`, `strict-mutable-base`, or `Effectful` module; GHC rejected throwaway modules that return a reader or an unfinished read from its scope, and one that changes a title with only the readers.
+  - Unverified: Apple Silicon macOS and HLS.
 
 ## 2. Requests without unrestricted IO
 

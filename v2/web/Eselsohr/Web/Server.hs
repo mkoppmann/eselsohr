@@ -60,6 +60,7 @@ module Eselsohr.Web.Server
     , exceptionResponse
     ) where
 
+import Bluefin.IO (runEff)
 import Control.Exception (SomeAsyncException, SomeException (..), fromException, throw)
 import Control.Monad (when)
 import Data.ByteString (ByteString)
@@ -72,11 +73,10 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Typeable (typeOf)
 import Data.Word (Word64)
-import Effectful (runEff)
 import Eselsohr.Config (Config (..), Listener (..), renderPublicOrigin)
 import Eselsohr.Id (CollectionId, renderCollectionId)
 import Eselsohr.Store (StoreFault (..))
-import Eselsohr.Store.Runtime (Binding, CollectionDirectory, bindPresented, bindingCollection, runArticleReader, runArticleWriter, runGrantReader)
+import Eselsohr.Store.Runtime (Binding, CollectionDirectory, bindPresented, bindingCollection, withArticleReader, withArticleWriter, withGrantReader)
 import Eselsohr.Web.Form (RejectedTitle (..), TitleInput, TitleProblem (..), decodeAddForm, decodeTitleForm)
 import Eselsohr.Web.Handler (PageOutcome (..), SubmitOutcome (..), TitleOutcome (..), showPage, submitArticle, submitTitle)
 import Eselsohr.Web.Html (Page (..), renderPage)
@@ -119,21 +119,32 @@ extrasFor request = plainPage{extrasSubmitted = any ((== "added") . fst) (queryS
 -- | Run the page handler with readers bound to the bearer, then log and respond as 'pageResult' decides.
 servePage :: (Text -> IO ()) -> Text -> PageExtras -> Binding -> IO Response
 servePage logMessage presented extras binding = do
-    outcome <- runEff . runArticleReader binding . runGrantReader binding $ showPage
+    outcome <- runEff $ \io ->
+        withGrantReader io binding $ \grants ->
+            withArticleReader io binding $ \reader ->
+                showPage grants reader
     respondWith logMessage (pageResult (bindingCollection binding) presented extras outcome)
 
 -- | Read the add form and submit it, with the readers that show the page again when the addition is rejected.
 serveAddition :: (Text -> IO ()) -> Text -> Request -> Binding -> IO Response
 serveAddition logMessage presented request binding =
     withForm decodeAddForm request $ \(url, title) -> do
-        outcome <- runEff . runArticleWriter binding . runArticleReader binding . runGrantReader binding $ submitArticle url title
+        outcome <- runEff $ \io ->
+            withGrantReader io binding $ \grants ->
+                withArticleReader io binding $ \reader ->
+                    withArticleWriter io binding $ \writer ->
+                        submitArticle grants reader writer url title
         respondWith logMessage (submitResult (bindingCollection binding) presented outcome)
 
 -- | Read the title form and submit it, with the readers that show the page again when the edit is rejected.
 serveTitleEdit :: (Text -> IO ()) -> Text -> Request -> Binding -> IO Response
 serveTitleEdit logMessage presented request binding =
     withForm decodeTitleForm request $ \input -> do
-        outcome <- runEff . runArticleWriter binding . runArticleReader binding . runGrantReader binding $ submitTitle input
+        outcome <- runEff $ \io ->
+            withGrantReader io binding $ \grants ->
+                withArticleReader io binding $ \reader ->
+                    withArticleWriter io binding $ \writer ->
+                        submitTitle grants reader writer input
         respondWith logMessage (titleResult (bindingCollection binding) presented input outcome)
 
 -- | Use the decoded form, or respond to a body that is chunked, does not have the declared length, or is undecodable.
