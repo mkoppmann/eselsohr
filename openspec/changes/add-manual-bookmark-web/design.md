@@ -166,6 +166,23 @@ The add form requires both the URL and the title; automatic titles belong to `ad
 When a submitted value fails validation, the response is 422 with the holder's page again, a fixed message naming the field, and the submitted values filled back into the form as escaped text, so nothing typed is lost without JavaScript.
 The page shows the holder only their own input and what the grant already permits them to see.
 
+An edit that isn’t applied also answers with the holder’s page, because every grant that may edit an article may read it:
+
+| Edit | Response | Form of the article |
+| --- | --- | --- |
+| Invalid title, checked before the article and its revision | 422 | the submitted title and revision, so an article that changed in the meantime still conflicts |
+| Stale revision | 409, with the stored article and a message | the submitted title and the stored revision, so submitting again replaces what the page now shows |
+| Missing article | 409, with a notice that it no longer exists | none |
+| Malformed article identifier or revision | 400 before any Store call, since only a request that no form of the page sends contains one | none |
+| Revision outside the stored range | 400 after authorization | none |
+| Article at the last revision | 500 with an operator message, since only the operator can repair it | none |
+
+A stale read-state edit has no typed text to keep, so its form only shows the stored state again.
+A redirect to the page with a notice flag was rejected for stale edits, because it loses the submitted title, and so was a fixed conflict page, which also hides what changed.
+A grant that may not edit the article receives the invalid-link page for every well-formed edit, valid or not, so the response doesn’t reveal which check failed.
+The handler therefore describes the grant before it validates the edit, and only an edit that the grant permits starts a write transaction.
+This costs one more read per edit and doesn’t replace the authorization inside the protected operation.
+
 Redirects after a mutation are a pure function of the action and the grant's scope.
 An addition redirects to `/b/<bearer>?added`, whose page shows a fixed notice that is the same for new and stored URLs.
 Edits redirect to `/b/<bearer>`.
