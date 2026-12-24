@@ -11,9 +11,9 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
 
 - [ ] 2.1 Add the protected issuance operation with its sealed request, CSPRNG secret generation, and hash-only storage in one write transaction, and a page that shows the new URL once; verified by SQLite tests of permission, scope, deadline, and depth bounds, revocation racing issuance, and storage inspection for reusable secrets, and by HTTP tests that the URL appears only in the issuance response.
 
-## 3. Owner-issued working links
+## 3. Links for own devices and links to share
 
-- [ ] 3.1 Let the owner issue everyday links that default to seven days and accept an explicitly longer finite lifetime; verified by Test at the default, at a chosen lifetime, and at deadline equality.
+- [ ] 3.1 Offer the owner a form for a link to a device, which defaults to 90 days and no link permissions, and every holder with Delegate a form for a link to share, which defaults to seven days; verified by Test at both defaults, at a chosen lifetime, with a presenting link that expires before the default, and at deadline equality.
 
 ## 4. Add-only contribution
 
