@@ -94,9 +94,9 @@ authorityTests =
             SQL.execute_ connection "PRAGMA foreign_keys = ON"
             readAt connection bearer (WholeCollection collection) >>= assertLeft StoreDenied
             assertAutocommit connection
-        , testCase "unselected malformed articles are not decoded" . withReadDatabase $ \_ connection bearer -> do
+        , testCase "unselected malformed articles are not loaded" . forM_ ["''", "CAST(x'ff' AS TEXT)"] $ \title -> withReadDatabase $ \_ connection bearer -> do
             SQL.execute_ connection "PRAGMA ignore_check_constraints = ON"
-            SQL.execute connection "UPDATE article SET title = '' WHERE id = ?" . Only =<< requireRight (toArticleBytes (articleId (storedArticle secondArticle)))
+            SQL.execute connection ("UPDATE article SET title = " <> title <> " WHERE id = ?") . Only =<< requireRight (toArticleBytes (articleId (storedArticle secondArticle)))
             readAt connection bearer (OneArticle collection articleIdentifier) >>= assertSame (Right [articleFixture])
             readAt connection bearer (WholeCollection collection) >>= assertLeft StoreCorrupt
         , testCase "the clock is sampled inside each transaction with strict expiry" . withReadDatabase $ \_ connection _ -> do

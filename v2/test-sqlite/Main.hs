@@ -75,6 +75,11 @@ openingTests =
                     SQL.query connection "SELECT title FROM probe WHERE id = ?" (Only ("same-id" :: Text)) >>= (@?= [Only title])
                 readIORef (connectionTempNameCounter connection) >>= (@?= 2)
             result @?= Right ()
+        , testCase "opening keeps the journal mode of the file" . withFixture $ \path root -> do
+            SQL.withConnection path $ \connection -> SQL.query_ connection "PRAGMA journal_mode = WAL" >>= (@?= [Only ("wal" :: Text)])
+            before <- ByteString.readFile path
+            withExistingCollection root collection readTitle >>= (@?= Right "original")
+            ByteString.readFile path >>= (@?= before)
         , testCase "missing directory is not created" . withSystemTempDirectory "eselsohr" $ \parent -> do
             let missing = parent </> "missing"
             result <- mkCollectionDirectory missing

@@ -233,12 +233,12 @@ revisionTests =
 
             writeAt connection bearer articleIdentifier newTitle 0 >>= assertLeft StoreCorrupt
             totalChanges connection >>= (@?= before)
-        , testCase "unselected malformed article is not decoded or changed" . withTitleDatabase $ \_ connection bearer -> do
+        , testCase "unselected malformed article is not loaded or changed" . forM_ [("''", ""), ("CAST(x'ff' AS TEXT)", "FF")] $ \(title, stored) -> withTitleDatabase $ \_ connection bearer -> do
             SQL.execute_ connection "PRAGMA ignore_check_constraints = ON"
-            SQL.execute connection "UPDATE article SET title = '' WHERE id = ?" . Only =<< requireRight (toArticleBytes secondIdentifier)
+            SQL.execute connection ("UPDATE article SET title = " <> title <> " WHERE id = ?") . Only =<< requireRight (toArticleBytes secondIdentifier)
             writeAt connection bearer articleIdentifier newTitle 0 >>= assertSame (Right (renamed newTitle 1 articleFixture))
             identifier <- requireRight (toArticleBytes secondIdentifier)
-            SQL.query connection "SELECT title, revision FROM article WHERE id = ?" (Only identifier) >>= (@?= [("" :: Text, 7 :: Int64)])
+            SQL.query connection "SELECT hex(title), revision FROM article WHERE id = ?" (Only identifier) >>= (@?= [(stored :: Text, 7 :: Int64)])
         , testCase "unexpected affected row count is corruption and rolls back earlier writes" . withTitleDatabase $ \_ connection bearer -> do
             SQL.execute_ connection "CREATE TRIGGER ignore_title BEFORE UPDATE ON article WHEN OLD.revision = 7 BEGIN SELECT RAISE(IGNORE); END"
             result <-

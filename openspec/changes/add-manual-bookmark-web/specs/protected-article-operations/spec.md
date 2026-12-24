@@ -1,21 +1,21 @@
 ## ADDED Requirements
 
 ### Requirement: Describing the presented grant
-A protected grant description SHALL run in a deferred read transaction and require only a valid chain for the presented bearer at the sampled time.
-It returns the acting grant's permissions, scope, and expiration, and MUST NOT return its petname, depth, ancestors, or any other grant.
+A grant description SHALL require only a valid chain for the presented bearer and return the permissions, scope, and expiration of its grant.
+It MUST NOT return the grant’s petname or depth, its ancestors, or any other grant.
 
 #### Scenario: Describe an add-only grant
 - **WHEN** a valid grant with only AddArticles requests its description
 - **THEN** it receives AddArticles, whole-collection scope, and its expiration
 
 #### Scenario: Describe an expired grant
-- **WHEN** the presented grant's deadline is at or before the sampled time
-- **THEN** the operation returns StoreDenied
+- **WHEN** the deadline of the presented grant is at or before the time of the operation
+- **THEN** the operation is denied
 
 ### Requirement: Adding an article
-A protected addition SHALL run in an immediate transaction and require AddArticles on the whole collection.
-It inserts a new unread article at revision zero with a fresh random UUIDv4 identifier, unless the collection already stores an article with the same canonical URL, in which case it changes nothing.
+An addition SHALL insert a new unread article at revision zero with a fresh random identifier, unless the collection already stores the canonical URL, in which case it changes nothing.
 The result tells these outcomes apart only if the acting grant has ReadArticles, and the operation fetches nothing.
+Its sealed request holds the validated URL and title.
 
 #### Scenario: Add a new URL
 - **WHEN** an authorized addition submits a URL the collection does not store
@@ -23,7 +23,7 @@ The result tells these outcomes apart only if the acting grant has ReadArticles,
 
 #### Scenario: Add a stored URL
 - **WHEN** an authorized addition submits a URL the collection already stores, with another title
-- **THEN** the stored article's title, read state, and revision are unchanged
+- **THEN** the stored article’s title, read state, and revision are unchanged
 
 #### Scenario: Result for an add-only grant
 - **WHEN** a grant with only AddArticles adds a new URL and then a stored one
@@ -31,24 +31,21 @@ The result tells these outcomes apart only if the acting grant has ReadArticles,
 
 #### Scenario: Add without whole-collection scope
 - **WHEN** a one-article grant holding AddArticles requests an addition
-- **THEN** the operation returns StoreDenied and inserts nothing
+- **THEN** the operation is denied and inserts nothing
 
 ### Requirement: Changing the read state
-A protected read-state change SHALL run in an immediate transaction and require ReadArticles and ChangeReadState for the sealed article.
-Only after authorization MUST it check that the submitted revision is in the range zero through 9223372036854775807, then load at most two matching rows.
-A missing article returns StoreNotFound.
+A read-state change SHALL follow the rules of a title change with ReadArticles and ChangeReadState, and its sealed request holds the article, the state, and the expected revision.
 
 #### Scenario: Read-state change without Read
 - **WHEN** a grant with ChangeReadState but without ReadArticles requests a read-state change
-- **THEN** the operation returns StoreDenied and the article is unchanged
+- **THEN** the operation is denied and the article is unchanged
 
 #### Scenario: Mark read at the current revision
 - **WHEN** an authorized read-state change marks an unread article read with its current revision
 - **THEN** the article is read and its revision is incremented once
 
 ### Requirement: Deleting an article
-A protected deletion SHALL run in an immediate transaction and require DeleteArticles for the sealed article, without ReadArticles.
-It removes the article and, through the schema's cascade, the grants scoped to it and their descendants.
+A deletion SHALL remove the article of its sealed request, together with the grants scoped to it and their descendants.
 It takes no revision and returns the same result whether or not the article existed.
 
 #### Scenario: Delete without Read
@@ -57,61 +54,47 @@ It takes no revision and returns the same result whether or not the article exis
 
 #### Scenario: Delete a missing article
 - **WHEN** a whole-collection grant holding DeleteArticles deletes an article that does not exist
-- **THEN** the operation returns the same result as a deletion that removed a row
-
-### Requirement: Seals of the new operations
-A read-state change SHALL seal the article identifier, requested state, and expected revision; an addition the validated URL and title; a deletion the article identifier; and a grant description no input beyond the presented bearer.
-Their persistence steps MUST take target and payload only from the seal, as for reads and title changes.
-
-#### Scenario: Add exactly the checked input
-- **WHEN** an addition is authorized for one URL and title
-- **THEN** the insertion uses that same URL and title
+- **THEN** the operation returns the same result as a deletion that removed an article
 
 ## MODIFIED Requirements
 
 ### Requirement: Named protected operations
-Describing the presented grant, reading articles, adding an article, changing a title, changing the read state, and deleting an article SHALL each run as a named operation that starts its own transaction, authenticates the presented bearer, checks current authority, and immediately executes the checked request.
-Every call MUST start a fresh transaction and reload authority, and no generic authorized-action framework or dispatcher is used.
+Describing the presented grant, reading articles, adding an article, changing a title, changing the read state, and deleting an article SHALL each run as a named operation in a transaction of its own, which authenticates the bearer, checks its authority, and executes the request.
+Every call MUST load the authority again, and there is no generic framework for authorized actions.
 
 #### Scenario: Repeated reads reload authority
 - **WHEN** the same bearer reads twice and its grant is revoked between the calls
 - **THEN** the second read is denied
 
 ### Requirement: Revision conflicts and increments
-A title or read-state change SHALL return StoreConflict when the submitted revision differs from the stored revision, even if the article would be unchanged.
-A matching no-op MUST return the current article without an UPDATE, including at the maximum revision.
-A real change increments the revision once, and a real change at the maximum returns StoreRevisionExhausted without writing.
-The conditional UPDATE must affect exactly one row, or the transaction fails as StoreCorrupt.
+A title or read-state change SHALL report a conflict when the submitted revision differs from the stored one, even if the article would stay the same.
+At the stored revision, an edit that changes nothing writes nothing, and any other increments the revision once.
+At the largest revision, an edit that changes the article MUST be rejected.
 
 #### Scenario: A stale no-op
 - **WHEN** a title change submits an older revision with the current title
-- **THEN** it returns StoreConflict
-
-#### Scenario: A matching no-op at the maximum revision
-- **WHEN** a title change submits the current maximum revision and the current title
-- **THEN** it returns the article unchanged without writing
+- **THEN** it reports a conflict
 
 #### Scenario: Retrying a completed change
 - **WHEN** a request that already changed the article is repeated with its original revision
-- **THEN** it returns StoreConflict and rolls back
+- **THEN** it reports a conflict and changes nothing
 
 #### Scenario: A stale read-state change
 - **WHEN** a read-state change submits an older revision with the current read state
-- **THEN** it returns StoreConflict
+- **THEN** it reports a conflict
 
 ### Requirement: Commit and rollback
-Success SHALL be returned only after commit, and failures roll back while SQLite still reports an active transaction, including after an UPDATE, INSERT, or DELETE.
-A failed addition, edit, or deletion MUST leave the collection unchanged, including after storage faults, contention, exceptions, and cancellation.
-Unexpected exceptions and cancellation MUST propagate after cleanup.
+An operation SHALL report success only after its commit, and a failure, an unexpected exception, or a cancellation rolls back everything it changed.
+Exceptions and cancellation propagate after the rollback.
 
-#### Scenario: Cancellation after an UPDATE
-- **WHEN** a title change is cancelled after its UPDATE but before commit
+#### Scenario: Cancellation after an update
+- **WHEN** a title change is cancelled after its update but before the commit
 - **THEN** the title and revision are both rolled back
 
-#### Scenario: COMMIT reports Busy
-- **WHEN** COMMIT fails with Busy
-- **THEN** the operation returns StoreBusy and no change persists
+#### Scenario: The commit reports contention
+- **WHEN** the commit fails because another connection reads the database
+- **THEN** the operation reports the collection as busy, and no change persists
 
-#### Scenario: Cancellation after a DELETE
-- **WHEN** a deletion is cancelled after its DELETE but before commit
+#### Scenario: Cancellation after a deletion
+- **WHEN** a deletion is cancelled after it removed the article but before the commit
 - **THEN** the article and the grants scoped to it still exist
