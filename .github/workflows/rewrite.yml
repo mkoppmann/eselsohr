@@ -8,9 +8,9 @@ on:
 permissions:
   contents: read
 
-# A newer push to a pull request supersedes its running check.
+# A newer push to a branch or a pull request supersedes its running check.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
