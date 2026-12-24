@@ -7,7 +7,7 @@ It serves the deletion notice, the page of each bearer, and the submissions of t
 Bearer routes pass the presented text to 'bindPresented', which rejects text that is not a well-formed bearer before any file is opened.
 A bearer page runs 'showPage' with the grant and article readers bound to the presented bearer and renders it with "Eselsohr.Web.Page"; the @added@ query flag adds the fixed submission notice, and other query parameters are ignored.
 
-Submissions are read within 'bodyLimit' and decoded with "Eselsohr.Web.Form" before any Store call; an undecodable body gives 400, and a body over the limit gives 413.
+Submissions are read and decoded with "Eselsohr.Web.Form" before any Store call; an undecodable body gives 400.
 
 An addition runs 'submitArticle' and redirects with 303 to @/b/\<bearer\>?added@, the same for a new and an already stored URL.
 Invalid input gives 422 with the page, the submitted values, and a message for each failed field.
@@ -28,8 +28,9 @@ They disable caching, send no referrer, disable content-type sniffing, ask crawl
 The policy allows no resources by default, so pages load no scripts, styles, images, or frames.
 It also forbids a base URL, allows form submissions only to the same origin, and forbids framing the page, because @default-src@ does not cover these three directives.
 
-A request that declares a body longer than 'bodyLimit' receives the too-large page before routing.
-'readLimitedBody' reads a body of undeclared length and gives up beyond the limit, for routes that read forms.
+A request that declares a body longer than 'bodyLimit' receives the too-large page with 413 before routing.
+A form with a chunked body gives 411, because Warp reports the end of such a body even when the connection closed before the last chunk.
+'readDeclaredBody' accepts only a body of the declared length, and any other gives 400, unless Warp notices the closed connection first and sends no response.
 
 'serve' runs 'application' with 'serverSettings' for a configuration and a resolved collections directory, and reports the listener and public origin to the operator once Warp has bound the listener.
 'serverSettings' configures Warp for a t'Listener' and an operator-message sink.
@@ -49,9 +50,9 @@ module Eselsohr.Web.Server
     , securityHeaders
     , withSecurityHeaders
 
-      -- * Body limit
+      -- * Request bodies
     , bodyLimit
-    , readLimitedBody
+    , readDeclaredBody
 
       -- * Running the server
     , serve
@@ -70,6 +71,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Typeable (typeOf)
+import Data.Word (Word64)
 import Effectful (runEff)
 import Eselsohr.Config (Config (..), Listener (..), renderPublicOrigin)
 import Eselsohr.Id (CollectionId, renderCollectionId)
@@ -91,7 +93,7 @@ import Network.Wai.Handler.Warp
 application :: (Text -> IO ()) -> CollectionDirectory -> Application
 application logMessage directory = withSecurityHeaders $ \request respond -> do
     response <-
-        if declaredLength request > Just bodyLimit
+        if tooLarge (requestBodyLength request)
             then pure (pageResponse status413 BodyTooLargePage)
             else case route (requestMethod request) (pathInfo request) of
                 Just DeletionNotice -> pure (pageResponse status200 DeletionNoticePage)
@@ -103,9 +105,9 @@ application logMessage directory = withSecurityHeaders $ \request respond -> do
     respond response
   where
     withBinding presented use = maybe (pure invalidLink) use (bindPresented directory presented)
-    declaredLength request = case requestBodyLength request of
-        KnownLength size -> Just (fromIntegral size)
-        ChunkedBody -> Nothing
+    tooLarge = \case
+        KnownLength size -> size > bodyLimit
+        ChunkedBody -> False
 
 invalidLink :: Response
 invalidLink = pageResponse status404 InvalidLinkPage
@@ -134,14 +136,13 @@ serveTitleEdit logMessage presented request binding =
         outcome <- runEff . runArticleWriter binding . runArticleReader binding . runGrantReader binding $ submitTitle input
         respondWith logMessage (titleResult (bindingCollection binding) presented input outcome)
 
--- | Use the decoded form, or respond to a body that is too large or undecodable.
+-- | Use the decoded form, or respond to a body that is chunked, does not have the declared length, or is undecodable.
 withForm :: (ByteString -> Maybe form) -> Request -> (form -> IO Response) -> IO Response
-withForm decode request use = do
-    body <- readLimitedBody request
-    case decode <$> body of
-        Nothing -> pure (pageResponse status413 BodyTooLargePage)
-        Just Nothing -> pure badRequest
-        Just (Just form) -> use form
+withForm decode request use = case requestBodyLength request of
+    ChunkedBody -> pure (pageResponse status411 BadRequestPage)
+    KnownLength declared -> do
+        body <- readDeclaredBody declared request
+        maybe (pure badRequest) use (body >>= decode)
 
 respondWith :: (Text -> IO ()) -> (Maybe Text, Response) -> IO Response
 respondWith logMessage (message, response) = mapM_ logMessage message >> pure response
@@ -226,24 +227,24 @@ addSecurityHeaders = mapResponseHeaders $ \headers ->
     securityHeaders <> filter ((`notElem` map fst securityHeaders) . fst) headers
 
 ------------------------------------------------------------------------
--- Body limit
+-- Request bodies
 ------------------------------------------------------------------------
 
 -- | 160 KiB, which admits a title and URL at their input limits in four-byte characters, each percent-encoded.
-bodyLimit :: Int
+bodyLimit :: Word64
 bodyLimit = 160 * 1024
 
--- | Read the whole request body, or 'Nothing' as soon as it exceeds 'bodyLimit'.
-readLimitedBody :: Request -> IO (Maybe ByteString)
-readLimitedBody request = go 0 []
+-- | Read the whole request body, or 'Nothing' if it is shorter than declared or as soon as it is longer.
+readDeclaredBody :: Word64 -> Request -> IO (Maybe ByteString)
+readDeclaredBody declared request = go 0 []
   where
     go size chunks = getRequestBodyChunk request >>= next size chunks
     next size chunks chunk
-        | ByteString.null chunk = pure (Just (ByteString.concat (reverse chunks)))
-        | size' > bodyLimit = pure Nothing
+        | ByteString.null chunk = pure (if size == declared then Just (ByteString.concat (reverse chunks)) else Nothing)
+        | size' > declared = pure Nothing
         | otherwise = go size' (chunk : chunks)
       where
-        size' = size + ByteString.length chunk
+        size' = size + fromIntegral (ByteString.length chunk)
 
 ------------------------------------------------------------------------
 -- Running the server

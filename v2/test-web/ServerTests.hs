@@ -4,7 +4,7 @@ Description : HTTP tests of the application and the Warp settings
 
 Most tests start the application under Warp on an ephemeral port for the duration of the test and talk to it with raw requests; the body limit and the bearer boundary are also checked by calling the application directly.
 Each test serves its own empty temporary collections directory.
-The tests check the security headers on page, error, and Warp-generated responses, HEAD without a body, the declared and undeclared body limit, that presented text on bearer routes creates no file, and that operator messages never contain request data.
+The tests check the security headers on page, error, and Warp-generated responses, HEAD without a body, the declared body length and its limit, that presented text on bearer routes creates no file, and that operator messages never contain request data.
 Warp closes the connection without a reply when it cannot split the request line, so that case is checked for the absence of a reply and of a log.
 -}
 module ServerTests (serverTests) where
@@ -16,6 +16,7 @@ import Data.ByteString.Char8 qualified as Char8
 import Data.IORef (atomicModifyIORef', newIORef)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Text.Encoding (encodeUtf8)
 import Eselsohr.Config (Listener (..))
 import Eselsohr.Store.Runtime (CollectionDirectory)
 import Eselsohr.Web.Server
@@ -76,20 +77,25 @@ limitTests =
         , testCase "a declared body at the limit is routed, one byte more is not" . withCollections $ \_ directory -> do
             statusOf (application ignoreMessages directory) (declaring bodyLimit) >>= (@?= 200)
             statusOf (application ignoreMessages directory) (declaring (bodyLimit + 1)) >>= (@?= 413)
-        , testCase "reading undeclared bodies below, at, and above the limit" $ do
-            readChunks [ByteString.replicate 1000 97, ByteString.replicate 1000 98] >>= (@?= Just (ByteString.replicate 1000 97 <> ByteString.replicate 1000 98))
-            readChunks (replicate 160 (ByteString.replicate 1024 97)) >>= (@?= Just (ByteString.replicate bodyLimit 97))
-            readChunks (replicate 160 (ByteString.replicate 1024 97) <> ["a"]) >>= (@?= Nothing)
-            readChunks [] >>= (@?= Just "")
+        , testCase "a chunked form gets a 411, complete or cut off" . withServer $ \send -> do
+            let chunked = request "POST" ("/b/" <> encodeUtf8 wellFormed <> "/add") ["Transfer-Encoding: chunked"]
+            responses <- mapM (send . chunked) ["7\r\ntitle=a\r\n0\r\n\r\n", "8\r\ntitle=a"]
+            map rawStatus responses @?= [411, 411]
+            mapM_ assertPageHeaders responses
+        , testCase "only a body of the declared length is read" $ do
+            readChunks 0 [] >>= (@?= Just "")
+            readChunks 4 ["ab", "cd"] >>= (@?= Just "abcd")
+            readChunks 5 ["ab", "cd"] >>= (@?= Nothing)
+            readChunks 3 ["ab", "cd", error "read beyond the declared length"] >>= (@?= Nothing)
         ]
   where
-    declaring size = defaultRequest{pathInfo = ["deleted"], requestBodyLength = KnownLength (fromIntegral size)}
-    readChunks chunks = do
+    declaring size = defaultRequest{pathInfo = ["deleted"], requestBodyLength = KnownLength size}
+    readChunks declared chunks = do
         remaining <- newIORef chunks
         let next = atomicModifyIORef' remaining $ \case
                 chunk : rest -> (rest, chunk)
                 [] -> ([], "")
-        readLimitedBody (setRequestBodyChunks next defaultRequest)
+        readDeclaredBody declared (setRequestBodyChunks next defaultRequest)
 
 boundaryTests :: TestTree
 boundaryTests =
@@ -110,7 +116,6 @@ boundaryTests =
         [ defaultRequest{pathInfo = ["b", presented]}
         , defaultRequest{requestMethod = "POST", pathInfo = ["b", presented, "add"], requestBodyLength = KnownLength 0}
         ]
-    wellFormed = "v2.Ej5FZ-ibQtOkVkJmFBdAAA.AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
 
 -- | Arbitrary text, text shaped like a bearer with wrong field lengths, and oversized text.
 presentedText :: Gen Text
@@ -154,6 +159,10 @@ warpTests =
   where
     failing :: Application
     failing _ _ = throwIO (ErrorCall ("failed for /b/" <> Char8.unpack bearerShaped))
+
+-- | A bearer that parses but names no existing collection.
+wellFormed :: Text
+wellFormed = "v2.Ej5FZ-ibQtOkVkJmFBdAAA.AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
 
 -- | A path segment in the bearer format, which must never reach a log.
 bearerShaped :: ByteString

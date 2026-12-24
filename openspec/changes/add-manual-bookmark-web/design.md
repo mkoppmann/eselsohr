@@ -233,8 +233,14 @@ A denial from any Store call becomes the invalid-link page.
 `Busy` becomes 503 with `Retry-After: 1` and a fixed page asking the holder to try again; `Corrupt` and `Unavailable` become 500 with the error page and an operator message naming the fault and the collection identifier.
 The runtime exposes the collection identifier of a binding for this message, never the bearer; the identifier is half of a bearer URL but grants nothing alone.
 
-Request bodies are read with a limit of 160 KiB and rejected beyond it before decoding.
+A request that declares a body over 160 KiB is rejected before routing.
 The limit covers the domain limits in the worst case: 4096 title characters and 8192 URL characters, each up to 4 bytes in UTF-8 and each byte percent-encoded as 3 characters.
+
+A form is processed only if its body has the length that the request declares, so a form that is cut off never stores a truncated URL or title.
+A chunked body gets 411, because `warp-3.4.15` reports its end in the same way whether the last chunk arrived or the connection closed.
+Over HTTP/2, Warp can hand a body that is too short to the application before it checks the length itself, so the application compares the lengths for every transport.
+Browsers declare the length of every form, and the reverse proxy has to pass it on.
+A last form field as an end marker was rejected, because every form and every other client would have to send it.
 
 HTTPS is mandatory for deployed bearer URLs, and localhost development is distinct.
 The application refuses a public origin with plain HTTP unless its host is loopback, and it trusts no forwarded header.
@@ -331,7 +337,7 @@ End-to-end coverage stays a few owner and contributor flows using HTML forms.
 Tests use scoped server lifetimes, ephemeral ports, and several real collection files.
 Servers run under Warp's `testWithApplicationSettings`, and a small helper over `network` writes raw requests and parses status lines and headers, so tests can also send malformed request lines; no HTTP client library is added.
 The server takes its operator-message sink as a function, so tests capture what would reach standard error.
-The invalid-link page answers 404, an oversized body 413, a malformed request 400, and an uncaught exception 500, each with the same headers.
+The invalid-link page answers 404, an oversized body 413, a chunked form 411, a malformed request 400, and an uncaught exception 500, each with the same headers.
 
 ## Risks / Trade-offs
 

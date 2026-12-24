@@ -154,6 +154,19 @@ The limit admits every submission whose title and URL are within their validatio
 - **WHEN** a holder submits a title and URL at their input limits, made of four-byte characters
 - **THEN** the body is accepted for validation
 
+### Requirement: Complete form bodies
+A form SHALL be processed only when a body of the declared length arrived.
+A body of undeclared length MUST receive 411, and a body that is shorter than declared MUST change no stored state.
+Over HTTP/1.1, bytes beyond the declared length belong to the next request, so a form that declares too little is processed up to that length.
+
+#### Scenario: Chunked form
+- **WHEN** a client submits a form with chunked transfer encoding, complete or cut off
+- **THEN** the response is 411, and nothing changes
+
+#### Scenario: Form cut off before its declared length
+- **WHEN** the body of a form ends before the declared length
+- **THEN** nothing changes, and the client receives 400 or no response
+
 ### Requirement: Bearer URLs kept out of logs and errors
 Bearer URLs and secrets MUST NOT appear in application logs, analytics, or exception messages, including on error paths.
 The application SHALL keep no request access log, and its operator messages on standard error MUST NOT contain request lines or paths.

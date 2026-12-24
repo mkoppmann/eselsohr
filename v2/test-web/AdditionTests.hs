@@ -2,7 +2,7 @@
 Module      : AdditionTests
 Description : Tests of the add form through the whole application
 
-Each test submits the add form to the application in process, with real collections in a temporary directory, and checks the redirect, the submission notice, the stored articles, and the 422, 400, 413, and 503 responses.
+Each test submits the add form to the application, in process except for a form that is cut off on a real connection, with real collections in a temporary directory, and checks the redirect, the submission notice, the stored articles, and the 422, 400, 411, 413, and 503 responses.
 Every bearer that may not add must receive the invalid-link page for valid and invalid input.
 Receipts for new and stored URLs must be identical, and an add-only holder's receipt page must show no stored article, count, or other bearer URL.
 -}
@@ -17,10 +17,13 @@ import Data.Text (Text)
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time (UTCTime (..), fromGregorian)
 import Eselsohr.Capability (Permission (..), Scope (..))
+import Eselsohr.Config (Listener (..))
 import Eselsohr.Store.Runtime (CollectionDirectory)
-import Eselsohr.Web.Server (application)
+import Eselsohr.Web.Server (application, serverSettings)
 import Network.HTTP.Types (renderSimpleQuery)
 import Network.Wai (Request (..), RequestBodyLength (..))
+import Network.Wai.Handler.Warp (testWithApplicationSettings)
+import RawHttp (RawResponse (..), exchange, exchangeBytes, request)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, testCase, (@?=))
 import WebFixtures
@@ -108,13 +111,38 @@ additionTests =
             undecodable <- formRequest (ownerToken owner) "add" "url=%FF&title=x"
             runApplication (application ignoreMessages directory) undecodable >>= (@?= 400) . exchangeStatus
             oversized <- formRequest (ownerToken owner) "add" (ByteString.replicate (160 * 1024 + 1) 0x61)
-            runApplication (application ignoreMessages directory) oversized{requestBodyLength = ChunkedBody} >>= (@?= 413) . exchangeStatus
+            runApplication (application ignoreMessages directory) oversized >>= (@?= 413) . exchangeStatus
+        , testCase "a form that is cut off on the connection stores nothing" . withCollections $ \_ directory -> do
+            owner <- newCollection directory
+            let body = "url=https%3A%2F%2Fexample.com%2Fnew&title=New"
+                form size = request "POST" ("/b/" <> encodeUtf8 (ownerToken owner) <> "/add") ["Content-Length: " <> Char8.pack (show size)] body
+
+            testWithApplicationSettings (serverSettings (Listener "127.0.0.1" 0) ignoreMessages) (pure (application ignoreMessages directory)) $ \port -> do
+                cutOff <- exchangeBytes (fromIntegral port) (form (ByteString.length body + 1))
+                cutOff @?= ""
+                page <- runApplication (application ignoreMessages directory) (pageRequest (ownerToken owner))
+                assertContains (exchangeBody page) "No articles yet."
+
+                complete <- exchange (fromIntegral port) (form (ByteString.length body))
+                rawStatus complete @?= 303
+        , testCase "a body without a declared length or with a different one stores nothing" . withCollections $ \_ directory -> do
+            owner <- newCollection directory
+            let body = "url=https%3A%2F%2Fexample.com%2Fnew&title=New"
+                size = fromIntegral (ByteString.length body)
+
+            forM_ [(ChunkedBody, 411), (KnownLength (size + 1), 400), (KnownLength (size - 1), 400)] $ \(declared, status) -> do
+                form <- formRequest (ownerToken owner) "add" body
+                response <- runApplication (application ignoreMessages directory) form{requestBodyLength = declared}
+                (show declared, exchangeStatus response) @?= (show declared, status)
+
+            page <- runApplication (application ignoreMessages directory) (pageRequest (ownerToken owner))
+            assertContains (exchangeBody page) "No articles yet."
         ]
 
 submit :: CollectionDirectory -> Text -> [(ByteString, ByteString)] -> IO Exchange
 submit directory token fields = do
-    request <- formRequest token "add" (renderSimpleQuery False fields)
-    runApplication (application ignoreMessages directory) request
+    form <- formRequest token "add" (renderSimpleQuery False fields)
+    runApplication (application ignoreMessages directory) form
 
 -- | A valid and an invalid addition receive the same response as a malformed link.
 assertDenied :: CollectionDirectory -> Text -> Assertion
