@@ -1,73 +1,47 @@
 # bearer-credentials Specification
 
 ## Purpose
-The canonical bearer credential carried in sharing links, the collection-bound digest stored in place of the secret, and the lookup of a grant by that digest.
+The credential carried in sharing links, and the digest that is stored in place of its secret.
 
 ## Requirements
 
 ### Requirement: Canonical bearer format
-A bearer SHALL have the form `v2.<collection-id>.<secret>`, where the collection identifier is its 16 network-order UUIDv4 bytes encoded in 22 characters and the secret is 32 bytes encoded in 43 characters, for 69 characters in total.
-Both fields MUST use canonical unpadded base64url with zero unused bits.
+A bearer SHALL have the form `v2.<collection-id>.<secret>` with the 16 bytes of the collection’s UUIDv4 and a 32-byte secret, both in canonical unpadded base64url.
+Every other text MUST be rejected, oversized input before it is decoded, with an error that does not contain it.
+Parsing accepts every 32-byte secret, so it cannot establish that a secret has enough entropy.
 
 #### Scenario: Round trip a bearer
 - **WHEN** a canonical bearer is parsed and rendered
-- **THEN** rendering returns the same 69 characters
+- **THEN** rendering returns the same text
 
 #### Scenario: Reject a noncanonical encoding
 - **WHEN** a bearer has padding, whitespace, an unsupported version, nonzero unused bits, or an identifier that is not a UUIDv4
-- **THEN** parsing returns InvalidBearer
-
-### Requirement: Bounded parsing without disclosure
-Parsing SHALL check the total length before splitting or decoding, and its error MUST NOT contain the submitted text.
-It accepts every 32-byte secret value, so parsing cannot establish that a secret has enough entropy.
-
-#### Scenario: Oversized input
-- **WHEN** parsing receives a very long string
-- **THEN** it returns InvalidBearer after the length check
+- **THEN** parsing fails
 
 ### Requirement: Collection-bound digest
-The stored digest SHALL be exactly `SHA256(ASCII("eselsohr:bearer:v2") || NUL || uuid16 || secret32)`, binding the secret to its collection.
-The database keeps an independent public grant identifier that is not part of this preimage.
-A stored digest MUST NOT be usable as a sharing link, and one database copy does not reveal reusable secrets or authority for other collections.
+Of a bearer, storage SHALL keep only a SHA-256 digest over a fixed prefix, the collection identifier, and the secret.
+A stored digest MUST NOT be usable as a sharing link, and the public identifier of a grant is independent of its secret, so a copy of one database reveals neither reusable secrets nor authority for other collections.
 
 #### Scenario: The same secret in two collections
-- **WHEN** the same secret bytes are combined with two different collection identifiers
-- **THEN** their digests differ
+- **WHEN** the same secret is combined with two different collection identifiers
+- **THEN** the digests differ
 
 ### Requirement: Bearer values stay explicit
-A parsed bearer SHALL keep the canonical credential, validated collection identifier, and derived digest behind a private constructor.
-It MUST have no text, read, generic, or SQL representation; callers render it explicitly.
+A parsed bearer SHALL be opaque, without a text, generic, or SQL representation, so that only an explicit call renders it.
 
 #### Scenario: Logging a bearer by accident
-- **WHEN** source review checks the bearer module's exports and instances
-- **THEN** it finds no constructor export and no derived text, read, generic, or SQL instance
-
-### Requirement: Digest lookup
-Lookup SHALL require an active transaction owned by the caller and recheck collection identity before schema version in that transaction.
-It MUST find the grant by digest, loading at most two matching grant rows and nine permission rows, and return the decoded grant fields, digest, and optional petname, including expired grants.
-An unknown digest returns absence; duplicate matches and malformed rows are corruption.
-Lookup starts, commits, and rolls back no transaction.
-
-#### Scenario: Lookup outside a transaction
-- **WHEN** lookup runs on a connection without an active transaction
-- **THEN** it returns TransactionRequired
-
-#### Scenario: A revoked grant in a new transaction
-- **WHEN** a grant was deleted and committed before a new transaction looks up its bearer
-- **THEN** lookup returns absence
-
-### Requirement: Lookup errors
-Lookup errors SHALL be TransactionRequired, CorruptData, LookupBusy, and LookupFault, containing no submitted or stored data.
-Busy and Locked results MUST be reported as contention, unsupported schema versions and other SQL failures as faults, and unexpected exceptions and cancellation propagate.
-
-#### Scenario: Contention during lookup
-- **WHEN** SQLite reports Busy during lookup
-- **THEN** lookup returns LookupBusy
+- **WHEN** code tries to show, read, or store a parsed bearer without the rendering function
+- **THEN** compilation fails
 
 ### Requirement: Lookup is not authorization
-A lookup result SHALL establish only that a grant with that digest exists in the current transaction.
-Ancestry, expiration, fresh time, operation policy, and sealed requests MUST be checked by the protected operation that uses it, and retaining a lookup result does not keep authority current.
+Finding a grant by the digest of a bearer SHALL establish only that this grant is stored in the current transaction.
+The protected operation that uses the grant MUST check its ancestry, its expiration, and the operation itself.
+An unknown digest is an absence, while duplicate matches and malformed rows are corruption.
 
 #### Scenario: An expired grant
 - **WHEN** lookup finds an expired grant
 - **THEN** it returns the grant, and the protected operation denies access
+
+#### Scenario: A revoked grant
+- **WHEN** a grant was revoked before a new transaction looks up its bearer
+- **THEN** lookup finds nothing

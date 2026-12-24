@@ -92,6 +92,7 @@ data GrantSnapshot = GrantSnapshot
     }
     deriving stock (Eq, Show)
 
+-- | Reasons to reject an edge, in the order in which they are checked.
 data AttenuationError
     = InvalidParent
     | ParentExpired
@@ -166,6 +167,7 @@ validChildShape grant = case (grantParentId grant, grantExpiresAt grant) of
 data ValidChain = ValidChain UTCTime (NonEmpty GrantSnapshot)
     deriving stock (Eq, Show)
 
+-- | Reasons to reject a chain, in the order in which they are checked, with the edges from the root to the requested grant.
 data ChainError
     = EmptyChain
     | ChainTooLong
