@@ -1,6 +1,6 @@
 # Tasks
 
-Slices 1 to 3 are expanded into bounded tasks; the later slices are outlined, and before `/opsx:apply` reaches one, expand it into bounded tasks as the project's task rules require.
+Slices 1 to 4 are expanded into bounded tasks; the later slices are outlined, and before `/opsx:apply` reaches one, expand it into bounded tasks as the project’s task rules require.
 The decisions they consume are settled in `design.md`.
 Every task runs in normal Code mode in the main checkout, in order; none needs a separate branch or worktree, because each builds on the previous one and 1.1 changes the freeze file.
 Each task ends with Diff checks and a report of the commands run, their results, and the unverified cases.
@@ -188,8 +188,22 @@ Until task 3.2 connects the Store, every bearer route answers with the invalid-l
 
 ## 4. Title and read-state edits
 
-- [ ] 4.1 Add the title edit forms over the existing protected title change, with explicit POST routes and server-generated redirects; verified by HTTP tests of missing Read, stale forms, matching no-ops, `_method` and `goto` fields, and cross-object attempts.
-- [ ] 4.2 Add the protected read-state operation with its sealed request and forms; verified by SQLite tests of Read plus ChangeReadState, revision comparison and increment, exhaustion, and rollback after an update, and by the same HTTP cases as task 4.1.
+- [ ] 4.1 Add the title edit forms.
+  - Goal: `POST /b/<bearer>/title` changes a title through the existing protected operation and redirects to the page; it comes first because the read-state form reuses its responses to rejected edits.
+  - Scope: a title form per listed article for grants with ReadArticles and ChangeTitles, decoding of the article identifier, revision, and title, the 303 redirect to `/b/<bearer>`, and the 422, 409, and 400 responses of `design.md`.
+  - Non-goals: the read state, deletion, and changes to the protected title change.
+  - Likely files: `v2/web/Eselsohr/Web/Form.hs`, `v2/web/Eselsohr/Web/Handler.hs`, `v2/web/Eselsohr/Web/Page.hs`, `v2/web/Eselsohr/Web/Server.hs`, `v2/test-web/`.
+  - Dependencies: 3.6.
+  - Completion checks: `scripts/check.sh` with HTTP tests of missing Read, missing ChangeTitles, stale forms, matching no-ops, invalid titles, `_method` and `goto` fields, other articles and collections, missing articles, and malformed input.
+  - Security constraints: a rejected edit appears only on the page of a grant that may change that title; every other grant receives the invalid-link page before a write transaction starts.
+- [ ] 4.2 Add the read-state edit.
+  - Goal: a holder with ReadArticles and ChangeReadState marks an article read or unread through a protected operation and a form.
+  - Scope: a named operation with a sealed request of article identifier, state, and expected revision; its effect, runner, and result translation; a form per listed article that offers the opposite state; `POST /b/<bearer>/state` with the redirect and the responses of `design.md`.
+  - Non-goals: deletion.
+  - Likely files: `v2/persistence/Eselsohr/Store/SQLite/Articles.hs`, `v2/src/Eselsohr/Store.hs`, `v2/runtime/Eselsohr/Store/Runtime.hs`, the web modules of 4.1, `v2/test-sqlite/`, `v2/test-web/`.
+  - Dependencies: 4.1.
+  - Completion checks: `scripts/check.sh` with SQLite tests of Read plus ChangeReadState, revision comparison and increment, exhaustion, and rollback after an update, and the HTTP cases of 4.1.
+  - Security constraints: the write takes its target, state, and revision only from the sealed request; the disclosure rule of 4.1 applies.
 
 ## 5. Article deletion
 

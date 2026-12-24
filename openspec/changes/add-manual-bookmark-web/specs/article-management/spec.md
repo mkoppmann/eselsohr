@@ -67,6 +67,9 @@ The receipt MUST NOT disclose existing titles, article counts, other article det
 ### Requirement: Title edit
 The page SHALL offer a title form for each listed article when the grant has ReadArticles and ChangeTitles.
 A title change MUST be denied without ReadArticles, and a successful change redirects to the holder's page.
+When the title fails validation, the response SHALL be 422 with the holder’s page, a message at the article, and the submitted title and revision filled back into its form as escaped text.
+The title is validated before the article and its revision are compared with storage, so an invalid title receives 422 whatever they are, with a notice if the article no longer exists.
+A holder who may not change the article’s title MUST receive the same response for a valid and an invalid title, also while another connection writes to the collection.
 
 #### Scenario: Title change without Read
 - **WHEN** a holder with ChangeTitles but without ReadArticles submits a title change
@@ -75,6 +78,14 @@ A title change MUST be denied without ReadArticles, and a successful change redi
 #### Scenario: Authorized title change
 - **WHEN** a holder with both permissions submits a new valid title with the current revision
 - **THEN** the title changes, the revision increments once, and the response redirects to the holder's page
+
+#### Scenario: Invalid title
+- **WHEN** a holder with both permissions submits an empty title
+- **THEN** the article is unchanged, and the 422 response shows the message and the submitted title in that article’s form
+
+#### Scenario: Article outside the scope of an editor
+- **WHEN** a holder with both permissions on one article submits a valid or an invalid title for another article
+- **THEN** the request is denied and the other article is unchanged
 
 ### Requirement: Read-state edit
 The page SHALL offer a read-state form for each listed article when the grant has ReadArticles and ChangeReadState.
@@ -91,10 +102,21 @@ A read-state change MUST be denied without ReadArticles, and a successful change
 ### Requirement: Stale edits rejected
 Title and read-state edits SHALL compare the submitted revision with storage after authorization and reject a mismatch, even when the edit would change nothing.
 A matching no-op MUST keep the revision unchanged.
+A stale edit SHALL receive 409 with the holder’s page, which shows the stored article with a message and offers the form again with the stored revision and any submitted title.
+An authorized and valid edit of an article that no longer exists SHALL receive 409 and the holder’s page with a notice.
+A malformed article identifier or revision, and an out-of-range revision of an authorized and valid edit, SHALL receive 400.
 
 #### Scenario: Stale form
 - **WHEN** a holder submits an edit form whose revision is older than the stored revision
 - **THEN** the edit is rejected as a conflict and the article is unchanged
+
+#### Scenario: Submit a stale title again
+- **WHEN** a holder submits the title form of the conflict response unchanged
+- **THEN** the submitted title replaces the title that the response showed
+
+#### Scenario: Edit a missing article
+- **WHEN** a holder with both permissions on the whole collection submits a title for an article that the collection does not contain
+- **THEN** nothing changes, and the 409 response says that the article no longer exists
 
 #### Scenario: Matching no-op
 - **WHEN** a holder submits the current title or read state with the current revision
