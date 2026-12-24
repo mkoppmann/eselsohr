@@ -3,7 +3,7 @@ Module      : Eselsohr.Web.Form
 Description : Decoding and validating the submitted forms
 
 The decoders read the fields of an @application/x-www-form-urlencoded@ body.
-A missing field counts as empty, other fields such as @_method@ or @goto@ are ignored, and a field that is not UTF-8 text makes the whole body undecodable.
+Only @&@ separates fields, a missing field counts as empty, other fields such as @_method@ or @goto@ are ignored, and a field that is not UTF-8 text makes the whole body undecodable.
 
 'decodeAddForm' reads the @url@ and @title@ fields.
 'validateAdd' checks both values with the domain constructors, after trimming surrounding whitespace from the URL, and reports every field that fails as a t'FieldProblem'.
@@ -29,6 +29,8 @@ module Eselsohr.Web.Form
     ) where
 
 import Data.ByteString (ByteString)
+import Data.ByteString qualified as ByteString
+import Data.ByteString.Char8 qualified as Char8
 import Data.Either (isLeft)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -38,7 +40,7 @@ import Eselsohr.Article (Title, mkTitle)
 import Eselsohr.Id (ArticleId, parseArticleId)
 import Eselsohr.Store (Revision (..))
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)
-import Network.HTTP.Types (SimpleQuery, parseSimpleQuery)
+import Network.HTTP.Types (SimpleQuery, urlDecode)
 
 ------------------------------------------------------------------------
 -- Adding articles
@@ -61,7 +63,7 @@ emptyAddInput = AddInput "" "" []
 decodeAddForm :: ByteString -> Maybe (Text, Text)
 decodeAddForm body = (,) <$> textField "url" fields <*> textField "title" fields
   where
-    fields = parseSimpleQuery body
+    fields = formFields body
 
 validateAdd :: Text -> Text -> Either [FieldProblem] (WebUrl, Title)
 validateAdd url title = case (parseWebUrl (Text.strip url), mkTitle title) of
@@ -95,7 +97,7 @@ decodeTitleForm body =
         <*> (textField "revision" fields >>= parseRevision)
         <*> textField "title" fields
   where
-    fields = parseSimpleQuery body
+    fields = formFields body
 
 -- The length limit bounds the parsing and admits every stored revision; the Store checks the range.
 parseRevision :: Text -> Maybe Revision
@@ -107,6 +109,15 @@ parseRevision text
 ------------------------------------------------------------------------
 -- Fields
 ------------------------------------------------------------------------
+
+-- | The decoded names and values of a form body; 'Network.HTTP.Types.parseSimpleQuery' would also split it at semicolons.
+formFields :: ByteString -> SimpleQuery
+formFields = map field . Char8.split '&'
+  where
+    field pair =
+        let (name, value) = Char8.break (== '=') pair
+         in (decode name, decode (ByteString.drop 1 value))
+    decode = urlDecode True
 
 -- | The first field of the name, empty when it is missing, or 'Nothing' when it is not UTF-8 text.
 textField :: ByteString -> SimpleQuery -> Maybe Text
