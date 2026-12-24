@@ -2,8 +2,8 @@
 Module      : PageTests
 Description : Tests of the pure bearer page
 
-The tests render the page for grant descriptions directly and check which sections appear: the add form only for whole-collection AddArticles, articles only with ReadArticles, a message for empty collections, the neutral text when nothing is permitted, and the deadline of an expiring grant.
-They also check the submission notice, the submitted values and field messages of a failed submission, and the decoding and validation of the add form.
+The tests render the page for grant descriptions directly and check which sections appear: the add form only for whole-collection AddArticles, articles only with ReadArticles, title forms only with ReadArticles and ChangeTitles, a message for empty collections, the neutral text when nothing is permitted, and the deadline of an expiring grant.
+They also check the submission notice, the submitted values and messages of additions and title edits that were not applied, and the decoding and validation of the forms.
 -}
 module PageTests (pageTests) where
 
@@ -14,11 +14,13 @@ import Data.ByteString.Lazy qualified as LazyByteString
 import Data.Set qualified as Set
 import Data.Text qualified as Text
 import Data.Time (UTCTime (..), fromGregorian)
+import Eselsohr.Article (mkTitle, newArticle)
 import Eselsohr.Capability (Permission (..), Scope (..))
-import Eselsohr.Id (CollectionId, parseArticleId, parseCollectionId)
-import Eselsohr.Store (GrantView (..))
-import Eselsohr.Web.Form (AddInput (..), FieldProblem (..), decodeAddForm, validateAdd)
-import Eselsohr.Web.Page (PageExtras (..), plainPage, renderBearerPage)
+import Eselsohr.Id (ArticleId, CollectionId, parseArticleId, parseCollectionId)
+import Eselsohr.Store (GrantView (..), Revised (..), Revision (..))
+import Eselsohr.Web.Form (AddInput (..), FieldProblem (..), RejectedTitle (..), TitleInput (..), TitleProblem (..), decodeAddForm, decodeTitleForm, validateAdd)
+import Eselsohr.Web.Page (PageExtras (..), mayChangeTitle, plainPage, renderBearerPage)
+import Eselsohr.WebUrl (parseWebUrl)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, testCase, (@?=))
 
@@ -62,6 +64,44 @@ pageTests =
             void (validateAdd "" "") @?= Left [InvalidUrl, InvalidTitle]
             void (validateAdd "ftp://example.com/" "A title") @?= Left [InvalidUrl]
             void (validateAdd "https://example.com/" (Text.replicate 501 "a")) @?= Left [InvalidTitle]
+        , testCase "ReadArticles and ChangeTitles show a title form for each article" $ do
+            let editor = Set.fromList [ReadArticles, ChangeTitles]
+                html = render (GrantView editor whole Nothing) (Just [listed])
+            assertContains html "action=\"/b/token/title\""
+            assertContains html "name=\"article\" value=\"123e4567-e89b-42d3-a456-426614174002\""
+            assertContains html "name=\"revision\" value=\"3\""
+            assertContains html "name=\"title\""
+            assertContains html "value=\"Listed\""
+            assertMissing (render (GrantView (Set.singleton ReadArticles) whole Nothing) (Just [listed])) "<form"
+        , testCase "a title may change only with both permissions and within the scope" $ do
+            let editor = Set.fromList [ReadArticles, ChangeTitles]
+                may permissions scope = mayChangeTitle (GrantView permissions scope Nothing)
+            [may editor whole article, may editor oneArticle article] @?= [True, True]
+            may editor oneArticle otherArticle @?= False
+            [may (Set.delete permission editor) whole article | permission <- [ReadArticles, ChangeTitles]] @?= [False, False]
+        , testCase "a rejected title edit appears in the form of its article, or as a notice without one" $ do
+            let editor = GrantView (Set.fromList [ReadArticles, ChangeTitles]) whole Nothing
+                rejected problem = plainPage{extrasTitle = Just (RejectedTitle (TitleInput article (Revision 1) "\"><script>") problem)}
+                page problem articles = LazyByteString.toStrict (renderBearerPage "token" (rejected problem) editor (Just articles))
+                stale = page TitleStale [listed]
+                invalid = page TitleInvalid [listed]
+                missing = page TitleStale []
+            assertContains stale "This article changed after you opened the page"
+            assertContains stale "name=\"revision\" value=\"3\""
+            assertContains invalid "The title must"
+            assertContains invalid "name=\"revision\" value=\"1\""
+            mapM_ (\html -> assertContains html "value=\"&quot;&gt;&lt;script&gt;\"" >> assertMissing html "no longer exists") [stale, invalid]
+            assertContains missing "The article you edited no longer exists."
+            assertMissing missing "script"
+        , testCase "title form decoding rejects malformed articles and revisions but keeps any title" $ do
+            let decode fields = decodeTitleForm ("article=123e4567-e89b-42d3-a456-426614174002&" <> fields)
+                expected number = Just . TitleInput article (Revision number)
+            decode "revision=0&title=+A+title+&_method=DELETE" @?= expected 0 " A title "
+            decode "revision=7" @?= expected 7 ""
+            decode "revision=9223372036854775808&title=x" @?= expected 9223372036854775808 "x"
+            mapM_ (\number -> decode ("title=x&revision=" <> number) @?= Nothing) ["", "-1", "%2B1", "1x", "1.0", "10000000000000000000", "%FF"]
+            decode "revision=0&title=%FF" @?= Nothing
+            decodeTitleForm "article=123E4567-e89b-42d3-a456-426614174002&revision=0&title=x" @?= Nothing
         , testCase "an expiring grant shows its deadline" $
             assertContains
                 (render (GrantView (Set.singleton ReadArticles) whole (Just (UTCTime (fromGregorian 2026 10 5) 3600))) (Just []))
@@ -70,10 +110,18 @@ pageTests =
   where
     render view = LazyByteString.toStrict . renderBearerPage "token" plainPage view
     whole = WholeCollection collection
-    oneArticle = OneArticle collection (either (error . show) id (parseArticleId "123e4567-e89b-42d3-a456-426614174002"))
+    oneArticle = OneArticle collection article
+    listed = Revised (newArticle article (valid (mkTitle "Listed")) (valid (parseWebUrl "https://example.com/")) (UTCTime (fromGregorian 2026 1 1) 0)) (Revision 3)
 
 collection :: CollectionId
-collection = either (error . show) id (parseCollectionId "123e4567-e89b-42d3-a456-426614174000")
+collection = valid (parseCollectionId "123e4567-e89b-42d3-a456-426614174000")
+
+article, otherArticle :: ArticleId
+article = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174002")
+otherArticle = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174003")
+
+valid :: (Show e) => Either e a -> a
+valid = either (error . show) id
 
 assertContains :: ByteString.ByteString -> String -> Assertion
 assertContains html needle = assertBool ("missing " <> needle) (Char8.pack needle `ByteString.isInfixOf` html)

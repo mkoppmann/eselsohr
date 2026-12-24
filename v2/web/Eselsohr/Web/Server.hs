@@ -3,17 +3,23 @@ Module      : Eselsohr.Web.Server
 Description : The WAI application, response headers, body limit, and Warp settings
 
 'application' answers the routes of "Eselsohr.Web.Route" for a resolved collections directory and an operator-message sink.
-It serves the deletion notice, the page of each bearer, and the add form's submissions.
+It serves the deletion notice, the page of each bearer, and the submissions of the add and title forms.
 Bearer routes pass the presented text to 'bindPresented', which rejects text that is not a well-formed bearer before any file is opened.
 A bearer page runs 'showPage' with the grant and article readers bound to the presented bearer and renders it with "Eselsohr.Web.Page"; the @added@ query flag adds the fixed submission notice, and other query parameters are ignored.
 
-An addition reads the body within 'bodyLimit', decodes the @url@ and @title@ fields, and validates them before any Store call.
+Submissions are read within 'bodyLimit' and decoded with "Eselsohr.Web.Form" before any Store call; an undecodable body gives 400, and a body over the limit gives 413.
+
+An addition validates the @url@ and @title@ fields before any Store call.
 Valid input runs 'submitArticle' with the article writer and redirects with 303 to @/b/\<bearer\>?added@, the same for a new and an already stored URL.
 Invalid input shows the page again with 422, the submitted values, and a message for each failed field, but only to a grant that may add; any other grant receives the invalid-link page, as a denied addition does.
-An undecodable body gives 400, and a body over the limit gives 413.
+
+A title edit runs 'submitTitle' and redirects with 303 to @/b/\<bearer\>@.
+An invalid title gives 422 and a stale edit 409, both with the page and the submitted title, or with a notice when the article no longer exists.
+A grant that may not change that title receives the invalid-link page for every decodable edit.
+
 The other bearer actions are not served yet, so they answer like an invalid link, with the same page as a request that matches no route.
 
-'pageResult', 'rejectedResult', and 'submitResult' decide the responses to outcomes without effects.
+'pageResult', 'rejectedResult', 'submitResult', and 'titleResult' decide the responses to outcomes without effects.
 A denial gives the invalid-link page; a busy collection gives 503 with @Retry-After: 1@; corrupt or unavailable storage gives the error page with 500 and an operator message naming the fault and the collection identifier, never the bearer.
 HEAD requests route like GET, and Warp sends their headers without a body.
 
@@ -38,6 +44,7 @@ module Eselsohr.Web.Server
     , pageResult
     , rejectedResult
     , submitResult
+    , titleResult
 
       -- * Response headers
     , securityHeaders
@@ -69,8 +76,8 @@ import Eselsohr.Config (Config (..), Listener (..), renderPublicOrigin)
 import Eselsohr.Id (CollectionId, renderCollectionId)
 import Eselsohr.Store (StoreFault (..))
 import Eselsohr.Store.Runtime (Binding, CollectionDirectory, bindPresented, bindingCollection, runArticleReader, runArticleWriter, runGrantReader)
-import Eselsohr.Web.Form (AddInput (..), decodeAddForm, validateAdd)
-import Eselsohr.Web.Handler (PageOutcome (..), SubmitOutcome (..), showPage, submitArticle)
+import Eselsohr.Web.Form (AddInput (..), RejectedTitle (..), TitleInput, TitleProblem (..), decodeAddForm, decodeTitleForm, validateAdd)
+import Eselsohr.Web.Handler (PageOutcome (..), SubmitOutcome (..), TitleOutcome (..), showPage, submitArticle, submitTitle)
 import Eselsohr.Web.Html (Page (..), renderPage)
 import Eselsohr.Web.Page (PageExtras (..), mayAddArticles, plainPage, renderBearerPage)
 import Eselsohr.Web.Route (Action (..), Route (..), route)
@@ -91,6 +98,7 @@ application logMessage directory = withSecurityHeaders $ \request respond -> do
                 Just DeletionNotice -> pure (pageResponse status200 DeletionNoticePage)
                 Just (BearerPage presented) -> withBinding presented (servePage logMessage presented (extrasFor request))
                 Just (BearerAction presented AddArticle) -> withBinding presented (serveAddition logMessage presented request)
+                Just (BearerAction presented ChangeTitle) -> withBinding presented (serveTitleEdit logMessage presented request)
                 Just (BearerAction presented _) -> withBinding presented (const (pure invalidLink))
                 Nothing -> pure invalidLink
     respond response
@@ -115,21 +123,32 @@ servePage logMessage presented extras binding = do
 
 -- | Read and validate the add form, then submit it or show the page again with its problems.
 serveAddition :: (Text -> IO ()) -> Text -> Request -> Binding -> IO Response
-serveAddition logMessage presented request binding = do
-    body <- readLimitedBody request
-    case body of
-        Nothing -> pure (pageResponse status413 BodyTooLargePage)
-        Just bytes -> case decodeAddForm bytes of
-            Nothing -> pure (pageResponse status400 BadRequestPage)
-            Just (urlText, titleText) -> case validateAdd urlText titleText of
-                Left problems -> do
-                    outcome <- runEff . runArticleReader binding . runGrantReader binding $ showPage
-                    respondWith logMessage (rejectedResult collection presented (AddInput urlText titleText problems) outcome)
-                Right (url, title) -> do
-                    outcome <- runEff . runArticleWriter binding $ submitArticle url title
-                    respondWith logMessage (submitResult collection presented outcome)
+serveAddition logMessage presented request binding =
+    withForm decodeAddForm request $ \(url, title) -> case validateAdd url title of
+        Left problems -> do
+            outcome <- runEff . runArticleReader binding . runGrantReader binding $ showPage
+            respondWith logMessage (rejectedResult collection presented (AddInput url title problems) outcome)
+        Right (validUrl, validTitle) -> do
+            outcome <- runEff . runArticleWriter binding $ submitArticle validUrl validTitle
+            respondWith logMessage (submitResult collection presented outcome)
   where
     collection = bindingCollection binding
+
+-- | Read the title form and submit it, with the readers that show the page again when the edit is rejected.
+serveTitleEdit :: (Text -> IO ()) -> Text -> Request -> Binding -> IO Response
+serveTitleEdit logMessage presented request binding =
+    withForm decodeTitleForm request $ \input -> do
+        outcome <- runEff . runArticleWriter binding . runArticleReader binding . runGrantReader binding $ submitTitle input
+        respondWith logMessage (titleResult (bindingCollection binding) presented input outcome)
+
+-- | Use the decoded form, or respond to a body that is too large or undecodable.
+withForm :: (ByteString -> Maybe form) -> Request -> (form -> IO Response) -> IO Response
+withForm decode request use = do
+    body <- readLimitedBody request
+    case decode <$> body of
+        Nothing -> pure (pageResponse status413 BodyTooLargePage)
+        Just Nothing -> pure badRequest
+        Just (Just form) -> use form
 
 respondWith :: (Text -> IO ()) -> (Maybe Text, Response) -> IO Response
 respondWith logMessage (message, response) = mapM_ logMessage message >> pure response
@@ -152,9 +171,24 @@ rejectedResult collection presented input = \case
 -- | The redirect to the page with the submission notice, or the response to a denial or fault.
 submitResult :: CollectionId -> Text -> SubmitOutcome -> (Maybe Text, Response)
 submitResult collection presented = \case
-    Submitted -> (Nothing, responseLBS status303 [(hLocation, encodeUtf8 ("/b/" <> presented <> "?added")), (hContentLength, "0")] "")
+    Submitted -> (Nothing, redirect ("/b/" <> presented <> "?added"))
     SubmitDenied -> (Nothing, invalidLink)
     SubmitFault fault -> faultResult collection fault
+
+-- | The redirect to the page, or the response to an edit that was not applied.
+titleResult :: CollectionId -> Text -> TitleInput -> TitleOutcome -> (Maybe Text, Response)
+titleResult collection presented input = \case
+    TitleChanged -> (Nothing, redirect ("/b/" <> presented))
+    TitleRejected problem (PageShown view articles) -> (Nothing, htmlResponse (problemStatus problem) (renderBearerPage presented (extras problem) view articles))
+    TitleRejected _ outcome -> pageResult collection presented plainPage outcome
+    TitleDenied -> (Nothing, invalidLink)
+    TitleMalformed -> (Nothing, badRequest)
+    TitleFault fault -> faultResult collection fault
+  where
+    extras problem = plainPage{extrasTitle = Just (RejectedTitle input problem)}
+    problemStatus = \case
+        TitleInvalid -> status422
+        TitleStale -> status409
 
 faultResult :: CollectionId -> StoreFault -> (Maybe Text, Response)
 faultResult collection = \case
@@ -163,6 +197,13 @@ faultResult collection = \case
     Unavailable -> (Just (faultMessage "is unavailable"), pageResponse status500 ServerErrorPage)
   where
     faultMessage problem = "Collection " <> renderCollectionId collection <> " " <> problem <> "."
+
+-- | A redirect of a mutation to a root-relative path that the server generates.
+redirect :: Text -> Response
+redirect path = responseLBS status303 [(hLocation, encodeUtf8 path), (hContentLength, "0")] ""
+
+badRequest :: Response
+badRequest = pageResponse status400 BadRequestPage
 
 -- | A fixed page with its content type and length, without the security headers.
 pageResponse :: Status -> Page -> Response

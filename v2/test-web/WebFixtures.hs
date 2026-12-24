@@ -3,7 +3,7 @@ Module      : WebFixtures
 Description : Real collections and in-process requests for web tests
 
 'withCollections' resolves a fresh temporary collections directory, and 'newCollection' creates a collection in it through the production creation code, returning its identifier, file, and owner bearer text.
-'addGrant', 'addArticle', 'removeGrant', and 'corruptArticle' change a collection directly through SQLite, outside the protected operations, to set up delegated grants, articles, revocations, and malformed rows.
+'addGrant', 'addArticle', 'removeGrant', 'corruptArticle', and 'exhaustRevision' change a collection directly through SQLite, outside the protected operations, to set up delegated grants, articles, revocations, malformed rows, and articles at the last revision.
 
 'runApplication' calls a WAI application in process and collects its status, headers, and body, so tests can exercise the whole application, including its middleware, without a listener.
 -}
@@ -16,7 +16,9 @@ module WebFixtures
     , addArticle
     , removeGrant
     , corruptArticle
+    , exhaustRevision
     , holdExclusive
+    , holdWriteLock
 
       -- * Requests
     , Exchange (..)
@@ -107,6 +109,13 @@ corruptArticle collection identifierText created = do
     row <- requireRight (toArticleRow (StoredArticle (newArticle identifier title url created) 0))
     withDatabase collection $ \connection -> insertArticleRow connection row{rowTitle = " Corrupt "}
 
+-- | Set an article to the largest stored revision.
+exhaustRevision :: Collection -> ArticleId -> IO ()
+exhaustRevision collection identifier = do
+    bytes <- requireRight (toArticleBytes identifier)
+    withDatabase collection $ \connection ->
+        SQL.execute connection "UPDATE article SET revision = 9223372036854775807 WHERE id = ?" (Only bytes)
+
 -- | Delete the grant of a bearer, as a revocation does.
 removeGrant :: Collection -> Text -> IO ()
 removeGrant collection token = do
@@ -114,11 +123,18 @@ removeGrant collection token = do
     withDatabase collection $ \connection ->
         SQL.execute connection "DELETE FROM capability WHERE token_hash = ?" (Only (bearerHash bearer))
 
--- | Run an action while another connection holds an exclusive lock on the collection.
+-- | Run an action while another connection holds an exclusive lock on the collection, which blocks readers and writers.
 holdExclusive :: Collection -> IO a -> IO a
-holdExclusive collection action =
+holdExclusive = holdTransaction "BEGIN EXCLUSIVE"
+
+-- | Run an action while another connection holds the write lock of the collection, which blocks only writers.
+holdWriteLock :: Collection -> IO a -> IO a
+holdWriteLock = holdTransaction "BEGIN IMMEDIATE"
+
+holdTransaction :: SQL.Query -> Collection -> IO a -> IO a
+holdTransaction begin collection action =
     SQL.withConnection (collectionPath (collectionDirectory collection) (collectionIdentifier collection)) $ \holder -> do
-        SQL.execute_ holder "BEGIN EXCLUSIVE"
+        SQL.execute_ holder begin
         result <- action
         SQL.execute_ holder "ROLLBACK"
         pure result
