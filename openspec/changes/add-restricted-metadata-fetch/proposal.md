@@ -38,7 +38,7 @@ None.
 ## Dependencies and approval gates
 
 The address, connector, and response experiment can start after `establish-replacement-package` (M1).
-Integration into adding articles needs `add-scoped-store-effects` (M5) and `add-manual-bookmark-web` (M6), not completion of `add-link-sharing-and-owner-lifecycle` (M7).
+Integration into adding articles needs `add-scoped-store-effects` (M5), `add-manual-bookmark-web` (M6), and the collection quota of `add-link-sharing-and-owner-lifecycle` (M7), but not the rest of that change.
 This change consumes D2, which keeps automatic fetching from blocking manual bookmarking, and D3, whose sealed requests apply to the final insert.
 It leaves open the exact redirect, time, size, and concurrency limits, the connector API, connection reuse, and the fetch permit option; see design.md.
 It does not consume D5.

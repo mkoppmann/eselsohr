@@ -47,7 +47,7 @@ Replacement integration tests need scoped lifetimes, ephemeral ports where a rea
 
 - Usability claims: no concrete interaction examined so far requires JavaScript, but that is not a usability-study result.
 - A deployment procedure, TLS termination, or HSTS; they belong to `add-native-deployment` (M11).
-- A collection quota; it arrives with the add-only links of `add-link-sharing-and-owner-lifecycle` (M9).
+- A collection quota; it comes with `add-link-sharing-and-owner-lifecycle` (M7), before links let others add articles.
 - Enforcing one server process per data directory; the lock belongs to `add-offline-maintenance`, which must exclude a running server anyway.
 
 ## Decisions
@@ -124,7 +124,7 @@ Per-action capability URLs, as in Waterken's web-keys, give every action on ever
 A page is rendered many times, so its per-action URLs must be reproducible, which requires a stored secret, a server key that would act as a master link, or fresh rows written on every GET.
 Signing facets with a key derived from the presented secret and storing only a public key avoids stored secrets, but each facet then lives as long as its parent and cannot be revoked or inspected on its own.
 A facet derived from the owner URL would never expire.
-The page that shows per-action URLs was loaded with the parent bearer, so they only reduce authority when handed to someone else; that is link issuance in M9, where a child grant can hold one permission for one article and remains inspectable and revocable.
+The page that shows per-action URLs was loaded with the parent bearer, so they only reduce authority when handed to someone else; that is link issuance in M7, where a child grant can hold one permission for one article and remains inspectable and revocable.
 The route vocabulary is public in the repository anyway, and knowing it gives nothing without a 256-bit bearer.
 
 ### One page per bearer
@@ -155,7 +155,7 @@ The page is a pure function of the grant description and, when the grant has Rea
 | DeleteArticles, with Read | a deletion form per listed article | a deletion form for that article |
 | DeleteArticles, without Read | nothing, because no target can be named | a deletion form for that article, without contents |
 | AddArticles | the add form | nothing, because adding needs the whole collection |
-| Delegate, InspectLinks, or RevokeLinks | nothing until M9 | nothing until M9 |
+| Delegate, InspectLinks, or RevokeLinks | nothing until M7 | nothing until M7 |
 | Nothing usable | a neutral page without forms | a neutral page without forms |
 
 A page needs two Store calls: the grant description, then the article read when the grant has ReadArticles.
@@ -201,7 +201,7 @@ The page needs to know what the presented grant allows, so a new protected read 
 | Reveals | the acting grant's permissions, scope, and expiration | exactly what the page needs; showing the expiration helps holders |
 | Never reveals | the petname, ancestors, depth, or any other grant | the petname is the issuer's private note about the holder, not the holder's data |
 | Policy | a new operation that `decide` allows after revalidating the actor | the decision stays in the one policy function and its property tests |
-| Interface | a separate read-only grant interface beside `ArticleReader` and `ArticleWriter` | the spec keeps article reads and writes separate, and M9's link inspection extends this interface |
+| Interface | a separate read-only grant interface beside `ArticleReader` and `ArticleWriter` | the spec keeps article reads and writes separate, and M7's link inspection extends this interface |
 | Transaction | its own deferred read transaction | a describe-then-read page needs no combined operation |
 
 The interface is `GrantReader` in `Eselsohr.Store`, whose `describeGrant` returns a `GrantView` of permissions, scope, and expiration, or `ReadDenied` or `ReadFault`.
@@ -348,7 +348,7 @@ The invalid-link page answers 404, an oversized body 413, a chunked form 411, a 
 ## Risks / Trade-offs
 
 - [A bearer URL leaks through browser history, extensions, or screenshots] → no-store, no-referrer, and log redaction reduce propagation; they cannot remove every copy.
-- [Pasting a bearer URL into a chat application lets its link previewer fetch the page, including titles and URLs] → `X-Robots-Tag` stops well-behaved crawlers from indexing, not previewers; a click-through page before contents is a trade-off for M9, when links are shared.
+- [Pasting a bearer URL into a chat application lets its link previewer fetch the page, including titles and URLs] → `X-Robots-Tag` stops well-behaved crawlers from indexing, not previewers; a click-through page before contents is a trade-off for M7, when links are shared.
 - [A proxy logs bearer URLs] → Document the redaction contract for proxy access logs; the application cannot enforce it.
 - [Hand-written links drift from their routes] → Unit-test the routing function and submit every form action in HTTP tests; reconsider Servant when the route table grows.
 - [A new route bypasses the entry step] → The route function's result type admits only bearer pages and the deletion notice, and its property test covers every other path.
@@ -359,5 +359,5 @@ The invalid-link page answers 404, an oversized body 413, a chunked form 411, a 
 ## Open Questions
 
 None block this change.
-The collection quota is deferred to `add-link-sharing-and-owner-lifecycle`; once it exists, manual and fetched adds both check it, with Add authority and input, inside the insertion transaction.
+The collection quota is deferred to `add-link-sharing-and-owner-lifecycle`, which also covers the additions of this change.
 Enforcing one process per data directory is deferred to `add-offline-maintenance`.

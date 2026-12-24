@@ -9,6 +9,7 @@ This change covers milestone M7: make delegated access and its limits observable
 
 ## What Changes
 
+- Limit how many articles a collection holds, before links let others add to it.
 - Issue bounded child links in a write transaction and show each new URL once.
 - Let the owner issue everyday working links that default to seven days.
 - Issue add-only links for contributors, who submit articles through the add-only receipt from `add-manual-bookmark-web`.
@@ -24,7 +25,8 @@ This change covers milestone M7: make delegated access and its limits observable
 
 ### Modified Capabilities
 
-None.
+- `article-management`: a quota of articles per collection.
+- `application-store` and `protected-article-operations`: an addition reports a full collection. Their deltas follow with the task, because they modify requirements of `add-manual-bookmark-web`, which has to be archived first.
 
 ## Non-goals
 
@@ -39,11 +41,13 @@ None.
 Depends on `add-scoped-store-effects` and `add-manual-bookmark-web` for the transaction and web foundations, and on the approved pure policy in [operation-policy](../../specs/operation-policy/spec.md) and [capability-grants](../../specs/capability-grants/spec.md).
 D5 (deletion lifecycle) gates collection deletion: no deletion task starts until the author approves a deletion and cleanup contract.
 Issuance, inspection, and revocation do not depend on D5.
+The size of the collection quota is an [open decision](../../decisions/collection-quota.md) with an assumption.
 Owner-link recovery UX and deletion and backup retention expectations remain open human choices; see `design.md`.
 
 ## Impact
 
 - New protected issuance, inspection, revocation, and collection deletion operations in the private adapter, exposed through Store capabilities.
+- The quota check in the protected addition, with its result in the Store and its response.
 - New sharing and management pages and POST routes.
 - Possibly a schema change for deletion metadata, depending on D5, which would need an explicit offline migration.
 - SQLite race tests and HTTP tests for issuance, revocation, and deletion.

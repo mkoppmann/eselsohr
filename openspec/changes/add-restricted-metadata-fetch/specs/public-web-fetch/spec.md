@@ -133,7 +133,7 @@ The application SHALL bound the number of metadata fetches in progress at once.
 - **THEN** no more fetches than the bound are in progress at any time
 
 ### Requirement: Authorization before and after fetching
-Adding an article with fetched metadata SHALL check Add permission and any collection quota before fetching, perform the fetch outside any database transaction, and repeat both checks in the insertion transaction.
+Adding an article with fetched metadata SHALL check Add permission and the collection quota before fetching, perform the fetch outside any database transaction, and repeat both checks in the insertion transaction.
 A request that fails the first check MUST NOT reach the network.
 
 #### Scenario: Holder without Add permission
