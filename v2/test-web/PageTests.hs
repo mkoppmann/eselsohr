@@ -59,6 +59,9 @@ pageTests =
             decodeAddForm "url=https%3A%2F%2Fexample.com%2F&title=A+title&_method=DELETE&goto=https%3A%2F%2Fevil.example" @?= Just ("https://example.com/", "A title")
             decodeAddForm "title=Only" @?= Just ("", "Only")
             decodeAddForm "url=%FF&title=x" @?= Nothing
+        , testCase "only ampersands separate form fields" $ do
+            decodeAddForm "url=https://example.com/a;b?c=d&title=One;+two" @?= Just ("https://example.com/a;b?c=d", "One; two")
+            decodeAddForm "url=a%26b&title=c%3Bd" @?= Just ("a&b", "c;d")
         , testCase "validation reports every failing field and trims the URL" $ do
             void (validateAdd " https://example.com/ " "A title") @?= Right ()
             void (validateAdd "" "") @?= Left [InvalidUrl, InvalidTitle]
