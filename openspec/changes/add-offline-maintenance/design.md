@@ -34,13 +34,16 @@ Use a small explicit version mechanism such as `user_version`; never infer a mig
 
 | Choice | Alternatives | Recommendation and cost |
 | --- | --- | --- |
-| Migrations | Explicit numbered SQL; migrant-sqlite-simple; automatic migration on request | Offline migration is agreed. Prefer tiny explicit transactional steps; evaluate [migrant-sqlite-simple](https://hackage.haskell.org/package/migrant-sqlite-simple) if it reduces bookkeeping without hiding failure semantics. |
+| Migrations | Explicit numbered SQL; migrant-sqlite-simple; automatic migration on request | Offline migration is agreed. Prefer small explicit steps in one transaction; evaluate [migrant-sqlite-simple](https://hackage.haskell.org/package/migrant-sqlite-simple) if it reduces bookkeeping without hiding failure semantics. |
 
 The migration library's existence is not evidence that automatic request-time migrations are safe.
 
 ### Migration procedure
 
-Offline migrations take maintenance exclusion, identify the exact file and schema version, back up before risky changes, apply ordered transactional steps, check constraints and integrity, and advance the version only on success.
+Offline migrations take maintenance exclusion, identify the exact file and schema version, back up before risky changes, apply the ordered steps in one transaction, check constraints and integrity, and advance the version only on success.
+A transaction for each step was rejected, because a crash between two steps would leave contents that neither version describes.
+Rebuilding a table while foreign keys are enabled deletes the rows that refer to it, and the integrity and foreign-key checks still pass.
+The migration therefore disables them for the rebuild and compares the articles, grants, and permissions before it commits.
 They refuse newer or unknown schemas and concurrent application access.
 
 ### Cross-process maintenance exclusion
@@ -52,6 +55,7 @@ The mechanism needs review before this change depends on it.
 
 For backups, use the [SQLite backup API](https://www.sqlite.org/backup.html) or a stopped application with all handles closed, not an arbitrary live-file copy.
 Backups include grant hashes and metadata; article-only exports deliberately exclude them.
+A restore also removes a leftover journal of the replaced file, since SQLite would apply it to the restored one.
 Use WAL or a connection pool only after measuring a need and reviewing their backup, cleanup, and lifetime costs.
 
 ### Root reset
@@ -60,10 +64,23 @@ The owner may inspect its own root metadata and manage all proper descendants, b
 CLI root reset revokes the old tree and issues a new one-time owner URL.
 As with any issuance, the new URL is shown once and only its hash is stored.
 
+The revocation and the new root are committed in one transaction, because a collection that was left without a grant in between would look deleted.
+This transaction requires exactly one stored root, so a reset can’t give a new owner to a collection that was deleted or damaged.
+An operator who wants such a collection back restores a backup.
+Like a protected write, the reset needs synchronized journals, since a power loss could otherwise bring a stolen owner link back.
+
 ### Deleted-file cleanup
 
-Under the D5 proposal, owner deletion marks the collection deleted and removes articles and grants in one transaction, keeping the tombstone file until controlled startup or offline cleanup can establish that no handles are active.
-Do not unlink a live database while other requests may still hold it.
+Owner deletion removes articles and grants in one transaction and keeps the file, as D5 in the design of [add-link-sharing-and-owner-lifecycle](../add-link-sharing-and-owner-lifecycle/design.md) describes.
+Cleanup takes the maintenance exclusion, so no request holds the file, and opens it like the application does, which recovers an interrupted transaction.
+A read that ignores the journal could take a collection for deleted although its deletion never committed.
+The cleanup then removes the file only if all of these hold:
+
+- the stored identity matches the file name, and the schema version is supported,
+- the integrity and foreign-key checks pass, and
+- no article, grant, or permission is stored.
+
+The command leaves every other file alone, and reports those that can’t be recovered, fail a check, or have no root.
 File removal and backup retention must be explained separately from logical deletion.
 
 ### No central index
@@ -93,4 +110,4 @@ Maintenance tests also cover failure recovery and restored revocation semantics,
 - Whether `migrant-sqlite-simple` reduces bookkeeping without hiding failure semantics.
 - The restore procedure and how it interacts with the exclusion.
 - Owner-link recovery UX around root reset.
-- Deletion and backup retention expectations, and D5's cleanup lifecycle.
+- Backup retention expectations.

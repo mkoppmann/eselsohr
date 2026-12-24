@@ -16,8 +16,20 @@ This authority MUST NOT be delegable: no child link, even with every permission,
 - **WHEN** a holder of a child link with all eight permissions requests deletion
 - **THEN** the request is denied and the collection is unchanged
 
+### Requirement: Deletion removes articles and grants together
+Deletion SHALL remove every article and every grant of the collection in one transaction, with the write settings of the other protected operations, and keep its identity and schema version.
+An intact collection that stores neither grants nor articles counts as deleted, and every other operation MUST keep one root grant.
+
+#### Scenario: Interrupted deletion
+- **WHEN** a deletion fails or is cancelled before its transaction commits
+- **THEN** all articles and grants are still stored, and the owner URL still works
+
+#### Scenario: Neighboring collection
+- **WHEN** an owner deletes one collection
+- **THEN** the files of other collections are unchanged
+
 ### Requirement: Deleted collections stop authorizing requests
-Once deletion commits, every bearer for the collection, including the owner's, MUST be denied.
+Once deletion commits, every bearer for the collection, including the owner’s, MUST be denied like an unknown one.
 
 #### Scenario: Request after deletion
 - **WHEN** any link of a deleted collection is presented after deletion commits
