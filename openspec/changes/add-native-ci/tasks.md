@@ -5,8 +5,7 @@ These are outlined slices; before `/opsx:apply`, expand the next slice into boun
 ## 1. Native Linux workflow
 
 - [x] 1.1 Add `rewrite.yml` with pinned GHC and Cabal, explicit `cabal-v2.project` selection, a job for Build, Test, and Version, and a parallel job for Fourmolu, HLint, and Specs; verified by `scripts/check.sh` and by [run 51634873769](https://github.com/mkoppmann/eselsohr/actions/runs/51634873769) on `rewrite`, in which both jobs started at the same time and the suites passed with 64, 136, and 216 tests.
-- [x] 1.2 Set read-only default token permissions, keep publication credentials out of pull request jobs, and cancel superseded runs of a branch or a pull request; verified by inspecting the workflow, which grants `contents: read` and references no secret, and by a newer push cancelling [run 51676065915](https://github.com/mkoppmann/eselsohr/actions/runs/51676065915).
-  Pushes to `rewrite` share the expression with pull requests, but a cancellation there has not been observed yet.
+- [x] 1.2 Set read-only default token permissions, keep publication credentials out of pull request jobs, and cancel superseded runs of a branch or a pull request; verified by inspecting the workflow, which grants `contents: read` by default, `security-events: write` only to the image scan, and references no secret, and by newer pushes cancelling [run 51676065915](https://github.com/mkoppmann/eselsohr/actions/runs/51676065915) of a pull request and [run 51682941609](https://github.com/mkoppmann/eselsohr/actions/runs/51682941609) of `rewrite`.
 - [x] 1.3 Cache dependencies with keys for the operating system, architecture, compiler, Cabal version, and the committed pins; verified by a cold and a warm run.
   The cold [run 51674977467](https://github.com/mkoppmann/eselsohr/actions/runs/51674977467) took 7.3 minutes, of which the dependencies took 267 seconds and the installation of GHC and Cabal about 2 minutes.
   The warm [run 51676118766](https://github.com/mkoppmann/eselsohr/actions/runs/51676118766) took 3.3 minutes, of which the dependencies took 2 seconds, and it still built and tested the current source.
@@ -15,8 +14,17 @@ These are outlined slices; before `/opsx:apply`, expand the next slice into boun
 
 ## 2. Scoped legacy jobs
 
-- [ ] 2.1 After task 1.1 is green on an actual runner, narrow the triggers and paths of `ci.yml` and `code-scanning.yml` so that v2-only changes do not rebuild the legacy application or image; verified by a trigger matrix for v2-only, legacy-only, shared-configuration, and packaging changes checked against actual runs.
-- [ ] 2.2 Confirm that scanner coverage remains for deployed artifacts and that required check names and path filters leave no dead end or unchecked merge; verified by inspecting the matrix and actual runs, and by re-running the relevant Build and Quality commands when shared configuration changes.
+- [x] 2.1 Call `ci.yml` and `code-scanning.yml` from `rewrite.yml` only for changes outside the replacement, so that v2-only changes do not rebuild the legacy application or image; verified by a run for each row of the trigger matrix in the design.
+  A change of `v2/` skipped both in [run 51683353761](https://github.com/mkoppmann/eselsohr/actions/runs/51683353761), which passed `gate` after 3 minutes.
+  A change of `src/`, of `fourmolu.yaml`, and of `Dockerfile` started both in [run 51683831382](https://github.com/mkoppmann/eselsohr/actions/runs/51683831382), [run 51685563453](https://github.com/mkoppmann/eselsohr/actions/runs/51685563453), and [run 51685725028](https://github.com/mkoppmann/eselsohr/actions/runs/51685725028).
+  The change of the workflows themselves passed every job in [run 51678733325](https://github.com/mkoppmann/eselsohr/actions/runs/51678733325), in which the legacy build took 31 minutes and the image scan 13.
+  It is the only run whose legacy build completed, because HLint stopped the build for `src/` and newer pushes cancelled the other two.
+- [x] 2.2 Confirm that scanner coverage remains for deployed artifacts and that the required check leaves no dead end or unchecked merge; verified by the same runs.
+  Hadolint and Trivy completed for the changes of `src/` and `Dockerfile`, and the Fourmolu checks of both packages passed for the change of `fourmolu.yaml`.
+  Build and Quality passed again for the change of the workflows, which every package shares.
+  `gate` failed after HLint rejected the change of `src/`, and after the legacy build for `Dockerfile` was cancelled.
+  The legacy checks have not passed on a push to `rewrite` yet: in [run 51683251184](https://github.com/mkoppmann/eselsohr/actions/runs/51683251184), the installation of GHC failed because of an unavailable download, and a newer push cancelled the image scan.
+  The weekly scan from `rewrite`, a pull request from a fork, and one whose base changed have not been observed either.
 
 ## 3. Native macOS workflow
 
