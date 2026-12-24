@@ -50,7 +50,12 @@ A run must fail if the suite selects no tests, so an empty suite never reads as 
 The project file and its freeze file pin the Hackage index state and the complete dependency solution.
 CI uses those pins and does not run `cabal update` followed by `cabal freeze` to select new versions on each run; pins change only through a deliberate update.
 Cache keys include the operating system, architecture, compiler, Cabal version, and dependency inputs, and omit inputs the workflow does not have.
-Observed cache reuse must not come from trusting a stale build.
+The dependency inputs are the project file and the freeze file.
+The package description is left out, because a new module in it would cost a build of every dependency.
+A new dependency also changes the freeze file; if that is forgotten, its package is built again on every run, but nothing outdated is reused.
+The cache contains only Cabal’s store, so the replacement itself is always built from the current source.
+There is no fallback to the store of older pins.
+Cabal identifies the packages in it by their inputs and would not confuse them, but the outdated ones would be carried from cache to cache.
 
 ### Least privilege and cancellation
 
