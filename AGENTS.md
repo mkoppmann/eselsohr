@@ -70,8 +70,8 @@ Each task gets its own branch from `rewrite`, with a short kebab-case name, and 
 1. Run `scripts/check.sh`, which is also what CI runs. Without a working toolchain, CI is the only evidence, and the description says so.
 2. Have the diff reviewed by a subagent with a fresh context. It gets the spec, the diff, and this file, but not the reasoning behind the change.
 3. For changes to authorization, grants, bearer handling, storage, or fetching, a second subagent tries to break the property that the change should guarantee. Every hole it finds becomes a failing test first.
-4. Fix the findings with additional commits. Force pushes aren’t needed, since the squash merge discards them.
-5. Squash-merge once `gate` is green on the current head: `gh api -X PUT repos/mkoppmann/eselsohr/pulls/NUMBER/merge -f merge_method=squash -f sha=HEAD -f commit_title=… -f commit_message=…`.
+4. Fold each fix into the commit it belongs to and push with `--force-with-lease`, since the rebase merge keeps every commit.
+5. Rebase-merge once `gate` is green on the current head: `gh api -X PUT repos/mkoppmann/eselsohr/pulls/NUMBER/merge -f merge_method=rebase -f sha=HEAD`.
 
 If the merge is refused, don’t look for another way around it.
 Leave the pull request open with the label `blocked`, and branch the next task from it if it depends on the change.
@@ -79,7 +79,7 @@ Leave the pull request open with the label `blocked`, and branch the next task f
 The description gives an overview for a reader who hasn’t seen the commits, a starting point for the review, the parts CI doesn’t cover, and links to the decisions the change relies on.
 Label a pull request `review-first` if it changes authorization, grants, bearer handling, storage, fetching, dependencies, or these instructions, or if it relies on an open decision.
 
-The commit message gives the reason for the change: the problem, the decision, and the rejected alternatives.
+Each commit message gives the reason for its change: the problem, the decision, and the rejected alternatives.
 Keep the subject under 52 characters, wrap the body at 80, and leave out measured figures and AI attribution trailers.
 
 ### Decisions
