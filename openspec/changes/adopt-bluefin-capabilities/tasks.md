@@ -1,0 +1,74 @@
+# Tasks
+
+The slices run in this order, one at a time, before the next open task of `add-manual-bookmark-web`.
+Each one leaves a working application whose responses are unchanged, and gets its own branch and pull request.
+
+## 1. Swap the library
+
+- [ ] 1.1 Replace `effectful` with Bluefin in the existing modules.
+  - Goal: the Store interfaces are capability values, and no component depends on `effectful-core`; this comes first, because every later task uses the new types.
+  - Scope: the pins and the index state of `design.md`; `GrantReader`, `ArticleReader`, and `ArticleWriter` as records with one function per operation; for now, a runner per capability in the runtime, of the form `withArticleReader :: (e1 <: es) => IOE e1 -> Binding -> (forall e. ArticleReader e -> Eff (e :& es) a) -> Eff es a`, built with `useImplIn`; handlers that take capabilities as arguments.
+  - Non-goals: moving request handling out of `IO`, changing exports, and changing which code picks the clock and the generator.
+  - Likely files: `cabal-v2.project`, `cabal-v2.project.freeze`, `v2/eselsohr-v2.cabal`, `v2/src/Eselsohr/Store.hs`, `v2/runtime/Eselsohr/Store/Runtime.hs`, `v2/web/Eselsohr/Web/Handler.hs`, `v2/web/Eselsohr/Web/Server.hs`, `v2/test/StoreInterface.hs`, `v2/test-sqlite/`.
+  - Dependencies: no open pull request edits the web modules or the pins.
+  - Completion checks: `scripts/check.sh`; Offline; a freeze diff that only replaces `effectful-core` and `strict-mutable-base` with `bluefin` and `bluefin-internal` and moves the index state; no remaining `effectful-core` or `Effectful` module in `v2/`; a throwaway module that returns a capability from its scope and one that writes with only the readers, both rejected by GHC.
+  - Security constraints: the protected operations, their sealed requests, and the result translation stay unchanged.
+  - Execution: owns the manifests and the freeze file.
+
+## 2. Requests without unrestricted IO
+
+- [ ] 2.1 Answer requests from the capabilities of the presented bearer.
+  - Goal: routing, handlers, and responses run without `IO` and `IOE`; only the bridge to Warp keeps them.
+  - Scope: `Collections`, `Presented`, `present`, and `withHost` in `Eselsohr.Store.Runtime`; `CollectionHost` with the directory and the clock in `Eselsohr.Store.Runtime.Host`, constructed by `Main`; `answer` with the response functions in `Eselsohr.Web.Answer`; the bridge in `Eselsohr.Web.Server`; removal of `bindPresented` and the runners per capability; page views that receive only the two readers.
+  - Non-goals: the random generator, new routes or responses, and Warp’s own hooks.
+  - Likely files: `v2/eselsohr-v2.cabal`, `v2/runtime/Eselsohr/Store/`, `v2/web/Eselsohr/Web/`, `v2/app/Main.hs`, `v2/test-sqlite/RuntimeTests.hs`, `v2/test-web/`.
+  - Dependencies: 1.1.
+  - Completion checks: `scripts/check.sh`; a test over a real listener that sends requests of several bearers in parallel, each for its own collection and one at a time per collection, and compares every response with that collection; the existing HTTP tests without changed expectations; the freeze file is unchanged.
+  - Security constraints: malformed bearers open no file; each request starts its own `runEff`, so requests share neither state nor capabilities; responses are built from values only.
+  - Execution: owns the manifests.
+
+## 3. Host authority from the executable
+
+- [ ] 3.1 Pass the random generator and the opened directory from `Main`.
+  - Goal: no library module picks a generator or opens a directory path that its caller didn’t pass; the clock already comes from `Main` after 2.1.
+  - Scope: `hostRandomBytes` in `CollectionHost`; the generator as an argument of `createCollection`, `randomArticleId`, and `Internal.Random`, with the signatures of `design.md`; `mkCollectionDirectory` in `Main` and removal of `resolveDirectory`.
+  - Non-goals: moving the adapter into `Eff`, and the configuration.
+  - Likely files: `v2/eselsohr-v2.cabal`, `v2/app/Main.hs`, `v2/runtime/Eselsohr/Store/`, `v2/persistence/Eselsohr/Store/SQLite/Articles.hs`, `Create.hs` and `Internal/Random.hs` beside it, `v2/test-sqlite/`, `v2/test-web/`.
+  - Dependencies: 2.1; the open decision [module-authority](../../decisions/module-authority.md) with its assumption.
+  - Completion checks: `scripts/check.sh` with a test that adds an article with a fixed clock and generator and reads both values back; the test of two created collections runs with the generator of the operating system; a search shows `getCurrentTime` and `getRandomBytes` only in `Main` and the tests; the freeze file is unchanged.
+  - Security constraints: the secret keeps its 256 bits from the operating system’s generator; an addition still samples the clock and the generator inside its transaction.
+  - Execution: owns the manifests.
+- [ ] 3.2 Pass the directory check to `loadConfig`.
+  - Goal: configuration loading has no access to the host beyond its two arguments.
+  - Scope: the signature of `design.md`, with both arguments supplied by `Main`; tests that need no real directories where a function suffices.
+  - Non-goals: new variables or messages.
+  - Likely files: `v2/eselsohr-v2.cabal`, `v2/web/Eselsohr/Config.hs`, `v2/app/Main.hs`, `v2/test-web/ConfigTests.hs`.
+  - Dependencies: 2.1.
+  - Completion checks: `scripts/check.sh`; the web library no longer depends on `directory`.
+  - Security constraints: a missing directory still stops the command before it does anything else.
+  - Execution: owns the manifests.
+
+## 4. Exports and lint restrictions
+
+- [ ] 4.1 Narrow the exports.
+  - Goal: a module shows its callers only what they use.
+  - Scope: the result translations of `Eselsohr.Store.Runtime` move to `Eselsohr.Store.Runtime.Result`, which the runtime and the tests import; exports of any v2 module that neither another module nor a test uses are removed.
+  - Non-goals: splitting libraries, renaming, and hiding what only tests use in other modules.
+  - Likely files: `v2/eselsohr-v2.cabal`, `v2/runtime/Eselsohr/Store/`, and the export lists of `v2/`.
+  - Dependencies: 3.1 and 3.2.
+  - Completion checks: `scripts/check.sh`; the pull request lists the exports that only tests use.
+  - Security constraints: `CollectionDirectory`, `CollectionHost`, bearers, and sealed requests stay opaque for the web component.
+  - Execution: owns the manifests.
+- [ ] 4.2 Add the lint restrictions.
+  - Goal: a violation of the module rules fails `scripts/check.sh` where HLint can see it.
+  - Scope: `v2/.hlint.yaml` with the restrictions of `design.md`, each with a message that names the rule; the second run of `hlint` in `scripts/check.sh` and in the Quality line of `openspec/config.yaml`.
+  - Non-goals: disabling default hints, and rules for tests or legacy code.
+  - Likely files: `v2/.hlint.yaml`, `scripts/check.sh`, `openspec/config.yaml`.
+  - Dependencies: 4.1.
+  - Completion checks: `scripts/check.sh`; for each restriction, a throwaway violation that HLint rejects, also with a qualified import.
+  - Security constraints: the configuration contains only restrictions and no `ignore`.
+
+## 5. Review
+
+- [ ] 5.1 Compare the type and the exports of every v2 module with the module-authority spec, with fresh eyes; run `scripts/check.sh` and Offline; record macOS and HLS as unverified if they are.
+- [ ] 5.2 Sync the specs, apply the author’s answer to the open decision if there is one, archive the change, and correct the links to it in `AGENTS.md`, `openspec/decisions/module-authority.md`, and the design of `add-manual-bookmark-web`; in `AGENTS.md`, also update the status and remove the note about code that doesn’t follow the rules yet.
