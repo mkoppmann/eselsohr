@@ -45,6 +45,8 @@ jobs:
         id: versions
         run: |
           . scripts/versions.env
+          . /etc/os-release
+          echo "os=$ID-$VERSION_ID" >> "$GITHUB_OUTPUT"
           echo "ghc=$GHC_VERSION" >> "$GITHUB_OUTPUT"
           echo "cabal=$CABAL_VERSION" >> "$GITHUB_OUTPUT"
 
@@ -54,13 +56,12 @@ jobs:
           ghc-version: ${{ steps.versions.outputs.ghc }}
           cabal-version: ${{ steps.versions.outputs.cabal }}
 
+      # No restore-keys, because a store built from other pins must not be reused.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: store
         with:
           path: ${{ steps.haskell.outputs.cabal-store }}
-          key: store-${{ runner.os }}-${{ runner.arch }}-ghc-${{ steps.versions.outputs.ghc }}-cabal-${{ steps.versions.outputs.cabal }}-${{ hashFiles('cabal-v2.project', 'cabal-v2.project.freeze', 'v2/*.cabal') }}
-          restore-keys: |
-            store-${{ runner.os }}-${{ runner.arch }}-ghc-${{ steps.versions.outputs.ghc }}-cabal-${{ steps.versions.outputs.cabal }}-
+          key: store-${{ steps.versions.outputs.os }}-${{ runner.arch }}-ghc-${{ steps.versions.outputs.ghc }}-cabal-${{ steps.versions.outputs.cabal }}-${{ hashFiles('cabal-v2.project', 'cabal-v2.project.freeze') }}
 
       - name: Build the dependencies
         run: cabal build --project-file=cabal-v2.project --enable-tests --only-dependencies all
