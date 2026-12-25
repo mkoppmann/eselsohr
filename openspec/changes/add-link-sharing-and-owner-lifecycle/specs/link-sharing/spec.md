@@ -9,6 +9,7 @@ Issuing a child link SHALL validate the presenting grant, its ancestors, and the
 The holder chooses the permissions, the whole collection or one article, and a lifetime in whole days, from 1 to 36,500.
 The child MUST NOT gain permissions, widen its scope, outlive its parent, or exceed the delegation depth.
 A request beyond the permissions, the scope, or the depth is denied, while a lifetime beyond the deadline of the presenting link ends at this deadline.
+An authorized request for an article that no longer exists MUST store nothing, and its response SHALL say so, which also tells a holder without ReadArticles whether an article exists whose random identifier it already knows.
 
 #### Scenario: Issue a narrower link
 - **WHEN** a holder with Delegate requests a child with a subset of its permissions, a scope within its own, and a lifetime that ends before its own link

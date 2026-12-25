@@ -13,8 +13,8 @@ module Eselsohr.Store.SQLite.Grants (describeGrant) where
 import Data.Time (UTCTime)
 import Database.SQLite.Simple (Connection)
 import Eselsohr.Authorization (Operation (..))
-import Eselsohr.Capability (GrantSnapshot (..))
-import Eselsohr.Store (GrantView (..))
+import Eselsohr.Capability (GrantSnapshot)
+import Eselsohr.Store (GrantView, grantView)
 import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Internal.Authority (authorizeActor)
 import Eselsohr.Store.SQLite.Internal.Transaction
@@ -34,4 +34,4 @@ checkDescription = DescriptionRequest <$> authorizeActor DescribeOwnGrant
 -- | The view of the acting grant that the request's transaction authorized.
 readDescription :: DescriptionRequest tx -> ReadTx tx GrantView
 readDescription (DescriptionRequest actor) =
-    pure (GrantView (grantPermissions actor) (grantScope actor) (grantExpiresAt actor))
+    pure (grantView actor)

@@ -28,6 +28,7 @@ import Eselsohr.Id (CollectionId, parseCollectionId, renderCollectionId)
 import Eselsohr.Store.SQLite.Open hiding (collectionPath)
 import Eselsohr.Store.SQLite.Schema qualified as Schema
 import GrantTests (grantTests)
+import LinkTests (linkTests)
 import ListingTests (listingTests)
 import ReadTests (readTests)
 import RuntimeTests (runtimeTests)
@@ -57,7 +58,7 @@ main = do
             [option | Only option <- options, any (`Text.isPrefixOf` option) ["ENABLE_", "USE_URI"]] @?= []
         report @?= Right ()
 
-    suiteMain . localOption (mkTimeout 5000000) $ testGroup "SQLite" [openingTests, metadataTests, lifetimeTests, schemaTests, codecTests, bearerTests, createTests, grantTests, readTests, listingTests, addTests, quotaTests, titleTests, stateTests, deletionTests, runtimeTests]
+    suiteMain . localOption (mkTimeout 5000000) $ testGroup "SQLite" [openingTests, metadataTests, lifetimeTests, schemaTests, codecTests, bearerTests, createTests, grantTests, readTests, listingTests, addTests, quotaTests, titleTests, stateTests, deletionTests, linkTests, runtimeTests]
 
 ------------------------------------------------------------------------
 -- Restricted opening

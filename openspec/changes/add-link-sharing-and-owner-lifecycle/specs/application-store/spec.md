@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Bindings for one presented bearer
-Each Store binding SHALL hold one presented bearer, the collections directory, the trusted clock, the random generator for article identifiers, and the quota of articles, and its operations MUST act only on the collection that the bearer names.
+Each Store binding SHALL hold one presented bearer, the collections directory, the trusted clock, the random generator for identifiers and secrets, and the quota of articles, and its operations MUST act only on the collection that the bearer names.
 Application code selects articles and never names a collection.
 A binding proves no current authority, because every operation authorizes its bearer in a transaction of its own.
 
@@ -16,6 +16,15 @@ A binding proves no current authority, because every operation authorizes its be
 #### Scenario: Revocation or expiry between two calls
 - **WHEN** an ancestor of the bound bearer is revoked, or its deadline passes, between two calls through one binding
 - **THEN** the later call is denied
+
+### Requirement: Separate read and write interfaces
+Describing the bound grant, reading articles, writing articles, and issuing links SHALL be separate capabilities, which a function can use only if its caller passes them.
+Code that receives only the read capabilities MUST NOT be able to call a write operation or issue a link, whatever the bound bearer permits.
+Type checking enforces this for cooperating code; the test suite checks that a read-only function compiles, but not that a writing one is rejected.
+
+#### Scenario: Read-only composition
+- **WHEN** an application function receives only the read capabilities
+- **THEN** it compiles only if it uses no write operation and issues no link
 
 ### Requirement: Results of additions and deletions
 An addition SHALL tell every caller that may add whether the collection was full, and compare the URL with the stored ones only if it was not.
@@ -38,3 +47,18 @@ Neither returns an article or a revision.
 #### Scenario: Delete a missing article
 - **WHEN** application code with DeleteArticles on the whole collection deletes an article that does not exist
 - **THEN** it receives the same result as for an existing article
+
+## ADDED Requirements
+
+### Requirement: Results of issuing links
+Issuing a link SHALL take its permissions, the whole collection or one article, and its lifetime from application code, and nothing else.
+It returns the new bearer with the permissions, the scope, and the deadline of the link, or tells that the article is missing or that the limit of links is reached.
+No other Store operation returns a bearer, and only this result contains the new one.
+
+#### Scenario: Present an issued link
+- **WHEN** application code issues a link to read one article and presents the returned bearer
+- **THEN** it can read this article until the returned deadline, and every other operation except describing the grant is denied
+
+#### Scenario: Issue a link through a read-only bearer
+- **WHEN** application code issues a link through a bearer without Delegate
+- **THEN** the operation is denied and nothing is stored

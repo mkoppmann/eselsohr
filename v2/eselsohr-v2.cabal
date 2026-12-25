@@ -54,6 +54,7 @@ library sqlite-internal
         Eselsohr.Store.SQLite.Codec
         Eselsohr.Store.SQLite.Create
         Eselsohr.Store.SQLite.Grants
+        Eselsohr.Store.SQLite.Links
         Eselsohr.Store.SQLite.Open
         Eselsohr.Store.SQLite.Schema
     other-modules:
@@ -201,6 +202,7 @@ test-suite eselsohr-v2-sqlite-test
         CodecTests
         CreateTests
         GrantTests
+        LinkTests
         ListingTests
         ReadTests
         RuntimeTests
