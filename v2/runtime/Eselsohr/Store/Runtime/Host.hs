@@ -9,7 +9,7 @@ Whoever can predict it knows the secrets of all links that are issued, so the ex
 Only the executable and tests construct a host.
 "Eselsohr.Store.Runtime" exports the type without its constructor, for code that serves a host and must not name another directory, clock, generator, or quota.
 
-> CollectionHost directory getCurrentTime getRandomBytes 5000
+> CollectionHost directory getCurrentTime getEntropy 5000
 -}
 module Eselsohr.Store.Runtime.Host (CollectionHost (..)) where
 

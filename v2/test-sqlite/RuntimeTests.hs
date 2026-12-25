@@ -23,7 +23,7 @@ import Bluefin.IO (runEff)
 import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (AsyncException (..), bracket, bracket_, fromException, throwIO, try)
 import Control.Monad (forM_)
-import Crypto.Random (getRandomBytes)
+import Crypto.Random.Entropy (getEntropy)
 import Data.Bifunctor (first)
 import Data.ByteString qualified as ByteString
 import Data.Either (isRight)
@@ -319,7 +319,7 @@ presentedTests =
         "Presented bearers"
         [ testCase "a created owner bearer reads its collection" . withSystemTempDirectory "eselsohr-bind" $ \path -> do
             directory <- requireRight =<< mkCollectionDirectory path
-            owner <- requireRight =<< Create.createCollection getRandomBytes directory
+            owner <- requireRight =<< Create.createCollection getEntropy directory
             listWith (holderOf directory (renderBearer owner)) >>= assertSame (Right [])
         , testCase "malformed and oversized text yields no capabilities" . withSystemTempDirectory "eselsohr-bind" $ \path -> do
             directory <- requireRight =<< mkCollectionDirectory path
