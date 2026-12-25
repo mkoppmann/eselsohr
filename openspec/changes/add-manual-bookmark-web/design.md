@@ -71,9 +71,10 @@ A typed bearer capture fails in the router while an unknown bearer is denied in 
 An offline solve against the pinned index state counts 38 non-boot packages today, 78 with `wai`, `warp`, `http-types`, and `lucid`, and 131 with `servant-server` and `servant-lucid` added.
 
 Routing is a pure, total function from the request method and path segments to a route.
-Routes builds links by hand from the bearer prefix and the configured public origin; unit tests of the routing function and HTTP tests that submit every form action keep links and routes in agreement.
+Links are built by hand where they are used: form targets on the page, redirects with the responses, and the owner URL in the command.
+Unit tests of the routing function and tests that submit the forms as the page renders them keep links and routes in agreement.
 Decode raw form input mechanically but not domain behavior; decoded input still passes through the validated constructors.
-Web translates HTTP inputs and results, Routes owns links, and Html renders already-authorized view data.
+Of the modules of `Eselsohr.Web`, Answer translates requests and outcomes, Handler calls the Store, Form decodes submissions, and Page and Html render data that the caller may see.
 
 ### Plain HTML without JavaScript
 
@@ -362,8 +363,8 @@ Initial deployment supports one application process per data directory, and this
 ### Tests
 
 HTTP tests cover add-only receipts, cross-object attempts, server-generated redirects, methods including HEAD, escaping, response headers on page, error, and Warp-generated responses, malformed and oversized tokens and bodies, one-time issuance, and leakage from error paths.
-Unit tests cover the route function, including the property that pages without a well-formed bearer receive the invalid-link response, and the pure page and redirect functions over the grant table above.
-End-to-end coverage stays a few owner and contributor flows using HTML forms.
+Unit tests cover the route function, including the property that pages without a well-formed bearer receive the invalid-link response, and the pure page function over the grant table above.
+End-to-end coverage stays two flows, of an owner and of two holders of limited links, which take every request from the forms and redirects that they receive.
 Tests use scoped server lifetimes, ephemeral ports, and several real collection files.
 Servers run under Warp's `testWithApplicationSettings`, and a small helper over `network` writes raw requests and parses status lines and headers, so tests can also send malformed request lines; no HTTP client library is added.
 The server takes its operator-message sink as a function, so tests can capture or drop the messages; the leakage tests read standard error itself, where Warp could write past the sink.
@@ -374,7 +375,7 @@ The invalid-link page answers 404, an oversized body 413, a chunked form 411, a 
 - [A bearer URL leaks through browser history, extensions, or screenshots] → no-store, no-referrer, and log redaction reduce propagation; they cannot remove every copy.
 - [Pasting a bearer URL into a chat application lets its link previewer fetch the page, including titles and URLs] → `X-Robots-Tag` stops well-behaved crawlers from indexing, not previewers; a click-through page before contents is a trade-off for M7, when links are shared.
 - [A proxy logs bearer URLs] → Document the redaction contract for proxy access logs; the application cannot enforce it.
-- [Hand-written links drift from their routes] → Unit-test the routing function and submit every form action in HTTP tests; reconsider Servant when the route table grows.
+- [Hand-written links drift from their routes] → Unit-test the routing function and submit the forms as the page renders them; reconsider Servant when the route table grows.
 - [A new route bypasses the entry step] → The route function's result type admits only bearer pages and the deletion notice, and its property test covers every other path.
 - [New and stored URLs differ in timing] → Both write to the file and wait for the disk equally often, so a single response hardly tells them apart. A new article still changes more pages, above all with a long title, so the additions of a whole list of URLs can show whether the collection contains this list. This is accepted, since hiding it would take a write that imitates the submitted article.
 - [Plain HTML makes one-time URL display awkward] → Accept the copy or bookmark step; consider a small handwritten enhancement only for a specific problem.

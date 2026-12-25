@@ -67,6 +67,20 @@ Every call MUST load the authority again, and there is no generic framework for 
 - **WHEN** the same bearer reads twice and its grant is revoked between the calls
 - **THEN** the second read is denied
 
+### Requirement: Sealed requests
+The authorization SHALL seal the exact inputs of an operation in a private request, which is the only source of target and values for its execution, such as the scope of a read, or the article, title, and expected revision of a title change.
+A sealed request MUST only be executable in the transaction that checked it, and a read transaction can’t execute writes.
+The storage component exposes neither the connection nor the context of a transaction, nor a way to run a single action outside it.
+A seal is neither a reusable token nor a proof of single use.
+
+#### Scenario: Execute exactly the checked request
+- **WHEN** a title change is authorized for one article and title, and another request is checked in the same transaction
+- **THEN** executing the first one still uses its own article, title, and expected revision
+
+#### Scenario: Forge or move a request
+- **WHEN** code outside the authorization constructs a sealed request or uses one from another transaction
+- **THEN** it does not compile
+
 ### Requirement: Revision conflicts and increments
 A title or read-state change SHALL report a conflict when the submitted revision differs from the stored one, even if the article would stay the same.
 At the stored revision, an edit that changes nothing writes nothing, and any other increments the revision once.

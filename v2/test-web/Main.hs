@@ -2,7 +2,7 @@
 Module      : Main
 Description : Web interface test suite entry point
 
-The Tasty suite checks configuration parsing and loading, the route table and fixed pages, the pure bearer page, the bearer page, the add form, the edit forms, and the deletion form through the whole application with real collections, and the application and Warp settings over real local connections.
+The Tasty suite checks configuration parsing and loading, the route table and fixed pages, the pure bearer page, the bearer page, the add form, the edit forms, and the deletion form through the whole application with real collections, flows that take each request from the page before, and the application and Warp settings over real local connections.
 
 It runs one test at a time, whatever @-j@ says, because some tests redirect standard error of the whole process, which would also catch the output of tests that run at the same time.
 -}
@@ -11,6 +11,7 @@ module Main (main) where
 import AdditionTests (additionTests)
 import BearerPageTests (bearerPageTests, deletionFormTests, editFormTests)
 import ConfigTests (configTests)
+import FlowTests (flowTests)
 import PageTests (pageTests)
 import RouteTests (routeTests)
 import ServerTests (serverTests)
@@ -19,4 +20,4 @@ import Test.Tasty (localOption, testGroup)
 import Test.Tasty.Runners (NumThreads (..))
 
 main :: IO ()
-main = suiteMain . localOption (NumThreads 1) $ testGroup "Web" [configTests, routeTests, pageTests, bearerPageTests, additionTests, editFormTests, deletionFormTests, serverTests]
+main = suiteMain . localOption (NumThreads 1) $ testGroup "Web" [configTests, routeTests, pageTests, bearerPageTests, additionTests, editFormTests, deletionFormTests, flowTests, serverTests]
