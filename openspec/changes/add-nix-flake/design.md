@@ -69,9 +69,8 @@ An importing flake can replace it through `follows`, which changes GHC and the C
 
 `nix.yml` builds the checks of the flake on all three platforms every night, after a push to `rewrite` that changes their inputs, and for a pull request that does so.
 The code that fetches titles and the executable are among these inputs, because only the tests in virtual machines and with a container run them with a real network.
-`scripts/pull-request.sh merge` waits for it in such a pull request, but `gate` doesn’t.
+`scripts/pull-request.sh merge` waits for it in such a pull request, but `gate` doesn’t, to keep the CI fast.
 A change of the code alone rarely breaks only Nix, because both builds have the same versions, and the next nightly run finds the rest.
-Whether `gate` should wait is the open decision [nix-gate](../../decisions/nix-gate.md).
 
 The dependencies are kept in the cache of GitHub Actions under a key of the platform, `flake.lock`, and the files in `nix/` that describe them.
 It contains only what the public cache of NixOS lacks, which leaves the download of GHC and the build of Eselsohr itself for a run without changed inputs.
@@ -144,17 +143,14 @@ The kernel leaves this limit to the program that collects the dumps, if there is
 Dropping capabilities would change nothing, because the user has none and the image contains no program that could give it one.
 
 The image is tested by a script with Docker instead of a virtual machine, because this takes seconds, also without KVM, and works on the ARM runners too.
-It isn’t published; see the open decision [image-registry](../../decisions/image-registry.md).
+The author doesn’t want it in a registry, and Eselsohr 2 has no release yet.
+Until then, it is of little use to someone who has Docker but not Nix.
 
 ## Risks / Trade-offs
 
-- [Users of the flake compile the dependencies themselves, for six minutes after each update] → Accepted for now; see the open decision [nix-cache](../../decisions/nix-cache.md).
+- [Users of the flake compile the dependencies themselves, for six minutes after each update] → Accepted by the author, because a public cache needs an account and a secret, and publishes binaries.
 - [A failure that only Nix shows reaches `rewrite` and stays until the next night] → `scripts/pull-request.sh list` shows failed nightly runs, and repairing them comes before other tasks.
 - [The generated files add work to each change of the pins] → One script writes them, and the check names what is missing.
 - [A setting in `cabal-v2.project` that isn’t a flag, such as an option for the C compiler, doesn’t reach Nix] → The check fails for a setting it doesn’t know.
 - [The image keeps its C libraries and certificates until someone builds and loads it again] → The README says so; without a registry, no tool can do this for the operator.
 - [Tests with time limits can fail while a busy server builds the package] → An importing flake can turn them off with `haskell.lib.dontCheck`.
-
-## Open Questions
-
-- [nix-gate](../../decisions/nix-gate.md), [nix-cache](../../decisions/nix-cache.md), and [image-registry](../../decisions/image-registry.md).

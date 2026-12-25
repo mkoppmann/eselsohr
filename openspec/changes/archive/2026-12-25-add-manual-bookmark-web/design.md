@@ -367,6 +367,7 @@ Unit tests cover the route function, including the property that pages without a
 End-to-end coverage stays two flows, of an owner and of two holders of limited links, which take every request from the forms and redirects that they receive.
 Tests use scoped server lifetimes, ephemeral ports, and several real collection files.
 Servers run under Warp's `testWithApplicationSettings`, and a small helper over `network` writes raw requests and parses status lines and headers, so tests can also send malformed request lines; no HTTP client library is added.
+The tests of the executable start it through `process`, which comes with GHC, because a script would run apart from the other tests.
 The server takes its operator-message sink as a function, so tests can capture or drop the messages; the leakage tests read standard error itself, where Warp could write past the sink.
 The invalid-link page answers 404, an oversized body 413, a chunked form 411, a malformed request 400, and an uncaught exception 500, each with the same headers.
 

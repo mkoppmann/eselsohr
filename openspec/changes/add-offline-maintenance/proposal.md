@@ -30,7 +30,7 @@ This change covers milestone M9: make persisted data maintainable without underm
 ## Non-goals
 
 - A central admin database, backup fleet, or admin UI.
-- Migrations during requests, and a command for migrations before there is a second schema version; the open decision [first-migration](../../decisions/first-migration.md) asks whether it should come earlier.
+- Migrations during requests, and a command for migrations before there is a second schema version.
 - Backups on a schedule, and storing or deleting them.
 - Preventing rollback through restored backups, which needs external trusted state.
 - Claiming that deletion removes backups.
@@ -41,7 +41,7 @@ This change covers milestone M9: make persisted data maintainable without underm
 Depends on the grant and deletion semantics of `add-link-sharing-and-owner-lifecycle` (M7).
 This change keeps the agreed offline migrations possible and consumes the preferred per-collection SQLite files.
 Root reset and deleted-file cleanup rely on D5, by which a collection without grants and articles is deleted; see the design of [add-link-sharing-and-owner-lifecycle](../archive/2026-12-25-add-link-sharing-and-owner-lifecycle/design.md).
-Open decisions with assumptions: [first-migration](../../decisions/first-migration.md) and [backup-retention](../../decisions/backup-retention.md).
+Open decision with an assumption: [backup-retention](../../decisions/backup-retention.md).
 
 ## Impact
 

@@ -178,7 +178,9 @@ Issuance follows D3 with its own sealed request, and the policy validates the co
 A holder with Delegate can issue links as fast as the server answers, and each one takes space, prolongs deletions, and appears in the list of its ancestors.
 A collection therefore stores at most 1,000 links, including the owner link and expired ones, which stay until someone revokes them.
 The last 100 places are left to the owner, so that no other holder can keep the owner from issuing links.
-Both numbers are the open decision [link-limit](../../../decisions/link-limit.md).
+Both numbers are constants, because the right ones depend less on the machine than the quota of articles does.
+One new link a day reaches the limit after almost three years.
+If expired links didn’t count, a holder could fill the disk with short-lived ones, and removing them automatically would hide them from the list.
 
 They count the links of a collection, since a limit for the children of each link would still allow its fourth power over four levels.
 The cost is that one holder can use up the places of all others, and each place that becomes free, until the owner revokes its link, which removes everything below it.
@@ -332,4 +334,3 @@ Damaged collections are left to the operator, who can remove the file.
 
 - How an owner who loses the owner link recovers access, beyond the CLI root reset, is an open human choice.
 - What backup retention operators should expect remains open.
-- How many links a collection may have, and whether the operator can change this, is the open decision [link-limit](../../../decisions/link-limit.md).

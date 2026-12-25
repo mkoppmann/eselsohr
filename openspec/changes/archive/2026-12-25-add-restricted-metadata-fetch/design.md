@@ -156,8 +156,9 @@ Two mistakes of the libraries need a workaround, and a test for each shows wheth
 `crypton-x509` evaluates the certificates of the authorities during a handshake, and if this handshake is cancelled, it stores the cancellation in their place, so every later one fails until a restart; the handler evaluates them at its start.
 The connections of `http-client` have a finalizer that can close the socket while the last chunk is still awaited, so the handler makes the connections itself.
 
-The HTTP and TLS libraries are the open decision [fetch-libraries](../../../decisions/fetch-libraries.md).
-Its assumption is `http-client` with connections that the handler opens itself, and `tls`.
+The libraries are `http-client`, with connections that the handler opens itself, and `tls`.
+The author chose `tls` to avoid depending on too much C, although OpenSSL would add fewer packages.
+Our own parser for responses would replace four packages, but such parsers are a frequent source of weaknesses.
 
 ### Requests and redirects
 
@@ -224,7 +225,11 @@ There is no variable that turns fetching off, because a holder decides about eac
 
 ### Limits
 
-The numbers are the open decision [fetch-limits](../../../decisions/fetch-limits.md): five redirects, five seconds in total including DNS and body reading, 100 response headers of up to 16 KiB each, 64 KiB before the body, one MiB of the body, 32 MiB of memory, and eight fetches at once.
+The numbers are constants for now, since a failed fetch only costs the title and nobody has asked for others: five redirects, five seconds in total including DNS and body reading, 100 response headers of up to 16 KiB each, 64 KiB before the body, one MiB of the body, 32 MiB of memory, and eight fetches at once.
+Five redirects are enough for a shortened link to a site that first redirects to HTTPS, then to `www`, and then to the article.
+`http-client` allows headers of 4 KiB by default, which a long content security policy can exceed.
+A long page takes about 6 MiB of memory with TLS, and each redirect about 3.
+
 The limit of 64 KiB belongs to the handler, because `http-client` counts neither interim responses nor lines that aren’t headers, and keeps the headers of any number of early hints.
 It counts the bytes at the socket instead of those that a library returns, because `tls` and `http-client` also receive bytes that they handle themselves, and a limit must not depend on how they do it.
 
@@ -311,11 +316,11 @@ At the end, `curl` requests the same forbidden URLs and redirects as this user a
 - [A new special-purpose block is assigned] → The exit review compares the table with the registries. For IPv6, only a block inside `2000::/3` matters.
 - [A hostile site returns slow or large responses] → Bound the total time and the bytes that a connection receives, don’t decompress, and treat the title as untrusted text.
 - [Authority can change while the fetch runs outside the transaction] → Repeat Add permission and quota checks in the insertion transaction.
-- [One link that may add can keep all eight places taken with a slow site, and all other additions without a title then get a host as one] → Nothing is lost, and the fetch-limits decision names a limit for each link as an alternative.
+- [One link that may add can keep all eight places taken with a slow site, and all other additions without a title then get a host as one] → Nothing is lost, and a limit for each link could be added later.
 - [A second tap on the button while the title is fetched sends the URL again, and a holder with ReadArticles then sees that it is already stored] → The message links to the article, so nothing is lost, and only a script could keep the button from being used twice.
-- [The HTTP and TLS libraries bring about 20 packages that parse untrusted input] → The nightly comparison with advisories covers them, and the fetch-libraries decision names a smaller alternative.
+- [The HTTP and TLS libraries bring about 20 packages that parse untrusted input] → The nightly comparison with advisories covers them.
 - [Application checks do not confine a compromised process] → Egress filtering adds an operational layer; neither replaces the other.
 
 ## Open Questions
 
-- [fetch-libraries](../../../decisions/fetch-libraries.md), [fetch-limits](../../../decisions/fetch-limits.md), and [missing-title](../../../decisions/missing-title.md).
+- [missing-title](../../../decisions/missing-title.md).

@@ -44,7 +44,7 @@ The update and the exit review also depend on the last commands of `add-offline-
 The other slices can be built while the other changes are in progress.
 
 Open decisions with assumptions: [other-servers](../../decisions/other-servers.md) and [reverse-proxy](../../decisions/reverse-proxy.md).
-How the image reaches a server without Nix is the open decision [image-registry](../../decisions/image-registry.md) of `add-nix-flake`.
+No registry offers the image, so a server without Nix gets it as an archive.
 
 ## Impact
 

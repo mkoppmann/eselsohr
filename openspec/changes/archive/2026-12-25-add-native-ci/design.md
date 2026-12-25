@@ -132,8 +132,9 @@ With four capabilities, the web test suite hung in 2 of 952 runs with 9.10.3 and
 `macos.yml` runs Build, Test, and Version on an Apple Silicon runner with GHCup and without Nix, every night and whenever it’s started for a branch.
 Both this workflow and `rewrite.yml` call `build.yml`, since a copy of its steps would sooner or later check something other than the Linux job.
 
-`gate` doesn’t wait for macOS.
-Its runner needs several minutes for the installation of GHC alone, which would delay every merge, and a nightly run narrows a failure down to the merges of one day.
+`gate` doesn’t wait for macOS, as the author decided.
+A slow or unreliable run would hold up every pull request, and a nightly run narrows a failure down to the merges of one day.
+This can change once the nightly runs of a few weeks have only failed because of defects in the code.
 A weekly run would usually start without a cache, since GitHub deletes those that weren’t used for seven days.
 A change that depends on the platform is checked on its branch before the merge.
 Its schedule stops after 60 days without activity as well, which matters less, since nothing changes meanwhile.
