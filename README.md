@@ -107,9 +107,38 @@ This proxy has to speak HTTP/1.1 to Eselsohr.
 It must not log the paths of requests, because whoever knows the path of a page has access to it, and must not compress the pages, because their length could reveal parts of this path.
 The remaining options are described in [nix/module.nix](nix/module.nix).
 
+### Container image
+
+For other Linux servers, the flake builds a container image with the rewrite in `v2/`.
+`nix build` has to run on Linux with the same architecture, but the archive that it writes can be copied to a server without Nix.
+These commands start the image with Docker:
+
+```shell
+nix build .#image
+docker load --input result
+docker network create eselsohr
+docker run --detach --name eselsohr --restart unless-stopped --read-only --ulimit core=0 \
+  --network eselsohr --publish 127.0.0.1:6979:6979 --volume eselsohr:/data \
+  --env ESELSOHR_PUBLIC_ORIGIN=https://bookmarks.example.org eselsohr-v2
+docker exec eselsohr eselsohr-v2 create-collection
+```
+
+The last command creates a collection and prints its owner URL, which can’t be shown again.
+`docker run` can also create one, but writes this URL to the log of its container.
+
+The reverse proxy needs the same settings as on NixOS.
+To try Eselsohr without one, use `http://127.0.0.1:6979` as the origin.
+Keep the address in `--publish`, because Docker otherwise opens the port to the network, even if a firewall such as ufw blocks it.
+Before version 28, Docker lets neighbors in the same network reach it anyway.
+The container has a Docker network of its own, because the others in the default one could read the requests.
+
+The image isn’t in any registry, so an update, also of its C libraries, means to build and load it again, and then to replace the container.
+The collections stay in the volume `eselsohr`.
+To use the directory `/srv/eselsohr` instead, prepare it with `install -d -m 700 -o 65532 -g 65532 /srv/eselsohr /srv/eselsohr/collections`.
+
 ### Docker-based
 
-Alternatively, a Docker image is provided.
+Alternatively, a Docker image of the previous version is provided.
 You can build and run it like so:
 
 ```shell

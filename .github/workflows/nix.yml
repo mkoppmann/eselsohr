@@ -119,5 +119,9 @@ jobs:
       - name: Build and test Eselsohr and the NixOS module, and check the generated files
         run: nix flake check --print-build-logs
 
+      - name: Run the container image with Docker
+        if: runner.os == 'Linux'
+        run: nix/test-image.sh
+
       - name: Check the formatting of the Nix files
         run: nix fmt -- --ci

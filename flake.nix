@@ -31,6 +31,12 @@
             '';
           };
         }
+        // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+          image = import ./nix/image.nix {
+            inherit pkgs;
+            package = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+          };
+        }
       );
 
       nixosModules.default = lib.modules.importApply ./nix/module.nix { inherit self; };

@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Builds the container image and runs it with Docker, as the README describes.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+origin=https://bookmarks.example.org
+name=eselsohr-test-$$
+
+die() {
+    echo "$*" >&2
+    exit 1
+}
+
+clean() {
+    docker rm --force --volumes "$name" || true
+    docker volume rm --force "$name" || true
+    docker network rm --force "$name" || true
+} >/dev/null 2>&1
+trap clean EXIT
+
+start() {
+    docker run --detach --name "$name" --read-only --ulimit core=0 \
+        --network "$name" --publish 127.0.0.1::6979 --volume "$name:/data" \
+        --env ESELSOHR_PUBLIC_ORIGIN="$origin" eselsohr-v2 >/dev/null
+    # Any answer will do, but Docker already accepts connections before Eselsohr listens.
+    address=http://$(docker port "$name" 6979/tcp) &&
+        curl --silent --output /dev/null --retry 20 --retry-delay 1 --retry-all-errors --max-time 5 "$address" ||
+        die "The container doesn’t answer: $(docker logs "$name" 2>&1)"
+}
+
+request() { # PATH [ARGUMENT...]
+    curl --silent --show-error --fail --max-time 10 "$address$1" "${@:2}"
+}
+
+docker load --input "$(nix build --no-link --print-out-paths .#image)"
+
+echo "The image names a missing public origin"
+if message=$(timeout --signal KILL 20 docker run --name "$name" eselsohr-v2 2>&1); then die "It ended without a failure."; fi
+[[ $message == *ESELSOHR_PUBLIC_ORIGIN* ]] || die "It says: $message"
+clean
+
+echo "The container opens a new collection and stores an article"
+docker network create "$name" >/dev/null
+start
+owner=$(docker exec "$name" eselsohr-v2 create-collection | grep "^$origin")
+owner=${owner#"$origin"}
+request "$owner/add" --data-urlencode url=https://example.org/birds --data-urlencode title='Migratory birds'
+[[ $(request "$owner") == *'Migratory birds'* ]] || die "The article is missing."
+
+echo "The owner URL doesn’t reach the log"
+log=$(docker logs "$name" 2>&1)
+[[ $log == *"$origin"* ]] || die "The log is empty."
+[[ $log != *"${owner##*.}"* ]] || die "The log contains the owner URL."
+
+echo "The container stops without being killed"
+docker stop --timeout 5 "$name" >/dev/null
+code=$(docker inspect --format '{{.State.ExitCode}}' "$name")
+[ "$code" != 137 ] || die "Docker had to kill it."
+
+echo "Another container opens the collection"
+docker rm "$name" >/dev/null
+start
+[[ $(request "$owner") == *'Migratory birds'* ]] || die "The article is missing."
+
+echo "The user can only write to the volume, the shared memory, and the message queues, and finds no shell or setuid program"
+# The image contains no program that could look for this. This one uses the C library of the image, and leaves out the files of its own process.
+findutils=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#findutils)
+writable=$(docker run --rm --volume "$name:/data" --volume "$findutils:$findutils:ro" --entrypoint "$findutils/bin/find" \
+    eselsohr-v2 / -path /proc -prune -o '(' -path '*/bin/*sh' -o '(' -type d -o -type f ')' '(' -writable -o -perm /6000 ')' ')' -print)
+grep -qx /data/collections <<<"$writable" || die "It can’t even write to the volume: $writable"
+if grep -vx -e '/data\(/.*\)\?' -e /dev/shm -e /dev/mqueue <<<"$writable"; then die "It found more."; fi
