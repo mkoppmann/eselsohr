@@ -76,6 +76,11 @@ jobs:
             --extra-conf "experimental-features = nix-command flakes" --extra-conf "trusted-users = root $USER"
           echo /nix/var/nix/profiles/default/bin >> "$GITHUB_PATH"
 
+      # The test of the NixOS module starts a virtual machine, which would be emulated without this access.
+      - name: Let Nix use the virtualization of the runner
+        if: matrix.system == 'x86_64-linux'
+        run: sudo chmod 666 /dev/kvm
+
       # The cache contains the dependencies that this workflow has built, but not GHC and the C libraries,
       # which the public cache of NixOS delivers.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -111,7 +116,7 @@ jobs:
           path: ~/dependencies
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
-      - name: Build and test Eselsohr, and check the generated files
+      - name: Build and test Eselsohr and the NixOS module, and check the generated files
         run: nix flake check --print-build-logs
 
       - name: Check the formatting of the Nix files

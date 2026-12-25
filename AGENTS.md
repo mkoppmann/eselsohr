@@ -178,8 +178,9 @@ cabal run --project-file=cabal-v2.project eselsohr-v2 -- --version
 The [development-workflow spec](openspec/specs/development-workflow/spec.md) and `openspec/config.yaml` list the offline, formatting, linting, and HLS checks, and the archived changes `add-local-quality-checks` and `add-native-ci` explain the macOS setup and the workflows.
 Dependency versions and the Hackage index state are pinned; machine-local overrides stay untracked.
 The contributor workflow should support Linux and macOS without requiring Nix or a particular developer's container setup.
-For those who have Nix, a flake with the same dependencies becomes the main way to run, develop, and deploy Eselsohr; so far it contains the package, and the change `add-nix-flake` adds the rest.
+For those who have Nix, a flake with the same dependencies becomes the main way to run, develop, and deploy Eselsohr; so far it contains the package and a NixOS module, and the change `add-nix-flake` adds the development shell.
 After a change of `v2/eselsohr-v2.cabal`, `cabal-v2.project`, `cabal-v2.project.freeze`, or `flake.lock`, run `scripts/update-nix.sh` and then `nix flake check`, which builds and tests Eselsohr with Nix.
+On x86-64 Linux, this check also runs the NixOS module in a virtual machine, which takes about nine minutes without KVM, as in the cloud sessions.
 The workflow `nix` does the same on Linux and macOS for such a pull request, and `scripts/pull-request.sh merge` waits for it, although `gate` doesn’t include it.
 
 M1 to M6 and the design of the pages are implemented: CI on Linux for every pull request and on macOS every night, validated values, article transitions, grant validation, operation policy, a private SQLite adapter with protected operations, Bluefin capabilities, each bound to one presented bearer, to describe its grant, to read and write articles, and to issue links, and a web interface without JavaScript, designed for phones, keyboards, and screen readers, where the holder of a link lists, adds, edits, and deletes articles.

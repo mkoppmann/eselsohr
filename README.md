@@ -68,6 +68,45 @@ If you don’t allow the public creation of collections, you can generate access
 
 The `dist` directory in this repository provides deployment relevant files, like an example `rc` file for FreeBSD or a service file for systemd-based Linux distributions.
 
+### NixOS
+
+The flake contains a NixOS module, which runs the rewrite in `v2/` as a service.
+It needs the origin under which browsers will reach it:
+
+```nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    eselsohr.url = "github:mkoppmann/eselsohr/rewrite";
+  };
+
+  outputs =
+    { nixpkgs, eselsohr, ... }:
+    {
+      nixosConfigurations.server = nixpkgs.lib.nixosSystem {
+        modules = [
+          ./configuration.nix
+          eselsohr.nixosModules.default
+          {
+            services.eselsohr = {
+              enable = true;
+              publicOrigin = "https://bookmarks.example.org";
+            };
+          }
+        ];
+      };
+    };
+}
+```
+
+As root, `eselsohr-create-collection` creates a collection and prints its owner URL, which can’t be shown again.
+The collections are stored in `/var/lib/eselsohr`.
+
+Eselsohr listens on `127.0.0.1:6979` and leaves TLS to a reverse proxy, which the module doesn’t configure.
+This proxy has to speak HTTP/1.1 to Eselsohr.
+It must not log the paths of requests, because whoever knows the path of a page has access to it, and must not compress the pages, because their length could reveal parts of this path.
+The remaining options are described in [nix/module.nix](nix/module.nix).
+
 ### Docker-based
 
 Alternatively, a Docker image is provided.

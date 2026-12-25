@@ -1,0 +1,164 @@
+# The NixOS module, which runs Eselsohr as a service and installs a command that creates collections.
+{ self }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+let
+  inherit (lib) mkOption types;
+  cfg = config.services.eselsohr;
+
+  dataDirectory = "/var/lib/eselsohr";
+
+  environment = {
+    ESELSOHR_DATA_DIR = dataDirectory;
+    ESELSOHR_LISTEN = cfg.listen;
+    ESELSOHR_PUBLIC_ORIGIN = cfg.publicOrigin;
+  }
+  // lib.optionalAttrs (cfg.collectionQuota != null) {
+    ESELSOHR_COLLECTION_QUOTA = toString cfg.collectionQuota;
+  };
+
+  # The service and the command run with the same user, directories, and restrictions.
+  # Settings that a server adds to the unit of the service itself don’t reach the command.
+  shared = {
+    User = "eselsohr";
+    Group = "eselsohr";
+    # systemd only creates the outer directory. It acts as root, and the service could replace the inner one by a link.
+    StateDirectory = "eselsohr";
+    StateDirectoryMode = "0700";
+    UMask = "0077";
+    ExecStartPre = "${pkgs.coreutils}/bin/mkdir -p ${dataDirectory}/collections";
+
+    # The memory contains bearers.
+    LimitCORE = 0;
+
+    # The state directory is the only place to write to.
+    # ProtectSystem leaves parts of the first three directories writable, and the others can contain files of other programs.
+    ProtectSystem = "strict";
+    InaccessiblePaths = [
+      "/dev/mqueue"
+      "/dev/shm"
+      "/sys/fs/cgroup"
+      "/tmp"
+      "/var/tmp"
+    ];
+    PrivateDevices = true;
+    ProtectHome = true;
+
+    CapabilityBoundingSet = "";
+    LockPersonality = true;
+    MemoryDenyWriteExecute = true;
+    NoNewPrivileges = true;
+    PrivateIPC = true;
+    PrivateUsers = true;
+    ProcSubset = "pid";
+    ProtectClock = true;
+    ProtectControlGroups = true;
+    ProtectHostname = true;
+    ProtectKernelLogs = true;
+    ProtectKernelModules = true;
+    ProtectKernelTunables = true;
+    ProtectProc = "invisible";
+    RestrictAddressFamilies = [
+      "AF_INET"
+      "AF_INET6"
+    ];
+    RestrictNamespaces = true;
+    RestrictRealtime = true;
+    RestrictSUIDSGID = true;
+    SystemCallArchitectures = "native";
+    SystemCallErrorNumber = "EPERM";
+    # @aio contains io_uring, which opens sockets that RestrictAddressFamilies doesn’t see.
+    SystemCallFilter = [
+      "@system-service"
+      "~@privileged @resources @aio"
+    ];
+  };
+
+  # A transient unit takes its settings as arguments, where a list becomes several assignments.
+  settings =
+    lib.mapAttrsToList (name: value: "--setenv=${name}=${value}") environment
+    ++ lib.concatLists (
+      lib.mapAttrsToList (
+        name: value:
+        map (
+          item: "--property=${name}=${if lib.isBool item then lib.boolToString item else toString item}"
+        ) (lib.toList value)
+      ) shared
+    );
+
+  # systemd passes the standard output of this command to the unit, so the owner URL doesn’t reach the journal.
+  createCollection = pkgs.writeShellScriptBin "eselsohr-create-collection" ''
+    exec ${config.systemd.package}/bin/systemd-run --quiet --pipe --wait --collect --service-type=exec \
+      --description='Create an Eselsohr collection' \
+      ${lib.escapeShellArgs settings} \
+      ${lib.getExe cfg.package} create-collection
+  '';
+in
+{
+  options.services.eselsohr = {
+    enable = lib.mkEnableOption "Eselsohr, a bookmark manager without user accounts";
+
+    package = mkOption {
+      type = types.package;
+      default = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+      defaultText = lib.literalMD "the package of the flake";
+      description = "The package that provides Eselsohr.";
+    };
+
+    publicOrigin = mkOption {
+      type = types.str;
+      example = "https://bookmarks.example.org";
+      description = ''
+        The origin under which browsers reach Eselsohr, and with which every link starts, without a trailing slash.
+        It needs `https`, except for a loopback host.
+      '';
+    };
+
+    listen = mkOption {
+      type = types.str;
+      default = "127.0.0.1:6979";
+      example = "[::1]:6979";
+      description = ''
+        The host and port on which Eselsohr listens.
+        It offers no TLS, so a reverse proxy should be the only one to reach it.
+      '';
+    };
+
+    collectionQuota = mkOption {
+      type = types.nullOr types.ints.positive;
+      default = null;
+      example = 20000;
+      description = "The number of articles at which a collection is full, or null for the default of Eselsohr.";
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    environment.systemPackages = [ createCollection ];
+
+    users.users.eselsohr = {
+      isSystemUser = true;
+      group = "eselsohr";
+    };
+    users.groups.eselsohr = { };
+
+    systemd.services.eselsohr = {
+      description = "Eselsohr";
+      after = [ "network.target" ];
+      wantedBy = [ "multi-user.target" ];
+      inherit environment;
+      serviceConfig = shared // {
+        ExecStart = "${lib.getExe cfg.package} serve";
+        Type = "exec";
+        # An address other than the loopback one may only exist some time after the start of the service.
+        Restart = "on-failure";
+        RestartSec = 5;
+        # Each connection needs a descriptor, and the usual limit of 1024 is meant for programs that call select.
+        LimitNOFILE = 16384;
+      };
+    };
+  };
+}

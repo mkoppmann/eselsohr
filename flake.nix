@@ -33,11 +33,23 @@
         }
       );
 
+      nixosModules.default = lib.modules.importApply ./nix/module.nix { inherit self; };
+
       # Building the package also runs the tests of Eselsohr.
-      checks = eachSystem (pkgs: {
-        package = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
-        generated = import ./nix/check-generated.nix { inherit pkgs; };
-      });
+      # The module is only tested on x86-64, because the ARM runners of GitHub can’t start virtual machines.
+      checks = eachSystem (
+        pkgs:
+        {
+          package = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+          generated = import ./nix/check-generated.nix { inherit pkgs; };
+        }
+        // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
+          module = import ./nix/test-module.nix {
+            inherit pkgs;
+            module = self.nixosModules.default;
+          };
+        }
+      );
 
       formatter = eachSystem (pkgs: pkgs.nixfmt-tree);
     };
