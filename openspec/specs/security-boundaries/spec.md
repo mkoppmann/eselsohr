@@ -22,8 +22,8 @@ Delegate MUST allow issuing only a subset of the parent’s rights, and it contr
 - **THEN** issuance is rejected
 
 ### Requirement: Threats and trust assumptions
-The design SHALL protect article contents, bearer secrets, grant relationships, and each collection’s integrity and availability against malicious requests, stolen URLs, leaked logs and referrers, malformed databases, races, and server-side request forgery.
-It trusts the operator, the operating system, the host clock, the collections directory and its writers, the cryptographic implementation, and an adequately maintained SQLite and TLS stack.
+The design SHALL protect article contents, bearer secrets, grant relationships, and each collection’s integrity and availability against malicious requests, stolen URLs, leaked logs and referrers, malformed databases, hostile websites whose titles are fetched, races, and server-side request forgery.
+It trusts the operator, the operating system, the host clock, the collections directory and its writers, the cryptographic implementation, and an adequately maintained SQLite and TLS stack, and for the titles of HTTPS pages also the authorities whose certificates the server trusts.
 Setting the clock back revives expired grants, and setting it forward expires them early.
 
 #### Scenario: A clock set back

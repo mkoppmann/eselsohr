@@ -1,7 +1,7 @@
 # article-management Specification
 
 ## Purpose
-Defines what holders see and can do with articles on their bearer page: listing all articles or only those with a tag or a searched text, adding them manually, changing their titles, tags, and read state, and deleting them.
+Defines what holders see and can do with articles on their bearer page: listing all articles or only those with a tag or a searched text, adding them with an entered or a fetched title, changing their titles, tags, and read state, and deleting them.
 
 ## Requirements
 
@@ -28,11 +28,12 @@ A holder without ReadArticles MUST see no article title, URL, read state, or cou
 - **THEN** the most recently added article appears first
 
 ### Requirement: Manual article addition
-A holder with AddArticles on the whole collection SHALL be able to submit a manually entered URL and title, both required and validated before the addition.
+A holder with AddArticles on the whole collection SHALL be able to submit a manually entered URL and title, both validated before the addition.
+The URL is required, and so is the title if Eselsohr can’t fetch titles.
 When a value fails validation, the response to such a holder SHALL be 422 with its page, a message naming the field, and the submitted values filled back into the form as escaped text.
 Any other holder MUST receive the same response for valid and invalid values, also while another connection writes to the collection.
 A new article starts unread at revision zero.
-Adding requires no Read permission and never fetches the URL.
+Adding requires no Read permission, and with a title never fetches the URL.
 
 #### Scenario: Add an article
 - **WHEN** a holder with collection-wide AddArticles submits a valid URL and title
@@ -43,7 +44,7 @@ Adding requires no Read permission and never fetches the URL.
 - **THEN** the request is denied and nothing is inserted
 
 #### Scenario: Invalid input
-- **WHEN** a holder with collection-wide AddArticles submits a URL or title that is empty or fails validation
+- **WHEN** a holder with collection-wide AddArticles submits a URL or title that fails validation, an empty URL, or, if Eselsohr can’t fetch titles, an empty title
 - **THEN** nothing is inserted, and the 422 response names the field and shows the submitted values as text
 
 #### Scenario: Denied addition during a write
@@ -290,8 +291,9 @@ A message about a read state or a missing article stands at the top of the page,
 The number of articles in a collection SHALL have a quota, which the operator sets for all collections, and a collection that has reached it is full.
 A collection can exceed the quota after the operator lowers it or restores a backup, and counts as full until it is below the quota again.
 The quota MUST NOT restrict any other operation than an addition or cause the deletion of an article.
-An authorized addition of a valid URL and title to a full collection MUST store nothing and SHALL receive 409 with the holder’s page, a message that the collection is full, and the submitted values filled back into the form as escaped text.
+An authorized addition to a full collection, with a valid URL and a valid title, or none if Eselsohr can fetch titles, MUST store nothing and SHALL receive 409 with the holder’s page, a message that the collection is full, and the submitted values filled back into the form as escaped text.
 The quota is checked in the transaction that inserts the article, after the authorization and before the comparison with stored URLs, so a stored URL receives the same response, also for a holder with ReadArticles.
+If the title has to be fetched, the quota is also checked before, so a full collection causes no request.
 A holder without ReadArticles can still learn how many places are free, which gives the number of articles if it knows the quota, and which URLs are stored, by filling the collection with additions that the owner sees, and again whenever a place becomes free.
 The times of many additions can also tell it roughly how many articles there are, because each of them counts the articles.
 
@@ -314,6 +316,10 @@ The times of many additions can also tell it roughly how many articles there are
 #### Scenario: More articles than the quota
 - **WHEN** the operator lowers the quota below the number of articles in a collection
 - **THEN** all its articles stay available, and additions are rejected until enough articles are deleted
+
+#### Scenario: Full collection and no title
+- **WHEN** a holder with AddArticles submits a URL without a title to a full collection, and Eselsohr can fetch titles
+- **THEN** it receives the response of a full collection, and nothing is fetched
 
 ### Requirement: Tags on the pages
 Each article SHALL appear with its tags to everyone who may read it, and the page with the forms for links SHALL say so where it describes a permission to read.
@@ -348,3 +354,35 @@ The limits are part of the address, stay in place when the holder changes the li
 #### Scenario: Add-only holder
 - **WHEN** a holder with only AddArticles opens its page with a tag or a text in the address
 - **THEN** the page is the same as without them
+
+### Requirement: Addition without a title
+If Eselsohr can fetch titles, a holder with AddArticles on the whole collection SHALL be able to add an article without a title.
+A title that is empty or consists only of whitespace and invisible characters counts as none, unless it has more than 4,096 code points.
+The article SHALL get the title of the page behind its URL as the [public-web-fetch spec](../public-web-fetch/spec.md) defines it, or the host of the URL if there is none.
+The add form MUST say this next to the field for the title, and that it can take a few seconds.
+For a holder without ReadArticles, the response MUST be the same whichever of both became the title, although its time depends on the website and can hint at it.
+If Eselsohr can’t fetch titles, the form requires one.
+
+#### Scenario: Page with a title
+- **WHEN** a holder submits the URL of a page without entering a title
+- **THEN** the collection contains a new article with the title of the page, and the response is the one for an addition with a title
+
+#### Scenario: Page without a title
+- **WHEN** a holder submits `https://example.org/notes` without a title, and no title is found
+- **THEN** the collection contains a new article with the title `example.org`, and the response is the same as for a page with a title
+
+#### Scenario: Invalid URL without a title
+- **WHEN** a holder submits an invalid URL without a title
+- **THEN** the 422 response names only the field for the URL, and nothing is fetched
+
+#### Scenario: Title that breaks a rule
+- **WHEN** a holder submits a title of 501 letters or one with a control character
+- **THEN** the 422 response names the field for the title, and nothing is fetched
+
+#### Scenario: Stored URL without a title
+- **WHEN** a holder with ReadArticles submits a stored URL without a title, and the collection has a free place
+- **THEN** the response is the one for a stored URL with a title, and nothing is fetched
+
+#### Scenario: Eselsohr can’t fetch titles
+- **WHEN** a holder opens an add form of a server that can’t fetch titles
+- **THEN** the browser submits the form only with a title, and an addition without one receives 422

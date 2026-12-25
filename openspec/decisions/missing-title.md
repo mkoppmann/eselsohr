@@ -13,4 +13,4 @@ With the question, such a link could also make Eselsohr visit any number of page
 
 Changing it later means another result of one function, a message in the add form, and a paragraph in the specs.
 
-Relied on by: the change [add-restricted-metadata-fetch](../changes/add-restricted-metadata-fetch/design.md#additions-without-a-title); so far, `addWithFetchedTitle` in `Eselsohr.Fetch.Addition` and the text of the add form.
+Relied on by: the change [add-restricted-metadata-fetch](../changes/archive/2026-12-25-add-restricted-metadata-fetch/design.md#additions-without-a-title), `addWithFetchedTitle` in `Eselsohr.Fetch.Addition`, and the text of the add form.

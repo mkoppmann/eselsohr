@@ -24,7 +24,7 @@ All other code, including the handling of a request, MUST receive narrower capab
 - **THEN** none of them can run arbitrary IO
 
 ### Requirement: Host authority from the executable
-The executable SHALL choose the clock, the random generator, the environment lookup, the directory paths, and the destination of operator messages, and pass them to the code that uses them.
+The executable SHALL choose the clock, the random generator, the network, the trusted certificates, the environment lookup, the directory paths, and the destination of operator messages, and pass them to the code that uses them.
 A library module MUST NOT choose any of them itself, even where it may use unrestricted IO.
 The executable SHALL also pass the operator’s quota of articles to the Store, so that no code that handles requests can choose another one.
 An adapter may still measure a duration, such as its wait for a lock, because this reads no date.
