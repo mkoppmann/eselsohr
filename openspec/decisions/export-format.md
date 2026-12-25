@@ -3,7 +3,7 @@
 Which format should an export of the articles have?
 Eselsohr doesn’t read it back, since a backup covers this.
 
-- Bookmarks: the HTML file that browsers exchange, with one folder for unread and one for read articles, because the format has no field for the read state.
+- Bookmarks: the HTML file that browsers exchange, with one folder for unread and one for read articles, because the format has no field for the read state. Tags get the attribute `TAGS`, which Firefox and Pinboard write too.
 - JSON: all fields as they are, for scripts, but no other bookmark manager reads it without a conversion.
 - None: no export, since a backup is an SQLite file that other programs can read too.
 

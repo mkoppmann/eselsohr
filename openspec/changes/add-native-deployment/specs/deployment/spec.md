@@ -67,10 +67,11 @@ It MUST NOT claim a dependency-free binary.
 
 ### Requirement: Proxy access log redaction
 Reverse-proxy access logs SHALL follow the same bearer redaction contract as the application's logs and MUST NOT record bearer tokens.
+They also contain no query, because it can contain a tag or a searched text.
 
 #### Scenario: Request with a bearer URL
 - **WHEN** a client requests a page through the documented proxy configuration with a bearer in its URL or form
-- **THEN** the proxy access log contains no part of that bearer
+- **THEN** the proxy access log contains no part of that bearer and no query
 
 ### Requirement: No compression of pages
 The reverse proxy SHALL NOT compress the pages of the application, because the length of a compressed page can reveal parts of the bearer it contains to someone who adds titles and observes the traffic.

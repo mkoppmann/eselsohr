@@ -60,7 +60,7 @@ The proxy must not compress pages, because the length of a compressed page could
 ### Proxy logs
 
 Do not put bearer URLs in logs, analytics, exception messages, or outbound metadata requests.
-Proxy access logs need the same redaction contract.
+Proxy access logs need the same redaction contract, and they leave out the query, which contains the tag and the text that limit a list.
 
 ### Graceful shutdown
 

@@ -178,7 +178,7 @@ Everything that has to exist before that is part of this change: the lock, which
 The migration then works like a restore and has the same contract after an interruption:
 
 1. It holds the lock alone, copies the stored collection, and checks the copy against the schema of its own version.
-2. It creates a new collection file with the current schema and copies the rows of articles, grants, and permissions into it.
+2. It creates a new collection file with the current schema and copies the rows of articles, tags, grants, and permissions into it.
 3. It checks the new file, compares the rows with the old ones, and renames it over the stored collection.
 
 The migrated file has the schema of a new collection because it is one, and a failure can only affect a file that nobody uses yet.
