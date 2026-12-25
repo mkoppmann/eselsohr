@@ -68,7 +68,7 @@ addTests =
             storedArticles connection >>= assertSame before
             assertAutocommit connection
         , testCase "authorization and the generator run inside the write transaction" . withAddDatabase $ \connection owner -> do
-            samples <- newIORef []
+            samples <- newIORef ([] :: [(Text, Bool)])
             let inside label = do
                     autocommit <- Direct.getAutoCommit (connectionHandle connection)
                     modifyIORef' samples ((label, autocommit) :)
