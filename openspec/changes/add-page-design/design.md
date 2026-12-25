@@ -32,6 +32,7 @@ Its actions are icons without text, and its pages load the stylesheet from a sta
 One column of at most 42 rem holds everything, in the font of the system and at its size.
 Each article is a dotted box with its title, a line of details, and its actions.
 Unread articles have a bold title and a folded corner at the top right, which is an “Eselsohr”, drawn with a gradient instead of an image.
+In forced colors, which hide the gradient, the box keeps its corner instead.
 The line of details starts with the word “Unread” or “Read”, followed by the host of the URL, so a reader of a shared collection sees where a title leads.
 
 | Name | Used for | Light | Dark |
