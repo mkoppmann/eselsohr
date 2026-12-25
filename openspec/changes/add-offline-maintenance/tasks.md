@@ -1,6 +1,6 @@
 # Tasks
 
-Slices 1 to 3 are planned; slices 4 and 5 are outlined and need bounded tasks before `/opsx:apply`, for which `design.md` settles the exclusion and what an interruption leaves behind.
+Slices 1 to 4 are planned; slice 5 is outlined and needs bounded tasks before `/opsx:apply`, for which `design.md` settles the exclusion and what an interruption leaves behind.
 One pull request each, in the order of the numbers.
 Each new module changes the manifest, so run `scripts/update-nix.sh` and `nix flake check` too.
 1.1 should be merged before Eselsohr 2 is deployed anywhere, since later versions rely on its lock.
@@ -114,7 +114,23 @@ A migration has no task; see the open decision [first-migration](../../decisions
 
 ## 4. Root reset
 
-- [ ] 4.1 Add a CLI root reset that revokes the old tree and prints a new one-time owner URL; verified by tests that a running server denies the old owner URL and its descendants, that the new URL is stored only as a hash, that an interrupted reset keeps the old tree, that an error of the file system at the end of the commit gives the message about both URLs, that a second reset replaces a URL that couldn’t be printed, that a neighboring collection is unchanged, and that a deleted collection is refused and unchanged. The guidance asks the operator to recognize the owner first; see the open decision [owner-recovery](../../decisions/owner-recovery.md).
+- [ ] 4.1 Add the command that resets the owner.
+  - Goal: an owner whose link is lost or stolen gets a new one, and no earlier link works afterward.
+  - Scope: `reset-owner COLLECTION`, the identifier in the message of `create-collection`, and the README for the plain executable.
+  - Non-goals: keeping shared links, a recovery code, and a list of collections and their owners.
+  - Likely files: `v2/persistence/Eselsohr/Store/SQLite/Reset.hs` (new) and `Internal/Transaction.hs`, `v2/app/Main.hs`, `v2/test-sqlite/ResetTests.hs` (new), `v2/test-web/ExecutableTests.hs`, `README.md`.
+  - Dependencies: 1.1 and 3.1.
+  - Completion checks: `scripts/check.sh` with a test for each scenario of “Root reset”, `scripts/pull-request.sh macos`, and, by hand, the command killed at random moments.
+  - Security constraints: the secret comes from the operating system and appears only on standard output.
+  - Execution: a second reviewer tries to keep an earlier link usable, or to get a collection without an owner.
+- [ ] 4.2 Let operators reset the owner on NixOS and in a container.
+  - Goal: an operator of a deployed Eselsohr can replace an owner link.
+  - Scope: `eselsohr-reset-owner` in the NixOS module, `docker exec` for the container, a test of both, and the README.
+  - Non-goals: a reset of all collections at once.
+  - Likely files: `nix/module.nix`, `nix/test-module.nix`, `nix/test-image.sh`, `README.md`.
+  - Dependencies: 3.2 and 4.1.
+  - Completion checks: `nix flake check` and `nix/test-image.sh`.
+  - Security constraints: only root can run the command, and neither the journal nor the log of the container contains the URL.
 
 ## 5. Deleted-file cleanup
 

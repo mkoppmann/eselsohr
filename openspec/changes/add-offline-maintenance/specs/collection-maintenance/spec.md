@@ -265,22 +265,48 @@ A failure MUST reach the operator with its message and a failing status.
 - **THEN** its output is an export with the articles of the collection, and the log of the container contains none of them
 
 ### Requirement: Root reset
-A CLI root reset SHALL revoke the collection’s existing grant tree and issue a new root grant whose owner URL is shown once.
+An operator command SHALL revoke every grant of a collection, also malformed ones, and issue a new root grant, whose owner URL it shows once on standard output.
+Storage MUST keep only the hash of the new secret, and the articles stay unchanged.
 Once the reset commits, the previous owner URL and all its descendants MUST stop authorizing access, also in an application that is running; an operation ordered before may still finish.
 The revocation and the new root commit together, with the write settings of protected operations, and a reset MUST refuse a collection without exactly one root grant, because it was deleted or damaged.
-If the URL can’t be written to standard output, or if it is unknown whether the reset committed, the command SHALL fail and say that the previous URL may have ended and that another reset issues a new one.
+If the URL can’t be written to standard output, or if it is unknown whether the reset committed, the command SHALL fail and say that the previous links have or may have ended and that another reset issues a new URL.
 
 #### Scenario: Reset a lost owner link
 - **WHEN** the operator resets the root of a collection while the application runs
-- **THEN** the command prints a new owner URL once, and the application denies the old owner URL and its descendants without a restart
+- **THEN** the previous owner URL and all its descendants are denied without a restart, and the new URL shows the articles
 
-#### Scenario: Reset a deleted collection
+#### Scenario: Deleted collection
 - **WHEN** the operator resets the root of a collection that its owner deleted
 - **THEN** the command fails, prints no URL, and leaves the file unchanged
 
+#### Scenario: Malformed owner grant
+- **WHEN** the operator resets the root of a collection whose only root grant is malformed
+- **THEN** the command prints a new owner URL, which grants full access
+
 #### Scenario: Interrupted reset
 - **WHEN** a reset fails or is interrupted before it commits
-- **THEN** the old owner URL still works
+- **THEN** the previous links still work
+
+#### Scenario: Error at the end of the commit
+- **WHEN** the file system reports an error after the change is stored
+- **THEN** the command fails with a message that the previous links may have ended
+
+### Requirement: Reset of a deployed application
+The NixOS module SHALL install a command with which root resets the owner of a collection as the user of the service, and the container image SHALL allow this in the running container.
+The new owner URL MUST NOT appear in the journal or the log of the container.
+Operator guidance SHALL ask the operator to recognize the owner by other means than a link, and state that a reset also ends shared links and that restoring an earlier backup brings the previous links back.
+
+#### Scenario: Reset on NixOS
+- **WHEN** root runs the command while the service is running
+- **THEN** the service denies the previous owner URL, and the journal doesn’t contain the new one
+
+#### Scenario: Reset in the running container
+- **WHEN** the operator executes `eselsohr-v2 reset-owner` in the running container
+- **THEN** the application denies the previous owner URL, and the log of the container doesn’t contain the new one
+
+#### Scenario: Unprivileged user
+- **WHEN** another user of the server runs the command of the module
+- **THEN** the command fails, and every link still works
 
 ### Requirement: Deleted-file cleanup
 Cleanup SHALL remove the files of deleted collections, and hold the lock alone, so that it never unlinks a file that a request still uses.
