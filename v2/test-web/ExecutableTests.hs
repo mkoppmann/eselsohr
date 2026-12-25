@@ -8,16 +8,17 @@ Cabal builds it for this suite and puts it into the search path, so the suite ha
 'commandTests' check what a run prints without a command that can start, and that it leaves the data directory as it was.
 'creationTests' do the same for @create-collection@, also when it fails or nobody can read its output.
 'serveTests' add articles to a created collection through the running server, also up to a configured quota.
+'lockTests' try which commands go together, where this process takes the exclusive lock, because no command needs it yet.
 Every run ends after 'limit' at the latest.
 -}
 module ExecutableTests (executableTests) where
 
 import Control.Exception (bracket)
-import Control.Monad (forM, forM_)
+import Control.Monad (forM, forM_, void)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
-import Data.List (nub, sort)
+import Data.List (delete, nub, sort)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time (getCurrentTime)
@@ -25,6 +26,8 @@ import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Id (renderCollectionId)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, parseBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec (fromTimestamp)
+import Eselsohr.Store.SQLite.Lock (LockError (..), holdExclusiveLock)
+import Eselsohr.Store.SQLite.Open (mkCollectionDirectory)
 import Eselsohr.Version (version)
 import Network.Socket (PortNumber, close)
 import Network.Wai.Handler.Warp (openFreePort)
@@ -35,13 +38,15 @@ import System.FilePath ((</>))
 import System.IO (Handle, IOMode (..), hClose, openFile)
 import System.IO.Temp (withSystemTempDirectory)
 import System.Info (os)
-import System.Process (CreateProcess (..), StdStream (..), createPipe, proc, terminateProcess, waitForProcess, withCreateProcess)
+import System.Posix.Files (createNamedPipe, createSymbolicLink, ownerModes)
+import System.Posix.Signals (sigKILL, signalProcess)
+import System.Process (CreateProcess (..), ProcessHandle, StdStream (..), createPipe, getPid, proc, terminateProcess, waitForProcess, withCreateProcess)
 import System.Timeout (timeout)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 
 executableTests :: TestTree
-executableTests = testGroup "Executable" [commandTests, creationTests, serveTests]
+executableTests = testGroup "Executable" [commandTests, creationTests, serveTests, lockTests]
 
 ------------------------------------------------------------------------
 -- Commands and configuration
@@ -114,8 +119,8 @@ creationTests =
             owners <- forM [1 :: Int, 2, 3] $ \_ -> createOwner directory
 
             files <- listDirectory (directory </> "collections")
-            sort files @?= sort (map collectionFile owners)
-            length (nub files) @?= 3
+            sort files @?= sort ("lock" : map collectionFile owners)
+            length (nub files) @?= 4
             length (nub (map secret owners)) @?= 3
         , testCase "a failed creation is an error and leaves no file" . withData $ \directory -> do
             -- SQLite opens no file with a path this long, although the file system does.
@@ -123,12 +128,12 @@ creationTests =
             createDirectoryIfMissing True (long </> "collections")
 
             run [dataDirectory long, publicOrigin] ["create-collection"] >>= (@?= Finished (ExitFailure 1) "" "The collections directory cannot hold a new collection file.\n")
-            listDirectory (long </> "collections") >>= (@?= [])
+            listDirectory (long </> "collections") >>= (@?= ["lock"])
         , testCase "an owner URL that cannot be printed is an error and keeps the collection" . forM_ brokenOutputs $ \(name, withOutput) -> withData $ \directory -> do
             finished <- withOutput $ \output -> runAs (\command -> command{std_out = UseHandle output}) [dataDirectory directory, publicOrigin] ["create-collection"]
 
             files <- listDirectory (directory </> "collections")
-            case files of
+            case delete "lock" files of
                 [file] | Just identifier <- Text.stripSuffix ".sqlite" (Text.pack file) -> do
                     let message = "The owner URL could not be printed. Nobody can open collection " <> identifier <> " without it, so delete its file if the URL did not arrive.\n"
                     (name, finished) @?= (name, Finished (ExitFailure 1) "" (encodeUtf8 message))
@@ -193,14 +198,18 @@ serveTests =
 
 -- | Start the server with these additional variables, use it, and return what it wrote to standard output and standard error after its start message.
 serving :: [(String, String)] -> FilePath -> PortNumber -> IO a -> IO (a, (ByteString, ByteString))
-serving variables directory port use = do
+serving = servingUntil terminateProcess
+
+-- | The same with another way to end the server.
+servingUntil :: (ProcessHandle -> IO ()) -> [(String, String)] -> FilePath -> PortNumber -> IO a -> IO (a, (ByteString, ByteString))
+servingUntil end variables directory port use = do
     command <- executable ([dataDirectory directory, publicOrigin, listener port] <> variables) ["serve"]
     within "the server did not end in time" . withCreateProcess command $ \_ output errors process -> case (output, errors) of
         (Just output', Just errors') -> do
             started <- within "the server did not start in time" (Char8.hGetLine errors')
             started @?= "Eselsohr listens on 127.0.0.1:" <> Char8.pack (show port) <> " for https://example.org."
             result <- use
-            terminateProcess process
+            end process
             _ <- waitForProcess process
             written <- (,) <$> ByteString.hGetContents output' <*> ByteString.hGetContents errors'
             pure (result, written)
@@ -211,6 +220,65 @@ freePort :: IO PortNumber
 freePort = do
     (port, reserved) <- openFreePort
     fromIntegral port <$ close reserved
+
+------------------------------------------------------------------------
+-- Locking the collections directory
+------------------------------------------------------------------------
+
+lockTests :: TestTree
+lockTests =
+    testGroup
+        "Locking the collections directory"
+        [ testCase "a command that holds the lock alone stops all others" . withData $ \directory -> do
+            _ <- createOwner directory
+            before <- stored directory
+            holdAlone directory >>= (@?= Right ())
+
+            -- The server would report the occupied address if it tried to listen.
+            bracket openFreePort (close . snd) $ \(port, _) -> forM_ ["serve", "create-collection"] $ \command -> do
+                finished <- run [dataDirectory directory, publicOrigin, listener (fromIntegral port)] [command]
+                finished @?= Finished (ExitFailure 1) "" "Another command of Eselsohr is replacing or removing collections. Try again when it has ended.\n"
+            stored directory >>= (@?= before)
+        , testCase "a server lets other commands share the lock until it is killed" . withData $ \directory -> do
+            owner <- createOwner directory
+            port <- freePort
+            _ <- servingUntil kill [] directory port $ do
+                second <- createOwner directory
+                another <- freePort
+                (statuses, _) <- serving [] directory another $ mapM (fmap rawStatus . uncurry visit) [(port, second), (another, owner)]
+                statuses @?= [200, 200]
+                -- The other commands have ended, so only the first server still holds the lock.
+                holdAlone directory >>= (@?= Left LockHeld)
+            holdAlone directory >>= (@?= Right ())
+        , testCase "two data directories with the same collections share the lock" . withData $ \directory -> do
+            let other = directory </> "other"
+            createDirectory other
+            createSymbolicLink (directory </> "collections") (other </> "collections")
+            holdAlone directory >>= (@?= Right ())
+            finished <- run [dataDirectory other, publicOrigin] ["create-collection"]
+            finishedStatus finished @?= ExitFailure 1
+            listDirectory (directory </> "collections") >>= (@?= ["lock"])
+        , testCase "a named pipe in the place of the lock file stops every command" . withData $ \directory -> do
+            -- If a command waited for a writer, only its parent could end it, which is why this is no test of the function.
+            createNamedPipe (directory </> "collections" </> "lock") ownerModes
+            forM_ ["serve", "create-collection"] $ \command ->
+                run [dataDirectory directory, publicOrigin] [command] >>= (@?= Finished (ExitFailure 1) "" "The file collections/lock in the data directory cannot be opened or locked.\n")
+            listDirectory (directory </> "collections") >>= (@?= ["lock"])
+        ]
+  where
+    visit port owner = exchange port (request "GET" ("/b/" <> encodeUtf8 (renderBearer owner)) [] "")
+    kill process = getPid process >>= mapM_ (signalProcess sigKILL)
+
+    -- The files of the collections. While this process holds the lock, it can’t read the lock file.
+    stored directory = do
+        files <- filter (/= "lock") . sort <$> listDirectory (directory </> "collections")
+        forM files $ \file -> (file,) <$> ByteString.readFile (directory </> "collections" </> file)
+
+-- | Hold the lock alone in this process, which never releases it.
+holdAlone :: FilePath -> IO (Either LockError ())
+holdAlone directory = do
+    collections <- mkCollectionDirectory (directory </> "collections") >>= either (assertFailure . show) pure
+    void <$> holdExclusiveLock collections
 
 ------------------------------------------------------------------------
 -- Running the executable

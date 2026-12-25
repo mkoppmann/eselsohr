@@ -2,7 +2,7 @@
 Module      : Eselsohr.Store.SQLite.Open
 Description : Opening existing collection databases
 
-A t'CollectionDirectory' identifies an existing directory resolved by 'mkCollectionDirectory', and 'collectionPath' names the file of a collection inside it.
+A t'CollectionDirectory' identifies an existing directory resolved by 'mkCollectionDirectory', whose path is 'directoryPath', and 'collectionPath' names the file of a collection inside it.
 'withExistingCollection' opens the file named by a collection identifier, configures its connection, and checks its stored identity and schema version before invoking the callback.
 Opening does not create or initialize missing databases; a missing collection file is reported as 'Missing', while links, other file types, and other filesystem failures are 'Unavailable'.
 
@@ -16,6 +16,7 @@ module Eselsohr.Store.SQLite.Open
       CollectionDirectory
     , OpenError (..)
     , mkCollectionDirectory
+    , directoryPath
     , collectionPath
     , withExistingCollection
     , checkCollection
@@ -63,9 +64,13 @@ mkCollectionDirectory input
         status <- getSymbolicLinkStatus root
         pure $ if isDirectory status then Right (CollectionDirectory root) else Left Unavailable
 
+-- | The absolute path without links.
+directoryPath :: CollectionDirectory -> FilePath
+directoryPath (CollectionDirectory root) = root
+
 -- | The absolute path @\<collection\>.sqlite@ inside the directory.
 collectionPath :: CollectionDirectory -> CollectionId -> FilePath
-collectionPath (CollectionDirectory root) collection = root </> Text.unpack (renderCollectionId collection) <> ".sqlite"
+collectionPath directory collection = directoryPath directory </> Text.unpack (renderCollectionId collection) <> ".sqlite"
 
 withExistingCollection :: CollectionDirectory -> CollectionId -> (Connection -> IO a) -> IO (Either OpenError a)
 withExistingCollection directory collection use = do

@@ -8,15 +8,19 @@ A migration has no task; see the open decision [first-migration](../../decisions
 
 ## 1. Exclusion and backup
 
-- [ ] 1.1 Lock the collections directory.
+- [x] 1.1 Lock the collections directory.
   - Goal: a command that replaces or removes files can rely on being alone; this comes first, because every later version has to notice an application of this one.
-  - Scope: a module that locks the file `lock` in a resolved collections directory, shared or alone, for the duration of an action, and releases it afterward; the value that proves the exclusive lock; the shared lock around `serve`, before it listens, and around `create-collection`; the refusal of a user who doesn’t own the directory; the messages of a refused and of an impossible lock, which names the file.
+  - Scope: a module that locks the file `lock` in a resolved collections directory, shared or alone, until the process ends; the value that proves the exclusive lock; the shared lock around `serve`, before it listens, and around `create-collection`; the refusal of a user who doesn’t own the directory; the messages of a refused and of an impossible lock, which names the file.
   - Non-goals: a command that needs the exclusive lock, waiting for the lock, a lock for each collection, and refusing a second server.
   - Likely files: `v2/persistence/Eselsohr/Store/SQLite/Lock.hs` (new), `v2/persistence/Eselsohr/Store/SQLite/Open.hs`, which knows the path of the directory, `v2/app/Main.hs`, `v2/test-sqlite/`; `v2/test-web/ExecutableTests.hs` and `nix/test-module.nix`, which list the files of the directory and now find the lock there.
   - Dependencies: none.
   - Completion checks: `scripts/check.sh` with tests that a started server and a held exclusive lock exclude each other in both orders, with a failing status, before it listens and with unchanged files; that two shared locks go together; that a killed holder leaves nothing to repair, tried with SIGKILL; that two data directories with a link to the same collections exclude each other; that a link, a directory, and an unreadable file in the place of the lock stop a command with a message; that root is refused in a directory of another user without creating a file, tried by hand; and that the lock file has mode 0600 and stays; `scripts/pull-request.sh macos`, because `base` uses another system call there.
   - Security constraints: the lock file is opened without following a link and never truncated or removed.
   - Execution: no change to the manifests except for the new module, and none to the schema; the handle has to stay reachable as long as the lock is needed, because GHC closes a forgotten one.
+  - Verified on x86-64 Linux and Apple Silicon macOS: `scripts/check.sh build` and `nix flake check` passed, and on Linux also the other checks.
+    The new tests failed for versions that follow a link, wait for a named pipe, truncate the file, give it another mode, ignore the owner or a refused lock, request only a shared one, or lose the lock after a garbage collection.
+    By hand on Linux, root was refused in a directory of another user and created no file, and the server kept the lock after SIGINT while requests were still writing.
+    The test of an unreadable file does nothing for root, who can read every file.
 - [ ] 1.2 Check a copy of a collection.
   - Goal: a backup and a restore accept exactly the same files; this comes before both, and can be reviewed without them.
   - Scope: a function that checks an opened copy in the order of `design.md` and returns its identity, or the reason for the refusal without stored values; the schema to compare with, from a new collection in memory; a backup of version 1 as a file in the tests, and the rule in the Haddock of `Eselsohr.Store.SQLite.Schema` that a changed schema needs a new version.

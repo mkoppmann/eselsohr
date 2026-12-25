@@ -1,6 +1,8 @@
 # Runs the NixOS module in a virtual machine that is configured like a server.
 { pkgs, module }:
 let
+  inherit (pkgs) lib;
+
   # Takes the place of Eselsohr and prints its user and every file and directory that it may write to.
   # It leaves out the files of its own process and the Nix store, which is read-only and too large for an emulated machine.
   probe = pkgs.writeShellScriptBin "eselsohr-v2" ''
@@ -36,7 +38,7 @@ pkgs.testers.runNixOSTest {
       };
     };
 
-  testScript = ''
+  testScript = { nodes, ... }: ''
     origin = "https://bookmarks.example.org"
     collections = "/var/lib/eselsohr/collections"
 
@@ -74,7 +76,14 @@ pkgs.testers.runNixOSTest {
         machine.fail(f"runuser -u alice -- ls {collections}")
         machine.fail(f"runuser -u alice -- cat {file}")
         machine.fail("runuser -u alice -- eselsohr-create-collection")
-        assert machine.succeed(f"ls {collections}/*").strip() == file
+        assert machine.succeed(f"ls {collections}/*.sqlite").strip() == file
+
+    with subtest("Root can’t leave files in the directory of the service"):
+        machine.succeed("install --directory --owner=eselsohr /srv/moved /srv/moved/collections")
+        variables = f"ESELSOHR_DATA_DIR=/srv/moved ESELSOHR_PUBLIC_ORIGIN={origin}"
+        output = machine.fail(f"{variables} ${lib.getExe nodes.machine.services.eselsohr.package} create-collection 2>&1")
+        assert "belongs to another user" in output, output
+        assert machine.succeed("ls --almost-all /srv/moved/collections") == ""
 
     with subtest("A crash stores no memory of the service"):
         machine.succeed("systemctl kill --signal=SEGV eselsohr.service")

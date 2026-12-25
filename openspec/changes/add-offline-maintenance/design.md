@@ -42,6 +42,8 @@ The server and the commands that only use transactions of SQLite share the lock,
 | Shared | `serve`, `create-collection`, backup, export, root reset | SQLite orders their transactions, and a new collection gets a name that no other file has. |
 | Alone | restore, cleanup, and a later migration | A process that opened the previous file would damage the new one. |
 
+No command releases its lock itself, because the server doesn’t wait for its last requests when a signal stops it, and these can still write to a collection until the process has ended.
+
 A command that doesn’t get the lock fails at once with a message.
 Waiting would leave a server that seems to start but doesn’t answer, whereas systemd starts a failed one again after some seconds.
 
@@ -245,6 +247,7 @@ A central database becomes reasonable if global search, a quota across collectio
 
 Maintenance tests use real temporary databases and end a restore after each of its steps.
 The lock is tested between processes, because the application and a command never share one.
+Within one process, GHC itself refuses to open the lock file twice if one of the two handles could write, so a test there could pass without a working lock.
 
 ## Risks / Trade-offs
 
