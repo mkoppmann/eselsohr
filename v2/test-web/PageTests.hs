@@ -79,7 +79,7 @@ pageTests =
         , testCase "ReadArticles and ChangeTitles show a title form for each article" $ do
             let editor = Set.fromList [ReadArticles, ChangeTitles]
                 html = render (GrantView editor whole Nothing) (Just [listed])
-            assertContains html "action=\"/b/token/title\""
+            assertContains html "action=\"/b/token/title#123e4567-e89b-42d3-a456-426614174002\""
             assertContains html "name=\"article\" value=\"123e4567-e89b-42d3-a456-426614174002\""
             assertContains html "name=\"revision\" value=\"3\""
             assertContains html "name=\"title\""
@@ -93,7 +93,7 @@ pageTests =
                 assertContains html "action=\"/b/token/state\""
                 assertContains html "name=\"article\" value=\"123e4567-e89b-42d3-a456-426614174002\""
                 assertContains html "name=\"revision\" value=\"3\""
-                assertMissing html "/title\""
+                assertMissing html "/b/token/title"
             assertContains unread "name=\"state\" value=\"read\""
             assertContains unread ">Mark as read</button>"
             assertContains read' "name=\"state\" value=\"unread\""
@@ -109,7 +109,7 @@ pageTests =
             assertContains html "action=\"/b/token/delete\""
             assertContains html "name=\"article\" value=\"123e4567-e89b-42d3-a456-426614174002\""
             assertContains html ">Delete</button>"
-            mapM_ (assertMissing html) ["name=\"revision\"", "/title\"", "/state\""]
+            mapM_ (assertMissing html) ["name=\"revision\"", "/b/token/title", "/b/token/state"]
             assertMissing (render (GrantView (Set.fromList [ReadArticles, DeleteArticles]) oneArticle Nothing) (Just [listed])) "but not see it"
         , testCase "a listed article has one deletion form for each scope and state, also beside a rejected edit" $ do
             let deleter = GrantView (Set.fromList [ReadArticles, ChangeTitles, DeleteArticles])

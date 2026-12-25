@@ -9,19 +9,21 @@ Bearer routes pass the presented text to 'present', which rejects text that is n
 
 A bearer page comes from 'showPage' of "Eselsohr.Web.Handler", which receives only the two readers of the presented bearer and so can’t write, and is rendered with "Eselsohr.Web.Page".
 'parseView' reads the list and the page number from the query, the @added@ flag adds the fixed submission notice, and other query parameters are ignored.
+It also reads the view from the query of a submission, for every grant, although only the page of a whole-collection reader depends on it.
+A redirect to the page of the bearer is rendered from the presented bearer and this view, so nothing else of the request reaches it.
 
 Submissions are read and decoded with "Eselsohr.Web.Form" before any Store call; an undecodable body gives 400.
 
-An addition runs 'submitArticle' and redirects with 303 to @/b/\<bearer\>?added@, for a grant without ReadArticles also if the collection already contains the URL.
-A grant with ReadArticles receives 409 for such a URL, every grant that may add receives 409 for a full collection, and invalid input gives 422, each with the page, the submitted values, and a message for each problem.
+An addition runs 'submitArticle' and redirects with 303 to the first page of the list with the @added@ flag, such as @/b/\<bearer\>?added@, for a grant without ReadArticles also if the collection already contains the URL.
+A grant with ReadArticles receives 409 for such a URL, every grant that may add receives 409 for a full collection, and invalid input gives 422, each with the same page of the list, the submitted values, and a message for each problem.
 
-A title edit runs 'submitTitle' and redirects with 303 to @/b/\<bearer\>@.
-An invalid title gives 422 and a stale edit 409, both with the page and the submitted title, or with a notice when the article no longer exists.
+A title edit runs 'submitTitle' and redirects with 303 to the submitted view, such as @/b/\<bearer\>?all&page=2@.
+An invalid title gives 422 and a stale edit 409, both with the page that lists the article and the submitted title, or with the submitted view and a notice when the article no longer exists.
 A read-state edit runs 'submitState' and answers like a title edit that is applied or stale, but has no text to show again.
 
 A decodable submission that the grant doesn’t permit receives the invalid-link page, whether its values are valid or not.
 
-A deletion runs 'submitDeletion' and redirects with 303 to @/b/\<bearer\>@, the same for a stored and a missing article.
+A deletion runs 'submitDeletion' and redirects with 303 to the submitted view, the same for a stored and a missing article.
 If the scope of the grant is the article, the deletion also removed the grant, so it redirects to the deletion notice at @/deleted@ instead.
 
 A denial gives the invalid-link page; a busy collection gives 503 with @Retry-After: 1@; corrupt or unavailable storage gives the error page with 500 and an operator message naming the fault and the collection identifier, never the bearer.
@@ -60,7 +62,7 @@ import Eselsohr.Web.Handler (ChangeOutcome (..), PageContent (..), SubmitOutcome
 import Eselsohr.Web.Html (Page (..), renderPage)
 import Eselsohr.Web.Page (PageExtras (..), plainPage, renderBearerPage)
 import Eselsohr.Web.Route (Action (..), Route (..), route)
-import Eselsohr.Web.View (parseView)
+import Eselsohr.Web.View (View (..), parseView, renderAdded, renderView)
 import Network.HTTP.Types
 import Network.Wai (Request, RequestBodyLength (..), Response, mapResponseHeaders, pathInfo, queryString, requestBodyLength, requestMethod, responseLBS)
 
@@ -75,28 +77,24 @@ answer collections messages nextChunk request
     | otherwise = case route (requestMethod request) (pathInfo request) of
         Just DeletionNotice -> pure (pageResponse status200 DeletionNoticePage)
         Just (BearerPage bearer) -> withPresented bearer $ \(Presented collection grants reader _) ->
-            showPage grants reader >>= respondWith messages collection (contentResponse status200 bearer (extrasFor request))
+            showPage grants reader >>= respondWith messages collection (contentResponse status200 bearer plainPage{extrasView = view, extrasSubmitted = added})
         Just (BearerAction bearer action) -> withPresented bearer $ \(Presented collection grants reader writer) -> do
             let submission :: (ByteString -> Maybe form) -> (form -> Eff es (Either Failure outcome)) -> (outcome -> Response) -> Eff es Response
                 submission decode submit result = withForm size nextChunk decode (submit >=> respondWith messages collection result)
             case action of
-                AddArticle -> submission decodeAddForm (uncurry (submitArticle grants reader writer)) (submitResult bearer)
-                ChangeTitle -> submission decodeTitleForm (submitTitle grants reader writer) (changeResult bearer)
-                ChangeReadState -> submission decodeStateForm (submitState grants reader writer) (changeResult bearer)
-                DeleteArticle -> submission decodeDeleteForm (submitDeletion grants writer) (deleteResult bearer)
+                AddArticle -> submission decodeAddForm (uncurry (submitArticle grants reader writer)) (submitResult bearer view)
+                ChangeTitle -> submission decodeTitleForm (submitTitle grants reader writer) (changeResult bearer view)
+                ChangeReadState -> submission decodeStateForm (submitState grants reader writer) (changeResult bearer view)
+                DeleteArticle -> submission decodeDeleteForm (submitDeletion grants writer) (deleteResult bearer view)
         Nothing -> pure invalidLink
   where
     size = requestBodyLength request
+    view = parseView (queryString request)
+    added = any ((== "added") . fst) (queryString request)
     withPresented bearer use = maybe (pure invalidLink) use (present collections bearer)
     tooLarge = \case
         KnownLength declared -> declared > bodyLimit
         ChunkedBody -> False
-
--- | The query selects the view of the list, and names the @added@ flag for the submission notice.
-extrasFor :: Request -> PageExtras
-extrasFor request = plainPage{extrasView = parseView query, extrasSubmitted = any ((== "added") . fst) query}
-  where
-    query = queryString request
 
 ------------------------------------------------------------------------
 -- Request bodies
@@ -149,21 +147,21 @@ failureResult collection = \case
   where
     serverError problem = (Just ("Collection " <> renderCollectionId collection <> " " <> problem <> "."), pageResponse status500 ServerErrorPage)
 
--- | The redirect to the page with the submission notice, or the page with the addition that was not applied.
-submitResult :: Text -> SubmitOutcome -> Response
-submitResult bearer = \case
-    Submitted -> redirect ("/b/" <> bearer <> "?added")
-    SubmitRejected input content -> contentResponse (inputStatus input) bearer plainPage{extrasInput = input} content
+-- | The redirect to the first page of the list with the submission notice, or this page with the addition that was not applied.
+submitResult :: Text -> View -> SubmitOutcome -> Response
+submitResult bearer (View chosen _) = \case
+    Submitted -> redirect ("/b/" <> bearer <> renderAdded chosen)
+    SubmitRejected input content -> contentResponse (inputStatus input) bearer plainPage{extrasView = View chosen 1, extrasInput = input} content
   where
     inputStatus input
         | any (`elem` inputProblems input) [StoredUrl, FullCollection] = status409
         | otherwise = status422
 
--- | The redirect to the page, or the response to an edit that was not applied.
-changeResult :: Text -> ChangeOutcome -> Response
-changeResult bearer = \case
-    Changed -> redirect ("/b/" <> bearer)
-    ChangeRejected rejected content -> contentResponse (rejectedStatus rejected) bearer plainPage{extrasRejected = Just rejected} content
+-- | The redirect to the submitted view, or the response to an edit that was not applied.
+changeResult :: Text -> View -> ChangeOutcome -> Response
+changeResult bearer view = \case
+    Changed -> redirect ("/b/" <> bearer <> renderView view)
+    ChangeRejected rejected content -> contentResponse (rejectedStatus rejected) bearer plainPage{extrasView = view, extrasRejected = Just rejected} content
     ChangeMalformed -> badRequest
   where
     rejectedStatus = \case
@@ -171,10 +169,10 @@ changeResult bearer = \case
         RejectedTitle _ TitleStale -> status409
         StaleState _ -> status409
 
--- | The redirect to the page, or to the deletion notice if the grant ended with its article.
-deleteResult :: Text -> Scope -> Response
-deleteResult bearer = \case
-    WholeCollection _ -> redirect ("/b/" <> bearer)
+-- | The redirect to the submitted view, or to the deletion notice if the grant ended with its article.
+deleteResult :: Text -> View -> Scope -> Response
+deleteResult bearer view = \case
+    WholeCollection _ -> redirect ("/b/" <> bearer <> renderView view)
     OneArticle _ _ -> redirect "/deleted"
 
 invalidLink :: Response

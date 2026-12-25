@@ -90,8 +90,9 @@ The server does not check this confirmation, because it protects against a mista
 - **THEN** the browser asks for the confirmation and sends nothing
 
 ### Requirement: Return to the same place
-After an edit or a deletion, a whole-collection reader SHALL return to the list and the page number of the form it submitted, at the same article or, if the list no longer contains it, at its neighbor.
-The neighbor is chosen when the page with the form is rendered, so a reader starts at the top of the page if the neighbor has left it since then.
+After an edit or a deletion, a whole-collection reader SHALL return to the list and the page number of the form it submitted, at the same article or, if the submission removed it from the list, at its neighbor.
+The neighbor is the next article of the list, or the previous one if there is no next one.
+Both are chosen when the page with the form is rendered, so a reader starts at the top of the page if the article is no longer on it.
 After an addition, whether it was applied or not, the reader SHALL return to the first page of the same list.
 When an edit is not applied, the page MUST list the edited article with its form, also if the submitted list or page number would leave it out.
 If this article no longer exists, the page shows the submitted list and page number.

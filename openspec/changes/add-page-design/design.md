@@ -133,11 +133,12 @@ It does so for every grant, since a view that someone adds to the form of anothe
 The fragment of the action selects the article at which the holder continues.
 A browser keeps the fragment of a form’s action when the redirect has none (RFC 9110, section 10.2.2), scrolls to the article, and continues there with the Tab key.
 The server never receives it and needs no code for it.
+The next article of the list may be on the next page when the form is rendered, but it moves up to this one when the article of the form disappears.
 
 | Submission | Article in the fragment |
 | --- | --- |
 | Title, and read state in the list of all articles | the same article |
-| Read state in the unread list, and deletion | the next article of the page, or the previous one of the list, because this one disappears; none if it is the only one |
+| Read state in the unread list, and deletion | the next article of the list, or the previous one if this is the last, because this one disappears; none if it is the only one |
 | Addition | none, because the new article is at the top of the first page |
 
 A rejected edit answers with the page that lists its article, whatever the submitted filter and page number are, because the form with the submitted title would otherwise be missing.

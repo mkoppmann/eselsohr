@@ -5,7 +5,7 @@ Description : Tests of the structure of the bearer page
 The tests render the pure page and read it as a tree with "Markup".
 They compare the forms that each grant sees, the folds around them, and what a rejected submission changes with tables.
 
-The page of a whole-collection reader has links to its lists and pages, which another table states, and on every other page the view must change nothing.
+The page of a whole-collection reader has links to its lists and pages, and forms that return to the same place, which other tables state, and on every other page the view must change nothing.
 One test limits the size of a page with 50 typical articles.
 
 The rules for references, labels, and titles are checked on every page of 'overEveryPage', which combines the permissions that show something, both scopes, each submission, both lists, and a collection with and without articles.
@@ -39,7 +39,7 @@ structureTests =
         [ testCase "each grant sees its forms, folded or not" $
             forM_ grantTable $ \(permissions, scope, articles, expected) -> do
                 let page = render permissions scope plainPage articles
-                    forms = [(Text.takeWhileEnd (/= '/') action, [snd (foldLabel page fold) | fold@(Element "details" _ _) <- around]) | (form, around) <- elementsIn ["form"] page, Just action <- [attribute "action" form]]
+                    forms = [(Text.takeWhile (`notElem` ['?', '#']) (Text.takeWhileEnd (/= '/') action), [snd (foldLabel page fold) | fold@(Element "details" _ _) <- around]) | (form, around) <- elementsIn ["form"] page, Just action <- [attribute "action" form]]
                 assertEqual (show (permissions, scope, length articles)) expected forms
                 openFolds page @?= []
         , testCase "a rejected submission opens its fold, and its field refers to the message" $
@@ -68,6 +68,14 @@ structureTests =
                 [(name, relation) | link <- elements ["a"] navigation, Just relation <- [attribute "rel" link], name <- [content link], (name, relation) `notElem` [("Newer", "prev"), ("Older", "next")]] @?= []
                 [(attribute "aria-label" nav, links nav, map content (elements ["span"] [nav])) | nav <- navigation]
                     @?= (Just "Lists", lists, []) : [(Just "Pages", [(name, Just address, False) | (name, address) <- neighbors], [number]) | Just (number, neighbors) <- [pages]]
+        , testCase "each form returns to the list and page, at its article or the neighbor of one that leaves the list" $
+            forM_ returnTable $ \(articles, view, number, addition, others) -> do
+                let page = render [minBound .. maxBound] whole plainPage{extrasView = view} articles
+                    place = maybe "" (("#" <>) . renderArticleId . articleId . numberedArticle)
+                    actions nodes = [action | form <- elements ["form"] nodes, Just action <- [attribute "action" form]]
+                    item = [listed | listed <- elements ["li"] page, attribute "id" listed == Just (renderArticleId (articleId (numberedArticle number)))]
+                assertEqual (show (length articles, view, number)) ["/b/token/" <> verb <> query <> place target | (verb, query, target) <- others] (actions item)
+                take 1 (actions page) @?= ["/b/token/add" <> addition]
         , testCase "an empty list says whether the collection is empty too" $ do
             let texts articles = map content (elements ["p"] (render [ReadArticles] whole plainPage articles))
             texts [] @?= ["No articles yet."]
@@ -77,7 +85,7 @@ structureTests =
                 let page view = render permissions scope plainPage{extrasView = view} [setReadState Read first']
                 page (View Everything 2) @?= page (View OnlyUnread 1)
                 elements ["nav"] (page (View Everything 2)) @?= []
-                [address | element <- allElements (page (View Everything 2)), name <- ["href", "action"], Just address <- [attribute name element], "?" `Text.isInfixOf` address] @?= []
+                [address | element <- allElements (page (View Everything 2)), name <- ["href", "action"], Just address <- [attribute name element], Text.any (`elem` ['?', '#']) address] @?= []
         , testCase "a message about a stored URL names its article and links to its place among all articles" $
             forM_ [(3, "/b/token?all&page=2"), (9, "/b/token?all&page=2"), (60, "/b/token?all")] $ \(number, address) -> do
                 let stored = numberedArticle number
@@ -101,7 +109,7 @@ structureTests =
                 articles = [article{articleTitle = valid (mkTitle (Text.replicate 11 "Word " <> "Words")), articleUrl = valid (parseWebUrl url)} | article <- map numberedArticle [1 .. 150]]
                 bearer = Text.justifyLeft 69 'x' "v2."
                 size = LazyByteString.length (renderBearerPage bearer plainPage{extrasView = View Everything 2} (GrantView (Set.fromList [minBound .. maxBound]) whole Nothing) (Just (map (`Revised` Revision 3) articles)))
-            assertBool (show size <> " bytes") (size < 92000)
+            assertBool (show size <> " bytes") (size < 100000)
         , testCase "a deletion form has a required confirmation, which the browser doesn’t send" $
             forM_ [([ReadArticles, DeleteArticles], [first']), ([DeleteArticles], [])] $ \(permissions, articles) -> do
                 let fields = filter isShown (elements ["input"] (render permissions one plainPage articles))
@@ -170,6 +178,25 @@ listTable =
     lists :: Bool -> Int -> Int -> [(Text, Maybe Text, Bool)]
     lists unread few many = [("Unread (" <> Text.show few <> ")", Just "/b/token", unread), ("All (" <> Text.show many <> ")", Just "/b/token?all", not unread)]
     long = [setReadState (if number > 50 then Read else Unread) (numberedArticle number) | number <- [1 .. 120]]
+
+{- | The articles of a collection, a view of them, and the number of a listed one, with what follows the path in the action of the add form, and the forms of this article.
+Each of these forms has its verb, its query, and the number of the article in its fragment.
+-}
+returnTable :: [([Article], View, Int, Text, [(Text, Text, Maybe Int)])]
+returnTable =
+    [ (unread, View OnlyUnread 1, 120, "", returns "" 119 120 119)
+    , (unread, View OnlyUnread 1, 71, "", returns "" 70 71 70)
+    , (unread, View OnlyUnread 2, 70, "?page=2", returns "?page=2" 69 70 69)
+    , (unread, View OnlyUnread 9, 1, "?page=3", returns "?page=3" 2 1 2)
+    , (unread, View Everything 1, 100, "?all", returns "?all" 100 100 99)
+    , (unread, View Everything 2, 21, "?all&page=2", returns "?all&page=2" 21 21 20)
+    , (take 101 unread, View Everything 3, 1, "?all&page=3", returns "?all&page=3" 1 1 2)
+    , ([numberedArticle 1], View OnlyUnread 1, 1, "", [("state", "", Nothing), ("title", "", Just 1), ("delete", "", Nothing)])
+    , (map (\number -> setReadState (if number == 2 then Read else Unread) (numberedArticle number)) [1 .. 3], View OnlyUnread 1, 3, "", returns "" 1 3 1)
+    ]
+  where
+    unread = map numberedArticle [1 .. 120]
+    returns query state title deletion = [("state", query, Just state), ("title", query, Just title), ("delete", query, Just deletion)]
 
 -- | The first page of all articles without a notice or submitted values.
 everything :: PageExtras

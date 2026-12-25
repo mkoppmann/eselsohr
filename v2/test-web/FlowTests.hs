@@ -4,12 +4,13 @@ Description : Whole flows through the forms that the pages offer
 
 Each flow starts at a bearer URL and takes every other request from the page it has received, like a browser without scripts.
 It fills in the visible fields of a form, submits them with the hidden ones to the action of the form, and follows the redirect, or it opens a link to another list or page.
+Like a browser, it keeps the fragment of the action, which a redirect lacks, and continues at the article that this fragment names.
 The flows know no route, query, or hidden field, so they fail if a page and the route of its form or link disagree.
 -}
 module FlowTests (flowTests) where
 
 import Data.ByteString (ByteString)
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -68,6 +69,43 @@ flowTests =
             map (map snd . links) everything @?= [titles [120, 119 .. 71], titles [70, 69 .. 21], titles [20, 19 .. 1]]
             back <- pagesToward host "Newer" (last everything)
             back @?= reverse everything
+        , testCase "the owner works through the second page of the unread list" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            addArticles owner (map numberedArticle [1 .. 120])
+            start <- open host ("/b/" <> ownerToken owner) >>= follow host "Older"
+
+            (first', afterFirst) <- listed "Article 50" start >>= submitAt host "Mark as read" []
+            (first', shownPage afterFirst) @?= (Just "Article 49", ["Page 2 of 3"])
+            (second', afterSecond) <- listed "Article 49" afterFirst >>= submitAt host "Mark as read" []
+            (second', shownPage afterSecond) @?= (Just "Article 48", ["Page 2 of 3"])
+            (renamed, afterTitle) <- listed "Article 48" afterSecond >>= submitAt host "Change title" [("title", "Renamed")]
+            (renamed, shownPage afterTitle) @?= (Just "Renamed", ["Page 2 of 3"])
+            (deleted, afterDeletion) <- listed "Renamed" afterTitle >>= submitAt host "Delete" []
+            (deleted, shownPage afterDeletion) @?= (Just "Article 47", ["Page 2 of 3"])
+            map snd (links afterDeletion) @?= ["Article " <> Text.show number | number <- [70, 69 .. 51] <> [47, 46 .. 18 :: Int]]
+
+            (added, afterAddition) <- submitAt host "Add" [("url", "https://example.com/new"), ("title", "New")] afterDeletion
+            (added, shownPage afterAddition, take 1 (links afterAddition)) @?= (Nothing, ["Page 1 of 3"], [("https://example.com/new", "New")])
+        , testCase "a holder who deletes the last article of the last page continues on the page before it" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            addArticles owner (map numberedArticle [1 .. 101])
+            start <- open host ("/b/" <> ownerToken owner) >>= follow host "All (101)" >>= fmap last . pagesToward host "Older"
+            map snd (links start) @?= ["Article 1"]
+
+            (deleted, page) <- submitAt host "Delete" [] start
+            (deleted, shownPage page) @?= (Just "Article 2", ["Page 2 of 2"])
+        , testCase "a title that is rejected because the article was read elsewhere is submitted again from the list of all articles" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            addArticles owner (map numberedArticle [1 .. 120])
+            outdated <- open host ("/b/" <> ownerToken owner) >>= follow host "Older" >>= listed "Article 21"
+            _ <- submit host "Mark as read" [] outdated
+
+            (place, rejected) <- submitExpecting 409 host "Change title" [("title", "Submitted")] outdated
+            (place, shownPage rejected) @?= (Just "Article 21", ["Page 2 of 3"])
+            map content (elements ["title"] rejected) @?= ["Not saved: All articles, page 2 of 3 - Eselsohr"]
+            (again, accepted) <- listed "Article 21" rejected >>= submitAt host "Change title" []
+            (again, shownPage accepted) @?= (Just "Submitted", ["Page 2 of 3"])
+            length (links accepted) @?= 50
         ]
 
 ------------------------------------------------------------------------
@@ -96,9 +134,17 @@ pagesToward host text = go (10 :: Int)
         | steps == 0 = assertFailure ("the link " <> show text <> " never ends")
         | otherwise = (page :) <$> (follow host text page >>= go (steps - 1))
 
--- | Fill in the only form of the page with this button, submit it, and open the page that the redirect names.
+-- | Fill in the only form of the page or article with this button, submit it, and open the page that the redirect names.
 submit :: CollectionHost -> Text -> [(ByteString, Text)] -> [Node] -> IO [Node]
-submit host button typed page = do
+submit host button typed = fmap snd . submitAt host button typed
+
+-- | Submit a form like 'submit', and also return the title of the article at which a browser continues.
+submitAt :: CollectionHost -> Text -> [(ByteString, Text)] -> [Node] -> IO (Maybe Text, [Node])
+submitAt = submitExpecting 303
+
+-- | Submit a form and return the page of the response with this status, or the page to which it redirects.
+submitExpecting :: Int -> CollectionHost -> Text -> [(ByteString, Text)] -> [Node] -> IO (Maybe Text, [Node])
+submitExpecting status host button typed page = do
     form <- case filter ((== button) . formButton) (forms page) of
         [form] -> pure form
         found -> assertFailure ("found " <> show (length found) <> " forms with the button " <> show button)
@@ -108,13 +154,19 @@ submit host button typed page = do
     let fields = [(name, encodeUtf8 (fromMaybe shown (lookup name typed))) | (name, shown) <- formFields form]
     request <- requestFor (formAction form) <$> formRequest "" "" (renderSimpleQuery False fields)
     response <- runApplication (application ignoreMessages host) request
-    exchangeStatus response @?= 303
-    maybe (assertFailure "the response names no location") (open host . decodeUtf8) (lookup "Location" (exchangeHeaders response))
+    exchangeStatus response @?= status
+    shown <- case lookup "Location" (exchangeHeaders response) of
+        Just location -> open host (decodeUtf8 location)
+        Nothing -> pure (parsePage (exchangeBody response))
+    let place = Text.drop 1 (Text.dropWhile (/= '#') (formAction form))
+        targets = [Text.concat (map content (elements ["h2"] [item])) | item <- elements ["li"] shown, attribute "id" item == Just place]
+    pure (listToMaybe targets, shown)
 
+-- | Change the target of a request to an address, whose fragment a browser doesn’t send.
 requestFor :: Text -> Request -> Request
-requestFor path request = request{pathInfo = segments, queryString = query}
+requestFor address request = request{pathInfo = segments, queryString = query}
   where
-    (segments, query) = decodePath (encodeUtf8 path)
+    (segments, query) = decodePath (encodeUtf8 (Text.takeWhile (/= '#') address))
 
 ------------------------------------------------------------------------
 -- Pages
@@ -132,6 +184,16 @@ forms page =
     [ Form (value "method" form) (value "action" form) [(encodeUtf8 name, value "value" input) | input <- elements ["input"] [form], Just name <- [attribute "name" input]] (Text.concat (map content (elements ["button"] [form])))
     | form <- elements ["form"] page
     ]
+
+-- | The part of the page that shows the article with this title.
+listed :: Text -> [Node] -> IO [Node]
+listed title page = case [item | item <- elements ["li"] page, title `elem` map content (elements ["h2"] [item])] of
+    [item] -> pure [item]
+    found -> assertFailure ("found " <> show (length found) <> " articles with the title " <> show title)
+
+-- | The number of the page, if its list has several.
+shownPage :: [Node] -> [Text]
+shownPage page = map content (elements ["span"] (elements ["nav"] page))
 
 -- | The address and the text of the link to each article.
 links :: [Node] -> [(Text, Text)]
