@@ -7,6 +7,7 @@ One test serves the owner page over a real listener to check its headers and HEA
 'bearerPageTests' cover the owner, a single-article reader, an add-only contributor, a delete-only holder, two collections that share an article identifier, invalid locators, escaping, and the responses to a busy or corrupt collection.
 
 'listTests' request both lists and their pages, and check that the query changes nothing for a holder of one article or without ReadArticles.
+They also submit forms with a query, whose list and page number the response shows, and check with generated queries that nothing else of it reaches the location of a redirect.
 
 'editFormTests' submit title and read-state edits and check the redirect, the page of a rejected edit, and the stored article with its revision, which the owner’s page shows.
 The rules that both forms share run once for each t'EditForm'.
@@ -21,9 +22,12 @@ module BearerPageTests
     , deletionFormTests
     ) where
 
-import Control.Monad (forM_, (>=>))
+import Control.Monad (forM, forM_, (>=>))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
+import Data.ByteString.Char8 qualified as Char8
+import Data.Char (isDigit)
+import Data.List (nub, partition)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -34,14 +38,17 @@ import Eselsohr.Config (Listener (..))
 import Eselsohr.Id (ArticleId, parseArticleId, renderArticleId, renderCollectionId)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Web.Server (application, securityHeaders, serverSettings)
+import Eselsohr.Web.View (View (..), parseView)
 import Markup
-import Network.HTTP.Types (parseQuery, renderSimpleQuery)
+import Network.HTTP.Types (Query, parseQuery, renderSimpleQuery)
 import Network.Wai (defaultRequest, pathInfo, queryString)
 import Network.Wai.Handler.Warp (testWithApplicationSettings)
 import RawHttp (RawResponse (..), exchange, header, request)
 import System.Directory (listDirectory)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, testCase, (@?=))
+import Test.Tasty.QuickCheck (Gen, arbitrary, choose, conjoin, counterexample, forAll, ioProperty, listOf, oneof, testProperty, (===))
+import Test.Tasty.QuickCheck qualified as QuickCheck
 import WebFixtures
 
 bearerPageTests :: TestTree
@@ -210,6 +217,30 @@ listTests =
                 invalid <- submitTitle host (ownerToken owner) (edit target "0" "")
                 exchangeStatus invalid @?= 422
                 assertMessage (exchangeBody invalid) target "The title must contain text"
+        , testCase "a rejected addition shows the first page of the submitted list, and an edit of a missing article the submitted page" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            addArticles owner (map numberedArticle [1 .. 120])
+
+            forM_ [("?page=2", "Unread articles"), ("?all&page=2", "All articles")] $ \(query, list) -> do
+                addition <- submitWith (parseQuery query) "add" ignoreMessages host (ownerToken owner) [("url", ""), ("title", "")]
+                (exchangeStatus addition, pageTitle addition) @?= (422, "Not saved: " <> list <> ", page 1 of 3 - Eselsohr")
+                missing <- submitWith (parseQuery query) "title" ignoreMessages host (ownerToken owner) (edit missingArticle "0" "New")
+                (exchangeStatus missing, pageTitle missing) @?= (409, "Not saved: " <> list <> ", page 2 of 3 - Eselsohr")
+        , testProperty "a redirect contains the list and the page number of the query and nothing else" . forAll generatedQuery $ \query -> ioProperty . withCollections $ \_ host -> do
+            owner <- newCollection host
+            target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
+            blind <- addGrant owner 1 (Set.fromList [AddArticles, DeleteArticles]) (WholeCollection (collectionIdentifier owner)) later
+
+            let addition token = ("add", token, [("url", "https://example.com/" <> token), ("title", "New")])
+                edits = [("title", ownerToken owner, edit target "0" "Target"), ("state", ownerToken owner, mark target "0" "unread")]
+                deletions = [("delete", token, [("article", renderArticleId missingArticle)]) | token <- [ownerToken owner, blind]]
+            fmap conjoin . forM (map addition [ownerToken owner, blind] <> edits <> deletions) $ \(verb, token, fields) -> do
+                response <- submitWith query verb ignoreMessages host token fields
+                let suffix = lookup "Location" (exchangeHeaders response) >>= ByteString.stripPrefix ("/b/" <> encodeUtf8 token)
+                    shown = parseView query
+                    expected = if verb == "add" then shown{viewPage = 1} else shown
+                pure . counterexample (show (verb, suffix)) $
+                    (exchangeStatus response, parseView . parseQuery <$> suffix, maybe False (onlyView (["added" | verb == "add"] <> ["all"])) suffix) === (303, Just expected, True)
         , testCase "a holder of one read article sees it without lists, pages, or counts, whatever the query is" . withCollections $ \_ host -> do
             owner <- newCollection host
             addArticles owner (map (setReadState Read . numberedArticle) [1, 2])
@@ -232,6 +263,14 @@ listTests =
   where
     pageWithQuery host token query = runApplication (application ignoreMessages host) (pageRequest token){queryString = parseQuery query}
     articleTitles page = [content link | link <- elements ["a"] (elements ["li"] (parsePage (exchangeBody page)))]
+    pageTitle page = Text.concat (map content (elements ["title"] (parsePage (exchangeBody page))))
+    -- Whether a query has only these names without a value, each at most once, and a page number in its shortest form.
+    onlyView flags query = case ByteString.stripPrefix "?" query of
+        Nothing -> ByteString.null query
+        Just parameters ->
+            let (numbers, names) = partition ("page=" `ByteString.isPrefixOf`) (Char8.split '&' parameters)
+             in all (`elem` flags) names && names == nub names && length numbers <= 1 && all (shortest . ByteString.drop 5) numbers
+    shortest number = Char8.all isDigit number && not (ByteString.null number) && Char8.take 1 number /= "0"
 
 editFormTests :: TestTree
 editFormTests = testGroup "Edit forms" (titleFormTests : stateFormTests : map sharedFormTests [titleForm, stateForm])
@@ -244,7 +283,7 @@ titleFormTests =
             owner <- newCollection host
             target <- addArticle owner articleA "Old title" "https://example.com/a" (day 1)
             before <- ownerPage host owner
-            assertContains before ("action=\"/b/" <> encodeUtf8 (ownerToken owner) <> "/title\"")
+            assertContains before ("action=\"/b/" <> encodeUtf8 (ownerToken owner) <> "/title?all#" <> encodeUtf8 (renderArticleId target) <> "\"")
             assertForm before target "0" "Old title"
 
             response <- submitTitle host (ownerToken owner) (edit target "0" "  New   title ")
@@ -420,7 +459,7 @@ sharedFormTests form =
 
             withUnchangedPage host owner . forM_ [blind, reader] $ \token -> do
                 page <- runApplication (application ignoreMessages host) (pageRequest token)
-                assertMissing (exchangeBody page) ("/" <> encodeUtf8 (formVerb form) <> "\"")
+                assertMissing (exchangeBody page) (encodeUtf8 (token <> "/" <> formVerb form))
                 assertDenied form host token (editsOf target)
                 assertDenied form host token [formEdit form missingArticle "0"]
         , testCase "a one-article holder edits its article and no other" . withCollections $ \_ host -> do
@@ -544,7 +583,9 @@ deletionFormTests =
         [ testCase "the owner deletes an article with the listed form, and again without a difference" . withCollections $ \_ host -> do
             owner <- newCollection host
             target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
-            other <- addArticle owner articleB "Other" "https://example.com/b" (day 2)
+            other <- addArticle owner articleB "Other" "https://example.com/b" (day 3)
+            -- The deletion form of the other article names this one, so that it stays the same.
+            _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174004" "Neighbor" "https://example.com/c" (day 2)
             before <- ownerPage host owner
             assertContains (formOf "delete" before target) "method=\"post\""
 
@@ -632,7 +673,7 @@ deletionFormTests =
             unknown <- unknownBearer owner
 
             page <- runApplication (application ignoreMessages host) (pageRequest keeper)
-            assertMissing (exchangeBody page) "/delete\""
+            assertMissing (exchangeBody page) (encodeUtf8 (keeper <> "/delete"))
             let allDenied = forM_ ((,) <$> [keeper, outside, expired, revoked, unknown] <*> [target, missingArticle]) $ uncurry (assertDeletionDenied host)
             withUnchangedPage host owner $ allDenied >> holdWriteLock owner allDenied
             corruptArticle owner articleA (day 2)
@@ -700,9 +741,19 @@ submitDeletion :: CollectionHost -> Text -> ArticleId -> IO Exchange
 submitDeletion host token article = submitForm "delete" ignoreMessages host token [("article", renderArticleId article)]
 
 submitForm :: Text -> (Text -> IO ()) -> CollectionHost -> Text -> [(ByteString, Text)] -> IO Exchange
-submitForm verb logMessage host token fields = do
+submitForm = submitWith []
+
+-- | Submit a form whose action has this query.
+submitWith :: Query -> Text -> (Text -> IO ()) -> CollectionHost -> Text -> [(ByteString, Text)] -> IO Exchange
+submitWith query verb logMessage host token fields = do
     form <- formRequest token verb (renderSimpleQuery False (map (fmap encodeUtf8) fields))
-    runApplication (application logMessage host) form
+    runApplication (application logMessage host) form{queryString = query}
+
+-- | Queries of a view with other names and values, some of which would lead elsewhere if a redirect contained them.
+generatedQuery :: Gen Query
+generatedQuery = listOf ((,) <$> oneof [QuickCheck.elements ["all", "page"], hostile] <*> oneof [pure Nothing, Just <$> hostile, Just . Char8.pack . show <$> choose (0, 200 :: Int)])
+  where
+    hostile = oneof [QuickCheck.elements ["", "goto", "added", "https://evil.example/", "2&goto=//evil.example", "2#fragment", "2\r\nSet-Cookie: a=b", "\xff"], encodeUtf8 . Text.pack <$> arbitrary]
 
 -- | Each edit receives the same response as a malformed link.
 assertDenied :: EditForm -> CollectionHost -> Text -> [[(ByteString, Text)]] -> Assertion
@@ -729,11 +780,11 @@ assertState host owner article expected state label = do
     form <- flip (formOf "state") article <$> ownerPage host owner
     mapM_ (assertContains form) ["method=\"post\"", "name=\"revision\" value=\"" <> expected <> "\"", "name=\"state\" value=\"" <> state <> "\"", ">" <> label <> "<"]
 
--- | The form that posts the article to an action, or nothing if the page has none.
+-- | The form of the article with the class of this verb, or nothing if the page has none.
 formOf :: ByteString -> ByteString -> ArticleId -> ByteString
 formOf verb html article = encodeUtf8 . Text.concat . take 1 . filter matches . map (fst . Text.breakOn "</form>") . drop 1 $ Text.splitOn "<form" (decodeUtf8 html)
   where
-    matches form = all ((`Text.isInfixOf` form) . decodeUtf8) ["/" <> verb <> "\"", articleField article]
+    matches form = all ((`Text.isInfixOf` form) . decodeUtf8) ["class=\"" <> verb <> "\"", articleField article]
 
 articleField :: ArticleId -> ByteString
 articleField article = "name=\"article\" value=\"" <> encodeUtf8 (renderArticleId article) <> "\""

@@ -3,13 +3,14 @@ Module      : ViewTests
 Description : Tests of the view of a list, its query, and its pages
 
 A table states the view of typical and malformed queries.
-Properties over generated queries, views, and collections check that every query gives an existing page, that a rendered view is parsed again, and that the pages of a list contain each of its articles once and in order.
+Properties over generated queries, views, and collections check that every query gives an existing page, that a rendered view is parsed again, that the pages of a list contain each of its articles once and in order, and that the neighbor of an article takes its place when it leaves the list.
 The generated collections have few different creation times, so that many articles share one.
 -}
 module ViewTests (viewTests) where
 
 import Control.Monad (forM, forM_)
 import Data.List (sortBy)
+import Data.Maybe (listToMaybe)
 import Data.Ord (Down (..), comparing)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
@@ -31,6 +32,8 @@ viewTests =
             (query, parseView (parseQuery query)) @?= (query, view)
         , testProperty "parsing a rendered view returns it" . forAll views $ \view ->
             parseView (parseQuery (encodeUtf8 (renderView view))) === view
+        , testCase "the query after an addition selects the first page of the list and the notice" $
+            map renderAdded [OnlyUnread, Everything] @?= ["?added", "?all&added"]
         , testProperty "every query gives an existing page" . forAll generatedQuery $ \query -> forAllShow collections summary $ \articles -> do
             let view = parseView query
                 listing = cutList view articles
@@ -42,11 +45,22 @@ viewTests =
                 [ (identifiers (concat pages), all ((== 50) . length) (init pages), length (last pages) <= 50)
                     === (identifiers (newestFirst (contained chosen articles)), True, True)
                 | chosen <- [minBound .. maxBound]
-                , let pages = [listingArticles (cutList (View chosen number) articles) | number <- [1 .. listingPages (cutList (View chosen 1) articles)]]
+                , let pages = [map fst (listingArticles (cutList (View chosen number) articles)) | number <- [1 .. listingPages (cutList (View chosen 1) articles)]]
+                ]
+        , testProperty "the neighbor of an article takes its place, or is the new last one, when it leaves the list" . forAllShow collections summary $ \articles ->
+            conjoin
+                [ neighbor === expected
+                | view <- [View chosen number | chosen <- [minBound .. maxBound], number <- [1 .. listingPages (cutList (View chosen 1) articles)]]
+                , let listed = listingArticles (cutList view articles)
+                , (position, (Revised article _, neighbor)) <- zip [0 ..] listed
+                , position `elem` [0, 1, length listed - 2, length listed - 1]
+                , let after = cutList view (filter ((/= articleId article) . articleId . revisedValue) articles)
+                      remaining = identifiers (map fst (listingArticles after))
+                      expected = listToMaybe (if listingView after == view then drop position remaining <> reverse remaining else reverse remaining)
                 ]
         , testProperty "an article is found on its page, among all articles if the list doesn’t contain it" . forAllShow collections summary $ \articles ->
             conjoin
-                [ (viewFilter <$> found, elem (articleId article) . identifiers . listingArticles . flip cutList articles <$> found)
+                [ (viewFilter <$> found, elem (articleId article) . identifiers . map fst . listingArticles . flip cutList articles <$> found)
                     === (Just (if chosen == OnlyUnread && articleState article == Read then Everything else chosen), Just True)
                 | Revised article _ <- take 5 articles
                 , chosen <- [minBound .. maxBound]

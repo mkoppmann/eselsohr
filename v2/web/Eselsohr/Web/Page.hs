@@ -11,8 +11,13 @@ Nobody records the language or the direction of a title, so every element that s
 A title also has a block of its own, because the effect of characters that reverse the direction ends only with a block; one title could otherwise reverse the text after it.
 
 If this grant covers the whole collection, the page shows one page of the unread or of all articles, as the t'View' of the request selects, with links to both lists and to the neighboring pages.
-The links contain nothing of the request except this view and the bearer.
+The links and the actions of the forms contain nothing of the request except this view and the bearer.
 Only this page has lists, counts, and page numbers, and on every other page the view changes nothing.
+
+The action of each form on this page contains the view as its query, so that the response shows the same list and page number again.
+Its fragment names the article at which the holder continues, because browsers keep it when a redirect has none.
+This is the article of the form or, if the submission removes it from the list, its neighbor in 'cutList'.
+The add form has no fragment, since a new article is the first of the list.
 
 A grant with AddArticles on the whole collection, as 'mayAddArticles' decides, sees the add form, which posts to @/b/\<bearer\>/add@.
 A grant that may change the read state of a listed article, as 'mayChangeReadState' decides, sees a button for the opposite state, which posts the identifier, the stored revision, and this state to @/b/\<bearer\>/state@.
@@ -82,10 +87,10 @@ renderBearerPage presented extras view articles = renderBS . document title head
     when (extrasSubmitted extras) $ p_ [class_ "notice"] "Your article was submitted."
     when missing $ p_ [class_ "error"] "The article you edited no longer exists."
     mapM_ expiration (viewExpiresAt view)
-    when mayAdd (addForm presented (extrasInput extras) (fromMaybe [] articles))
+    when mayAdd (addForm presented (foldMap (renderView . listingView) listing) (extrasInput extras) (fromMaybe [] articles))
     case listing of
         Just shown -> collectionList presented (extrasRejected extras) view shown
-        Nothing -> mapM_ (articleList presented (extrasRejected extras) view) articles
+        Nothing -> mapM_ (articleList presented (extrasRejected extras) view . map (noPlaces,)) articles
     mapM_ (unseenArticle presented) unseen
     when (not mayAdd && null articles && null unseen) $
         p_ "This link offers no actions on this page."
@@ -145,9 +150,9 @@ expiration deadline = p_ [class_ "quiet"] ("This link expires on " <> toHtml (fo
 -- Adding articles
 ------------------------------------------------------------------------
 
--- | The add form with the input of a rejected addition, folded unless it has a message or the holder sees no articles in the collection.
-addForm :: Text -> AddInput -> [Revised Article] -> Html ()
-addForm presented input articles
+-- | The add form for a view of the list with the input of a rejected addition, folded unless it has a message or the holder sees no articles in the collection.
+addForm :: Text -> Text -> AddInput -> [Revised Article] -> Html ()
+addForm presented query input articles
     | null articles = section_ $ do
         h2_ "Add an article"
         form
@@ -155,7 +160,7 @@ addForm presented input articles
         summary_ "Add an article"
         form
   where
-    form = form_ [method_ "post", action_ ("/b/" <> presented <> "/add")] $ do
+    form = form_ [method_ "post", action_ ("/b/" <> presented <> "/add" <> query)] $ do
         when (FullCollection `elem` inputProblems input) $ p_ [class_ "error"] (problemText FullCollection)
         field "url-problem" "URL" [InvalidUrl, StoredUrl] [type_ "url", name_ "url", maxlength_ "8192", value_ (inputUrl input)]
         field "title-problem" "Title" [InvalidTitle] (titleField (inputTitle input))
@@ -172,7 +177,7 @@ storedArticle :: Text -> Text -> [Revised Article] -> Html ()
 storedArticle presented url articles = sequence_ $ do
     article <- find ((== parseSubmittedUrl url) . Right . articleUrl) (map revisedValue articles)
     place <- pageWith Everything (articleId article) articles
-    pure . p_ $ a_ [lang_ "", dir_ "auto", href_ (listAddress presented place <> "#" <> renderArticleId (articleId article))] (toHtml (renderTitle (articleTitle article)))
+    pure . p_ $ a_ [lang_ "", dir_ "auto", href_ ("/b/" <> presented <> articlePlace place (articleId article))] (toHtml (renderTitle (articleTitle article)))
 
 problemText :: AddProblem -> Html ()
 problemText = \case
@@ -193,13 +198,18 @@ collectionList presented rejected view listing = do
         listLink Everything "All" (listingAll listing)
     if null (listingArticles listing) && listingAll listing > 0
         then p_ "No unread articles."
-        else articleList presented rejected view (listingArticles listing)
+        else articleList presented rejected view [(places article neighbor, listed) | (listed@(Revised article _), neighbor) <- listingArticles listing]
     when (listingPages listing > 1) . nav_ [class_ "pages", ariaLabel "Pages"] $ do
         when (page > 1) (pageLink "prev" "Newer" (page - 1))
         span_ (toHtml (pageOf listing))
         when (page < listingPages listing) (pageLink "next" "Older" (page + 1))
   where
-    View chosen page = listingView listing
+    shown@(View chosen page) = listingView listing
+    -- Another read state removes an article from the unread list, and a deletion removes it from both.
+    places article neighbor = Places{afterTitle = same, afterState = if chosen == OnlyUnread then next else same, afterDeletion = next}
+      where
+        same = articlePlace shown (articleId article)
+        next = maybe (renderView shown) (articlePlace shown) neighbor
     listLink list name size =
         a_ (href_ (listAddress presented (View list 1)) : [makeAttribute "aria-current" "true" | list == chosen]) (name <> " (" <> toHtml (Text.show size) <> ")")
     pageLink relation name number = a_ [href_ (listAddress presented (View chosen number)), rel_ relation] name
@@ -218,12 +228,29 @@ pageOf listing = "Page " <> Text.show (viewPage (listingView listing)) <> " of "
 listAddress :: Text -> View -> Text
 listAddress presented view = "/b/" <> presented <> renderView view
 
-articleList :: Text -> Maybe RejectedEdit -> GrantView -> [Revised Article] -> Html ()
+-- | The query of a view and the fragment of an article that it lists.
+articlePlace :: View -> ArticleId -> Text
+articlePlace view identifier = renderView view <> "#" <> renderArticleId identifier
+
+{- | What follows the path in the action of each form of an article.
+This is the query of the list and the fragment of the article at which the holder continues.
+-}
+data Places = Places
+    { afterTitle :: Text
+    , afterState :: Text
+    , afterDeletion :: Text
+    }
+
+-- | The places on a page without a list.
+noPlaces :: Places
+noPlaces = Places "" "" ""
+
+articleList :: Text -> Maybe RejectedEdit -> GrantView -> [(Places, Revised Article)] -> Html ()
 articleList presented rejected view = \case
     [] -> p_ "No articles yet."
     articles -> ul_ (zipWithM_ item [1 :: Int ..] articles)
   where
-    item number listed = articleItem presented (mfilter (`concerns` listed) rejected) view ("title-" <> Text.show number) listed
+    item number (places, listed) = articleItem presented places (mfilter (`concerns` listed) rejected) view ("title-" <> Text.show number) listed
 
 concerns :: RejectedEdit -> Revised Article -> Bool
 concerns rejected listed = rejectedArticle rejected == articleId (revisedValue listed)
@@ -231,18 +258,18 @@ concerns rejected listed = rejectedArticle rejected == articleId (revisedValue l
 {- | A listed article with the forms that the grant permits, and its rejected edit if there is one.
 Its title gets the given identifier, which is short because many controls refer to it.
 -}
-articleItem :: Text -> Maybe RejectedEdit -> GrantView -> Text -> Revised Article -> Html ()
-articleItem presented rejected view heading listed@(Revised article _) = li_ (id_ (renderArticleId identifier) : [class_ "unread" | articleState article == Unread]) $ do
+articleItem :: Text -> Places -> Maybe RejectedEdit -> GrantView -> Text -> Revised Article -> Html ()
+articleItem presented places rejected view heading listed@(Revised article _) = li_ (id_ (renderArticleId identifier) : [class_ "unread" | articleState article == Unread]) $ do
     h2_ $ a_ [id_ heading, lang_ "", dir_ "auto", href_ (renderWebUrl (articleUrl article)), rel_ "noreferrer noopener"] (toHtml (renderTitle (articleTitle article)))
     p_ [class_ "quiet"] $ do
         toHtml (stateText (articleState article) <> ", " <> urlHost (articleUrl article) <> ", added ")
         time_ (toHtml (formatTime defaultTimeLocale "%Y-%m-%d" (articleCreatedAt article)))
 
-    when (mayChangeReadState view identifier) (stateForm presented rejected heading listed)
+    when (mayChangeReadState view identifier) (stateForm presented (afterState places) rejected heading listed)
     when (mayTitle || mayDelete) . details_ [open_ "" | titleRejected] $ do
         summary_ (describedBy [heading]) (if mayTitle then "Edit" else "Delete")
-        when mayTitle (titleForm presented rejected heading listed)
-        when mayDelete (deleteForm presented [heading] identifier)
+        when mayTitle (titleForm presented (afterTitle places) rejected heading listed)
+        when mayDelete (deleteForm presented (afterDeletion places) [heading] identifier)
   where
     identifier = articleId article
     mayTitle = mayChangeTitle view identifier
@@ -257,12 +284,12 @@ stateText = \case
     Read -> "Read"
 
 -- | The form that offers the opposite read state of a listed article, with a message if a stale edit of it was rejected.
-stateForm :: Text -> Maybe RejectedEdit -> Text -> Revised Article -> Html ()
-stateForm presented rejected heading (Revised article stored) = do
+stateForm :: Text -> Text -> Maybe RejectedEdit -> Text -> Revised Article -> Html ()
+stateForm presented place rejected heading (Revised article stored) = do
     case rejected of
         Just (StaleState _) -> p_ [class_ "error"] ("This article changed after you opened the page, so your last change was not saved. It is now marked as " <> toHtml (Text.toLower (stateText (articleState article))) <> ".")
         _ -> mempty
-    editForm presented "state" article stored $ do
+    editForm presented "state" place article stored $ do
         input_ [type_ "hidden", name_ "state", value_ opposite]
         button_ (describedBy [heading]) label
   where
@@ -271,8 +298,8 @@ stateForm presented rejected heading (Revised article stored) = do
         Read -> ("unread", "Mark as unread")
 
 -- | The title form of a listed article, showing its rejected edit again if there is one.
-titleForm :: Text -> Maybe RejectedEdit -> Text -> Revised Article -> Html ()
-titleForm presented rejected heading (Revised article stored) = editForm presented "title" article expected $ do
+titleForm :: Text -> Text -> Maybe RejectedEdit -> Text -> Revised Article -> Html ()
+titleForm presented place rejected heading (Revised article stored) = editForm presented "title" place article expected $ do
     textField "edit-problem" (titleProblemText <$> problem) [heading] "Title" $
         titleField title <> [invalidValue | problem == Just TitleInvalid]
     button_ (class_ "main" : describedBy [heading]) "Change title"
@@ -295,27 +322,27 @@ titleProblemText = \case
 unseenArticle :: Text -> ArticleId -> Html ()
 unseenArticle presented identifier = section_ $ do
     p_ "This link lets you delete one article, but not see it."
-    deleteForm presented [] identifier
+    deleteForm presented (afterDeletion noPlaces) [] identifier
 
 -- | The deletion form, whose controls refer to the elements with the given identifiers; its checkbox has no name, so the browser only checks it.
-deleteForm :: Text -> [Text] -> ArticleId -> Html ()
-deleteForm presented context identifier = articleForm presented "delete" identifier $ do
+deleteForm :: Text -> Text -> [Text] -> ArticleId -> Html ()
+deleteForm presented place context identifier = articleForm presented "delete" place identifier $ do
     label_ $ do
         input_ ([type_ "checkbox", required_ ""] <> describedBy context)
         " Delete this article permanently"
     button_ (describedBy context) "Delete"
 
 -- | A form that posts an edit of an article at the expected revision to an action of the bearer.
-editForm :: Text -> Text -> Article -> Revision -> Html () -> Html ()
-editForm presented verb article (Revision expected) fields =
-    articleForm presented verb (articleId article) $ do
+editForm :: Text -> Text -> Text -> Article -> Revision -> Html () -> Html ()
+editForm presented verb place article (Revision expected) fields =
+    articleForm presented verb place (articleId article) $ do
         input_ [type_ "hidden", name_ "revision", value_ (Text.show expected)]
         fields
 
--- | A form that posts the identifier of an article to an action of the bearer.
-articleForm :: Text -> Text -> ArticleId -> Html () -> Html ()
-articleForm presented verb identifier fields =
-    form_ [class_ verb, method_ "post", action_ ("/b/" <> presented <> "/" <> verb)] $ do
+-- | A form that posts the identifier of an article to an action of the bearer, whose path is followed by the place.
+articleForm :: Text -> Text -> Text -> ArticleId -> Html () -> Html ()
+articleForm presented verb place identifier fields =
+    form_ [class_ verb, method_ "post", action_ ("/b/" <> presented <> "/" <> verb <> place)] $ do
         input_ [type_ "hidden", name_ "article", value_ (renderArticleId identifier)]
         fields
 

@@ -64,7 +64,7 @@ stylesheet =
     .pages [rel=next] { grid-column: 3; text-align: right; }
 
     ul { margin: 0; padding: 0; list-style: none; }
-    li { margin-bottom: .75rem; padding: .5rem .75rem .375rem; border: 1px dotted var(--line); }
+    li { margin-bottom: .75rem; padding: .5rem .75rem .375rem; border: 1px dotted var(--line); scroll-margin-top: 1rem; }
     li:target { border: 1px solid var(--link); }
     li h2, li .quiet { margin: 0; }
     li a, .error a { display: block; padding: .125rem 0; }
