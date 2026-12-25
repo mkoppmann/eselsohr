@@ -9,21 +9,25 @@ Failure cases cover a one-article grant, a primary-key collision from a fixed ge
 'quotaTests' checks that a full collection gives every grant with AddArticles the same result for a new and a stored URL and writes nothing, that it accepts additions again after a deletion, and that a grant without AddArticles is denied before the articles are counted.
 Two connections compete for the last free place.
 
+'previewTests' checks that a preview returns what the addition after it returns, for every grant with AddArticles, that it writes nothing, and that it is denied like the addition.
+A trace of the statements shows when a preview looks for the URL, which would take time that reveals a stored one.
+
 'deletionTests' checks that deleting requires only DeleteArticles on the article, removes the grants scoped to it with their descendants and no others, and has the same result for a missing article.
 Failure cases cover expiry, revocation, and rollback after an exception, a cancellation, and a blocked commit.
 -}
-module AddTests (addTests, quotaTests, deletionTests) where
+module AddTests (addTests, quotaTests, previewTests, deletionTests) where
 
 import BearerTests (goldenDigest, goldenToken, zeroDigest, zeroToken)
 import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (AsyncException (..), ErrorCall (..), bracket, fromException, throwIO, try)
-import Control.Monad (filterM, forM_, (>=>))
+import Control.Monad (filterM, forM, forM_, (>=>))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Int (Int64)
 import Data.Set qualified as Set
 import Data.Text (Text)
+import Data.Text qualified as Text
 import Data.Time (UTCTime (..), picosecondsToDiffTime)
 import Database.SQLite.Simple (Connection (..), Only (..))
 import Database.SQLite.Simple qualified as SQL
@@ -68,7 +72,7 @@ addTests =
             child <- bearerFor zeroToken
             addArticle connection child (pure instant) quota (pure newIdentifier) newUrl newTitle >>= (@?= Right Accepted)
 
-            SQL.execute connection "DELETE FROM capability WHERE token_hash = ?" (Only zeroDigest)
+            removeHolder connection
             insertGrant connection collection (contributor (OneArticle collection articleIdentifier))
             other <- requireRight (parseArticleId "123e4567-e89b-42d3-a456-426614174011")
             otherUrl <- requireRight (parseWebUrl "https://example.com/other")
@@ -135,7 +139,6 @@ addTests =
             assertAutocommit connection
         ]
   where
-    otherPermissionSets = filterM (const [False, True]) (filter (`notElem` [AddArticles, ReadArticles]) [minBound .. maxBound])
     -- All grants use one database, and each starts with a single commit, because every commit waits for the disk.
     checkAdditions known required = withAddDatabase $ \connection _ -> forM_ otherPermissionSets $ \others -> do
         let permissions = required <> others
@@ -213,6 +216,73 @@ quotaTests =
         ]
 
 ------------------------------------------------------------------------
+-- Preview
+------------------------------------------------------------------------
+
+previewTests :: TestTree
+previewTests =
+    testGroup
+        "Preview of an addition"
+        [ testCase "a preview for a grant with ReadArticles returns what the addition after it returns" $ checkPreviews AlreadyStored [AddArticles, ReadArticles]
+        , testCase "a preview for any other grant returns what the addition after it returns" $ checkPreviews Accepted [AddArticles]
+        , testCase "a preview writes nothing" . withDeletionDatabase $ \path connection owner ->
+            SQL.withConnection path $ \observer -> do
+                before <- dataVersion observer
+                forM_ [(limit, url) | limit <- [2, 3], url <- [freshUrl, storedUrl]] $ \(limit, url) ->
+                    previewAddition connection owner (pure instant) limit url >>= requireRight
+                dataVersion observer >>= (@?= before)
+                storedArticles connection >>= assertSame [articleFixture, otherArticle]
+                assertAutocommit connection
+        , testCase "a preview doesn’t wait for another connection that writes" . withDeletionDatabase $ \path connection owner ->
+            SQL.withConnection path $ \writer -> do
+                SQL.execute_ writer "BEGIN IMMEDIATE"
+                previewAddition connection owner (pure instant) 3 freshUrl >>= (@?= Right Accepted)
+                SQL.execute_ writer "ROLLBACK"
+        , testCase "a bearer that may not add is denied before the articles are counted" . withDeletionDatabase $ \_ connection _ -> do
+            contributor <- installHolder connection [AddArticles] (WholeCollection collection)
+            previewAddition connection contributor (pure instant) 2 freshUrl >>= (@?= Right CollectionFull)
+
+            SQL.execute_ connection "ALTER TABLE article RENAME TO hidden"
+            previewAddition connection contributor (pure deadline) 2 freshUrl >>= (@?= Left StoreDenied)
+            removeHolder connection
+            previewAddition connection contributor (pure instant) 2 freshUrl >>= (@?= Left StoreDenied)
+            forM_ [(filter (/= AddArticles) [minBound .. maxBound], WholeCollection collection), ([minBound .. maxBound], OneArticle collection articleIdentifier)] $ \(permissions, scope) -> do
+                holder <- installHolder connection permissions scope
+                previewAddition connection holder (pure instant) 2 freshUrl >>= (@?= Left StoreDenied)
+                removeHolder connection
+        , testCase "a preview looks for the URL only for a grant with ReadArticles and only if there is a free place" . withDeletionDatabase $ \_ connection owner -> do
+            contributor <- installHolder connection (filter (/= ReadArticles) [minBound .. maxBound]) (WholeCollection collection)
+            let statements holder limit url = do
+                    recorded <- newIORef []
+                    SQL.setTrace connection (Just (\statement -> modifyIORef' recorded (statement :)))
+                    _ <- previewAddition connection holder (pure instant) limit url >>= requireRight
+                    SQL.setTrace connection Nothing
+                    readIORef recorded
+
+            fresh <- statements contributor 3 freshUrl
+            statements contributor 3 storedUrl >>= (@?= fresh)
+            assertBool "the articles were not counted" (any (Text.isInfixOf "count(*)") fresh)
+
+            -- The trace contains the values of the parameters.
+            forM_ [(2, False), (3, True)] $ \(limit, expected) -> forM_ [freshUrl, storedUrl] $ \url -> do
+                asked <- any (Text.isInfixOf (renderWebUrl url)) <$> statements owner limit url
+                (limit, asked) @?= (limit, expected)
+        ]
+  where
+    checkPreviews known required = withDeletionDatabase $ \_ connection _ -> forM_ otherPermissionSets $ \others -> do
+        holder <- SQL.withTransaction connection $ do
+            SQL.execute connection "DELETE FROM article WHERE url = ?" (Only (renderWebUrl freshUrl))
+            removeHolder connection
+            installHolder connection (required <> others) (WholeCollection collection)
+
+        results <- forM [(2, freshUrl), (2, storedUrl), (3, storedUrl), (3, freshUrl)] $ \(limit, url) -> do
+            previewed <- previewAddition connection holder (pure instant) limit url
+            added <- addArticle connection holder (pure instant) limit (pure missingIdentifier) url newTitle
+            pure (previewed, added)
+
+        (others, results) @?= (others, [(Right result, Right result) | result <- [CollectionFull, CollectionFull, known, Accepted]])
+
+------------------------------------------------------------------------
 -- Deletion
 ------------------------------------------------------------------------
 
@@ -268,7 +338,7 @@ deletionTests =
         , testCase "expired and revoked bearers are denied" . withDeletionDatabase $ \_ connection _ -> do
             holder <- installHolder connection [DeleteArticles] (WholeCollection collection)
             deleteArticle connection holder (pure deadline) articleIdentifier >>= (@?= Left StoreDenied)
-            SQL.execute connection "DELETE FROM capability WHERE token_hash = ?" (Only zeroDigest)
+            removeHolder connection
             deleteArticle connection holder (pure instant) articleIdentifier >>= (@?= Left StoreDenied)
             storedArticles connection >>= assertSame [articleFixture, otherArticle]
         , testCase "a grant that expires while its deletion waits for the write lock is denied" . withDeletionDatabase $ \path connection _ -> do
@@ -360,6 +430,10 @@ scopedGrant = either (error . show) id (parseCapabilityId "123e4567-e89b-42d3-a4
 scopedChild = either (error . show) id (parseCapabilityId "123e4567-e89b-42d3-a456-426614174023")
 otherGrant = either (error . show) id (parseCapabilityId "123e4567-e89b-42d3-a456-426614174024")
 
+-- | Every set of the permissions that decide neither about an addition nor about its result.
+otherPermissionSets :: [[Permission]]
+otherPermissionSets = filterM (const [False, True]) (filter (`notElem` [AddArticles, ReadArticles]) [minBound .. maxBound])
+
 -- | A quota that none of the tests reaches.
 quota :: Natural
 quota = 5000
@@ -387,6 +461,10 @@ installHolder :: Connection -> [Permission] -> Scope -> IO Bearer
 installHolder connection permissions scope = do
     insertGrant connection collection (StoredGrant (GrantSnapshot childIdentifier (Just rootIdentifier) scope (Set.fromList permissions) (Just deadline) 1) zeroDigest Nothing)
     bearerFor zeroToken
+
+-- | Revoke the grant of 'installHolder'.
+removeHolder :: Connection -> IO ()
+removeHolder connection = SQL.execute connection "DELETE FROM capability WHERE token_hash = ?" (Only zeroDigest)
 
 -- | Install a grant for the whole collection, one below it for the first article with a child, and one beside them for the other article.
 installTree :: Connection -> IO ()

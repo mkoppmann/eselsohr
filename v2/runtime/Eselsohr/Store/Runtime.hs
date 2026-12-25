@@ -97,7 +97,8 @@ bound io host bearer =
                 }
         , presentedWriter =
             ArticleWriter
-                { addArticleImpl = \url title -> effIO io (addStored host bearer url title)
+                { previewAdditionImpl = effIO io . previewStored host bearer
+                , addArticleImpl = \url title -> effIO io (addStored host bearer url title)
                 , changeTitleImpl = \identifier title expected -> effIO io (changeStoredTitle host bearer identifier title expected)
                 , changeReadStateImpl = \identifier state expected -> effIO io (changeStoredState host bearer identifier state expected)
                 , deleteArticleImpl = effIO io . deleteStored host bearer
@@ -125,6 +126,12 @@ listStored host bearer view focus = do
     result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
         SQLite.listArticles connection bearer (hostClock host) view focus
     pure (fmap revised <$> operationResult result)
+
+previewStored :: CollectionHost -> Bearer -> WebUrl -> IO (Either Failure AddResult)
+previewStored host bearer url = do
+    result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
+        SQLite.previewAddition connection bearer (hostClock host) (hostQuota host) url
+    pure (operationResult result)
 
 addStored :: CollectionHost -> Bearer -> WebUrl -> Title -> IO (Either Failure AddResult)
 addStored host bearer url title = do

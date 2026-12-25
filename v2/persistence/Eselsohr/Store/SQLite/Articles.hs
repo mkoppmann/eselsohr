@@ -2,7 +2,7 @@
 Module      : Eselsohr.Store.SQLite.Articles
 Description : Protected article reads, additions, edits, and deletions
 
-'readArticle', 'listArticles', 'addArticle', 'changeTitle', 'changeReadState', and 'deleteArticle' operate on an existing collection connection, a presented bearer, and a trusted clock.
+'readArticle', 'listArticles', 'previewAddition', 'addArticle', 'changeTitle', 'changeReadState', and 'deleteArticle' operate on an existing collection connection, a presented bearer, and a trusted clock.
 Each operation loads current grants, samples the clock once, and checks permissions inside its transaction.
 The caller supplies the clock: the runtime passes the host clock, and tests pass fixed or controlled ones.
 
@@ -22,6 +22,9 @@ If the collection already stores the article's canonical URL, it inserts nothing
 It returns 'AlreadyStored' in this case only if the grant that authorized it has ReadArticles, and 'Accepted' otherwise, so the result cannot tell an add-only holder whether the URL was new.
 It still writes the stored URL again, because a commit without a write is so much faster that its time would tell this.
 A generated identifier that already exists is a primary-key collision and fails the transaction.
+
+'previewAddition' returns what 'addArticle' would return for a URL, after the same authorization but in a read transaction.
+Like the addition, it reveals a stored URL only to a grant with ReadArticles, and for any other grant it doesn’t look for the URL.
 
 'deleteArticle' requires DeleteArticles on the article, but not ReadArticles.
 It removes the article whatever its revision and contents are, and the schema removes the grants scoped to it with their descendants, which can include the presented grant.
@@ -45,6 +48,7 @@ module Eselsohr.Store.SQLite.Articles
     , selectListing
 
       -- * Adding articles
+    , previewAddition
     , addArticle
     , randomArticleId
 
@@ -212,11 +216,41 @@ decodeListing rows = do
 -- Adding articles
 ------------------------------------------------------------------------
 
-type role AddRequest nominal
-data AddRequest tx = AddRequest WebUrl Title UTCTime Disclosure
-
 -- | Whether the result may say that the URL was already stored.
 data Disclosure = Disclosed | Withheld
+
+disclosureTo :: GrantSnapshot -> Disclosure
+disclosureTo acting
+    | ReadArticles `Set.member` grantPermissions acting = Disclosed
+    | otherwise = Withheld
+
+type role PreviewRequest nominal
+data PreviewRequest tx = PreviewRequest WebUrl Disclosure
+
+previewAddition :: Connection -> Bearer -> IO UTCTime -> Natural -> WebUrl -> IO (Either StoreError AddResult)
+previewAddition connection bearer clock quota url =
+    runReadTransaction connection bearer clock $ do
+        request <- checkPreview url
+        full <- hasReached quota
+        if full then pure CollectionFull else expectResult request
+
+checkPreview :: WebUrl -> ReadTx tx (PreviewRequest tx)
+checkPreview url = do
+    TxContext _ bearer _ <- askContext
+    (acting, _) <- authorizeAt (AddArticle (bearerCollection bearer))
+    pure (PreviewRequest url (disclosureTo acting))
+
+-- | Look for the URL only if the result may say that it is stored, because the time of the query would reveal it otherwise.
+expectResult :: PreviewRequest tx -> ReadTx tx AddResult
+expectResult = \case
+    PreviewRequest _ Withheld -> pure Accepted
+    PreviewRequest url Disclosed -> do
+        TxContext connection _ _ <- askContext
+        stored <- liftTxIO (SQL.query connection "SELECT id FROM article WHERE url = ? LIMIT 1" (Only (renderWebUrl url))) :: ReadTx tx [Only ByteString]
+        pure (if null stored then Accepted else AlreadyStored)
+
+type role AddRequest nominal
+data AddRequest tx = AddRequest WebUrl Title UTCTime Disclosure
 
 addArticle :: Connection -> Bearer -> IO UTCTime -> Natural -> IO ArticleId -> WebUrl -> Title -> IO (Either StoreError AddResult)
 addArticle connection bearer clock quota generate url title =
@@ -229,10 +263,10 @@ checkAdd :: WebUrl -> Title -> WriteTx tx (AddRequest tx)
 checkAdd url title = do
     TxContext _ bearer _ <- askContext
     (acting, instant) <- authorizeAt (AddArticle (bearerCollection bearer))
-    pure . AddRequest url title instant $ if ReadArticles `Set.member` grantPermissions acting then Disclosed else Withheld
+    pure (AddRequest url title instant (disclosureTo acting))
 
 -- | Whether the collection stores as many articles as the quota or more.
-hasReached :: Natural -> WriteTx tx Bool
+hasReached :: Natural -> Tx mode tx Bool
 hasReached quota = do
     TxContext connection _ _ <- askContext
     counts <- liftTxIO (SQL.query_ connection "SELECT count(*) FROM article")

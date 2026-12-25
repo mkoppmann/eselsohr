@@ -18,6 +18,8 @@ The type parameter is the scope of the computation that a capability was made fo
 'addArticle' adds a validated URL and title to the bound collection, unless it is full or already stores the URL.
 Its t'AddResult' names a stored URL only to a grant with ReadArticles; an add-only holder receives the same result for a new and a stored URL, and one result tells it nothing else about the collection than whether it is full.
 Many additions can tell it more: how many places are free, roughly how many articles there are, and at the last free place which URLs are stored.
+'previewAddition' tells what 'addArticle' would return for a URL without adding anything, so that a caller can find out before slow work such as a fetch, and its result names a stored URL to the same grants.
+It authorizes nothing, because the later addition checks everything again and can return something else, also because it has to write.
 'changeTitle' and 'changeReadState' take the t'Revision' the caller last read and return the stored article with its resulting revision.
 'deleteArticle' takes no revision and returns the same result whether or not the article existed; it also removes the grants scoped to the article, so a bearer limited to it is denied from then on.
 Results pair each article with its stored revision as t'Revised', outside the article value.
@@ -73,6 +75,7 @@ module Eselsohr.Store
       -- * Writing articles
     , ArticleWriter (..)
     , AddResult (..)
+    , previewAddition
     , addArticle
     , changeTitle
     , changeReadState
@@ -218,7 +221,8 @@ listArticles = listArticlesImpl . mapHandle
 
 -- | The authority to change articles of the bound collection.
 data ArticleWriter e = ArticleWriter
-    { addArticleImpl :: WebUrl -> Title -> Eff e (Either Failure AddResult)
+    { previewAdditionImpl :: WebUrl -> Eff e (Either Failure AddResult)
+    , addArticleImpl :: WebUrl -> Title -> Eff e (Either Failure AddResult)
     , changeTitleImpl :: ArticleId -> Title -> Revision -> Eff e (Either EditFailure (Revised Article))
     , changeReadStateImpl :: ArticleId -> ArticleState -> Revision -> Eff e (Either EditFailure (Revised Article))
     , deleteArticleImpl :: ArticleId -> Eff e (Either Failure ())
@@ -238,6 +242,10 @@ data AddResult
     | -- | The collection has as many articles as the operator allows, or more, so nothing was added, whether it stores the URL or not.
       CollectionFull
     deriving stock (Eq, Show)
+
+-- | The result that 'addArticle' would have now for a URL, without adding anything.
+previewAddition :: (e <: es) => ArticleWriter e -> WebUrl -> Eff es (Either Failure AddResult)
+previewAddition = previewAdditionImpl . mapHandle
 
 -- | Add an article with a URL and title, unless the collection is full or already stores the URL.
 addArticle :: (e <: es) => ArticleWriter e -> WebUrl -> Title -> Eff es (Either Failure AddResult)

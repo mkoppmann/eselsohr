@@ -119,7 +119,7 @@ Automatic fetching stays off until 6.2, so no earlier task gives the web compone
 
 ## 4. Preauthorization and final reauthorization
 
-- [ ] 4.1 Preview an addition.
+- [x] 4.1 Preview an addition.
   - Goal: the check of the permission and the quota that comes before a fetch; a task of its own, because it is a protected operation, while the next one only calls such operations.
   - Scope: a protected operation in the adapter that takes a URL and returns what an addition would return now, its counterparts in `Eselsohr.Store` and the runtime, and the deltas for `application-store` and `protected-article-operations`.
   - Non-goals: a change of the addition itself or of the operation policy, and a permit that the addition accepts instead of its own checks.
@@ -128,6 +128,9 @@ Automatic fetching stays off until 6.2, so no earlier task gives the web compone
   - Completion checks: `scripts/check.sh` with SQLite tests that the operation returns what the addition after it returns, for every set of permissions that contains AddArticles, a new and a stored URL, and a full collection and one with a free place; that it writes nothing; that expired, revoked, and one-article grants and those without AddArticles are denied before the articles are counted; and that its statements for a grant without ReadArticles are the same for a new and a stored URL.
   - Security constraints: a grant without ReadArticles learns nothing about a stored URL, neither from the result nor from the statements that run; the result is information and not an authorization.
   - Execution: no change to the schema; a second reviewer tries to learn from it what an addition doesn’t tell.
+  - Verified on x86-64 Linux: `scripts/check.sh` passed.
+    By hand, 1,500 previews each of a new and a stored URL took the same time without ReadArticles, in collections of 1,000 and of 5,000 articles.
+    A loop of previews in eight threads delayed the additions of the owner about as much as one of grant descriptions, which need no permission.
 - [ ] 4.2 Add an article with the title of its page.
   - Goal: no unauthorized request reaches the network, and no authority that ended during a fetch stores an article.
   - Scope: one application function that previews the addition, fetches the title, and adds the article, with the capability to write articles and `PublicWeb` as its only authority.
