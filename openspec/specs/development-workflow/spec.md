@@ -40,6 +40,23 @@ Pinning makes builds repeatable, but it establishes no trust in the dependencies
 - **WHEN** the build and the tests run with `--offline` after the dependency caches are populated
 - **THEN** they succeed with the same versions
 
+### Requirement: Comparison with security advisories
+Every night and whenever it is started manually, a workflow SHALL compare the versions of the freeze file, GHC with its runtime system, and Cabal with the advisories of the Haskell Security Response Team, and fail if one of them is affected.
+It also runs for a pull request that changes these versions, but `gate` does not wait for it.
+`scripts/osv-scanner.toml` names each advisory that does not affect the replacement, with its reason.
+The check MUST also fail if it does not read every version of the freeze file, or if it does not report the known advisories for old versions of Warp, GHC, and Cabal, since a scan that reads nothing also finds nothing.
+It does not know defects in the C code that a package contains, unless an advisory names the package, and it does not notice if single advisories are missing in the download.
+GitHub stops its schedule after 60 days without activity in the repository.
+A run started by the schedule has not been observed yet.
+
+#### Scenario: A pinned version is affected
+- **WHEN** an advisory applies to a pinned version and `scripts/osv-scanner.toml` does not list this advisory
+- **THEN** the run fails and shows the advisory, the package, and the fixed version if there is one
+
+#### Scenario: Nothing to compare
+- **WHEN** the check can’t read the freeze file or load the advisories
+- **THEN** the run fails instead of reporting that it found nothing
+
 ### Requirement: Formatting and linting
 Every Haskell source in `v2/` SHALL pass Fourmolu 0.20.1.0 with the root `fourmolu.yaml` and HLint 3.10 with its default hints, without broad suppressions.
 The sources of the libraries and the executable SHALL also pass HLint with `v2/.hlint.yaml`, which names the modules and functions that only certain modules may use, as the module-authority spec requires.

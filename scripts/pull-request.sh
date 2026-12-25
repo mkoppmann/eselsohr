@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Open and merge pull requests for the branch rewrite.
 #
-#   list                                  show the open pull requests and their gate
+#   list                                  show the open pull requests, their gate, and failed nightly runs
 #   macos                                 push this branch and test it on macOS, or show the result
 #   open [--draft] TITLE FILE [LABEL...]  push this branch and open its pull request, or update it
 #   ready NUMBER                          end the draft state of a pull request
@@ -43,8 +43,21 @@ gate() { # COMMIT
           else "red" end'
 }
 
+# Print the last run on rewrite of each workflow outside of gate if it failed.
+# A pull request from a fork can also come from a branch named rewrite.
+nightly() {
+    local workflow
+    for workflow in advisories macos; do
+        gh api "repos/$repo/actions/workflows/$workflow.yml/runs?branch=$base&status=completed&per_page=20" --jq '
+            [.workflow_runs[] | select(.event != "pull_request")][0] // empty
+            | select(.conclusion | IN("success", "cancelled") | not)
+            | "\(.name) on '"$base"': \(.conclusion), \(.html_url)"'
+    done
+}
+
 list() {
     local open number commit state title gate conflict
+    nightly
     open=$(pulls)
     [ -n "$open" ] || return 0
     while IFS=$'\t' read -r number commit _ state title; do
