@@ -4,7 +4,7 @@ Description : Answering a request with the capabilities of its bearer
 
 'answer' answers one request of the routes of "Eselsohr.Web.Route".
 It receives the collections of a host, a stream for operator messages, and the action that reads the next chunk of the request body, and performs no other IO.
-It serves the deletion notice, the page of each bearer, and the submissions of the add, title, and read-state forms.
+It serves the deletion notice, the page of each bearer, and the submissions of the add, title, read-state, and deletion forms.
 Bearer routes pass the presented text to 'present', which rejects text that is not a well-formed bearer before any file is opened.
 
 A bearer page comes from 'showPage' of "Eselsohr.Web.Handler", which receives only the two readers of the presented bearer and so can’t write, and is rendered with "Eselsohr.Web.Page".
@@ -21,7 +21,8 @@ A read-state edit runs 'submitState' and answers like a title edit that is appli
 
 A decodable submission that the grant doesn’t permit receives the invalid-link page, whether its values are valid or not.
 
-Deletions are not served yet, so they answer like an invalid link, with the same page as a request that matches no route.
+A deletion runs 'submitDeletion' and redirects with 303 to @/b/\<bearer\>@, the same for a stored and a missing article.
+If the scope of the grant is the article, the deletion also removed the grant, so it redirects to the deletion notice at @/deleted@ instead.
 
 A denial gives the invalid-link page; a busy collection gives 503 with @Retry-After: 1@; corrupt or unavailable storage gives the error page with 500 and an operator message naming the fault and the collection identifier, never the bearer.
 HEAD requests route like GET, and Warp sends their headers without a body.
@@ -50,11 +51,12 @@ import Data.ByteString.Lazy qualified as LazyByteString
 import Data.Text (Text)
 import Data.Text.Encoding (encodeUtf8)
 import Data.Word (Word64)
+import Eselsohr.Capability (Scope (..))
 import Eselsohr.Id (CollectionId, renderCollectionId)
 import Eselsohr.Store (StoreFault (..))
 import Eselsohr.Store.Runtime (Collections, Presented (..), present)
-import Eselsohr.Web.Form (RejectedEdit (..), TitleProblem (..), decodeAddForm, decodeStateForm, decodeTitleForm)
-import Eselsohr.Web.Handler (ChangeOutcome (..), PageOutcome (..), SubmitOutcome (..), showPage, submitArticle, submitState, submitTitle)
+import Eselsohr.Web.Form (RejectedEdit (..), TitleProblem (..), decodeAddForm, decodeDeleteForm, decodeStateForm, decodeTitleForm)
+import Eselsohr.Web.Handler (ChangeOutcome (..), DeleteOutcome (..), PageOutcome (..), SubmitOutcome (..), showPage, submitArticle, submitDeletion, submitState, submitTitle)
 import Eselsohr.Web.Html (Page (..), renderPage)
 import Eselsohr.Web.Page (PageExtras (..), plainPage, renderBearerPage)
 import Eselsohr.Web.Route (Action (..), Route (..), route)
@@ -82,7 +84,9 @@ answer collections messages nextChunk request
         Just (BearerAction bearer ChangeReadState) -> withPresented bearer $ \(Presented collection grants reader writer) ->
             withForm size nextChunk decodeStateForm $
                 submitState grants reader writer >=> respondWith messages . changeResult collection bearer
-        Just (BearerAction _ DeleteArticle) -> pure invalidLink
+        Just (BearerAction bearer DeleteArticle) -> withPresented bearer $ \(Presented collection grants _ writer) ->
+            withForm size nextChunk decodeDeleteForm $
+                submitDeletion grants writer >=> respondWith messages . deleteResult collection bearer
         Nothing -> pure invalidLink
   where
     size = requestBodyLength request
@@ -160,6 +164,14 @@ changeResult collection bearer = \case
         RejectedTitle _ TitleInvalid -> status422
         RejectedTitle _ TitleStale -> status409
         StaleState _ -> status409
+
+-- | The redirect to the page, or to the deletion notice if the grant ended with its article, or the response to a failed deletion.
+deleteResult :: CollectionId -> Text -> DeleteOutcome -> (Maybe Text, Response)
+deleteResult collection bearer = \case
+    Deleted (WholeCollection _) -> (Nothing, redirect ("/b/" <> bearer))
+    Deleted (OneArticle _ _) -> (Nothing, redirect "/deleted")
+    DeleteDenied -> (Nothing, invalidLink)
+    DeleteFault fault -> faultResult collection fault
 
 faultResult :: CollectionId -> StoreFault -> (Maybe Text, Response)
 faultResult collection = \case

@@ -12,6 +12,8 @@ An t'AddInput' keeps the submitted text and its problems so that the add form ca
 'decodeTitleForm' reads the @article@, @revision@, and @title@ fields of an edit, and 'decodeStateForm' reads @article@, @revision@, and @state@, which is @read@ or @unread@.
 The server renders all of them except the title into the form, so a body in which one of these is malformed is undecodable, whereas the title stays the text that the holder typed.
 A t'RejectedEdit' is an edit that was not applied, so that the forms of its article can show the reason and a submitted title again.
+
+'decodeDeleteForm' reads only the @article@ field, because a deletion applies to any revision.
 -}
 module Eselsohr.Web.Form
     ( -- * Adding articles
@@ -29,6 +31,9 @@ module Eselsohr.Web.Form
     , RejectedEdit (..)
     , TitleProblem (..)
     , rejectedArticle
+
+      -- * Deleting articles
+    , decodeDeleteForm
     ) where
 
 import Data.ByteString (ByteString)
@@ -122,9 +127,6 @@ rejectedArticle = \case
     RejectedTitle input _ -> titleArticle input
     StaleState article -> article
 
-articleField :: SimpleQuery -> Maybe ArticleId
-articleField fields = textField "article" fields >>= either (const Nothing) Just . parseArticleId
-
 revisionField :: SimpleQuery -> Maybe Revision
 revisionField fields = textField "revision" fields >>= parseRevision
 
@@ -134,6 +136,14 @@ parseRevision text
     | Text.compareLength text 19 == GT = Nothing
     | Right (number, "") <- decimal text = Just (Revision number)
     | otherwise = Nothing
+
+------------------------------------------------------------------------
+-- Deleting articles
+------------------------------------------------------------------------
+
+-- | The article to delete, or 'Nothing' when it is malformed.
+decodeDeleteForm :: ByteString -> Maybe ArticleId
+decodeDeleteForm = articleField . formFields
 
 ------------------------------------------------------------------------
 -- Fields
@@ -147,6 +157,9 @@ formFields = map field . Char8.split '&'
         let (name, value) = Char8.break (== '=') pair
          in (decode name, decode (ByteString.drop 1 value))
     decode = urlDecode True
+
+articleField :: SimpleQuery -> Maybe ArticleId
+articleField fields = textField "article" fields >>= either (const Nothing) Just . parseArticleId
 
 -- | The first field of the name, empty when it is missing, or 'Nothing' when it is not UTF-8 text.
 textField :: ByteString -> SimpleQuery -> Maybe Text

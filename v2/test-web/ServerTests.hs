@@ -274,7 +274,7 @@ secrecyTests =
             allFail host (ownerToken owner) 500 (named owner "is unavailable")
         , testCase "a corrupt article, for each request that reads it" . withStored $ \host owner -> do
             damage owner "UPDATE article SET title = ' Stored '"
-            forM_ [served | served <- servedRequests, servedStatus served /= 400, (servedPath served, servedStatus served) /= ("/add", 303)] $ \served ->
+            forM_ [served | served <- servedRequests, servedStatus served /= 400, (servedPath served, servedStatus served) `notElem` [("/add", 303), ("/delete", 303)]] $ \served ->
                 fails host (ownerToken owner) served 500 (named owner "has corrupt data")
         , testCase "a collection that can be read but not written" . withStored $ \host owner -> do
             forM_ ["INSERT", "UPDATE", "DELETE"] $ \event ->
@@ -367,7 +367,7 @@ data Served = Served
     deriving stock (Show)
 
 {- | The requests of an owner to each served route of a bearer, one for each kind of reply.
-A request with the status 303 has to change what a reader sees, also after the ones before it, so each edit that succeeds has an article of its own.
+A request with the status 303 has to change what a reader sees, also after the ones before it, so each edit that succeeds has an article of its own, and the deletion comes last.
 The tests of links send these requests, and one of them fails if a served action is missing here.
 -}
 servedRequests :: [Served]
@@ -383,6 +383,7 @@ servedRequests =
     , Served "POST" "/state" ("article=" <> encodeUtf8 otherStoredArticle <> "&revision=0&state=read") 303
     , Served "POST" "/state" ("article=" <> encodeUtf8 otherStoredArticle <> "&revision=1&state=read") 409
     , Served "POST" "/state" ("article=" <> encodeUtf8 otherStoredArticle <> "&revision=9223372036854775808&state=read") 400
+    , Served "POST" "/delete" ("article=" <> encodeUtf8 otherStoredArticle) 303
     ]
 
 servedRequest :: ByteString -> [ByteString] -> Text -> Served -> ByteString

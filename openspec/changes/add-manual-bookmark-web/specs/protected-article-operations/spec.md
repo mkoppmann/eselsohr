@@ -46,7 +46,7 @@ A read-state change SHALL follow the rules of a title change with ReadArticles a
 
 ### Requirement: Deleting an article
 A deletion SHALL remove the article of its sealed request, together with the grants scoped to it and their descendants.
-It takes no revision and returns the same result whether or not the article existed.
+It takes no revision, and a deletion that succeeds returns the same result whether or not the article existed.
 
 #### Scenario: Delete without Read
 - **WHEN** a grant holding only DeleteArticles on an article deletes it
