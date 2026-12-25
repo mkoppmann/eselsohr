@@ -189,9 +189,9 @@ The legacy scraper uses the first `h1`, which a page can lack or use for the nam
 
 | Choice | Alternatives | Reason and cost |
 | --- | --- | --- |
-| Finding the element | a search of our own; `tagsoup`; a complete HTML parser | A search of about 60 lines that knows tags, attributes, comments, and the elements whose content isn’t markup. A wrong title is the worst that a mistake in it can cause, since every title is untrusted text and has to pass `mkTitle`. A library would be another dependency that turns the page into tags or a tree, of which only one element matters. |
+| Finding the element | a search of our own; `tagsoup`; a complete HTML parser | A search of about 70 lines that knows tags, attributes, comments, images, templates, and the elements whose content isn’t markup. It doesn’t repair pages with mistakes as browsers do, so these can lose their title or get another one. A wrong title is the worst that a mistake in it can cause, since every title is untrusted text and has to pass `mkTitle`. A library would be another dependency that turns the page into tags or a tree, of which only one element matters. |
 | Encoding | UTF-8 only; the declared one | UTF-8 only, whatever the page declares. About [one percent of all sites](https://w3techs.com/technologies/overview/character_encoding) uses another encoding, and these only get a title if it consists of ASCII characters. Guessing would give unreadable titles, and the declared encodings need tables. |
-| Character references | numbers and common names; all names of HTML | Numbers, and the names for the characters of XML and Latin-1 and for the usual punctuation. Another name stays in the title as it was written. |
+| Character references | numbers and common names; all names of HTML | Numbers, and the names for the characters of XML and Latin-1 and for the usual punctuation. The numbers from 128 to 159 mean Windows-1252 as in browsers, because old pages write quotation marks and dashes this way. Another name stays in the title as it was written. |
 
 The result is a `Title`, so the same rules apply as to one that a holder enters, and a page whose title breaks them has none.
 

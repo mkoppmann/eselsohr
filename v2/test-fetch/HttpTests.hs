@@ -1,12 +1,13 @@
 {- |
 Module      : HttpTests
-Description : Tests of requests and their redirects
+Description : Tests of requests, their redirects, and the title of a page
 
-'httpTests' request pages with 'fetchPage' from websites of "Websites", which record the requests they receive.
+'httpTests' request pages with 'fetchPage' from websites of "Websites", which record the requests they receive, and titles with the capability that application code gets.
 All of them run while the environment names proxies, which "Main" sets.
 -}
 module HttpTests (httpTests) where
 
+import Bluefin.IO (runEff)
 import Certificates
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (forConcurrently)
@@ -19,11 +20,13 @@ import Data.IORef (atomicModifyIORef', newIORef)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.X509 (AltName (..))
+import Eselsohr.Article (renderTitle)
+import Eselsohr.Fetch (fetchTitle)
 import Eselsohr.Fetch.Address (Address (..), AnswerRefusal (..))
 import Eselsohr.Fetch.Connect
 import Eselsohr.Fetch.Http
 import Eselsohr.Fetch.Network
-import Eselsohr.Fetch.Visit (VisitRefusal (..), parseOwnHost)
+import Eselsohr.Fetch.Visit (OwnHost, VisitRefusal (..), parseOwnHost)
 import Eselsohr.WebUrl (parseWebUrl)
 import GHC.Clock (getMonotonicTime)
 import Numeric (showHex)
@@ -208,6 +211,31 @@ httpTests =
                         fetch (internet names port) "http://site.example/" >>= (@?= Right content)
             ]
         , testGroup
+            "Titles"
+            [ testCase "the title of a page is returned, and nothing that the page names is requested" $ do
+                let linked =
+                        [ "<!DOCTYPE html><html><head><base href=\"http://other.example/\"><link rel=stylesheet href=\"/style.css\">"
+                        , "<meta http-equiv=refresh content=\"0; url=http://other.example/\"><script src=\"/script.js\"></script>"
+                        , "<title>First &amp; last</title></head>"
+                        , "<body><img src=\"http://other.example/image.png\"><iframe src=\"/frame\"></iframe></body></html>"
+                        ]
+                withPages (const (bodyOf (html <> "\r\nLink: </style.css>; rel=preload") linked)) $ \port requests -> do
+                    (network, attempts) <- recording (internet names port)
+                    title <- titleOf network "http://site.example/"
+                    title @?= Just "First & last"
+                    requests >>= (@?= [requestFor "site.example" "/"])
+                    attempts >>= (@?= [(website, 80)])
+            , testCase "the title of a page beyond the limit is found if it is at the start" $
+                for_ [(["<title>First</title>"], Just "First"), ([Char8.replicate 1100000 ' ', "<title>First</title>"], Nothing)] $ \(start, expected) ->
+                    withPages (const (bodyOf html (start <> replicate 100 (Char8.replicate 65536 ' ')))) $ \port _ ->
+                        titleOf (internet names port) "http://site.example/" >>= (@?= expected)
+            , testCase "a failure only means that there is no title" $
+                withPages (const ["HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\n\r\n", "<title>Not Found</title>"]) $ \port _ ->
+                    for_ ["http://site.example/", "http://unknown.example/", "http://private.example/", "http://eselsohr.example/"] $ \url -> do
+                        title <- titleOf (internet names port) url
+                        (url, title) @?= (url, Nothing)
+            ]
+        , testGroup
             "Time"
             [ testCase "a fetch ends after five seconds, whatever takes so long" $ do
                 before <- openDescriptors
@@ -259,10 +287,19 @@ redirected expected location =
 fetch :: Network -> Text -> IO (Either PageFailure ByteString)
 fetch network url = do
     connector <- newConnector network authority (pure issued)
-    fetchPage connector (valid (parseOwnHost "eselsohr.example")) (valid (parseWebUrl url))
-  where
-    valid :: (Show err) => Either err a -> a
-    valid = either (error . show) id
+    fetchPage connector eselsohr (valid (parseWebUrl url))
+
+-- | The title that application code receives.
+titleOf :: Network -> Text -> IO (Maybe Text)
+titleOf network url = do
+    connector <- newConnector network authority (pure issued)
+    runEff $ \io -> fmap renderTitle <$> fetchTitle (publicWeb io connector eselsohr) (valid (parseWebUrl url))
+
+eselsohr :: OwnHost
+eselsohr = valid (parseOwnHost "eselsohr.example")
+
+valid :: (Show err) => Either err a -> a
+valid = either (error . show) id
 
 requestFor :: ByteString -> ByteString -> ByteString
 requestFor host target =
