@@ -36,6 +36,7 @@ import Eselsohr.Capability
 import Eselsohr.Id
 import Eselsohr.Store
 import Eselsohr.Store.Runtime
+import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer (parseBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec (StoredArticle (..), StoredGrant (..), fromTimestamp, toCapabilityBytes)
@@ -187,7 +188,7 @@ runnerTests =
             addDelegatedReader (collectionFile directory collection)
             now <- newIORef instant
             bearer <- requireRight (parseBearer zeroToken)
-            let reader = Binding root bearer (readIORef now)
+            let reader = Binding (CollectionHost root (readIORef now)) bearer
 
             readWith reader AllArticles >>= assertSame (Right [revised articleFixture])
             writeIORef now afterDeadline
@@ -223,7 +224,7 @@ runnerTests =
 
             samples <- newIORef []
             SQL.withConnection path $ \probe -> do
-                let owner = Binding root bearer (sampleInsideTransaction probe samples)
+                let owner = Binding (CollectionHost root (sampleInsideTransaction probe samples)) bearer
                 readWith owner AllArticles >>= assertSame (Right [revised articleFixture])
                 changeWith owner articleIdentifier newTitle (Revision 0) >>= assertSame (Right (revised (retitled newTitle 1 articleFixture)))
 
@@ -243,13 +244,13 @@ presentedTests =
         [ testCase "a created owner bearer binds and reads its collection" . withSystemTempDirectory "eselsohr-bind" $ \path -> do
             directory <- resolveDirectory path >>= maybe (assertFailure "the directory did not resolve") pure
             owner <- requireRight =<< Create.createCollection directory
-            case bindPresented directory (renderBearer owner) of
+            case bindPresented (CollectionHost directory (pure instant)) (renderBearer owner) of
                 Nothing -> assertFailure "the owner bearer did not bind"
                 Just binding -> readWith binding AllArticles >>= assertSame (Right [])
         , testCase "malformed and oversized text does not bind" . withSystemTempDirectory "eselsohr-bind" $ \path -> do
             directory <- resolveDirectory path >>= maybe (assertFailure "the directory did not resolve") pure
             forM_ ["", "v2.", Text.dropEnd 1 goldenToken, goldenToken <> "A", Text.replicate 1000000 "A"] $ \presented ->
-                assertBool (show (Text.take 80 presented)) (isNothing (bindPresented directory presented))
+                assertBool (show (Text.take 80 presented)) (isNothing (bindPresented (CollectionHost directory (pure instant)) presented))
             listDirectory path >>= (@?= [])
         , testCase "a missing path or regular file does not resolve" . withSystemTempDirectory "eselsohr-bind" $ \path -> do
             writeFile (path </> "file") ""
@@ -315,7 +316,7 @@ cleanupTests =
         [ testCase "an exception from the bound clock propagates after rollback" . withCollections $ \directory root -> do
             bearer <- requireRight (parseBearer goldenToken)
             newTitle <- requireRight (mkTitle "Never stored")
-            let failing = Binding root bearer (throwIO CallbackFailure)
+            let failing = Binding (CollectionHost root (throwIO CallbackFailure)) bearer
 
             result <- try @CallbackFailure (changeWith failing articleIdentifier newTitle (Revision 0))
             case result of
@@ -328,7 +329,7 @@ cleanupTests =
             entered <- newEmptyMVar
             blocked <- newEmptyMVar @()
             finished <- newEmptyMVar
-            let blocking = Binding root bearer (putMVar entered () >> takeMVar blocked >> pure instant)
+            let blocking = Binding (CollectionHost root (putMVar entered () >> takeMVar blocked >> pure instant)) bearer
                 action = changeWith blocking articleIdentifier newTitle (Revision 0)
 
             bracket (forkFinally action (putMVar finished)) killThread $ \thread -> do
@@ -365,7 +366,7 @@ changeWith binding identifier title expected = runEff $ \io ->
 bindingFor :: CollectionDirectory -> Text.Text -> IO Binding
 bindingFor root token = do
     bearer <- requireRight (parseBearer token)
-    pure (Binding root bearer (pure instant))
+    pure (Binding (CollectionHost root (pure instant)) bearer)
 
 -- | A collections directory containing collection A with its owner grant and one article.
 withCollections :: (FilePath -> CollectionDirectory -> IO a) -> IO a

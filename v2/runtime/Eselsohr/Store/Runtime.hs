@@ -2,19 +2,18 @@
 Module      : Eselsohr.Store.Runtime
 Description : Store bindings and translation of SQLite results
 
-A t'Binding' holds the canonical collections directory, one parsed bearer, and the trusted clock.
+A t'Binding' holds the t'CollectionHost' that the executable constructed and one parsed bearer.
 The bearer names the collection, so a binding cannot pair a bearer with another collection's file.
 Only the runtime and tests construct bindings; the public library cannot depend on this private library, so application code cannot.
-The clock runs inside protected transactions, so it must be trusted code: the host clock in the runtime, or a controlled clock in tests.
 
-'resolveDirectory' resolves the collections directory once, and 'bindPresented' turns the bearer text that a request presents into a binding with the host clock.
+'resolveDirectory' resolves the collections directory once, and 'bindPresented' turns the bearer text that a request presents into a binding.
 Text that is not a well-formed bearer yields 'Nothing' before any file is opened.
-These two and the opaque t'CollectionDirectory' are all the web server needs, so it never sees the bearer type, the bearer parser, or a function that opens files.
+The web server receives the opaque host and needs only 'bindPresented', so it never sees the bearer type, the bearer parser, or a function that opens files.
 
-> fmap (`bindPresented` "v2.Ej5FZ-ibQtOkVkJmFBdAAA.AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8") (resolveDirectory "/srv/eselsohr/collections")
+> bindPresented host "v2.Ej5FZ-ibQtOkVkJmFBdAAA.AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
 
 'withGrantReader', 'withArticleReader', and 'withArticleWriter' each run a computation with one capability of "Eselsohr.Store" for a binding, and 'bindingCollection' names the bound collection for operator messages without revealing the bearer.
-Each operation opens the collection the bearer names, runs one protected operation with the bound clock, and closes the connection before returning, so no connection outlives an operation.
+Each operation opens the collection the bearer names, runs one protected operation with the clock of the host, and closes the connection before returning, so no connection outlives an operation.
 A binding holds the bearer but no checked authority: every operation reloads the bearer's grants in a fresh transaction, so revocation and expiry apply to the next call.
 The capabilities catch no exceptions; unexpected exceptions and cancellation propagate after the opening and transaction brackets roll back and close the connection.
 
@@ -28,6 +27,7 @@ The writer of 'withArticleWriter' draws article identifiers with 'randomArticleI
 module Eselsohr.Store.Runtime
     ( -- * Bindings
       Binding (..)
+    , CollectionHost
     , CollectionDirectory
     , resolveDirectory
     , bindPresented
@@ -50,11 +50,11 @@ import Bluefin.Compound (useImplIn)
 import Bluefin.Eff (Eff, (:&), type (<:))
 import Bluefin.IO (IOE, effIO)
 import Data.Text (Text)
-import Data.Time (UTCTime, getCurrentTime)
 import Eselsohr.Article (Article, Title)
 import Eselsohr.Capability (Scope (..))
 import Eselsohr.Id (ArticleId, CollectionId)
 import Eselsohr.Store
+import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Articles qualified as SQLite
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, parseBearer)
@@ -69,9 +69,8 @@ import Eselsohr.WebUrl (WebUrl)
 ------------------------------------------------------------------------
 
 data Binding = Binding
-    { bindingDirectory :: CollectionDirectory
+    { bindingHost :: CollectionHost
     , bindingBearer :: Bearer
-    , bindingClock :: IO UTCTime
     }
 
 -- | Resolve an existing collections directory, or 'Nothing' when it cannot be used.
@@ -82,11 +81,11 @@ resolveDirectory = fmap (either (const Nothing) Just) . mkCollectionDirectory
 bindingCollection :: Binding -> CollectionId
 bindingCollection = bearerCollection . bindingBearer
 
--- | Bind presented bearer text with the host clock, or 'Nothing' for text that is not a well-formed bearer.
-bindPresented :: CollectionDirectory -> Text -> Maybe Binding
-bindPresented directory presented = case parseBearer presented of
+-- | Bind presented bearer text to a host, or 'Nothing' for text that is not a well-formed bearer.
+bindPresented :: CollectionHost -> Text -> Maybe Binding
+bindPresented host presented = case parseBearer presented of
     Left _ -> Nothing
-    Right bearer -> Just (Binding directory bearer getCurrentTime)
+    Right bearer -> Just (Binding host bearer)
 
 ------------------------------------------------------------------------
 -- Binding capabilities
@@ -107,26 +106,26 @@ withArticleWriter io binding use =
             }
 
 describeBound :: Binding -> IO (Either ReadFailure GrantView)
-describeBound (Binding directory bearer clock) = do
+describeBound (Binding (CollectionHost directory clock) bearer) = do
     result <- withExistingCollection directory (bearerCollection bearer) $ \connection ->
         Grants.describeGrant connection bearer clock
     pure (describeResult result)
 
 readSelection :: Binding -> ArticleSelection -> IO (Either ReadFailure [Revised Article])
-readSelection (Binding directory bearer clock) selection = do
+readSelection (Binding (CollectionHost directory clock) bearer) selection = do
     let collection = bearerCollection bearer
     result <- withExistingCollection directory collection $ \connection ->
         SQLite.readArticles connection bearer clock (selectionScope collection selection)
     pure (readResult result)
 
 addStored :: Binding -> WebUrl -> Title -> IO (Either EditFailure ())
-addStored (Binding directory bearer clock) url title = do
+addStored (Binding (CollectionHost directory clock) bearer) url title = do
     result <- withExistingCollection directory (bearerCollection bearer) $ \connection ->
         SQLite.addArticle connection bearer clock SQLite.randomArticleId url title
     pure (addResult result)
 
 changeStoredTitle :: Binding -> ArticleId -> Title -> Revision -> IO (Either EditFailure (Revised Article))
-changeStoredTitle (Binding directory bearer clock) identifier title (Revision expected) = do
+changeStoredTitle (Binding (CollectionHost directory clock) bearer) identifier title (Revision expected) = do
     result <- withExistingCollection directory (bearerCollection bearer) $ \connection ->
         SQLite.changeTitle connection bearer clock identifier title expected
     pure (editResult result)

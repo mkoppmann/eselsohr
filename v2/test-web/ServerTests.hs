@@ -21,7 +21,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Eselsohr.Config (Listener (..))
-import Eselsohr.Store.Runtime (CollectionDirectory)
+import Eselsohr.Store.Runtime (CollectionHost)
 import Eselsohr.Web.Server
 import Network.Socket (PortNumber)
 import Network.Wai (Application, Request, RequestBodyLength (..), defaultRequest, pathInfo, requestBodyLength, requestMethod, setRequestBodyChunks)
@@ -78,9 +78,9 @@ limitTests =
             response <- send (request "POST" ("/b/" <> bearerShaped <> "/add") ["Content-Length: " <> Char8.pack (show (bodyLimit + 1))] "")
             rawStatus response @?= 413
             assertPageHeaders response
-        , testCase "a declared body at the limit is routed, one byte more is not" . withCollections $ \_ directory -> do
-            statusOf (application ignoreMessages directory) (declaring bodyLimit) >>= (@?= 200)
-            statusOf (application ignoreMessages directory) (declaring (bodyLimit + 1)) >>= (@?= 413)
+        , testCase "a declared body at the limit is routed, one byte more is not" . withCollections $ \_ host -> do
+            statusOf (application ignoreMessages host) (declaring bodyLimit) >>= (@?= 200)
+            statusOf (application ignoreMessages host) (declaring (bodyLimit + 1)) >>= (@?= 413)
         , testCase "a chunked form gets a 411, complete or cut off" . withServer $ \send -> do
             let chunked = request "POST" ("/b/" <> encodeUtf8 wellFormed <> "/add") ["Transfer-Encoding: chunked"]
             responses <- mapM (send . chunked) ["7\r\ntitle=a\r\n0\r\n\r\n", "8\r\ntitle=a"]
@@ -106,12 +106,12 @@ boundaryTests =
     testGroup
         "Bearer boundary"
         [ testProperty "presented text on bearer routes gets the invalid-link page and creates no file" . forAll presentedText $ \presented ->
-            ioProperty . withCollections $ \path directory -> do
-                statuses <- mapM (statusOf (application ignoreMessages directory)) (bearerRequests presented)
+            ioProperty . withCollections $ \path host -> do
+                statuses <- mapM (statusOf (application ignoreMessages host)) (bearerRequests presented)
                 files <- listDirectory path
                 pure (statuses === [404, 404] .&&. files === [])
-        , testCase "a well-formed bearer for an unknown collection creates no file" . withCollections $ \path directory -> do
-            statuses <- mapM (statusOf (application ignoreMessages directory)) (bearerRequests wellFormed)
+        , testCase "a well-formed bearer for an unknown collection creates no file" . withCollections $ \path host -> do
+            statuses <- mapM (statusOf (application ignoreMessages host)) (bearerRequests wellFormed)
             statuses @?= [404, 404]
             listDirectory path >>= (@?= [])
         ]
@@ -174,15 +174,15 @@ bearerShaped :: ByteString
 bearerShaped = "v2.AAAAAAAAAAAAAAAAAAAAAA.secretsecretsecretsecretsecretsecretsecr"
 
 withServer :: ((ByteString -> IO RawResponse) -> IO a) -> IO a
-withServer action = withCollections $ \_ directory ->
-    testWithApplicationSettings (serverSettings loopback ignoreMessages) (pure (application ignoreMessages directory)) $ \port ->
+withServer action = withCollections $ \_ host ->
+    testWithApplicationSettings (serverSettings loopback ignoreMessages) (pure (application ignoreMessages host)) $ \port ->
         action (exchange (fromIntegral port))
 
 {- | Serve one connection without rethrowing application exceptions, so Warp's hooks handle them, and capture operator messages.
 Warp calls its exception hook after the reply and in some cases after it closed the connection, so the messages are read once the thread of the connection has ended.
 -}
-serveLogged :: ((Text -> IO ()) -> CollectionDirectory -> Application) -> (PortNumber -> IO a) -> IO (a, [Text])
-serveLogged app action = withCollections $ \_ directory -> do
+serveLogged :: ((Text -> IO ()) -> CollectionHost -> Application) -> (PortNumber -> IO a) -> IO (a, [Text])
+serveLogged app action = withCollections $ \_ host -> do
     (logMessage, logged) <- capturingMessages
     ended <- newEmptyMVar
     let settings =
@@ -190,7 +190,7 @@ serveLogged app action = withCollections $ \_ directory -> do
                 (\connection -> void $ forkIOWithUnmask (\unmask -> connection unmask `finally` putMVar ended ()))
                 (serverSettings loopback logMessage)
 
-    withApplicationSettings settings (pure (app logMessage directory)) $ \port -> do
+    withApplicationSettings settings (pure (app logMessage host)) $ \port -> do
         result <- action (fromIntegral port)
         timeout 5000000 (takeMVar ended) >>= maybe (assertFailure "the connection did not end within five seconds") pure
         messages <- logged

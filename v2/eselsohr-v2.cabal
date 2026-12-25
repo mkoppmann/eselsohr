@@ -75,7 +75,9 @@ library sqlite-internal
 library store-runtime
     import:           language
     visibility:       private
-    exposed-modules:  Eselsohr.Store.Runtime
+    exposed-modules:
+        Eselsohr.Store.Runtime
+        Eselsohr.Store.Runtime.Host
     hs-source-dirs:   runtime
     ghc-options:      -Wall
     build-depends:
@@ -127,7 +129,8 @@ executable eselsohr-v2
         eselsohr-v2:sqlite-internal,
         eselsohr-v2:store-runtime,
         eselsohr-v2:web,
-        text ^>=2.1.3
+        text ^>=2.1.3,
+        time ^>=1.12.2
 
 test-suite eselsohr-v2-test
     import:           language
