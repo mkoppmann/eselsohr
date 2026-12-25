@@ -6,6 +6,7 @@ A t'CollectionDirectory' identifies an existing directory resolved by 'mkCollect
 'withExistingCollection' opens the file named by a collection identifier, configures its connection, and checks its stored identity and schema version before invoking the callback.
 'withLockedCollection' does the same under one read lock, which it keeps until the callback has ended.
 'storedIdentity' reads this identity from a database whose collection isn’t known yet.
+'recoverCollection' checks nothing of this, and only makes sure that SQLite needs no journal of the file anymore and that no other connection uses it.
 Opening does not create or initialize missing databases; a missing collection file is reported as 'Missing', while links, other file types, and other filesystem failures are 'Unavailable'.
 
 'withExistingFile' provides the same connection setup and cleanup for a literal absolute path, without the collection identity check.
@@ -23,6 +24,7 @@ module Eselsohr.Store.SQLite.Open
     , collectionPath
     , withExistingCollection
     , withLockedCollection
+    , recoverCollection
     , Connection
     , checkCollection
     , storedIdentity
@@ -52,7 +54,7 @@ import GHC.Clock (getMonotonicTime)
 import System.Directory (canonicalizePath, makeAbsolute)
 import System.FilePath (isAbsolute, (</>))
 import System.IO.Error (isDoesNotExistError)
-import System.Posix.Files (getSymbolicLinkStatus, isDirectory, isRegularFile)
+import System.Posix.Files (fileAccess, getSymbolicLinkStatus, isDirectory, isRegularFile)
 
 ------------------------------------------------------------------------
 -- Collection opening
@@ -95,6 +97,28 @@ withLockedCollection directory collection = withCheckedFile (collectionPath dire
     case begun of
         Left err -> pure (Left err)
         Right () -> checkCollection connection collection
+
+{- | Let SQLite undo an interrupted transaction and look at the result, for a caller that replaces or removes the file afterward.
+Another connection that reads or writes makes this fail with 'Busy', without a wait.
+A write-ahead log is moved into the file, and its other connections are noticed even while they are idle.
+If SQLite takes the file for damaged or for something else, the result is 'InvalidMetadata', but some damage goes unnoticed.
+A file that the process can’t write is 'Unavailable', because SQLite would open it only for reading and not lock it alone.
+-}
+recoverCollection :: CollectionDirectory -> CollectionId -> (Connection -> IO a) -> IO (Either OpenError a)
+recoverCollection directory collection = withCheckedFile path lockWritable
+  where
+    path = collectionPath directory collection
+    lockWritable connection = do
+        writable <- try @IOException (fileAccess path False True False)
+        if writable == Right True then lockAlone connection else pure (Left Unavailable)
+    -- With the usual locking mode, SQLite would ignore the readers of a write-ahead log.
+    lockAlone connection = databaseCheck $ do
+        _ <- SQL.query_ connection "PRAGMA main.locking_mode = EXCLUSIVE" :: IO [[SQLData]]
+        SQL.execute_ connection "BEGIN EXCLUSIVE"
+        SQL.execute_ connection "ROLLBACK"
+        -- Closing the connection would do this too, but without reporting a failure.
+        _ <- SQL.query_ connection "PRAGMA main.wal_checkpoint(TRUNCATE)" :: IO [[SQLData]]
+        pure ()
 
 withCheckedFile :: FilePath -> (Connection -> IO (Either OpenError ())) -> (Connection -> IO a) -> IO (Either OpenError a)
 withCheckedFile path check use = do

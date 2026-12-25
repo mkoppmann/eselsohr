@@ -66,6 +66,7 @@ library sqlite-internal
         Eselsohr.Store.SQLite.Links
         Eselsohr.Store.SQLite.Lock
         Eselsohr.Store.SQLite.Open
+        Eselsohr.Store.SQLite.Restore
         Eselsohr.Store.SQLite.Schema
     other-modules:
         Eselsohr.Store.SQLite.Internal.Authority
@@ -260,6 +261,7 @@ test-suite eselsohr-v2-sqlite-test
         LockTests
         OpenTests
         ReadTests
+        RestoreTests
         RuntimeTests
         SchemaTests
         SqliteFixtures

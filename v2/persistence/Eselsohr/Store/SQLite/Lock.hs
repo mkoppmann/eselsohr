@@ -6,7 +6,7 @@ SQLite orders the transactions of several processes, but it doesn’t notice whe
 Every command therefore locks the empty file @lock@ in the collections directory before it opens a collection.
 
 'holdSharedLock' is for commands that only use transactions or create collections, and any number of them can run at once.
-'holdExclusiveLock' is for commands that replace or remove files, and excludes every other command; none needs it yet.
+'holdExclusiveLock' is for commands that replace or remove files, and excludes every other command.
 It returns an t'ExclusiveLock', which nothing else can make, so a function that takes one, and gets the directory from it with 'lockedDirectory', can’t be called without the lock.
 
 Both hold the lock until the process ends and offer no earlier release.
