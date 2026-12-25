@@ -1,6 +1,6 @@
 // Screenshots of the pages of eselsohr-v2 with invented articles, for pull requests.
 // It also fails if a page with extreme articles doesn’t fit a narrow phone, also with text of twice the size, if a link or control is covered or too small for a finger,
-// if the message about a stored URL doesn’t lead to its article, if a submission loses the place in the list or hides its message, if a deletion needs no confirmation, if a new link doesn’t open its article,
+// if the message about a stored URL doesn’t lead to its article, if a submission loses the place in the list or hides its message, if a deletion needs no confirmation, if the form for a link accepts a lifetime beyond the limits, if a new link doesn’t open its article,
 // or if Chromium reports a problem, such as a style that the policy forbids.
 // Usage: node scripts/screenshots.js DIRECTORY
 // Needs Playwright with Chromium, which the cloud environment provides, and a build of the executable.
@@ -83,8 +83,16 @@ const states = {
     await page.getByRole('button', { name: 'Add', exact: true }).click()
     await page.getByText('This collection is full').waitFor()
   },
+  'share-': async (page) => {
+    await page.getByRole('button', { name: 'Share this collection' }).click()
+    await page.getByRole('heading', { name: 'Share this collection' }).waitFor()
+  },
+  'share-article-': async (page) => {
+    await shareFirst(page)
+  },
   'new-link-': async (page) => {
-    await requestLink(page)
+    await shareFirst(page)
+    await createLink(page)
   },
   // The last states, because each of their screenshots marks another article as read.
   'stale-state-': async (page, owner) => {
@@ -119,25 +127,19 @@ async function addAgain(page, [url, title]) {
   return page.locator('#url-problem').getByRole('link', { name: title, exact: true })
 }
 
-// Request a link that reads the first listed article for a week. No page has a form for this yet, so the function adds one.
-async function requestLink(page) {
+// Open the page with the form for a link to the first listed article, and return its title.
+async function shareFirst(page) {
   const target = page.getByRole('listitem').first()
   const title = await target.getByRole('heading').textContent()
-  const fields = { permission: 'read', scope: await target.getAttribute('id'), days: '7' }
-  await page.evaluate((fields) => {
-    const form = document.createElement('form')
-    form.method = 'post'
-    form.action = `${location.pathname}/link`
-    for (const [name, value] of Object.entries(fields)) {
-      const input = document.createElement('input')
-      Object.assign(input, { type: 'hidden', name, value })
-      form.append(input)
-    }
-    document.body.append(form)
-    form.submit()
-  }, fields)
-  await page.getByRole('heading', { name: 'New link' }).waitFor()
+  await target.getByRole('button', { name: 'Share' }).click()
+  await page.getByRole('heading', { name: 'Share this article' }).waitFor()
+  assert.equal(await page.locator('strong').textContent(), title)
   return title
+}
+
+async function createLink(page, button = 'Create link') {
+  await page.getByRole('button', { name: button, exact: true }).click()
+  await page.getByRole('heading', { name: 'New link' }).waitFor()
 }
 
 // The page-design spec sets the width of the narrowest phone and the size of the smallest control.
@@ -162,6 +164,26 @@ async function enlargeText(page) {
   const session = await page.context().newCDPSession(page)
   await session.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 32 } })
   assert.equal(await page.evaluate(() => getComputedStyle(document.body).fontSize), '32px')
+}
+
+// The forms for links to the collection and to an article with the longest title.
+async function checkShare(browser, owner) {
+  const page = await open(browser, { viewport: { width: 320, height: 640 } })
+  await page.goto(owner)
+  await page.getByRole('button', { name: 'Share this collection' }).click()
+  await page.getByRole('heading', { name: 'Share this collection' }).waitFor()
+  await checkLayout(page)
+  await page.getByRole('link', { name: 'Back to your page' }).click()
+  await listed(page, extremes[0][1]).getByRole('button', { name: 'Share' }).click()
+  await page.getByText(extremes[0][1]).waitFor()
+  await checkLayout(page)
+  await enlargeText(page)
+  await checkLayout(page)
+  await page.goBack()
+  await page.getByRole('button', { name: 'Share this collection' }).click()
+  await page.getByRole('heading', { name: 'Share this collection' }).waitFor()
+  await checkLayout(page)
+  await page.close()
 }
 
 async function checkExtremes(browser, owner) {
@@ -237,11 +259,19 @@ async function checkPlace(browser, owner) {
   await page.close()
 }
 
-// The shown link has to fit the page and to open the article that it was requested for.
+// The browser only submits a lifetime within the limits. The shown link has to fit the page and to open the article that it was created for.
 async function checkLink(browser, owner) {
   const page = await open(browser, { viewport: { width: 320, height: 640 } })
   await page.goto(owner)
-  const title = await requestLink(page)
+  const title = await shareFirst(page)
+  const days = page.getByLabel('Days until the link expires')
+  for (const value of ['', '0', '1.5', '36501']) {
+    await days.fill(value)
+    await page.getByRole('button', { name: 'Create link' }).click()
+    assert.ok(await days.evaluate((field) => field === document.activeElement && !field.validity.valid), `the browser accepts ${value} days`)
+  }
+  await days.fill('30')
+  await createLink(page)
   await checkLayout(page)
   await enlargeText(page)
   await checkLayout(page)
@@ -294,6 +324,7 @@ async function main(target) {
 
     fs.mkdirSync(target, { recursive: true })
     browser = await chromium.launch()
+    await checkShare(browser, extreme)
     await Promise.all([checkExtremes(browser, extreme), checkPages(browser, owner), checkPlace(browser, owner), checkLink(browser, owner)])
     const reader = await open(browser)
     await reader.goto(owner)
@@ -305,7 +336,8 @@ async function main(target) {
         const page = await open(browser, options)
         await page.goto(owner)
         await prepare(page, owner, full)
-        await page.screenshot({ path: path.join(target, `${prefix}${name}.png`) })
+        await page.waitForLoadState()
+        await page.screenshot({ path: path.join(target, `${prefix}${name}.png`), fullPage: prefix === 'share-' })
         await page.close()
       }
     }

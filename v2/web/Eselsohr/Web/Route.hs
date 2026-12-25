@@ -5,7 +5,8 @@ Description : The route table of the web interface
 'route' maps a request method and the decoded path segments to a t'Route', or to 'Nothing' for every request outside the table:
 
 > GET  /b/<bearer>           BearerPage
-> GET  /b/<bearer>/<action>  BearerPage
+> GET  /b/<bearer>/<action>  BearerPage, except for link
+> GET  /b/<bearer>/link      SharePage
 > POST /b/<bearer>/add       BearerAction AddArticle
 > POST /b/<bearer>/title     BearerAction ChangeTitle
 > POST /b/<bearer>/state     BearerAction ChangeReadState
@@ -15,6 +16,7 @@ Description : The route table of the web interface
 
 HEAD matches wherever GET does.
 A browser keeps the target of a form as the address of a response that is no redirect, such as that to a rejected submission, so a GET request for this address shows the page of the bearer and submits nothing.
+The target of the forms for links is also the page with these forms, so there the browser returns to them.
 Each path has exactly one form, so a trailing slash, which WAI decodes as a final empty segment, or an extra segment matches nothing.
 The bearer segment stays raw text; callers parse it before opening any collection, and a request that matches nothing receives the invalid-link page.
 -}
@@ -24,11 +26,14 @@ module Eselsohr.Web.Route
     , route
     ) where
 
+import Data.Functor ((<&>))
 import Data.Text (Text)
 import Network.HTTP.Types (Method)
 
 data Route
     = BearerPage Text
+    | -- | The page with the forms for links.
+      SharePage Text
     | BearerAction Text Action
     | DeletionNotice
     deriving stock (Eq, Show)
@@ -42,7 +47,10 @@ route method segments = case segments of
     ["b", bearer] | readOnly -> Just (BearerPage bearer)
     ["b", bearer, verb]
         | method == "POST" -> BearerAction bearer <$> action verb
-        | readOnly -> BearerPage bearer <$ action verb
+        | readOnly ->
+            action verb <&> \case
+                IssueLink -> SharePage bearer
+                _ -> BearerPage bearer
     ["deleted"] | readOnly -> Just DeletionNotice
     _ -> Nothing
   where

@@ -122,6 +122,13 @@ structureTests =
                 bearer = Text.justifyLeft 69 'x' "v2."
                 size = LazyByteString.length (renderBearerPage bearer plainPage (viewOf (Set.fromList [minBound .. maxBound]) whole Nothing) (ReadableCollection listing))
             assertBool (show size <> " bytes") (size < 100000)
+        , testCase "a holder who may issue links finds a button at each article of a list, which belongs to the form with the view" $ do
+            let page = render [ReadArticles, Delegate] whole plainPage (View Everything 2) (map numberedArticle [1 .. 60])
+                buttons = [(attribute "form" button, attribute "name" button, attribute "value" button, attribute "id" item) | (button, around) <- elementsIn ["button"] page, item@(Element "li" _ _) <- around]
+            [(attribute "id" form, [(attribute "name" field, attribute "value" field) | field <- elements ["input"] [form]], map content (elements ["button"] [form])) | form <- elements ["form"] page]
+                @?= [(Just "share", [(Just "all", Just ""), (Just "page", Just "2")], ["Share this collection"])]
+            buttons @?= [(Just "share", Just "article", place, place) | number <- [10, 9 .. 1], let place = Just (renderArticleId (articleId (numberedArticle number)))]
+            [content button | button <- elements ["button"] (render [ReadArticles, Delegate] one plainPage firstPage [first'])] @?= ["Share this article"]
         , testCase "a deletion form has a required confirmation, which the browser doesn’t send" $
             forM_ [([ReadArticles, DeleteArticles], [first']), ([DeleteArticles], [])] $ \(permissions, articles) -> do
                 let fields = filter isShown (elements ["input"] (render permissions one plainPage firstPage articles))
@@ -151,12 +158,14 @@ structureTests =
 -- | Permissions, a scope, and the listed articles, with the action of each form and the folds around it.
 grantTable :: [([Permission], Scope, [Article], [(Text, [Text])])]
 grantTable =
-    [ ([minBound .. maxBound], whole, [first'], [folded "Add an article" "add", visible "state", folded "Edit" "title", folded "Edit" "delete"])
-    , ([minBound .. maxBound], whole, [setReadState Read first'], [folded "Add an article" "add"])
-    , ([minBound .. maxBound], whole, [], [visible "add"])
-    , ([minBound .. maxBound], one, [first'], [visible "state", folded "Edit" "title", folded "Edit" "delete"])
-    , (filter (/= ReadArticles) [minBound .. maxBound], whole, [], [visible "add"])
-    , (filter (/= ReadArticles) [minBound .. maxBound], one, [], [visible "delete"])
+    [ ([minBound .. maxBound], whole, [first'], [folded "Add an article" "add", visible "link", visible "state", folded "Edit" "title", folded "Edit" "delete"])
+    , ([minBound .. maxBound], whole, [setReadState Read first'], [folded "Add an article" "add", visible "link"])
+    , ([minBound .. maxBound], whole, [], [visible "add", visible "link"])
+    , ([minBound .. maxBound], one, [first'], [visible "link", visible "state", folded "Edit" "title", folded "Edit" "delete"])
+    , (filter (/= ReadArticles) [minBound .. maxBound], whole, [], [visible "add", visible "link"])
+    , (filter (/= ReadArticles) [minBound .. maxBound], one, [], [visible "link", visible "delete"])
+    , ([ReadArticles, Delegate], whole, [first'], [visible "link"])
+    , ([Delegate], whole, [], [])
     , ([ReadArticles, AddArticles], whole, [first'], [folded "Add an article" "add"])
     , ([ReadArticles, AddArticles], one, [first'], [])
     , ([ReadArticles, ChangeTitles], whole, [first'], [folded "Edit" "title"])
@@ -236,7 +245,7 @@ submissions =
 -- | Check the articles that a page lists and the page, for every combination that the module describes.
 overEveryPage :: ([Article] -> [Node] -> Assertion) -> Assertion
 overEveryPage check =
-    forM_ [(permissions, listed, extras) | permissions <- subsequences [ReadArticles, ChangeTitles, ChangeReadState, DeleteArticles, AddArticles], listed <- lists, (_, extras, _, _) <- submissions] $ \(permissions, (scope, chosen, articles), extras) ->
+    forM_ [(permissions, listed, extras) | permissions <- subsequences [ReadArticles, ChangeTitles, ChangeReadState, DeleteArticles, AddArticles, Delegate], listed <- lists, (_, extras, _, _) <- submissions] $ \(permissions, (scope, chosen, articles), extras) ->
         check (if ReadArticles `elem` permissions then articles else []) (render permissions scope extras (View chosen 1) articles)
   where
     lists = [(whole, OnlyUnread, [first', second']), (whole, Everything, [first', setReadState Read second']), (whole, OnlyUnread, []), (one, OnlyUnread, [first'])]
@@ -273,19 +282,6 @@ foldLabel page fold = (concatMap (map content . described page) summaries, Text.
 
 openFolds :: [Node] -> [([Text], Text)]
 openFolds page = [foldLabel page fold | fold <- elements ["details"] page, isJust (attribute "open" fold)]
-
--- | The elements of the page that describe this one.
-described :: [Node] -> Node -> [Node]
-described page node = [element | reference <- references node, element <- allElements page, attribute "id" element == Just reference]
-
-references :: Node -> [Text]
-references = maybe [] Text.words . attribute "aria-describedby"
-
-allElements :: [Node] -> [Node]
-allElements = map fst . withAncestors
-
-isShown :: Node -> Bool
-isShown = (/= Just "hidden") . attribute "type"
 
 -- | The text that an element shows itself, as its value or beside other elements.
 ownText :: Node -> [Text]

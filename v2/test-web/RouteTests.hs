@@ -37,8 +37,8 @@ tableTests =
             route "POST" ["b", "token", "state"] @?= Just (BearerAction "token" ChangeReadState)
             route "POST" ["b", "token", "delete"] @?= Just (BearerAction "token" DeleteArticle)
             route "POST" ["b", "token", "link"] @?= Just (BearerAction "token" IssueLink)
-        , testCase "only POST submits to an action, and GET and HEAD show the page" . forM_ ["add", "title", "state", "delete", "link"] $ \verb -> do
-            mapM_ (\method -> route method ["b", "token", verb] @?= Just (BearerPage "token")) ["GET", "HEAD"]
+        , testCase "only POST submits to an action, and GET and HEAD show a page" . forM_ [("add", BearerPage), ("title", BearerPage), ("state", BearerPage), ("delete", BearerPage), ("link", SharePage)] $ \(verb, page) -> do
+            mapM_ (\method -> route method ["b", "token", verb] @?= Just (page "token")) ["GET", "HEAD"]
             mapM_ (\method -> route method ["b", "token", verb] @?= Nothing) ["PUT", "DELETE", "PATCH", "post", "get"]
         , testCase "deletion notice" $ do
             route "GET" ["deleted"] @?= Just DeletionNotice
@@ -58,6 +58,7 @@ tableTests =
   where
     bearerOf = \case
         Just (BearerPage bearer) -> Just bearer
+        Just (SharePage bearer) -> Just bearer
         Just (BearerAction bearer _) -> Just bearer
         _ -> Nothing
 

@@ -112,8 +112,10 @@ library web
         Eselsohr.Web.Page
         Eselsohr.Web.Route
         Eselsohr.Web.Server
+        Eselsohr.Web.SharePage
         Eselsohr.Web.Style
         Eselsohr.Web.View
+        Eselsohr.Web.Wording
     other-modules:
         Eselsohr.Web.Handler
         Eselsohr.Web.LinkPage
@@ -259,6 +261,7 @@ test-suite eselsohr-v2-web-test
         RawHttp
         RouteTests
         ServerTests
+        SharePageTests
         StructureTests
         StyleTests
         ViewTests

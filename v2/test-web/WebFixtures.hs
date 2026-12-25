@@ -51,6 +51,7 @@ module WebFixtures
 
       -- * Pages
     , viewOf
+    , viewAt
     , renderedPage
     , ownerPage
     , withUnchangedPage
@@ -344,7 +345,11 @@ capturingStandardError action = withSystemTempFile "eselsohr-stderr" $ \_ file -
 
 -- | The description of a grant with these permissions, scope, and expiration at depth one, below which are three more.
 viewOf :: Permissions -> Scope -> Maybe UTCTime -> GrantView
-viewOf permissions scope deadline = grantView (GrantSnapshot identifier Nothing scope permissions deadline 1)
+viewOf = viewAt 1
+
+-- | The description of a grant like 'viewOf' at this depth.
+viewAt :: Int -> Permissions -> Scope -> Maybe UTCTime -> GrantView
+viewAt depth permissions scope deadline = grantView (GrantSnapshot identifier Nothing scope permissions deadline depth)
   where
     identifier = valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174001")
 

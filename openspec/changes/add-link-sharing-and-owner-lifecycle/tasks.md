@@ -72,7 +72,7 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
   - Security constraints: the description only omits permissions, so no check becomes weaker, and it tells a holder with Delegate no more about its depth than issuing links does.
   - Execution: no change to the manifests or the schema.
   - Verified on x86-64 Linux: `scripts/check.sh` passed.
-- [ ] 3.2 Add the page with the forms for links.
+- [x] 3.2 Add the page with the forms for links.
   - Goal: people who don’t know the model can share a collection or one article from a phone, and understand what the link allows before they create it.
   - Scope: a page at `GET /b/<bearer>/link` with the form for a link to share and, for the owner, the one for an own device, with the defaults of `design.md`; the same page for one article, which a button at each listed article opens; a button that opens it from the holder’s page; the choice of the permissions that a link of this scope could use; the way back to the same place in the list; shorter markup of the listed articles to make room for the new button; the deltas for `web-interface`, whose requirements about one page per bearer, about GET requests for the target of a form, and about query parameters change; the forms in `scripts/screenshots.js`; the status in `AGENTS.md`.
   - Non-goals: the permissions on the page of the new link, which 3.3 adds, and the link list.
@@ -81,6 +81,7 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
   - Completion checks: `scripts/check.sh` with HTTP tests that submit the forms as the page shows them and find the defaults of both, a chosen lifetime, a presenting link that expires before the default, and a link that is denied exactly at its deadline; tests that each form offers only what the presenting grant can pass on, that a holder who can’t issue links sees neither the page nor a button, that a missing or malformed article never leads to a form for the collection, and that the page of 50 articles stays below its limit; screenshots; the review in browsers and with a screen reader that `page-design` used.
   - Security constraints: the form has no hidden value for anything that it also has a control for, and an article that can’t be found never widens the scope.
   - Execution: no change to the manifests except for the new modules, and none to the schema.
+  - Verified on x86-64 Linux: `scripts/check.sh` and `scripts/screenshots.js` passed; axe-core found no violation of WCAG level A or AA in Chromium, Firefox, and WebKitGTK; and Orca read the fields of both forms with their descriptions in Firefox and WebKitGTK. Safari and the screen readers of phones are untested.
 - [ ] 3.3 Show on the page of a new link what it permits.
   - Goal: the holder can check the link before passing it on.
   - Scope: the permissions in the words of the form, the scope, and the name on the page with the new URL; the delta for `web-interface`.

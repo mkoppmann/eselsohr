@@ -19,6 +19,7 @@ A t'RejectedEdit' is an edit that was not applied, so that the page can show the
 Each @permission@ field names one or more permissions, separated by single spaces, because one checkbox can stand for several.
 Without exactly one valid scope and lifetime the body is undecodable, because a default, or the first of two values, could give the link more than the holder chose.
 The same holds for an unknown permission and for an invalid or repeated name, while a request without permissions is a valid choice.
+'permissionName' and 'scopeName' are the values that a page writes into such a form.
 A t'LinkProblem' is the reason why a permitted request created no link.
 -}
 module Eselsohr.Web.Form
@@ -43,6 +44,8 @@ module Eselsohr.Web.Form
 
       -- * Issuing links
     , decodeLinkForm
+    , permissionName
+    , scopeName
     , LinkProblem (..)
     ) where
 
@@ -50,6 +53,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
 import Data.Either (isLeft)
+import Data.List (find)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -57,7 +61,7 @@ import Data.Text.Encoding (decodeUtf8')
 import Data.Text.Read (decimal)
 import Eselsohr.Article (ArticleState (..), Title, mkTitle)
 import Eselsohr.Capability (Permission (..))
-import Eselsohr.Id (ArticleId, parseArticleId)
+import Eselsohr.Id (ArticleId, parseArticleId, renderArticleId)
 import Eselsohr.Link (Lifetime, LinkName, LinkNameError (..), LinkRequest (..), LinkScope (..), mkLifetime, mkLinkName)
 import Eselsohr.Store (Revision (..))
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)
@@ -166,17 +170,26 @@ decodeLinkForm body = do
             [value] -> Just value
             _ -> Nothing
 
+-- | The value that stands for a permission in a form.
+permissionName :: Permission -> Text
+permissionName = \case
+    ReadArticles -> "read"
+    AddArticles -> "add"
+    ChangeTitles -> "title"
+    ChangeReadState -> "state"
+    DeleteArticles -> "delete"
+    Delegate -> "delegate"
+    InspectLinks -> "inspect"
+    RevokeLinks -> "revoke"
+
 parsePermission :: Text -> Maybe Permission
-parsePermission = \case
-    "read" -> Just ReadArticles
-    "add" -> Just AddArticles
-    "title" -> Just ChangeTitles
-    "state" -> Just ChangeReadState
-    "delete" -> Just DeleteArticles
-    "delegate" -> Just Delegate
-    "inspect" -> Just InspectLinks
-    "revoke" -> Just RevokeLinks
-    _ -> Nothing
+parsePermission name = find ((== name) . permissionName) [minBound .. maxBound]
+
+-- | The value that stands for a scope in a form.
+scopeName :: LinkScope -> Text
+scopeName = \case
+    LinkToCollection -> "collection"
+    LinkToArticle identifier -> renderArticleId identifier
 
 parseScope :: Text -> Maybe LinkScope
 parseScope = \case
