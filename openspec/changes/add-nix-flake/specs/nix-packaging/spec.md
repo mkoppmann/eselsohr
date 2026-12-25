@@ -1,6 +1,6 @@
 ## Purpose
 
-Defines what the Nix flake offers to users, contributors, and NixOS servers, and how its builds relate to those of Cabal, which work without Nix.
+Defines what the Nix flake offers to users, contributors, NixOS servers, and container hosts, and how its builds relate to those of Cabal, which work without Nix.
 
 ## ADDED Requirements
 
@@ -38,6 +38,7 @@ The Nix build of Eselsohr SHALL run its three test suites, and fail if one of th
 
 ### Requirement: Nix workflow outside of the gate
 A workflow SHALL build the checks of the flake for its platform on x86-64 Linux, ARM Linux, and Apple Silicon macOS every night, whenever it is started manually, and for a pull request or a push to `rewrite` that changes the Nix files, the pins, the manifest, the tool versions, or the workflow itself.
+On Linux, it also runs the container image.
 `gate` does not wait for it.
 It keeps built dependencies only in the cache of the repository’s workflows, and publishes nothing.
 
@@ -103,3 +104,42 @@ The owner URL MUST only appear on the standard output of this command, not in th
 #### Scenario: Create a collection before the first start
 - **WHEN** root runs the command on a server on which the service has never run
 - **THEN** it creates the collection, which the service opens after its start
+
+### Requirement: Container image
+The flake SHALL offer a container image with its package for x86-64 and ARM Linux, as an archive that `docker load` accepts.
+The image SHALL run Eselsohr under an unprivileged user that can change no file of the image outside of its volume.
+It MUST NOT contain a shell or a program that runs with the rights of another user.
+It listens on all addresses of the container, because its loopback address can’t be reached from outside, so the operator decides where the port is published.
+The public origin MUST be the only setting that the operator has to supply.
+
+#### Scenario: Container on a new host
+- **WHEN** an operator starts the image with a public origin, a new volume, and a read-only root file system
+- **THEN** Eselsohr answers on the published port, without any other preparation
+
+#### Scenario: Missing public origin
+- **WHEN** the image starts without a public origin
+- **THEN** the container ends with a failure, and its log names the variable
+
+#### Scenario: Write outside of the volume
+- **WHEN** a process with the user of the image writes to a file or directory of the image outside of its volume
+- **THEN** the write is denied, also without a read-only root file system
+
+#### Scenario: Look for programs
+- **WHEN** the files of the image are searched for a shell and for programs with a setuid or setgid bit
+- **THEN** there is none
+
+#### Scenario: Stop the container
+- **WHEN** an operator stops the container
+- **THEN** Eselsohr ends at once, without being killed
+
+#### Scenario: Replace the container
+- **WHEN** the container is removed and another one starts with the same volume
+- **THEN** an existing owner URL still opens its collection
+
+### Requirement: Collections in a container
+The image SHALL allow an operator to create a collection in the running container, with the settings and the volume of this container.
+The owner URL MUST only appear on the standard output of this command, not in the log of the container.
+
+#### Scenario: Create a collection in the running container
+- **WHEN** the operator executes `eselsohr-v2 create-collection` in the running container
+- **THEN** it prints an owner URL that the server opens at once, and the log of the container contains neither this URL nor its bearer

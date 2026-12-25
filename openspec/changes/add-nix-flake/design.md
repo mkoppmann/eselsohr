@@ -112,14 +112,50 @@ A test runs the module in a virtual machine.
 To check the restrictions, it replaces Eselsohr by a program that lists every place it may write to, once as the service and once through the command.
 It only runs on x86-64 Linux, since the ARM runners of GitHub offer no virtualization.
 
+### Container image
+
+The image is for Linux servers without NixOS.
+It contains the package and what it refers to, without a base image, whose updates we would have to follow.
+More than a quarter of its size are libraries that the GHC of nixpkgs links for stack traces, among them curl, and only another GHC would get rid of them.
+
+The image has no shell that could prepare its start, but contains the data directory with `collections` in it, which Docker copies into a new volume together with their owner.
+If the operator mounts a directory of the host instead, it needs the same content, with the user 65532 as its owner and without access for others.
+
+`nix build` writes an archive for `docker load`.
+nixpkgs also offers a script that streams the image without storing it, but this script never ends if `docker load` fails, for example because the user may not talk to Docker.
+
+The image sets two variables: the data directory, and a listener on all addresses, because nobody outside of a container can reach its loopback address.
+The documented command publishes the port on the loopback address of the host instead, since Docker opens a port without an address to the network, past the rules of a firewall such as ufw.
+The container also gets a Docker network of its own.
+In the default network, every other container could send requests to Eselsohr, and one with a root user could redirect the traffic of the reverse proxy to itself, including the paths with bearers.
+
+The public origin has no default, because a wrong one would only be noticed in the first link.
+
+Collections are created with `docker exec`, which uses the settings and the volume of the running container.
+A second container for this command would write the owner URL to its log, and with some log drivers from there to the journal.
+
+Linux doesn’t deliver SIGTERM to the first process of a container unless this process handles it, and the runtime of GHC only handles SIGINT.
+The image therefore names SIGINT as its stop signal; otherwise, Docker would wait ten seconds and then kill Eselsohr.
+The container then ends with the status 255, as if it had failed, until `add-native-deployment` adds a graceful shutdown.
+
+The user of the image can only write to its volume, to the shared memory and message queues of the container, and to the files of its own process in `/proc`, also without `--read-only`.
+Restrictions that only the command can set are part of the documentation: a read-only root file system, in case an image contains a writable file by mistake, and a limit of zero for core dumps, which would contain bearers.
+The kernel leaves this limit to the program that collects the dumps, if there is one; systemd-coredump respects it, as the test of the NixOS module shows.
+Dropping capabilities would change nothing, because the user has none and the image contains no program that could give it one.
+
+The image is tested by a script with Docker instead of a virtual machine, because this takes seconds, also without KVM, and works on the ARM runners too.
+It isn’t published; see the open decision [image-registry](../../decisions/image-registry.md).
+
 ## Risks / Trade-offs
 
 - [Users of the flake compile the dependencies themselves, for six minutes after each update] → Accepted for now; see the open decision [nix-cache](../../decisions/nix-cache.md).
 - [A failure that only Nix shows reaches `rewrite` and stays until the next night] → `scripts/pull-request.sh list` shows failed nightly runs, and repairing them comes before other tasks.
 - [The generated files add work to each change of the pins] → One script writes them, and the check names what is missing.
 - [A setting in `cabal-v2.project` that isn’t a flag, such as an option for the C compiler, doesn’t reach Nix] → The check fails for a setting it doesn’t know.
+- [The image keeps its C libraries until someone builds and loads it again] → The README says so; without a registry, no tool can do this for the operator.
+- [Fetching titles needs the certificates of the trusted authorities, which the image doesn’t contain] → `add-restricted-metadata-fetch` adds them before it enables fetching.
 - [Tests with time limits can fail while a busy server builds the package] → An importing flake can turn them off with `haskell.lib.dontCheck`.
 
 ## Open Questions
 
-- [nix-gate](../../decisions/nix-gate.md) and [nix-cache](../../decisions/nix-cache.md).
+- [nix-gate](../../decisions/nix-gate.md), [nix-cache](../../decisions/nix-cache.md), and [image-registry](../../decisions/image-registry.md).

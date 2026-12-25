@@ -1,7 +1,7 @@
 # Tasks
 
 One pull request each.
-1.1 comes first; 1.2, 2.1, and 3.1 are independent of each other afterward.
+1.1 comes first; 1.2, 2.1, 3.1, and 3.2 are independent of each other afterward.
 Only one pull request at a time may change the pins, since each change also writes `nix/hackage.nix` again.
 
 ## 1. Package
@@ -39,7 +39,7 @@ Only one pull request at a time may change the pins, since each change also writ
   - Settle first: OpenSpec and Cabal, whose versions in nixpkgs differ from `scripts/versions.env`; Fourmolu 0.20.1.0 has an attribute of its own there.
   - Completion checks: `scripts/check.sh quality` and `build`, and HLS, in `nix develop --ignore-environment` with an empty Cabal directory on x86-64 Linux, where Cabal builds only `eselsohr-v2`; the shell for the other platforms at least in the workflow.
 
-## 3. NixOS module
+## 3. NixOS module and container image
 
 - [x] 3.1 Add the NixOS module and its test.
   - Goal: a server gets Eselsohr with an import and two options.
@@ -52,6 +52,14 @@ Only one pull request at a time may change the pins, since each change also writ
   - Verified on x86-64 Linux: the test takes about half a minute on the runner of GitHub, and eight minutes without KVM.
     A program with the user and restrictions of the service, and of the command, found nothing outside of the data directory that it could write to, except for the files of its own process in `/proc`, which the test leaves out.
     `systemd-analyze security --offline=true` rates the exposure of the service with 1.3 of 10, mostly because it uses the network.
+- [ ] 3.2 Build a container image from the package.
+  - Goal: a Linux server without NixOS runs the same package, without a Dockerfile that installs its own toolchain.
+  - Scope: the package `image` for both Linux platforms; `nix/test-image.sh`, which runs it with Docker, also in `nix.yml`; the commands in the README; the open decision `image-registry`; the removal of the container from `add-native-deployment`; the certificates in the task of `add-restricted-metadata-fetch` that enables fetching.
+  - Non-goals: a registry, Compose or Kubernetes, an image for macOS, and the removal of the legacy `Dockerfile`.
+  - Dependencies: 1.1, and 1.2 for the test on ARM.
+  - Completion checks: the test covers every scenario of the two requirements for the image and adds an article through HTTP; the commands of the README with Docker, and by hand with Podman; the size of the image.
+  - Security constraints: the owner URL reaches no log; the documented command publishes the port on the loopback address only, and other containers can’t read the requests; no file of the image is writable or gives privileges.
+  - Execution: a second reviewer tries to write outside of the volume, and to find the owner URL in what Docker stores.
 
 ## 4. Review
 

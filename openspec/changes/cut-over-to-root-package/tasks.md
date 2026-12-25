@@ -9,11 +9,11 @@ Work on a dedicated cutover branch and avoid parallel branches that change paths
 
 ## 2. Remove legacy code
 
-- [ ] 2.1 Remove the legacy `src/`, `app/`, `test/`, and `eselsohr.cabal` once no consumer remains; verified by root build and test, Quality, HLS, and a search showing no remaining reference to the legacy `Lib` tree.
+- [ ] 2.1 Remove the legacy `src/`, `app/`, `test/`, `eselsohr.cabal`, and `Dockerfile` once no consumer remains; verified by root build and test, Quality, HLS, and a search showing no remaining reference to the legacy `Lib` tree.
 
 ## 3. Prune dependencies, scripts, and workflows
 
-- [ ] 3.1 Remove dependencies, scripts, and workflows used only by the legacy package, keeping the checks the replacement needs; verified by root build and test and by inspecting each removed file's consumers.
+- [ ] 3.1 Remove dependencies, scripts, and workflows used only by the legacy package, keeping the checks the replacement needs, and settle how the image of the flake is scanned instead of the legacy one; verified by root build and test and by inspecting each removed file's consumers.
 
 ## 4. Update documentation and specs
 
