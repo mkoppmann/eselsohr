@@ -15,6 +15,7 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
 ## 3. Links for own devices and links to share
 
 - [ ] 3.1 Offer the owner a form for a link to a device, which defaults to 90 days and no link permissions, and every holder with Delegate a form for a link to share, which defaults to seven days; verified by Test at both defaults, at a chosen lifetime, with a presenting link that expires before the default, and at deadline equality.
+- [ ] 3.2 Show the time left beside the deadline on the holder’s page and wherever the previous tasks show one, computed from the time of the transaction, which every operation that returns a deadline returns as well, with the deltas for `application-store` and `protected-article-operations`; verified by unit tests on both sides of each change of unit and of the deadline, and by HTTP tests with a fixed clock, one of them for a new link with the default lifetime.
 
 ## 4. Add-only contribution
 
@@ -22,7 +23,7 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
 
 ## 5. Descendant metadata and revocation
 
-- [ ] 5.1 Add descendant link inspection for holders with InspectLinks, including expired descendants and the owner's root metadata; verified by tests that lists contain no bearer URLs and no ancestor, sibling, or self grants for delegated holders.
+- [ ] 5.1 Add descendant link inspection for holders with InspectLinks, with the permissions, scope, deadline, and time left of each link, including expired descendants and the owner’s root metadata; verified by tests that lists contain no bearer URLs and no ancestor, sibling, or self grants for delegated holders, that they name each of the eight permissions and both scopes, and that the title of an article appears only for a holder who may read it.
 - [ ] 5.2 Add transactional subtree revocation for holders with RevokeLinks; verified by SQLite tests with barriers showing that operations authorized after revocation commits fail while earlier ones may finish, that parents never change, and that the root cannot be revoked, and by HTTP tests of denied revocation attempts.
 
 ## 6. Root-only collection deletion

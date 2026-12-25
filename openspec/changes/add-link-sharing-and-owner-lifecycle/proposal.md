@@ -13,7 +13,8 @@ This change covers milestone M7: make delegated access and its limits observable
 - Issue bounded child links in a write transaction and show each new URL once.
 - Let the owner issue links for their own devices, which default to 90 days, and links to share, which default to seven.
 - Issue add-only links for contributors, who submit articles through the add-only receipt from `add-manual-bookmark-web`.
-- Show descendant link metadata and revoke selected subtrees.
+- Show the permissions, scope, and deadline of descendant links, and revoke selected subtrees.
+- Show the time left beside each deadline.
 - Let the owner delete the whole collection through the web interface.
 
 ## Capabilities
@@ -27,7 +28,7 @@ This change covers milestone M7: make delegated access and its limits observable
 
 - `article-management`: a quota of articles per collection.
 - `runtime-configuration`: a variable for this quota. This modifies requirements of `add-manual-bookmark-web`, which has to be archived first.
-- `application-store` and `protected-article-operations`: an addition reports a full collection. Their deltas follow with the task.
+- `application-store` and `protected-article-operations`: an addition reports a full collection, and an operation that returns a deadline also returns the time of its transaction. Their deltas follow with the tasks.
 
 ## Non-goals
 
