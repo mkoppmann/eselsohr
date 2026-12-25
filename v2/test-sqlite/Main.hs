@@ -10,13 +10,13 @@ module Main (main) where
 import AddTests (addTests)
 import BearerTests (bearerTests)
 import CodecTests (codecTests)
-import Control.Concurrent (forkFinally, forkIOWithUnmask, killThread, newEmptyMVar, putMVar, takeMVar)
-import Control.Exception (AsyncException (..), Exception, bracket, evaluate, fromException, throwIO, try)
-import Control.Monad (forM_, replicateM, (>=>))
+import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar, threadDelay)
+import Control.Exception (AsyncException (..), Exception, bracket, fromException, throwIO, try)
+import Control.Monad (forM_, (>=>))
 import CreateTests (createTests)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
-import Data.IORef (readIORef)
+import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.List (sort)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -27,7 +27,6 @@ import Database.SQLite3 qualified as SQLite
 import Eselsohr.Id (CollectionId, parseCollectionId, renderCollectionId)
 import Eselsohr.Store.SQLite.Open hiding (collectionPath)
 import Eselsohr.Store.SQLite.Schema qualified as Schema
-import GHC.Clock (getMonotonicTime)
 import GrantTests (grantTests)
 import ReadTests (readTests)
 import RuntimeTests (runtimeTests)
@@ -136,13 +135,11 @@ openingTests =
             SQL.withConnection path $ \holder -> do
                 SQL.execute_ holder "BEGIN EXCLUSIVE"
                 blockedUntil (SQL.execute_ holder "ROLLBACK") (withExistingCollection root collection readTitle) >>= (@?= Right "original")
-        , testCase "waiting ends in time on a busy processor" $ do
-            let compute n = evaluate (length (show [n .. n + 200])) >>= compute . (`mod` 1000) . (+ n)
-            bracket (replicateM 16 (forkIOWithUnmask (\unmask -> unmask (compute (1 :: Int))))) (mapM_ killThread) $ \_ -> do
-                start <- getMonotonicTime
-                whileBlocked (const True) (pure ())
-                end <- getMonotonicTime
-                assertBool "the processor load prolongs the wait" (end - start < 2)
+        , testCase "waiting measures the time instead of adding up its pauses" $ do
+            attempts <- newIORef (0 :: Int)
+            whileBlocked (const True) (modifyIORef' attempts (+ 1) >> threadDelay 100000)
+            -- Five attempts take at least the half second, however busy the processor is.
+            readIORef attempts >>= assertBool "the wait leaves out the time of the attempts" . (<= 5)
         , testCase "a lasting exclusive lock is Busy and releases cleanly" . withFixture $ \path root ->
             SQL.withConnection path $ \holder -> do
                 SQL.execute_ holder "BEGIN EXCLUSIVE"
