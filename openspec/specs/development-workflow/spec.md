@@ -42,16 +42,22 @@ Pinning makes builds repeatable, but it establishes no trust in the dependencies
 
 ### Requirement: Comparison with security advisories
 Every night and whenever it is started manually, a workflow SHALL compare the versions of the freeze file, GHC with its runtime system, and Cabal with the advisories of the Haskell Security Response Team, and fail if one of them is affected.
+It SHALL also compare the version of the SQLite source inside the pinned `direct-sqlite` with the advisories of Debian, because those for Haskell don’t cover it.
 It also runs for a pull request that changes these versions, but `gate` does not wait for it.
 `scripts/osv-scanner.toml` names each advisory that does not affect the replacement, with its reason.
-The check MUST also fail if it does not read every version of the freeze file, or if it does not report the known advisories for old versions of Warp, GHC, and Cabal, since a scan that reads nothing also finds nothing.
-It does not know defects in the C code that a package contains, unless an advisory names the package, and it does not notice if single advisories are missing in the download.
+SQLite sometimes gets dozens of advisories in a month, so this file instead ignores all of them for the reviewed version until a date, from which on the check fails until someone has reviewed the newer ones.
+The check MUST also fail if it does not read every version of the freeze file, or if it does not report the known advisories for old versions of Warp, GHC, Cabal, and SQLite, since a scan that reads nothing also finds nothing.
+It does not know defects in other C code that a package contains, unless an advisory names the package, nor those of SQLite that Debian fixed with a patch in a version older than the bundled one, and it does not notice if single advisories are missing in the download.
 GitHub stops its schedule after 60 days without activity in the repository.
 A run started by the schedule has not been observed yet.
 
 #### Scenario: A pinned version is affected
 - **WHEN** an advisory applies to a pinned version and `scripts/osv-scanner.toml` does not list this advisory
 - **THEN** the run fails and shows the advisory, the package, and the fixed version if there is one
+
+#### Scenario: The review of SQLite has expired
+- **WHEN** the date in `scripts/osv-scanner.toml` is reached, or the pinned `direct-sqlite` contains another version of SQLite that has advisories
+- **THEN** the run fails and lists the advisories for this version
 
 #### Scenario: Nothing to compare
 - **WHEN** the check can’t read the freeze file or load the advisories
