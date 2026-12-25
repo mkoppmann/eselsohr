@@ -14,6 +14,7 @@ No visit goes to the host of Eselsohr itself, because such a URL usually contain
 This compares names, in the form of 'urlHost' and without the dot at the end of a complete domain name; another name of the same host, its address, or another notation of this address isn’t recognized.
 
 A visit says nothing about the addresses of its host, which "Eselsohr.Fetch.Address" decides about.
+This decision also needs the addresses of Eselsohr itself, so 'visitOwnHost' returns the host that the visit was compared with.
 
 > startVisit own page >>= (`followRedirect` "/article")
 -}
@@ -25,6 +26,7 @@ module Eselsohr.Fetch.Visit
     , startVisit
     , followRedirect
     , visitUrl
+    , visitOwnHost
     ) where
 
 import Data.Bifunctor (first)
@@ -85,3 +87,6 @@ visit own redirects url
 
 visitUrl :: Visit -> WebUrl
 visitUrl = requested
+
+visitOwnHost :: Visit -> Text
+visitOwnHost visited = let OwnHost host = ownHost visited in host

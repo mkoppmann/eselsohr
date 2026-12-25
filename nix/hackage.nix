@@ -382,6 +382,104 @@
         description = "Fast RFC 4648-compliant Base16 encoding";
         license = lib.meta.getLicenseFromSpdxId "BSD-3-Clause";
       };
+    base16-bytestring =
+      {
+        mkDerivation,
+        base,
+        bytestring,
+        criterion,
+        deepseq,
+        HUnit,
+        lib,
+        QuickCheck,
+        test-framework,
+        test-framework-hunit,
+        test-framework-quickcheck2,
+      }:
+      mkDerivation {
+        pname = "base16-bytestring";
+        version = "1.0.2.0";
+        sha256 = "1d5a91143ef0e22157536093ec8e59d226a68220ec89378d5dcaeea86472c784";
+        revision = "1";
+        editedCabalFile = "1zg2c9jwpbmwnpfw5ail1bvnhasrx8zks8rzn3q7kz69ks7yi556";
+        libraryHaskellDepends = [
+          base
+          bytestring
+        ];
+        testHaskellDepends = [
+          base
+          bytestring
+          HUnit
+          QuickCheck
+          test-framework
+          test-framework-hunit
+          test-framework-quickcheck2
+        ];
+        benchmarkHaskellDepends = [
+          base
+          bytestring
+          criterion
+          deepseq
+        ];
+        doHaddock = false;
+        doCheck = false;
+        homepage = "http://github.com/haskell/base16-bytestring";
+        description = "RFC 4648-compliant Base16 encodings for ByteStrings";
+        license = lib.licenses.bsd3;
+      };
+    base64 =
+      {
+        mkDerivation,
+        base,
+        base64-bytestring,
+        bytestring,
+        criterion,
+        deepseq,
+        lib,
+        QuickCheck,
+        random-bytestring,
+        tasty,
+        tasty-hunit,
+        tasty-quickcheck,
+        text,
+        text-short,
+      }:
+      mkDerivation {
+        pname = "base64";
+        version = "2.1";
+        sha256 = "9cf10b04af874d25a15535ca9ae0cb380241ddd3bf42e035f355c50a016bfe9c";
+        configureFlags = [ "-f-simd" ];
+        libraryHaskellDepends = [
+          base
+          bytestring
+          deepseq
+          text
+          text-short
+        ];
+        testHaskellDepends = [
+          base
+          base64-bytestring
+          bytestring
+          QuickCheck
+          random-bytestring
+          tasty
+          tasty-hunit
+          tasty-quickcheck
+          text
+          text-short
+        ];
+        benchmarkHaskellDepends = [
+          base
+          base64-bytestring
+          bytestring
+          criterion
+        ];
+        doHaddock = false;
+        doCheck = false;
+        homepage = "https://github.com/emilypi/base64";
+        description = "A modern Base64 library";
+        license = lib.licenses.bsd3;
+      };
     base64-bytestring =
       {
         mkDerivation,
@@ -710,6 +808,44 @@
         description = "Case insensitive string comparison";
         license = lib.licenses.bsd3;
       };
+    cereal =
+      {
+        mkDerivation,
+        array,
+        base,
+        bytestring,
+        containers,
+        ghc-prim,
+        lib,
+        QuickCheck,
+        test-framework,
+        test-framework-quickcheck2,
+      }:
+      mkDerivation {
+        pname = "cereal";
+        version = "0.5.8.3";
+        sha256 = "99905220661b26e5bd91130bd9772554938608a5b1d717240a6eb331121e0f6a";
+        configureFlags = [ "-f-bytestring-builder" ];
+        libraryHaskellDepends = [
+          array
+          base
+          bytestring
+          containers
+          ghc-prim
+        ];
+        testHaskellDepends = [
+          base
+          bytestring
+          QuickCheck
+          test-framework
+          test-framework-quickcheck2
+        ];
+        doHaddock = false;
+        doCheck = false;
+        homepage = "https://github.com/GaloisInc/cereal";
+        description = "A binary serialization library";
+        license = lib.licenses.bsd3;
+      };
     colour =
       {
         mkDerivation,
@@ -741,6 +877,51 @@
         doCheck = false;
         homepage = "http://www.haskell.org/haskellwiki/Colour";
         description = "A model for human colour/color perception";
+        license = lib.licenses.mit;
+      };
+    cookie =
+      {
+        mkDerivation,
+        base,
+        bytestring,
+        data-default-class,
+        deepseq,
+        HUnit,
+        lib,
+        QuickCheck,
+        tasty,
+        tasty-hunit,
+        tasty-quickcheck,
+        text,
+        time,
+      }:
+      mkDerivation {
+        pname = "cookie";
+        version = "0.5.1";
+        sha256 = "1adde62726e3a3bbe147c02514fe0c4f5f2c5a2ff63842deac10c451a2a6f7a0";
+        libraryHaskellDepends = [
+          base
+          bytestring
+          data-default-class
+          deepseq
+          text
+          time
+        ];
+        testHaskellDepends = [
+          base
+          bytestring
+          HUnit
+          QuickCheck
+          tasty
+          tasty-hunit
+          tasty-quickcheck
+          text
+          time
+        ];
+        doHaddock = false;
+        doCheck = false;
+        homepage = "https://github.com/snoyberg/cookie";
+        description = "HTTP cookie parsing and rendering";
         license = lib.licenses.mit;
       };
     cryptohash-sha256 =
@@ -860,6 +1041,344 @@
         description = "Cryptography Primitives";
         license = "BSD-3-Clause AND MIT AND ISC";
       };
+    crypton-asn1-encoding =
+      {
+        mkDerivation,
+        base,
+        bytestring,
+        crypton-asn1-types,
+        lib,
+        tasty,
+        tasty-quickcheck,
+        time-hourglass,
+      }:
+      mkDerivation {
+        pname = "crypton-asn1-encoding";
+        version = "0.11.0";
+        sha256 = "e44d8e0bdf7a0b925c006ad38a7f6d4a3f9439c7b31e425d4de46af04c400b76";
+        libraryHaskellDepends = [
+          base
+          bytestring
+          crypton-asn1-types
+          time-hourglass
+        ];
+        testHaskellDepends = [
+          base
+          bytestring
+          crypton-asn1-types
+          tasty
+          tasty-quickcheck
+          time-hourglass
+        ];
+        doHaddock = false;
+        doCheck = false;
+        homepage = "https://github.com/mpilgrem/crypton-asn1";
+        description = "ASN.1 data (raw, BER or DER) readers and writers";
+        license = lib.licenses.bsd3;
+      };
+    crypton-asn1-parse =
+      {
+        mkDerivation,
+        base,
+        bytestring,
+        crypton-asn1-types,
+        lib,
+      }:
+      mkDerivation {
+        pname = "crypton-asn1-parse";
+        version = "0.10.0";
+        sha256 = "35c0f278d8fcb720b4ad89c2a7f256f7fb098b9f71a0aeb493a4c3c0fe7728d9";
+        libraryHaskellDepends = [
+          base
+          bytestring
+          crypton-asn1-types
+        ];
+        doHaddock = false;
+        doCheck = false;
+        homepage = "https://github.com/mpilgrem/crypton-asn1";
+        description = "A monadic parser combinator for a ASN.1 stream.";
+        license = lib.licenses.bsd3;
+      };
+    crypton-asn1-types =
+      {
+        mkDerivation,
+        base,
+        base16,
+        bytestring,
+        lib,
+        time-hourglass,
+      }:
+      mkDerivation {
+        pname = "crypton-asn1-types";
+        version = "0.4.1";
+        sha256 = "61efc63877a0d3ddb992a793839d9427c1597e095a6e1f63c04e05fd3e4e302d";
+        libraryHaskellDepends = [
+          base
+          base16
+          bytestring
+          time-hourglass
+        ];
+        doHaddock = false;
+        doCheck = false;
+        homepage = "http://github.com/mpilgrem/crypton-asn1";
+        description = "ASN.1 types";
+        license = lib.licenses.bsd3;
+      };
+    crypton-pem =
+      {
+        mkDerivation,
+        base,
+        base64,
+        bytestring,
+        deepseq,
+        HUnit,
+        lib,
+        QuickCheck,
+        test-framework,
+        test-framework-hunit,
+        test-framework-quickcheck2,
+        text,
+      }:
+      mkDerivation {
+        pname = "crypton-pem";
+        version = "0.3.0";
+        sha256 = "1fadab8cba74c6acd74873f06415b4a2a7c84b16b43425217a7beb0ec5830540";
+        libraryHaskellDepends = [
+          base
+          base64
+          bytestring
+          deepseq
+          text
+        ];
+        testHaskellDepends = [
+          base
+          bytestring
+          HUnit
+          QuickCheck
+          test-framework
+          test-framework-hunit
+          test-framework-quickcheck2
+        ];
+        doHaddock = false;
+        doCheck = false;
+        homepage = "http://github.com/mpilgrem/crypton-pem";
+        description = "Privacy Enhanced Mail (PEM) file format reader and writer";
+        license = lib.licenses.bsd3;
+      };
+    crypton-x509 =
+      {
+        mkDerivation,
+        base,
+        bytestring,
+        containers,
+        crypton,
+        crypton-asn1-encoding,
+        crypton-asn1-parse,
+        crypton-asn1-types,
+        crypton-pem,
+        lib,
+        mtl,
+        ram,
+        tasty,
+        tasty-quickcheck,
+        time-hourglass,
+        transformers,
+      }:
+      mkDerivation {
+        pname = "crypton-x509";
+        version = "1.11.1";
+        sha256 = "e30654bf9858f2090269d87c0a18b76eadc781facaeb60912402d529fd468588";
+        libraryHaskellDepends = [
+          base
+          bytestring
+          containers
+          crypton
+          crypton-asn1-encoding
+          crypton-asn1-parse
+          crypton-asn1-types
+          crypton-pem
+          ram
+          time-hourglass
+          transformers
+        ];
+        testHaskellDepends = [
+          base
+          bytestring
+          crypton
+          crypton-asn1-encoding
+          crypton-asn1-types
+          mtl
+          ram
+          tasty
+          tasty-quickcheck
+          time-hourglass
+        ];
+        doHaddock = false;
+        doCheck = false;
+        homepage = "https://github.com/kazu-yamamoto/crypton-certificate";
+        description = "X509 reader and writer";
+        license = lib.licenses.bsd3;
+      };
+    crypton-x509-store =
+      {
+        mkDerivation,
+        base,
+        bytestring,
+        containers,
+        crypton,
+        crypton-asn1-encoding,
+        crypton-asn1-types,
+        crypton-pem,
+        crypton-x509,
+        directory,
+        filepath,
+        lib,
+        mtl,
+        tasty,
+        tasty-hunit,
+        unix,
+      }:
+      mkDerivation {
+        pname = "crypton-x509-store";
+        version = "1.10.2";
+        sha256 = "7d1cb8faf003361cbf654fcba9921b5de493d0c3e113948486359964036db6c9";
+        revision = "1";
+        editedCabalFile = "0icz6dqcilsamp5sdvlx2wlnksnmlj5hx6ynarys62mkyvjkdi8v";
+        libraryHaskellDepends = [
+          base
+          bytestring
+          containers
+          crypton
+          crypton-asn1-encoding
+          crypton-asn1-types
+          crypton-pem
+          crypton-x509
+          directory
+          filepath
+          mtl
+          unix
+        ];
+        testHaskellDepends = [
+          base
+          bytestring
+          crypton-asn1-types
+          crypton-x509
+          directory
+          filepath
+          tasty
+          tasty-hunit
+        ];
+        doHaddock = false;
+        doCheck = false;
+        homepage = "https://github.com/kazu-yamamoto/crypton-certificate";
+        description = "X.509 collection accessing and storing methods";
+        license = lib.licenses.bsd3;
+      };
+    crypton-x509-validation =
+      {
+        mkDerivation,
+        base,
+        bytestring,
+        containers,
+        crypton,
+        crypton-asn1-encoding,
+        crypton-asn1-types,
+        crypton-pem,
+        crypton-x509,
+        crypton-x509-store,
+        data-default,
+        iproute,
+        lib,
+        mtl,
+        ram,
+        tasty,
+        tasty-hunit,
+        time-hourglass,
+      }:
+      mkDerivation {
+        pname = "crypton-x509-validation";
+        version = "1.11.0";
+        sha256 = "9fa3ab0204c4743fc4c5a2a20d172783d9717451db5f1488b2d0aaa6f230e292";
+        revision = "1";
+        editedCabalFile = "1sc3b6s1q8jc3rw1dnn6kn9wh6g08imls83jbizqbny3fvabhsgn";
+        libraryHaskellDepends = [
+          base
+          bytestring
+          containers
+          crypton
+          crypton-asn1-encoding
+          crypton-asn1-types
+          crypton-pem
+          crypton-x509
+          crypton-x509-store
+          data-default
+          iproute
+          mtl
+          ram
+          time-hourglass
+        ];
+        testHaskellDepends = [
+          base
+          bytestring
+          crypton
+          crypton-asn1-encoding
+          crypton-asn1-types
+          crypton-x509
+          crypton-x509-store
+          data-default
+          ram
+          tasty
+          tasty-hunit
+          time-hourglass
+        ];
+        doHaddock = false;
+        doCheck = false;
+        homepage = "https://github.com/kazu-yamamoto/crypton-certificate";
+        description = "X.509 Certificate and CRL validation";
+        license = lib.licenses.bsd3;
+      };
+    data-default =
+      {
+        mkDerivation,
+        base,
+        containers,
+        lib,
+        mtl,
+      }:
+      mkDerivation {
+        pname = "data-default";
+        version = "0.8.0.2";
+        sha256 = "fa7d5de70ccef7381a7f17cd64948de1c24b620de13e1cd55c36c26949870799";
+        libraryHaskellDepends = [
+          base
+          containers
+        ];
+        testHaskellDepends = [
+          base
+          containers
+          mtl
+        ];
+        doHaddock = false;
+        doCheck = false;
+        description = "A class for types with a default value";
+        license = lib.meta.getLicenseFromSpdxId "BSD-3-Clause";
+      };
+    data-default-class =
+      {
+        mkDerivation,
+        data-default,
+        lib,
+      }:
+      mkDerivation {
+        pname = "data-default-class";
+        version = "0.2.0.0";
+        sha256 = "0ae530c4fb0bd6c8a8ba399429ccd9c75f9c7696049117178f4ceeb2bd08d5b4";
+        libraryHaskellDepends = [ data-default ];
+        doHaddock = false;
+        doCheck = false;
+        description = "A class for types with a default value (compatibility shim)";
+        license = lib.meta.getLicenseFromSpdxId "BSD-3-Clause";
+      };
     direct-sqlite =
       {
         mkDerivation,
@@ -903,6 +1422,35 @@
         doCheck = false;
         homepage = "https://github.com/IreneKnapp/direct-sqlite";
         description = "Low-level binding to SQLite3. Includes UTF8 and BLOB support.";
+        license = lib.licenses.bsd3;
+      };
+    ech-config =
+      {
+        mkDerivation,
+        base,
+        base16-bytestring,
+        bytestring,
+        filepath,
+        lib,
+        network-byte-order,
+      }:
+      mkDerivation {
+        pname = "ech-config";
+        version = "0.0.2";
+        sha256 = "3bc6c3ff4a640fe9873d9776553d90dce5db4ee844c31133ecd8fbbb09d5567b";
+        configureFlags = [ "-f-devel" ];
+        isLibrary = true;
+        isExecutable = true;
+        libraryHaskellDepends = [
+          base
+          base16-bytestring
+          bytestring
+          filepath
+          network-byte-order
+        ];
+        doHaddock = false;
+        doCheck = false;
+        description = "Config for TLS Encrypted Client Hello";
         license = lib.licenses.bsd3;
       };
     hashable =
@@ -958,6 +1506,138 @@
         homepage = "http://github.com/haskell-unordered-containers/hashable";
         description = "A class for types that can be converted to a hash value";
         license = lib.meta.getLicenseFromSpdxId "BSD-3-Clause";
+      };
+    hpke =
+      {
+        mkDerivation,
+        base,
+        base16-bytestring,
+        bytestring,
+        crypton,
+        hspec,
+        hspec-discover,
+        lib,
+        ram,
+      }:
+      mkDerivation {
+        pname = "hpke";
+        version = "0.4.0";
+        sha256 = "b6368ec36e0923d53bd9b054df0ae15f0d5b9499e5c23eaa205f5cc0ae34f18f";
+        revision = "1";
+        editedCabalFile = "1rrqarzf6rb3jjyfh1fxfi2wy4pd2fyljzjkga559b23vhsf6ryb";
+        libraryHaskellDepends = [
+          base
+          base16-bytestring
+          bytestring
+          crypton
+          ram
+        ];
+        testHaskellDepends = [
+          base
+          base16-bytestring
+          bytestring
+          crypton
+          hspec
+          ram
+        ];
+        testToolDepends = [ hspec-discover ];
+        doHaddock = false;
+        doCheck = false;
+        description = "Hybrid Public Key Encryption";
+        license = lib.licenses.bsd3;
+      };
+    http-client =
+      {
+        mkDerivation,
+        array,
+        async,
+        base,
+        base64-bytestring,
+        blaze-builder,
+        bytestring,
+        case-insensitive,
+        containers,
+        cookie,
+        deepseq,
+        directory,
+        exceptions,
+        filepath,
+        ghc-prim,
+        hspec,
+        hspec-discover,
+        http-types,
+        iproute,
+        lib,
+        mime-types,
+        monad-control,
+        network,
+        network-uri,
+        random,
+        stm,
+        streaming-commons,
+        text,
+        time,
+        transformers,
+        zlib,
+      }:
+      mkDerivation {
+        pname = "http-client";
+        version = "0.7.19";
+        sha256 = "a02c1be082e8f48c959ac7150a48a405f8d4383e0942639481e84b220f29ad61";
+        configureFlags = [ "-fnetwork-uri" ];
+        libraryHaskellDepends = [
+          array
+          async
+          base
+          base64-bytestring
+          blaze-builder
+          bytestring
+          case-insensitive
+          containers
+          cookie
+          deepseq
+          exceptions
+          filepath
+          ghc-prim
+          http-types
+          iproute
+          mime-types
+          network
+          network-uri
+          random
+          stm
+          streaming-commons
+          text
+          time
+          transformers
+        ];
+        testHaskellDepends = [
+          async
+          base
+          blaze-builder
+          bytestring
+          case-insensitive
+          containers
+          cookie
+          deepseq
+          directory
+          hspec
+          http-types
+          monad-control
+          network
+          network-uri
+          streaming-commons
+          text
+          time
+          transformers
+          zlib
+        ];
+        testToolDepends = [ hspec-discover ];
+        doHaddock = false;
+        doCheck = false;
+        homepage = "https://github.com/snoyberg/http-client";
+        description = "An HTTP client engine";
+        license = lib.licenses.mit;
       };
     http-date =
       {
@@ -1374,6 +2054,31 @@
         homepage = "https://github.com/chrisdone/lucid";
         description = "Clear to write, read and edit DSL for HTML";
         license = lib.licenses.bsd3;
+      };
+    mime-types =
+      {
+        mkDerivation,
+        base,
+        bytestring,
+        containers,
+        lib,
+        text,
+      }:
+      mkDerivation {
+        pname = "mime-types";
+        version = "0.1.2.2";
+        sha256 = "e56e474778d72c387039d3514b52a9af3485f4abe31e62096f381485af494940";
+        libraryHaskellDepends = [
+          base
+          bytestring
+          containers
+          text
+        ];
+        doHaddock = false;
+        doCheck = false;
+        homepage = "https://github.com/yesodweb/wai";
+        description = "Basic mime-type handling types and functions";
+        license = lib.licenses.mit;
       };
     mmorph =
       {
@@ -2488,6 +3193,46 @@
         description = "Backward- (and forward-)compatible Quote and Code types";
         license = lib.licenses.bsd3;
       };
+    time-hourglass =
+      {
+        mkDerivation,
+        base,
+        deepseq,
+        lib,
+        tasty,
+        tasty-bench,
+        tasty-hunit,
+        tasty-quickcheck,
+        time,
+      }:
+      mkDerivation {
+        pname = "time-hourglass";
+        version = "0.3.0";
+        sha256 = "9c7c7c74dda5033160328606cb3e8724201abadf9a140271c73c89a2612b9d22";
+        libraryHaskellDepends = [
+          base
+          deepseq
+        ];
+        testHaskellDepends = [
+          base
+          deepseq
+          tasty
+          tasty-hunit
+          tasty-quickcheck
+          time
+        ];
+        benchmarkHaskellDepends = [
+          base
+          deepseq
+          tasty-bench
+          time
+        ];
+        doHaddock = false;
+        doCheck = false;
+        homepage = "https://github.com/mpilgrem/time-hourglass";
+        description = "A simple and efficient time library";
+        license = lib.licenses.bsd3;
+      };
     time-manager =
       {
         mkDerivation,
@@ -2519,6 +3264,93 @@
         homepage = "http://github.com/yesodweb/wai";
         description = "Scalable timer";
         license = lib.licenses.mit;
+      };
+    tls =
+      {
+        mkDerivation,
+        async,
+        base,
+        base16-bytestring,
+        base64-bytestring,
+        bytestring,
+        cereal,
+        crypton,
+        crypton-asn1-encoding,
+        crypton-asn1-types,
+        crypton-x509,
+        crypton-x509-store,
+        crypton-x509-validation,
+        data-default,
+        ech-config,
+        hpke,
+        hspec,
+        hspec-discover,
+        lib,
+        mtl,
+        network,
+        QuickCheck,
+        ram,
+        random,
+        stm,
+        time-hourglass,
+        transformers,
+        unix-time,
+        zlib,
+      }:
+      mkDerivation {
+        pname = "tls";
+        version = "2.7.1";
+        sha256 = "4f171b2154d1eb4459ac9c579e49f0d4d3db46175161f4744a990097cbaf5e1a";
+        configureFlags = [ "-f-devel" ];
+        isLibrary = true;
+        isExecutable = true;
+        libraryHaskellDepends = [
+          base
+          base16-bytestring
+          bytestring
+          cereal
+          crypton
+          crypton-asn1-encoding
+          crypton-asn1-types
+          crypton-x509
+          crypton-x509-store
+          crypton-x509-validation
+          data-default
+          ech-config
+          hpke
+          mtl
+          network
+          ram
+          random
+          stm
+          transformers
+          unix-time
+          zlib
+        ];
+        testHaskellDepends = [
+          async
+          base
+          base64-bytestring
+          bytestring
+          crypton
+          crypton-asn1-types
+          crypton-x509
+          crypton-x509-validation
+          ech-config
+          hspec
+          network
+          QuickCheck
+          ram
+          stm
+          time-hourglass
+          zlib
+        ];
+        testToolDepends = [ hspec-discover ];
+        doHaddock = false;
+        doCheck = false;
+        homepage = "https://github.com/haskell-tls/hs-tls";
+        description = "TLS protocol native implementation";
+        license = lib.licenses.bsd3;
       };
     transformers-base =
       {

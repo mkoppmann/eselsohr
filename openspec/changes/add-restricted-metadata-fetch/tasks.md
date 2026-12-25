@@ -45,11 +45,11 @@ Automatic fetching stays off until 6.2, so no earlier task gives the web compone
     A trace of `create-collection` contained the secret of the printed URL as the result of a single `getrandom`.
     The package that Nix builds passed its tests and showed the same trace.
   - Unverified: a trace on macOS, where only the tests ran.
-- [ ] 2.2 Connect to checked addresses only.
+- [x] 2.2 Connect to checked addresses only.
   - Goal: a TCP or TLS connection to a public website, and to nothing else; before HTTP, because this is the part that keeps requests away from internal hosts.
-  - Scope: a private library with the handler; the three actions of `design.md` that resolve a host, name the addresses of the server, and open a TCP connection, and their versions for the operating system; the conversion between addresses and those of `network`, and the removal of the brackets around a literal IPv6 address; TLS with SNI and verification; the trusted certificates from the executable; a time limit that also ends the wait for a lookup, and the count of lookups that are still running; the entries in `v2/.hlint.yaml` and `hie.yaml`; the pins of the libraries from the open decision `fetch-libraries`.
+  - Scope: a private library with the handler; the three actions of `design.md` that resolve a host, name the addresses of the server, and open a TCP connection, and their versions for the operating system; the conversion between addresses and those of `network`, and the removal of the brackets around a literal IPv6 address; TLS with SNI and verification; the trusted certificates from the executable; waits that a time limit can end, also the one for a lookup, and the count of lookups that are still running; the entries in `v2/.hlint.yaml` and `hie.yaml`; the pins of the libraries from the open decision `fetch-libraries`.
   - Non-goals: HTTP, and reuse of connections.
-  - Likely files: `v2/fetch/Eselsohr/Fetch/Http.hs` and submodules, a new test suite `v2/test-fetch/`, `v2/eselsohr-v2.cabal`, the pins, `nix/`, `hie.yaml`, `v2/.hlint.yaml`.
+  - Likely files: `v2/fetch/Eselsohr/Fetch/Network.hs` and `Connect.hs`, a new test suite `v2/test-fetch/`, `v2/eselsohr-v2.cabal`, the pins, `nix/`, `hie.yaml`, `v2/.hlint.yaml`.
   - Dependencies: 1.1 and 2.1.
   - Completion checks: `scripts/check.sh` with the following tests; HLS, `scripts/check-advisories.sh`, `nix flake check`, whose sandbox has no network, and `scripts/pull-request.sh macos`.
     - The hosts `localhost`, `127.0.0.1`, `127.1`, `2130706433`, `[::1]`, `[::ffff:127.0.0.1]`, and `0.0.0.0` with the actions of the operating system: each one is refused as a destination, and no connection is attempted.
@@ -60,11 +60,20 @@ Automatic fetching stays off until 6.2, so no earlier task gives the web compone
     - A lookup, a connection, and a TLS handshake that never end, and a cancellation during each of them, with the number of open descriptors afterward.
   - Security constraints: the action that opens a connection accepts only a checked address, and nothing else in the libraries can open one; no failure contains the URL.
   - Execution: no other open pull request may change the pins; a second reviewer tries to make the handler connect to a local listener.
+  - Verified on x86-64 Linux: `scripts/check.sh`, `scripts/check-advisories.sh`, HLS, and `nix build` of the checks `package` and `generated` passed.
+    On macOS: `scripts/pull-request.sh macos` passed.
+    By hand, in two virtual machines without other networks, a small program used the handler with the actions of the operating system, beside a website and a name server for its names.
+    It reached the website through IPv4, IPv6, and TLS, also under a unit that allows only the address families of the NixOS module, and it skipped an address without an answer.
+    It refused both addresses of the interface, its IPv6 address, a neighbor in its `/64`, the address of the public origin, local addresses by name and in unusual notations, and mixed answers.
+    A name that led to the website first and to a local address afterward was refused in the second fetch.
+    The listener on the server, which a connection without the handler reached, recorded no other connection.
+    With `net.ipv4.ip_nonlocal_bind`, every fetch from a website with an IPv4 address failed.
+  - Unverified: a second address of an interface on macOS.
 - [ ] 2.3 Request a URL and follow its redirects.
   - Goal: the response headers of the last visited URL, with every redirect checked like the first URL.
   - Scope: a GET request over a connection of 2.2 with the headers of `design.md`; the status codes that redirect; the loop over the visits of 1.2; the limits on response headers from the open decision `fetch-limits`; the capability `PublicWeb` with its failures.
   - Non-goals: the body, its limits, and the total time, which are slice 3, and the pages.
-  - Likely files: `v2/src/Eselsohr/Fetch.hs`, `v2/fetch/`, `v2/test-fetch/`.
+  - Likely files: `v2/src/Eselsohr/Fetch.hs`, `v2/fetch/Eselsohr/Fetch/Http.hs`, `v2/test-fetch/`.
   - Dependencies: 1.2 and 2.2.
   - Completion checks: `scripts/check.sh` with tests against local servers behind the replaced actions: a redirect to a private address, to a name that resolves to one, to another scheme, and to the host of Eselsohr, a relative redirect, five and six redirects, response headers at and above both limits, the exact headers of each request, and an environment with proxy variables, which change nothing; `scripts/pull-request.sh macos`.
   - Security constraints: the library follows no redirect by itself, uses no proxy, keeps no connection open, and stores no cookies; a fetch starts one visit and always continues with the latest one, since only this ends the redirects.
@@ -85,5 +94,5 @@ Automatic fetching stays off until 6.2, so no earlier task gives the web compone
 
 ## 6. Exit review
 
-- [ ] 6.1 Review the real forbidden-destination, redirect, rebinding, size and decompression, timeout, and cancellation tests before enabling automatic fetching, compare the blocks of 1.1 with the current registries, and keep manual bookmarking if any fails; verified by Build, Test, Quality, HLS, Specs, and Diff checks.
-- [ ] 6.2 Enable automatic fetching: the executable passes the capability to the web component, and the container image of `add-nix-flake` contains the certificates of the trusted authorities, verified by a fetch from a container; then sync the specs, archive the change, and update the status in `AGENTS.md`.
+- [ ] 6.1 Review the real forbidden-destination, redirect, rebinding, size and decompression, timeout, and cancellation tests before enabling automatic fetching, make the test of 2.2 in virtual machines a check of the flake, compare the blocks of 1.1 with the current registries, and keep manual bookmarking if any fails; verified by Build, Test, Quality, HLS, Specs, and Diff checks.
+- [ ] 6.2 Enable automatic fetching: the executable reads the certificates of the system, for example with `crypton-x509-system`, takes the host of Eselsohr from the public origin, and passes the capability to the web component; the container image of `add-nix-flake` contains the certificates of the trusted authorities; verified by a fetch under the NixOS module and one from a container; then sync the specs, archive the change, and update the status in `AGENTS.md`.

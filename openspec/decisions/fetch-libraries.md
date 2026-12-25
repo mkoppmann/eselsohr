@@ -13,7 +13,7 @@ The packages for certificates had three advisories in 2026.
 All have fixes, and `tls` 2.7 with the pinned `crypton` 2.3 accepts the fixed versions.
 The nightly comparison with advisories covers all of these packages, while it wouldn’t cover OpenSSL.
 
-Changing it later means replacing the module of the private library that opens connections, and its tests.
+Changing it later means replacing the module `Eselsohr.Fetch.Connect` of the private library, and its tests.
 The policy, the interface for the application, and the pages name none of these libraries.
 
-Relied on by: slice 2 of the change [add-restricted-metadata-fetch](../changes/add-restricted-metadata-fetch/design.md#enforce-restrictions-at-the-actual-connection), of which nothing is implemented.
+Relied on by: slice 2 of the change [add-restricted-metadata-fetch](../changes/add-restricted-metadata-fetch/design.md#enforce-restrictions-at-the-actual-connection), whose modules `Eselsohr.Fetch.Network` and `Eselsohr.Fetch.Connect` are implemented.
