@@ -19,10 +19,15 @@ Without the stylesheet, every article and form MUST remain usable.
 ### Requirement: Light and dark colors
 Pages SHALL follow the color scheme that the holder’s system asks for.
 In both schemes, text MUST have a contrast of at least 4.5:1 to its background, and the borders of form fields and the focus indicator at least 3:1.
+If the system replaces all colors with a palette of its own, boxes, form fields, and buttons that have a border MUST keep it.
 
 #### Scenario: Dark system
 - **WHEN** a holder whose system prefers dark colors opens a page
 - **THEN** the page shows light text on a dark background
+
+#### Scenario: Forced colors
+- **WHEN** a holder whose system forces a high-contrast palette opens a list of unread articles
+- **THEN** the page uses this palette, and the box of each article has a complete border
 
 ### Requirement: Small screens
 Pages SHALL need no horizontal scrolling at a width of 320 CSS pixels, also with the longest title and URL that an article can have.

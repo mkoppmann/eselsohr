@@ -75,6 +75,9 @@ stylesheet =
       background: linear-gradient(to bottom left, transparent 50%, var(--fold) 50%) top right / 1.5rem 1.5rem no-repeat;
       clip-path: polygon(0 0, calc(100% - 1.5rem) 0, 100% 1.5rem, 100% 100%, 0 100%);
     }
+    @media (forced-colors: active) {
+      .unread { clip-path: none; }
+    }
     .unread h2 { padding-right: 1.25rem; }
     .unread a { font-weight: bold; }
 
