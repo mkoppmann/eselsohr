@@ -28,14 +28,32 @@ The replacement already avoids most of this:
 
 ## Decisions
 
-### Two ways to run on a server
+### Three ways to run on a server
 
-NixOS uses the module, and other Linux servers use the container image.
-Someone who wants neither can build the executable with Cabal, and the README names the variables, directories, and libraries that it needs.
+NixOS uses the module, and other Linux servers use the container image, or a binary with a service file for systemd.
+Everyone else can build the executable with Cabal, and the README names the variables, directories, and libraries that it needs.
+The legacy script for FreeBSD in [contrib](../../../contrib/freebsd/rc.d/eselsohr) gets no successor, because nobody could test it.
 
-The legacy package also offers units for systemd and FreeBSD in [contrib](../../../contrib/systemd/eselsohr.service), and its README mentions binaries from CI.
-Both need work for as long as they exist: a unit repeats the restrictions of the module and needs its own test, and a binary only runs on systems with a recent enough glibc, needs a workflow whose results nobody can replace, and has to be published for every release.
-Whether someone needs them is the open decision [other-servers](../../decisions/other-servers.md), with the assumption that nobody does.
+The service file is the only place for the restrictions of the service.
+The NixOS module reads them from this file for the service and its commands, and sets only the paths of programs and the variables itself, so both can’t drift apart, and an operator without Nix gets a file with comments.
+A file generated from the module was rejected, because only someone with Nix could change it, and two files with a test that compares them, because they would say everything twice.
+
+### Binaries for a version
+
+A workflow builds the executable for a tag such as `v2.0.0`, runs it with the service file, and attaches both to the draft of a GitHub release.
+The author raises the version, sets the tag, tries the draft, which nobody else sees, and publishes it.
+Without a tag, it only builds and tests, for a pull request that changes the workflow or the service file, and whenever someone starts it.
+Only the job that creates the draft may write to the repository, and it runs no code of the project.
+
+The binary comes from the runner of `gate`, so it needs the glibc of Ubuntu 24.04 or a later one, which Debian has since version 13.
+A fix in one of its Haskell libraries or in SQLite needs a new version, while the C libraries come from the system.
+
+| Alternative | Why not |
+| --- | --- |
+| A static executable | It needs another C library, which resolves names differently and with which nothing else is tested. |
+| The package of the flake | It looks for its libraries in the Nix store. |
+| An older glibc, or ARM | The container image runs there, and nobody has asked for more yet. |
+| Artifacts of the workflow without a release | They need a GitHub account and expire. |
 
 ### Variables only for what differs between servers
 
@@ -68,10 +86,12 @@ After any other result, such as a connection, a full queue, or a path that names
 
 A socket that systemd opens and passes on was rejected.
 It would survive a restart without a pause, but Docker can’t pass one on, and a request would start a stopped service again, for example during a restore.
-The cost of our own socket is that the NixOS module has to allow the address family of Unix sockets and another writable directory if the operator chooses a path.
-Only the service gets this directory, because systemd would otherwise remove it, together with the socket, when a command such as `eselsohr-backup` ends.
+The cost of our own socket is that the service needs the address family of Unix sockets and another writable directory.
+It keeps both if the operator chooses a port, so that one service file is enough.
+Only the service and not its commands gets this directory, because systemd would otherwise remove it, together with the socket, when a command such as `eselsohr-backup` ends.
 
-The loopback port stays the default, because it needs no preparation.
+The executable keeps the loopback port as its default, because it needs no preparation.
+Under systemd, where the service prepares the directory, the socket is the default, also on NixOS.
 
 ### Graceful shutdown
 
@@ -103,7 +123,7 @@ There is no address for health checks: a page without a bearer answers with 404 
 Each connection needs a descriptor and a thread, so the server handles a fixed number at once, below the usual limit of 1,024 descriptors, and accepts further ones when another ends.
 Until then, they wait in the queue of the operating system.
 The wait for a free place also ends with a shutdown, since Warp doesn’t interrupt it.
-The proxy buffers requests, so a connection from it carries a complete request and ends soon.
+The proxy reads a request completely before it connects, so its connections end soon.
 
 ### Turns for the requests to one collection
 
@@ -124,17 +144,32 @@ This is one more reason to run only one server for a data directory.
 
 ### Reverse proxy
 
-The documentation contains one complete configuration, which a test runs in a virtual machine.
-It uses nginx, because its limits for clients need no plugin; Caddy is the alternative in the open decision [reverse-proxy](../../decisions/reverse-proxy.md).
-The module doesn’t configure nginx itself, since a server usually has other websites, but the README shows the options of NixOS that do.
+The option `reverseProxy` of the NixOS module configures `"nginx"` or `"caddy"` for the host of the public origin, so an operator sets the domain once.
+It is a single option, because both proxies need the same ports, and it is off by default, because the proxy can be another one or run elsewhere.
+For other servers, `v2/contrib/` contains a tested configuration for each.
 
-The proxy has to do the following, also if it is another one:
+The proxy joins the group of the socket.
+The module opens no port in the firewall, and with nginx, the operator has to accept the terms of the certificate authority, because a module shouldn’t do either silently.
+Caddy accepts these terms itself, which the README says.
+
+Any proxy has to do the following:
 
 - offer HTTPS with HSTS and speak HTTP/1.1 to Eselsohr, which speaks no HTTP/2
-- pass on the `Content-Length` of a form, since a chunked form receives 411
-- compress no page, because the length of a compressed page could reveal parts of its bearer; see [add-page-design](../archive/2026-12-25-add-page-design/design.md)
-- write neither paths nor queries to any log, which includes the messages about failed requests: a path contains a bearer, and a query a tag or a searched text
+- read a form completely before it connects to Eselsohr, which Caddy only does with `request_buffers`, and pass on its `Content-Length`, since a chunked form receives 411
+- compress no page, also not with Brotli, because the length of a compressed page could reveal parts of its bearer; see [add-page-design](../archive/2026-12-25-add-page-design/design.md)
+- write neither paths nor queries to any log: a path contains a bearer, and a query a tag or a searched text
 - limit the connections and requests of each client
+
+The defaults of both proxies write paths to a log in more places than the access log of the website:
+
+- nginx logs failed requests, and NixOS puts the redirect from HTTP into a server block of its own, which ignores the settings of the website.
+- NixOS turns on an access log for each website of Caddy, and Caddy writes failed requests to its general log, even if the website discards its own.
+
+Two cases remain: at the level DEBUG, Caddy logs the paths of all websites together, and nginx uses the log of its default website for a request that is malformed before its `Host` header.
+
+Caddy limits no clients, and the README says so.
+The plugin [caddy-ratelimit](https://github.com/mholt/caddy-ratelimit) needs a Caddy built for it, with a hash that changes with every version, so the module would delay the updates of a program that also serves other websites.
+An operator can still add it, and the limits inside of Eselsohr apply with every proxy.
 
 ### Runtime requirements
 
@@ -150,12 +185,12 @@ The guide asks for a backup first, because until somebody uses Eselsohr 2, an up
 ## Risks / Trade-offs
 
 - [An unknown variable stops a server that ran before an update] → The message names the variable and those that exist.
-- [The documented configuration of nginx gets outdated] → The test takes it from the README.
+- [The configurations of the proxies get outdated] → Tests run the files that the README links to.
+- [A later version of a proxy logs paths in a new place] → The tests look for the bearer in all logs of the machine, and run again with every update of nixpkgs.
 - [A holder of many links has places for each of them in the order of a collection] → The owner can revoke the link from which they come.
 - [A rehearsal on a test deployment misses what differs on a real server] → The exit review lists what nobody has tried.
 - [Restoring a backup restores revoked authority] → The guide of `add-offline-maintenance` says so.
 
 ## Open Questions
 
-- [other-servers](../../decisions/other-servers.md) and [reverse-proxy](../../decisions/reverse-proxy.md).
 - The number of connections, and the places of a bearer in the order of a collection, which 3.1 and 3.2 measure.

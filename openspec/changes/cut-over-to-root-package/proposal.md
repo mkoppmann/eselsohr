@@ -40,5 +40,5 @@ The executable name remains open; verification uses `eselsohr`, subject to the a
 ## Impact
 
 - The `v2/` package, its project and freeze files, and `hie.yaml` move to root equivalents with the same pins.
-- Legacy `src/`, `app/`, `test/`, `eselsohr.cabal`, the `Dockerfile`, which the image of `add-nix-flake` replaces, the units in `contrib/`, and legacy-only scripts and workflows are removed.
+- Legacy `src/`, `app/`, `test/`, `eselsohr.cabal`, the `Dockerfile`, which the image of `add-nix-flake` replaces, the services in `contrib/`, which the service file of `add-native-deployment` replaces, and legacy-only scripts and workflows are removed.
 - The verification vocabulary in `openspec/config.yaml`, the `development-workflow` requirements, `AGENTS.md`, and the README change to root commands.
