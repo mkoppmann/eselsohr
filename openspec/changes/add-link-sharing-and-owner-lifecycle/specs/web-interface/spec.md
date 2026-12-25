@@ -108,7 +108,7 @@ The response to a missing link is the same as to one that was revoked.
 
 ### Requirement: One page per bearer
 Each bearer URL SHALL have exactly one page, derived from the presented grant's own permissions and scope.
-Only two parts have pages of their own, each for the holders who can use it: the forms for links, which stand at their target, and the list of issued links.
+Only three parts have pages of their own, each for the holders who can use it: the forms for links, which stand at their target, the list of issued links, and the form that deletes the collection.
 The query SHALL only select which of the articles that the grant permits are listed or shared, which page of the issued links is shown, and whether the page shows the fixed notice after an addition.
 The pages MUST offer only the forms that the grant permits, and every link and form target MUST be rendered by the server, so a holder never constructs a URL.
 
@@ -118,11 +118,23 @@ The pages MUST offer only the forms that the grant permits, and every link and f
 
 #### Scenario: Owner
 - **WHEN** the owner opens the owner URL
-- **THEN** the page lists the newest unread articles with their edit and deletion forms, links to the others and to the list of issued links, and shows the add form and the buttons for sharing
+- **THEN** the page lists the newest unread articles with their edit and deletion forms, links to the others, to the list of issued links, and to the page that deletes the collection, and shows the add form and the buttons for sharing
 
 #### Scenario: Grant without usable permissions
 - **WHEN** a holder whose grant permits no action available on the page opens its bearer URL
 - **THEN** the page shows no article and no form
+
+### Requirement: No operation without a capability
+Every request SHALL present a well-formed bearer in its path before any operation runs, except requests for the public notices after the deletion of an article or a collection.
+Any other request MUST receive the invalid-link response, whatever its method or path, unless its body is rejected first.
+
+#### Scenario: Path without a bearer
+- **WHEN** a request names a path that does not start with a bearer segment and is not that of a deletion notice
+- **THEN** it receives the invalid-link response and no collection is opened
+
+#### Scenario: Unknown action under a valid bearer
+- **WHEN** a request appends an unknown segment to a valid bearer URL
+- **THEN** it receives the invalid-link response and nothing changes
 
 ### Requirement: Bearer URL form
 A bearer URL SHALL be the configured public origin followed by `/b/` and the bearer.
@@ -152,7 +164,7 @@ Other query parameters are ignored, and no query leads to an error.
 After a mutation other than issuing a link, the interface SHALL redirect to a location that the server generates from the operation, the grant's scope, and the list and page number in the query of the form's target.
 It MUST NOT accept a redirect target, such as `goto`, from the request, and nothing else from the request may reach the location besides the presented bearer.
 An addition that is not rejected redirects to the first page of the list with the `added` notice flag, and edits redirect to the list and page number.
-A deletion does so too, unless it removed the holder’s own grant, in which case it redirects to the public deletion notice.
+A deletion does so too, unless it removed the holder’s own grant, in which case it redirects to the public notice about the deleted article or collection.
 A revocation redirects to the submitted page of the list of issued links.
 A request that issues a link is answered with its URL instead, because a redirect would need the secret in its address or in storage.
 
@@ -162,7 +174,11 @@ A request that issues a link is answered with its URL instead, because a redirec
 
 #### Scenario: Holder deletes its own article
 - **WHEN** a holder whose grant is scoped to one article deletes that article
-- **THEN** the response redirects to the deletion notice, which needs no bearer
+- **THEN** the response redirects to the notice about an article, which needs no bearer
+
+#### Scenario: Owner deletes the collection
+- **WHEN** the owner deletes the collection
+- **THEN** the response redirects to the notice about a collection, whose address and text contain nothing from the request
 
 ### Requirement: Canonical public origin
 Absolute links SHALL be constructed from the configured canonical public origin, and links within pages SHALL be root-relative, except the URL of a new link.

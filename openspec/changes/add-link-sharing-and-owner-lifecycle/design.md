@@ -306,8 +306,11 @@ Any other holder gets its own page there, like at the targets of the other forms
 | Recognizing the collection | the number of its articles; a name | The number, because collections have no name, and an owner of several could otherwise choose the wrong one. |
 | Receipt | a redirect to a public page; a page in the response | A redirect. Reloading a page in the response would send the form again, which is denied and looks as if the deletion had failed. It also replaces the owner URL in the address bar. |
 
+A submission without the confirmation receives the page again, with 422 and a message at the checkbox, because a browser that ignores the attribute doesn’t say what is missing.
 A second submission, for example after a double click, is denied, and the browser may then show the invalid-link page instead of the receipt.
 This can’t be avoided, because a deleted collection can’t tell its former owner from anyone else, so the text of this page names a deletion as one of the possible reasons for everyone.
+The number comes from the list of articles, so a damaged article on its first page makes the page of the deletion fail like that of the owner, although the deletion itself would succeed.
+Damaged collections are left to the operator, who can remove the file.
 
 ## Risks / Trade-offs
 

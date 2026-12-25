@@ -32,6 +32,7 @@ In the list of a collection, another button at each article opens this page for 
 All of these buttons belong to one form, whose request changes nothing and which contains the view for the way back, because a link at each article would repeat the bearer.
 If such a grant may see the links below it, as 'mayInspectLinks' decides, it also sees a link to the page that lists them.
 Without the button there is no such link either, because every link created with this grant could do nothing.
+Below the list, the owner, whom 'mayDeleteCollection' recognizes, sees a link to the page that deletes the collection.
 
 The title and deletion forms of a listed article are folded, and so is the add form if the holder may read the articles of the collection and there are some.
 Every control in the list refers to the title of its article, because its own text is the same for each of them.
@@ -62,18 +63,20 @@ module Eselsohr.Web.Page
     , mayInspectLinks
     , mayRevokeLinks
     , mayShare
+    , mayDeleteCollection
     , ownScope
     , shareable
     , listAddress
     , returnAddress
     , describedBy
+    , invalidValue
     ) where
 
 import Control.Monad (unless, when, zipWithM_)
 import Data.ByteString.Lazy (LazyByteString)
 import Data.Foldable (toList)
 import Data.List (find)
-import Data.Maybe (isJust)
+import Data.Maybe (isJust, isNothing)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -119,11 +122,13 @@ renderBearerPage presented extras (DescribedGrant instant view) readable = rende
     mapM_ (staleState presented (listingView <$> listing)) stale
     mapM_ (\deadline -> p_ [class_ "quiet"] ("This link " <> toHtml (expiration instant deadline) <> ".")) (viewExpiresAt view)
     when mayAdd (addForm presented (extrasInput extras) listing)
-    when (mayShare view (ownScope view)) . div_ [class_ "share"] $ do
+    when (mayShare view (ownScope view)) . div_ [class_ "actions"] $ do
         shareButton presented view (listingView <$> listing)
         when (mayInspectLinks view) (a_ [href_ ("/b/" <> presented <> "/links")] "Created links")
     case readable of
-        ReadableCollection shown -> collectionList presented (extrasRejected extras) view shown
+        ReadableCollection shown -> do
+            collectionList presented (extrasRejected extras) view shown
+            when (mayDeleteCollection view) (div_ [class_ "actions"] (a_ [href_ ("/b/" <> presented <> "/delete-collection")] "Delete this collection"))
         ReadableArticle _ -> articleList presented (extrasRejected extras) view (map (noPlaces,) articles)
         NothingReadable -> case viewScope view of
             OneArticle _ identifier | mayDeleteArticle view identifier -> unseenArticle presented identifier
@@ -184,6 +189,10 @@ shareable view scope = effective subject (if deletable then issuable else Set.de
 -- | Whether the grant can issue a link of this scope that allows something.
 mayShare :: GrantView -> LinkScope -> Bool
 mayShare view = not . Set.null . shareable view
+
+-- | Whether the grant may delete the whole collection, which only the owner’s may; every other grant expires.
+mayDeleteCollection :: GrantView -> Bool
+mayDeleteCollection = isNothing . viewExpiresAt
 
 -- | The scope of a link that reaches as much as the grant.
 ownScope :: GrantView -> LinkScope

@@ -56,6 +56,19 @@ flowTests =
             assertBool "no deletion notice" (any (("The article was deleted." `Text.isInfixOf`) . content) notice)
             remaining <- open host ("/b/" <> ownerToken owner)
             links remaining @?= [("https://example.com/other", "Other")]
+        , testCase "the owner deletes the collection, and needs a confirmation for it" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            addArticles owner (map numberedArticle [1 .. 60])
+            shared <- open host ("/b/" <> ownerToken owner) >>= send host "Share this collection" [] >>= send host "Create link" [] >>= newLink
+            deletion <- open host ("/b/" <> ownerToken owner) >>= follow host "Older" >>= follow host "Delete this collection"
+
+            back <- follow host "Back to your page" deletion
+            shownPage back @?= ["Page 1 of 2"]
+            (_, unconfirmed) <- submitExpecting 422 host "Delete collection" [] deletion
+            _ <- open host shared
+            receipt <- submit host "Delete collection" [("confirm", "yes")] unconfirmed
+            map content (elements ["h1"] receipt) @?= ["Collection deleted"]
+            mapM_ (assertInvalid host) ["/b/" <> ownerToken owner, shared]
         , testCase "a reader goes through all pages of a collection and back" . withCollections $ \_ host -> do
             owner <- newCollection host
             reader <- addGrant owner 1 (Set.singleton ReadArticles) (WholeCollection (collectionIdentifier owner)) later
@@ -391,7 +404,7 @@ links = addresses . elements ["li"]
 
 -- | The address and the text of each link to another list or page.
 navigation :: [Node] -> [(Text, Text)]
-navigation page = addresses (elements ["nav"] page <> [part | part <- elements ["div"] page, attribute "class" part == Just "share"])
+navigation page = addresses (elements ["nav"] page <> [part | part <- elements ["div"] page, attribute "class" part == Just "actions"])
 
 addresses :: [Node] -> [(Text, Text)]
 addresses nodes = [(value "href" link, content link) | link <- elements ["a"] nodes]

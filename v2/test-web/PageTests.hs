@@ -117,7 +117,7 @@ pageTests =
                 rejected = RejectedTitle (TitleInput article (Revision 1) "Submitted") TitleStale
             forM_ ((,,) <$> [whole, oneArticle] <*> [Unread, Read] <*> [Nothing, Just rejected]) $ \(scope, state, rejection) -> do
                 let shown = listed{revisedValue = setReadState state (revisedValue listed)}
-                    html = renderedPage plainPage{extrasRejected = rejection} (View Everything 1) (deleter scope Nothing) [shown]
+                    html = renderedPage plainPage{extrasRejected = rejection} (View Everything 1) (deleter scope (Just (day 1))) [shown]
                 Text.count "/b/token/delete" (decodeUtf8 html) @?= 1
         , testCase "DeleteArticles without Read shows a deletion form only for the article of its scope" $ do
             let blind = Set.delete ReadArticles (Set.fromList [minBound .. maxBound])

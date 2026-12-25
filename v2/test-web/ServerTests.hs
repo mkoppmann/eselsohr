@@ -54,8 +54,8 @@ pageTests :: TestTree
 pageTests =
     testGroup
         "Pages"
-        [ testCase "the deletion notice" . withServer $ \send -> do
-            response <- send (request "GET" "/deleted" [] "")
+        [ testCase "the deletion notices" . withServer $ \send -> forM_ ["/deleted", "/deleted/collection"] $ \path -> do
+            response <- send (request "GET" path [] "")
             rawStatus response @?= 200
             assertPageHeaders response
         , testCase "an unknown path is an invalid link" . withServer $ \send -> do
@@ -272,7 +272,7 @@ secrecyTests =
             forM_ [("GET", "/"), ("GET", "/unknown"), ("PUT", "/add"), ("POST", ""), ("DELETE", ""), ("POST", "/unknown")] $ \(method, path) ->
                 assertSecret host (ownerToken owner) (requestTo "evil.example" method (bearerPath (ownerToken owner) <> path) ("Content-Length: 0" : foreignOrigin) "") (Just 404) ""
         , testCase "no served action is missing here" . withStored $ \host owner -> do
-            replies <- forM ["/add", "/title", "/state", "/link", "/delete"] $ \path ->
+            replies <- forM ["/add", "/title", "/state", "/link", "/delete", "/delete-collection"] $ \path ->
                 (path,) <$> serveLogged host (request "POST" (bearerPath (ownerToken owner) <> path) ["Content-Length: 0"] "")
             [path | (path, (reply, _)) <- replies, fmap rawStatus reply /= Just 404] @?= servedActions
         , testCase "a rejected body" . withStored $ \host owner ->
@@ -280,7 +280,7 @@ secrecyTests =
                 let rejected headers body = assertSecret host (ownerToken owner) (requestTo "evil.example" "POST" (bearerPath (ownerToken owner) <> path) (headers <> foreignOrigin) body)
                 rejected ["Content-Length: " <> Char8.pack (show (bodyLimit + 1))] "" (Just 413) ""
                 rejected ["Transfer-Encoding: chunked"] "7\r\ntitle=a\r\n0\r\n\r\n" (Just 411) ""
-                rejected ["Content-Length: 9"] "title=%FF" (Just 400) ""
+                rejected ["Content-Length: 21"] "title=%FF&confirm=%FF" (Just 400) ""
                 rejected ["Content-Length: 9"] "title=" Nothing ""
         , testCase "a busy collection" . withStored $ \host owner ->
             holdExclusive owner $ allFail host (ownerToken owner) 503 ""
@@ -292,7 +292,7 @@ secrecyTests =
             allFail host (ownerToken owner) 500 (named owner "is unavailable")
         , testCase "a corrupt article, for each request that reads it" . withStored $ \host owner -> do
             damage owner "UPDATE article SET title = ' Stored '"
-            forM_ [served | served <- servedRequests, servedStatus served /= 400, (servedPath served, servedStatus served) `notElem` [("/add", 303), ("/delete", 303), ("/link", 200)]] $ \served ->
+            forM_ [served | served <- servedRequests, servedStatus served /= 400, (servedPath served, servedStatus served) `notElem` [("/add", 303), ("/delete", 303), ("/link", 200), ("/delete-collection", 303)]] $ \served ->
                 fails host (ownerToken owner) served 500 (named owner "has corrupt data")
         , testCase "a collection that can be read but not written" . withStored $ \host owner -> do
             forM_ ((,) <$> ["article", "capability"] <*> ["INSERT", "UPDATE", "DELETE"]) $ \(table, event) ->
@@ -386,7 +386,7 @@ data Served = Served
     deriving stock (Show)
 
 {- | The requests of an owner to each served route of a bearer, one for each kind of reply.
-A request with the status 303 has to change what a reader sees, also after the ones before it, so each edit that succeeds has an article of its own, and the deletion comes last.
+A request with the status 303 has to change what a reader sees, also after the ones before it, so each edit that succeeds has an article of its own, and the deletions come last.
 The tests of links send these requests, and one of them fails if a served action is missing here.
 -}
 servedRequests :: [Served]
@@ -397,6 +397,7 @@ servedRequests =
     , Served "GET" "/delete" "" 200
     , Served "GET" "/link" "" 200
     , Served "GET" ("/link?article=" <> encodeUtf8 storedArticle) "" 200
+    , Served "GET" "/delete-collection" "" 200
     , Served "POST" "/add" "url=https%3A%2F%2Fexample.com%2Fnew&title=New" 303
     , Served "POST" "/add" "url=https%3A%2F%2Fexample.com%2Fstored&title=New" 409
     , Served "POST" "/add" "url=&title=" 422
@@ -410,6 +411,8 @@ servedRequests =
     , Served "POST" "/link" ("permission=read&scope=" <> encodeUtf8 storedArticle <> "&days=7") 200
     , Served "POST" "/link" "permission=read&scope=123e4567-e89b-42d3-a456-426614174009&days=7" 409
     , Served "POST" "/delete" ("article=" <> encodeUtf8 otherStoredArticle) 303
+    , Served "POST" "/delete-collection" "" 422
+    , Served "POST" "/delete-collection" "confirm=yes" 303
     ]
 
 servedRequest :: ByteString -> [ByteString] -> Text -> Served -> ByteString

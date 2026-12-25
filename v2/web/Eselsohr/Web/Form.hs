@@ -14,6 +14,7 @@ The server renders all of them except the title into the form, so a body in whic
 A t'RejectedEdit' is an edit that was not applied, so that the page can show the reason, and the title form a submitted title again.
 
 'decodeDeleteForm' reads only the @article@ field, because a deletion applies to any revision.
+'decodeConfirmation' reads whether a submission that deletes the whole collection contains the @confirm@ field of its checkbox.
 
 'decodeLinkForm' reads a request for a link: any number of @permission@ fields, @scope@, which is @collection@ or the identifier of an article, @days@, its lifetime, and @name@, which can be missing or blank.
 Each @permission@ field names one or more permissions, separated by single spaces, because one checkbox can stand for several.
@@ -41,8 +42,9 @@ module Eselsohr.Web.Form
     , TitleProblem (..)
     , rejectedArticle
 
-      -- * Deleting articles
+      -- * Deleting articles and collections
     , decodeDeleteForm
+    , decodeConfirmation
 
       -- * Issuing links
     , decodeLinkForm
@@ -149,12 +151,19 @@ revisionField :: ByteString -> Maybe Revision
 revisionField body = Revision <$> (textField "revision" body >>= parseNumber)
 
 ------------------------------------------------------------------------
--- Deleting articles
+-- Deleting articles and collections
 ------------------------------------------------------------------------
 
 -- | The article to delete, or 'Nothing' when it is malformed.
 decodeDeleteForm :: ByteString -> Maybe ArticleId
 decodeDeleteForm = articleField
+
+-- | Whether the holder confirmed the deletion of the collection, or 'Nothing' if the field is repeated or has a value that no page contains.
+decodeConfirmation :: ByteString -> Maybe Bool
+decodeConfirmation body = case [value | ("confirm", value) <- formFields body] of
+    [] -> Just False
+    ["yes"] -> Just True
+    _ -> Nothing
 
 ------------------------------------------------------------------------
 -- Issuing links

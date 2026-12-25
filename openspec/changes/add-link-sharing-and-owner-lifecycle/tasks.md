@@ -174,7 +174,7 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
   - Security constraints: the policy decides in the transaction that deletes, and no database file is unlinked.
   - Execution: no change to the manifests except for the new modules, and none to the schema.
   - Verified on x86-64 Linux: `scripts/check.sh` passed.
-- [ ] 6.2 Let the owner delete the collection from a page.
+- [x] 6.2 Let the owner delete the collection from a page.
   - Goal: the owner can do this without the operator, understands what it ends and what it doesn’t erase, and can’t do it by accident.
   - Scope: the page at `/b/<bearer>/delete-collection`, to which only the owner’s page leads; the POST request to the same address with the confirmation that the server requires; the redirect to the receipt at `/deleted/collection`; the text of the invalid-link page, which names a deletion as a possible reason; the deltas for `web-interface` and `collection-deletion`; the pages in `scripts/screenshots.js`; the status in `AGENTS.md`.
   - Non-goals: a time to undo the deletion, an export before it, and a name for the collection.
@@ -183,6 +183,8 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
   - Completion checks: `scripts/check.sh` with HTTP tests that submit the form as the page shows it and follow the redirect, that every link of the collection receives the invalid-link response afterward, that a missing, repeated, or wrong confirmation deletes nothing, that a holder with every permission finds neither the page nor a link to it and is denied for every input, that a GET request deletes nothing, and that another collection is unchanged; screenshots, and a walk with a keyboard and a screen reader.
   - Security constraints: neither the receipt nor its address contains anything of the request, and no text claims that backups or copies are erased.
   - Execution: no change to the manifests except for the new modules, and none to the schema.
+  - Verified on x86-64 Linux: `scripts/check.sh` and `scripts/screenshots.js` passed, the latter with a deletion by keyboard in Chromium; axe-core found no violation of WCAG level A or AA in Chromium, Firefox, and WebKitGTK; and Orca read the page in Firefox, where the form asked for its confirmation, and announced the receipt.
+  - Unverified: Safari and the screen readers of phones.
 
 ## 7. Review
 

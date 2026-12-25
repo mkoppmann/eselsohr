@@ -8,7 +8,7 @@ No page takes request data, so none can echo a bearer, a path, or submitted text
 The frame declares the language of the interface, English, and contains the stylesheet of "Eselsohr.Web.Style", so a page needs no second request.
 
 'InvalidLinkPage' answers every request that matches no route or presents an unusable bearer, whatever the reason.
-'DeletionNoticePage' is the one page that needs no bearer: a holder whose link was limited to an article lands there after deleting it.
+'DeletionNoticePage' and 'CollectionDeletionNoticePage' need no bearer: a holder whose link was limited to an article lands on the first after deleting it, and the owner of a collection on the second.
 The error pages answer malformed requests, oversized bodies, a busy collection, and server failures.
 -}
 module Eselsohr.Web.Html
@@ -25,6 +25,7 @@ import Lucid
 data Page
     = InvalidLinkPage
     | DeletionNoticePage
+    | CollectionDeletionNoticePage
     | BadRequestPage
     | BodyTooLargePage
     | BusyPage
@@ -35,9 +36,11 @@ renderPage :: Page -> LazyByteString
 renderPage =
     renderBS . \case
         InvalidLinkPage ->
-            layout "Link not valid" "This link does not lead to a collection. It may be mistyped, expired, or revoked."
+            layout "Link not valid" "This link does not lead to a collection. It may be mistyped, expired, or revoked, or what it led to was deleted."
         DeletionNoticePage ->
             layout "Article deleted" "The article was deleted. The link you used was limited to this article and no longer works."
+        CollectionDeletionNoticePage ->
+            layout "Collection deleted" "The collection was deleted with all its articles, and its links no longer work. Backups of the server can still contain it."
         BadRequestPage ->
             layout "Bad request" "The server could not understand the request."
         BodyTooLargePage ->
