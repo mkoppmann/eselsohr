@@ -3,8 +3,8 @@
 ## Context
 
 The legacy CI runs HLint over `app/`, `src/`, and `test/` and checks Fourmolu formatting; see [ci.yml](../../../../.github/workflows/ci.yml).
-[bin/format](../../../../bin/format) still invokes Brittany through Nix and is not the canonical formatter.
-[bin/run](../../../../bin/run) invokes Nix and ghcid; it is convenience machinery, not proof that Cabal needs Nix.
+`bin/format` still invokes Brittany through Nix and is not the canonical formatter.
+`bin/run` invokes Nix and ghcid; it is convenience machinery, not proof that Cabal needs Nix.
 
 ## Goals / Non-Goals
 
