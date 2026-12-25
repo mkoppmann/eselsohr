@@ -91,7 +91,8 @@ A storage fault MUST NOT be reported as a denial, and an unexpected exception MU
 - **THEN** the operation reports a busy collection
 
 ### Requirement: Cleanup on exceptions and cancellation
-An operation that throws an unexpected exception or is cancelled SHALL roll back its transaction and close the connection before the exception propagates.
+An operation that throws an unexpected exception or is cancelled SHALL close the connection before the exception propagates, and roll back its transaction unless it is already committed.
+A cancelled change can therefore be stored, so its caller can’t tell whether it was applied.
 
 #### Scenario: Cancellation during a write
 - **WHEN** a title change is cancelled inside its write transaction

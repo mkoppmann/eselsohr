@@ -94,8 +94,10 @@ Durability after a power loss and secure erasure are not verified, and on macOS 
 - **THEN** it fails without changing the journal mode or the article
 
 ### Requirement: Commit and rollback
-An operation SHALL report success only after its commit, and a failure, an unexpected exception, or a cancellation rolls back everything it changed.
+An operation SHALL report success only after its commit, and a failure, an unexpected exception, or a cancellation before then rolls back everything it changed, also while the commit waits for another connection.
 Exceptions and cancellation propagate after the rollback.
+A cancellation that arrives while SQLite writes the commit, or before the operation returns, propagates although the change is stored, so its caller can’t tell whether the change was applied.
+If the disk fails while SQLite finishes the commit, the operation can also report a fault although the change is stored.
 
 #### Scenario: Cancellation after an update
 - **WHEN** a title change is cancelled after its update but before the commit
@@ -104,6 +106,10 @@ Exceptions and cancellation propagate after the rollback.
 #### Scenario: The commit reports contention
 - **WHEN** another connection reads the database for longer than the commit waits
 - **THEN** the operation reports the collection as busy, and no change persists
+
+#### Scenario: Cancellation while the commit waits
+- **WHEN** a title change is cancelled while its commit waits for another connection that reads the database
+- **THEN** the article is unchanged, and other connections can use the database again
 
 #### Scenario: Cancellation after a deletion
 - **WHEN** a deletion is cancelled after it removed the article but before the commit
