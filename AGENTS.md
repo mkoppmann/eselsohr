@@ -100,6 +100,7 @@ People read these texts, often on a phone, so the shortest one that answers thei
 - Description of a pull request: at most 150 words on what changes for the reader, where to start the review, what CI doesn’t cover, and which open decisions it relies on. `scripts/pull-request.sh open` refuses longer messages and descriptions.
 - Decision file: at most 150 words.
 - Task in `tasks.md`: at most 100 words.
+- Requirement: at most 500 characters before its scenarios. `scripts/check.sh specs` refuses longer ones in `openspec/specs/`.
 - Comment: only what the code can’t show, usually in one sentence. The Haddock block of a module may be longer.
 
 The README and the author’s commits from 2021 and 2022 are the model for all texts, and the skill `lattice-writing` helps with longer ones if it is available.

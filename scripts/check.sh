@@ -29,6 +29,18 @@ module_rules() {
 
 specs() {
     openspec validate --all --strict
+    # OpenSpec only remarks on long requirements.
+    # Those of active changes are shortened when they become part of the specs.
+    # Perl also only warns if it can’t read a file.
+    perl -CSD -0777 -ne '
+        BEGIN { $SIG{__WARN__} = sub { die @_ } }
+        while (/^### Requirement: (\N+)\s+(.*?)\s*^#+ /gms) {
+            my ($name, $text) = ($1, $2);
+            next if length $text <= 500;
+            print STDERR "$ARGV: \"$name\" has ", length $text, " characters, and 500 are allowed.\n";
+            $failed = 1;
+        }
+        END { $? ||= $failed }' openspec/specs/*/spec.md
 }
 
 build() {

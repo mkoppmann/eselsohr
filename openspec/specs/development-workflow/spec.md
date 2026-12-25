@@ -89,10 +89,15 @@ No platform besides this one and x86-64 Linux is verified.
 ### Requirement: Specifications and changes in OpenSpec
 Implemented and verified behavior SHALL be specified in `openspec/specs/`, and planned or unfinished work by one change per milestone in `openspec/changes/`.
 All of them pass `openspec validate --all --strict`.
+A requirement in `openspec/specs/` MUST NOT have more than 500 characters before its scenarios, because people read it.
 
 #### Scenario: Complete a milestone
 - **WHEN** a change’s tasks and exit review are complete
 - **THEN** it is archived, and its delta specs become part of the main specs
+
+#### Scenario: Long requirement
+- **WHEN** a requirement in `openspec/specs/` has 501 characters
+- **THEN** `scripts/check.sh specs` fails and names it
 
 ### Requirement: Native Linux continuous integration
 Pull requests and pushes to `rewrite` SHALL build and test the replacement natively on x86-64 Linux with the pinned GHC and Cabal, and in a parallel job check the formatting, the lints, and the specs.
