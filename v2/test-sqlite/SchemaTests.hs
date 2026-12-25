@@ -38,7 +38,7 @@ schemaTests =
         [ testCase "initialize once, preserve the identity, and create no grants" . withEmptyDatabase $ \_ root connection -> do
             initializeSchema connection collection >>= (@?= Right ())
             checkSchemaVersion connection >>= (@?= Right ())
-            SQL.query_ connection "SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name" >>= (@?= map Only (["article", "capability", "capability_permission", "collection_meta"] :: [Text]))
+            SQL.query_ connection "SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name" >>= (@?= map Only (["article", "article_tag", "capability", "capability_permission", "collection_meta"] :: [Text]))
             SQL.query_ connection "SELECT collection_id FROM collection_meta" >>= (@?= [Only collectionBytes])
             SQL.query_ connection "SELECT count(*) FROM capability" >>= (@?= [Only (0 :: Int)])
 
@@ -173,7 +173,7 @@ constraintTests =
         "Constraints"
         [ testCase "revision defaults to zero and foreign key check is clean" . withDatabase $ \connection -> do
             row <- requireRight (toArticleRow articleFixture)
-            SQL.execute connection "INSERT INTO article (id, title, url, state, created_at) VALUES (?, ?, ?, ?, ?)" (rowArticleId row, rowTitle row, rowUrl row, rowState row, rowCreatedAt row)
+            SQL.execute connection "INSERT INTO article (id, title, title_folded, url, state, created_at) VALUES (?, ?, ?, ?, ?, ?)" (rowArticleId row, rowTitle row, rowTitle row, rowUrl row, rowState row, rowCreatedAt row)
             SQL.query_ connection "SELECT revision FROM article" >>= (@?= [Only (0 :: Int)])
             insertGrant connection collection rootFixture
             insertGrant connection collection childFixture
@@ -185,6 +185,8 @@ constraintTests =
                 [ "UPDATE article SET id = x'00'"
                 , "UPDATE article SET id = NULL"
                 , "UPDATE article SET title = ''"
+                , "UPDATE article SET title_folded = ''"
+                , "UPDATE article SET title_folded = NULL"
                 , "UPDATE article SET url = ''"
                 , "UPDATE article SET state = 'other'"
                 , "UPDATE article SET created_at = NULL"
@@ -202,10 +204,23 @@ constraintTests =
             mapM_ (SQL.execute_ connection) ["DROP INDEX capability_parent", "DROP INDEX capability_scope"]
             scans "article" >>= (@?= ["SCAN capability"])
             scans "capability" >>= (@?= ["SCAN capability"])
+        , testCase "a tag leads to its articles through an index" . withDatabase $ \connection -> do
+            plan <- SQL.query_ connection "EXPLAIN QUERY PLAN SELECT article_id FROM article_tag WHERE tag = 'haskell'" :: IO [(Int, Int, Int, Text)]
+            [step | (_, _, _, step) <- plan] @?= ["SEARCH article_tag USING COVERING INDEX article_tag_tag (tag=?)"]
         , testCase "the URL index allows one article per stored URL" . withDatabase $ \connection -> do
             insertArticle connection articleFixture
             other <- requireRight (parseArticleId "123e4567-e89b-42d3-a456-426614174009")
             assertConstraint (insertArticle connection articleFixture{storedArticle = (storedArticle articleFixture){articleId = other}})
+        , testCase "tag rows reject duplicates, separators, empty and missing texts, and missing articles" . withDatabase $ \connection -> do
+            insertArticle connection articleFixture
+            forM_
+                [ "INSERT INTO article_tag SELECT article_id, tag FROM article_tag LIMIT 1"
+                , "INSERT INTO article_tag SELECT id, 'one, two' FROM article"
+                , "INSERT INTO article_tag SELECT id, '' FROM article"
+                , "INSERT INTO article_tag SELECT id, NULL FROM article"
+                , "INSERT INTO article_tag VALUES (randomblob(16), 'haskell')"
+                ]
+                $ assertConstraint . SQL.execute_ connection
         , testCase "grant keys, digests, roots, deadlines, depths, and parent relationships" . withDatabase $ \connection -> do
             insertArticle connection articleFixture
             insertGrant connection collection rootFixture
@@ -245,6 +260,7 @@ constraintTests =
 
             SQL.execute_ connection "DELETE FROM article"
             SQL.query_ connection "SELECT depth FROM capability" >>= (@?= [Only (0 :: Int)])
+            SQL.query_ connection "SELECT count(*) FROM article_tag" >>= (@?= [Only (0 :: Int)])
             SQL.query_ connection "SELECT count(*) FROM capability_permission" >>= (@?= [Only (8 :: Int)])
 
             SQL.execute_ connection "DELETE FROM capability"

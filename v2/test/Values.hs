@@ -1,8 +1,8 @@
 {- |
 Module      : Values
-Description : Identifier, title, URL, and lifetime validation tests
+Description : Identifier, title, tag, URL, and lifetime validation tests
 
-'valueTests' covers accepted input, normalization, rejection, and rendering for identifiers, titles, and bookmark URLs, the host of a URL, references that are resolved against one, the bounds of a lifetime, and names of links.
+'valueTests' covers accepted input, normalization, rejection, and rendering for identifiers, titles, tags, and bookmark URLs, the host of a URL, references that are resolved against one, the bounds of a lifetime, and names of links.
 Examples exercise format and length boundaries; generated inputs check round trips and stable normalization.
 -}
 module Values (valueTests) where
@@ -26,6 +26,7 @@ import Test.Tasty.QuickCheck
     , cover
     , elements
     , forAll
+    , frequency
     , listOf
     , oneof
     , resize
@@ -35,7 +36,7 @@ import Test.Tasty.QuickCheck
     )
 
 valueTests :: TestTree
-valueTests = localOption (QuickCheckTests 500) $ testGroup "Values" [idTests, titleTests, urlTests, lifetimeTests, linkNameTests]
+valueTests = localOption (QuickCheckTests 500) $ testGroup "Values" [idTests, titleTests, tagTests, urlTests, lifetimeTests, linkNameTests]
 
 ------------------------------------------------------------------------
 -- IDs
@@ -117,6 +118,59 @@ titleTests =
     -- The first and last character of each range.
     invisible = "\xad\x34f\x61c\x115f\x1160\x17b4\x17b5\x180b\x180f\x200b\x200f\x202a\x202e\x2060\x206f\x2800\x3164\xfe00\xfe0f\xfeff\xffa0\xfff0\xfffb\x1bca0\x1bca3\x1d173\x1d17a\xe0000\xe0fff"
     otherControls = filter (`notElem` unicodeWhitespace) $ map chr ([0 .. 31] ++ [127 .. 159])
+
+------------------------------------------------------------------------
+-- Tags
+------------------------------------------------------------------------
+
+tagTests :: TestTree
+tagTests =
+    testGroup
+        "Tags"
+        [ testCase "read several tags" $ do
+            rendered "Security,  functional  programming,,security" @?= Right "functional programming, security"
+            (map renderTag . tagList <$> parseTags "b,a , B") @?= Right ["a", "b"]
+        , testCase "empty places give no tags" $
+            mapM_ (\input -> (input, parseTags input) @?= (input, Right noTags)) ["", " ", ",", " ,\t, \n", "\x200b,\x3164"]
+        , testCase "letters beyond ASCII become lower case" $
+            rendered "Über, STRAẞE, Σ" @?= Right "straße, über, σ"
+        , testCase "one tag" $ do
+            (renderTag <$> mkTag "  Functional \t Programming ") @?= Right "functional programming"
+            mkTag " " @?= Left EmptyTag
+            mkTag "one, two" @?= Left InvalidTag
+        , testCase "50 Unicode code points" $
+            (renderTag <$> mkTag (Text.replicate 50 "😀")) @?= Right (Text.replicate 50 "😀")
+        , testCase "51 Unicode code points" $ mkTag (Text.replicate 51 "😀") @?= Left InvalidTag
+        , testCase "the length counts in lower case" $
+            -- The capital letter with a dot becomes two code points.
+            map (mkTag . (`Text.replicate` "İ")) [25, 26] @?= [Right (fixture (mkTag (Text.replicate 25 "i\x307"))), Left InvalidTag]
+        , testCase "one invalid tag rejects the whole text" $
+            mapM_ (\input -> (input, parseTags input) @?= (input, Left InvalidTag)) ["good, a\0b", "good, a\x85\&b\x7f", "good, " <> Text.replicate 51 "a"]
+        , testCase "10 different tags" $ do
+            let numbers count = Text.intercalate "," (map Text.show [1 .. count :: Int])
+            (length . tagList <$> parseTags (numbers 10 <> ",1,2,3")) @?= Right 10
+            parseTags (numbers 11) @?= Left TooManyTags
+        , testCase "raw input boundary" $ do
+            rendered (Text.replicate 4095 "," <> "a") @?= Right "a"
+            parseTags (Text.replicate 4096 "," <> "a") @?= Left TagInputTooLong
+        , testProperty "rendered tags are read back unchanged" . forAll genTags $ \input ->
+            checkCoverage $ case parseTags input of
+                Left _ -> cover 5 True "rejected" True
+                Right tags ->
+                    let contents = map renderTag (tagList tags)
+                     in cover 40 (length contents > 1) "several tags" $
+                            parseTags (renderTags tags) == Right tags
+                                && map mkTag contents == map Right (tagList tags)
+                                && length contents <= 10
+                                && all (\tag -> Text.length tag <= 50 && Text.toLower tag == tag && Text.all (/= ',') tag) contents
+        , testCase "a tag in lower case keeps its form, whatever its letters were" $ do
+            let changed = [text | text <- map Text.singleton [minBound .. maxBound], Text.toLower text /= text]
+            assertBool "no letter changes" (length changed > 1000)
+            mapM_ (\text -> (text, mkTag text >>= mkTag . renderTag) @?= (text, mkTag text)) changed
+        ]
+  where
+    rendered = fmap renderTags . parseTags
+    fixture = either (error . show) id
 
 ------------------------------------------------------------------------
 -- WebUrl
@@ -381,6 +435,16 @@ genTitle = do
     words' <- vectorOf count (elements ["a", "字", "😀"])
     space <- Text.singleton <$> elements unicodeWhitespace
     pure (space <> Text.intercalate space words' <> space)
+
+genTags :: Gen Text
+genTags = do
+    count <- chooseInt (0, 13)
+    separator <- elements [",", ", ", " , ", ",,"]
+    Text.intercalate separator <$> vectorOf count tag
+  where
+    tag = do
+        size <- frequency [(20, chooseInt (1, 8)), (1, pure 60)]
+        Text.concat <$> vectorOf size (elements ["a", "B", "Ä", "ß", "İ", "Σ", "字", "😀", " "])
 
 genUrl :: Gen Text
 genUrl = do

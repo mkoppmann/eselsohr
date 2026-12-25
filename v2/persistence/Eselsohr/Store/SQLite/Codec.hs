@@ -5,6 +5,8 @@ Module      : Eselsohr.Store.SQLite.Codec
 Description : SQLite rows and checked conversions for articles and grants
 
 t'ArticleRow', t'GrantRow', and t'PermissionRow' describe SQL columns and provide the row instances used by queries and writes.
+A read returns the tags of an article in one text.
+A write of an t'ArticleRow' leaves them out, because they have a table of their own, and adds the title in the form that 'foldText' gives it.
 Separate conversions validate their contents: 'fromArticleRow' produces a t'StoredArticle', and 'fromGrantRows' assembles a t'StoredGrant' from a grant row and its permissions.
 
 Stored values retain revision metadata, token hashes, and petnames outside the domain records.
@@ -27,6 +29,7 @@ module Eselsohr.Store.SQLite.Codec
     , fromGrantRows
     , fromTitleText
     , fromLinkNameText
+    , foldText
 
       -- * Identifier encoding
     , toCollectionBytes
@@ -56,6 +59,7 @@ import Data.Int (Int64)
 import Data.Maybe (isJust)
 import Data.Set qualified as Set
 import Data.Text (Text)
+import Data.Text qualified as Text
 import Data.Text.Encoding.Error (UnicodeException)
 import Data.Time (Day (..), UTCTime (..), diffTimeToPicoseconds, picosecondsToDiffTime)
 import Data.UUID.Types qualified as UUID
@@ -75,6 +79,7 @@ data ArticleRow = ArticleRow
     { rowArticleId :: ByteString
     , rowTitle :: Text
     , rowUrl :: Text
+    , rowTags :: Text
     , rowState :: Text
     , rowCreatedAt :: Int64
     , rowRevision :: Int64
@@ -82,10 +87,10 @@ data ArticleRow = ArticleRow
     deriving stock (Eq)
 
 instance FromRow ArticleRow where
-    fromRow = ArticleRow <$> field <*> field <*> field <*> field <*> field <*> field
+    fromRow = ArticleRow <$> field <*> field <*> field <*> field <*> field <*> field <*> field
 
 instance ToRow ArticleRow where
-    toRow ArticleRow{..} = toRow (rowArticleId, rowTitle, rowUrl, rowState, rowCreatedAt, rowRevision)
+    toRow ArticleRow{..} = toRow (rowArticleId, rowTitle, foldText rowTitle, rowUrl, rowState, rowCreatedAt, rowRevision)
 
 data GrantRow = GrantRow
     { rowGrantId :: ByteString
@@ -140,7 +145,7 @@ toArticleRow StoredArticle{storedArticle = Article{..}, ..} = do
     unless (storedRevision >= 0) (Left UnrepresentableValue)
     revision <- toInt64 storedRevision
 
-    pure (ArticleRow identifier (renderTitle articleTitle) (renderWebUrl articleUrl) (stateText articleState) created revision)
+    pure (ArticleRow identifier (renderTitle articleTitle) (renderWebUrl articleUrl) (renderTags articleTags) (stateText articleState) created revision)
 
 fromArticleRow :: ArticleRow -> Either CodecError StoredArticle
 fromArticleRow ArticleRow{..} = do
@@ -148,12 +153,13 @@ fromArticleRow ArticleRow{..} = do
     title <- fromTitleText rowTitle
     url <- first (const InvalidValue) $ parseWebUrl rowUrl
     unless (renderWebUrl url == rowUrl && rowRevision >= 0) (Left InvalidValue)
+    tags <- normalized parseTags renderTags rowTags
     state <- case rowState of
         "unread" -> Right Unread
         "read" -> Right Read
         _ -> Left InvalidValue
 
-    pure (StoredArticle (Article identifier title url state (fromTimestamp rowCreatedAt)) (toInteger rowRevision))
+    pure (StoredArticle (Article identifier title url tags state (fromTimestamp rowCreatedAt)) (toInteger rowRevision))
 
 -- | A stored title in the form that 'mkTitle' gives it.
 fromTitleText :: Text -> Either CodecError Title
@@ -167,6 +173,10 @@ normalized :: (Text -> Either e a) -> (a -> Text) -> Text -> Either CodecError a
 normalized make render stored = case make stored of
     Right value | render value == stored -> Right value
     _ -> Left InvalidValue
+
+-- | A text without the difference between upper and lower case, also for letters outside of ASCII, which SQLite doesn’t know.
+foldText :: Text -> Text
+foldText = Text.toCaseFold
 
 toGrantRows :: CollectionId -> StoredGrant -> Either CodecError (GrantRow, [PermissionRow])
 toGrantRows collection StoredGrant{storedGrant = grant@GrantSnapshot{..}, ..} = do

@@ -43,6 +43,7 @@ articleTests =
             rowArticleId row @?= ByteString.init collectionBytes <> ByteString.singleton 2
             rowTitle row @?= "A title"
             rowUrl row @?= "https://example.com/"
+            rowTags row @?= "functional programming, haskell"
             rowState row @?= "unread"
             rowCreatedAt row @?= 1234567
             rowRevision row @?= 0
@@ -74,6 +75,8 @@ articleTests =
                 assertLeft InvalidValue (fromArticleRow row{rowTitle = title})
             forM_ ["", "javascript:alert(1)", "HTTPS://EXAMPLE.COM/"] $ \url ->
                 assertLeft InvalidValue (fromArticleRow row{rowUrl = url})
+            forM_ ["Haskell", " haskell", "haskell,", "haskell,functional programming", "haskell, functional programming", "haskell, haskell", Text.replicate 51 "a", Text.intercalate ", " (map (Text.singleton . toEnum) [97 .. 107])] $ \tags ->
+                assertLeft InvalidValue (fromArticleRow row{rowTags = tags})
             assertLeft InvalidValue (fromArticleRow row{rowState = "Read"})
         ]
 
@@ -188,7 +191,7 @@ sqlTests =
             insertGrant connection collection rootFixture
             insertGrant connection collection childFixture
 
-            rows <- requireRight =<< catchConversionErrors (SQL.query_ connection "SELECT id, title, url, state, created_at, revision FROM article" :: IO [ArticleRow])
+            rows <- requireRight =<< catchConversionErrors (SQL.query_ connection selectArticles :: IO [ArticleRow])
             assertSame (Right [articleFixture]) (traverse fromArticleRow rows)
 
             forM_ [rootFixture, childFixture] $ \grant -> do
@@ -203,11 +206,11 @@ sqlTests =
             insertArticle second other
 
             forM_ [(first, articleFixture), (second, other)] $ \(connection, expected) -> do
-                rows <- SQL.query_ connection "SELECT id, title, url, state, created_at, revision FROM article"
+                rows <- SQL.query_ connection selectArticles
                 assertSame (Right [expected]) (traverse fromArticleRow rows)
         , testCase "wrong article column types, nulls, and column counts return InvalidValue" . withDatabase $ \connection -> do
             row <- requireRight (toArticleRow articleFixture)
-            let fields = SQL.toRow row
+            let fields = selected row
             forM_ (zip [0 ..] fields) $ \(index, field) -> do
                 let wrong = case field of
                         SQL.SQLText _ -> SQL.SQLInteger 1
@@ -215,10 +218,10 @@ sqlTests =
                 forM_ [wrong, SQL.SQLNull] $ \replacement ->
                     queryArticle connection (take index fields <> [replacement] <> drop (index + 1) fields) >>= assertLeft InvalidValue
             catchConversionErrors (SQL.query_ connection "SELECT 'private stored value'" :: IO [ArticleRow]) >>= assertLeft InvalidValue
-            catchConversionErrors (SQL.query connection "SELECT ?, ?, ?, ?, ?, ?, ?" (fields <> [SQL.SQLText "extra"]) :: IO [ArticleRow]) >>= assertLeft InvalidValue
+            catchConversionErrors (SQL.query connection "SELECT ?, ?, ?, ?, ?, ?, ?, ?" (fields <> [SQL.SQLText "extra"]) :: IO [ArticleRow]) >>= assertLeft InvalidValue
         , testCase "invalid values remain a distinct checked decoding step" . withDatabase $ \connection -> do
             row <- requireRight (toArticleRow articleFixture)
-            [invalid] <- requireRight =<< queryArticle connection (SQL.toRow row{rowState = "secret invalid state"})
+            [invalid] <- requireRight =<< queryArticle connection (selected row{rowState = "secret invalid state"})
             assertLeft InvalidValue (fromArticleRow invalid)
         , testCase "invalid UTF-8 is rejected at the query boundary" . withDatabase $ \connection ->
             catchConversionErrors (SQL.query_ connection "SELECT CAST(x'ff' AS TEXT)" :: IO [Only Text.Text]) >>= assertLeft InvalidValue
@@ -248,8 +251,12 @@ sqlTests =
                 Right _ -> assertFailure "SQL exception was swallowed"
         ]
 
+-- | The columns of a selected article.
+selected :: ArticleRow -> [SQL.SQLData]
+selected row = SQL.toRow (rowArticleId row, rowTitle row, rowUrl row, rowTags row, rowState row, rowCreatedAt row, rowRevision row)
+
 queryArticle :: Connection -> [SQL.SQLData] -> IO (Either CodecError [ArticleRow])
-queryArticle connection fields = catchConversionErrors (SQL.query connection "SELECT ?, ?, ?, ?, ?, ?" fields)
+queryArticle connection fields = catchConversionErrors (SQL.query connection "SELECT ?, ?, ?, ?, ?, ?, ?" fields)
 
 malformedUuids :: [ByteString.ByteString]
 malformedUuids =

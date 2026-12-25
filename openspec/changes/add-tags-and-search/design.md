@@ -111,6 +111,7 @@ The task of the search therefore measures the whole page and, if needed, selects
 
 - [A holder with ChangeTitles fills the collection with useless tags] → The limits bound them, and the same holder can already overwrite every title.
 - [Composed and decomposed letters look alike but differ, so a tag can exist twice, and `über` doesn’t find a decomposed title] → Accepted. Keyboards and nearly all web pages produce composed letters, and normalizing them would need another dependency. The folded title is derived from the title, so a later version can compute it in another way without losing anything.
+- [The lower case of a letter ignores its place in the word, so `ΟΔΟΣ` becomes `οδοσ` and not `οδος`] → Accepted, because it needs a tag in capital letters that ends with a sigma.
 - [A later version of Unicode gives a character in a stored tag another lower case] → Every page with this article would fail until the tag is corrected in the file. Accepted, because this concerns characters that were unknown when the tag was stored. Case folding, which Unicode keeps stable, would turn `straße` into `strasse`.
 - [Tags and searched texts stand in addresses] → They reach the history of the browser, like the bearer. The proxy of `add-native-deployment` keeps queries out of its logs.
 - [Someone shares an article and doesn’t think of its tags] → The form for links names them. The open decision [tag-permission](../../decisions/tag-permission.md) covers the alternative.

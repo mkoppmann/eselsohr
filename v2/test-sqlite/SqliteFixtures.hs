@@ -29,6 +29,7 @@ module SqliteFixtures
     , withEmptyDatabaseFor
     , withDatabase
     , insertArticle
+    , selectArticles
     , insertGrant
     , insertGrants
 
@@ -101,7 +102,9 @@ rootIdentifier = value (parseCapabilityId "123e4567-e89b-42d3-a456-426614174003"
 childIdentifier = value (parseCapabilityId "123e4567-e89b-42d3-a456-426614174004")
 
 articleFixture :: StoredArticle
-articleFixture = StoredArticle (newArticle articleIdentifier (value (mkTitle "A title")) (value (parseWebUrl "https://example.com/")) (fromTimestamp 1234567)) 0
+articleFixture = StoredArticle (retag (value (parseTags "haskell, functional programming")) article) 0
+  where
+    article = newArticle articleIdentifier (value (mkTitle "A title")) (value (parseWebUrl "https://example.com/")) (fromTimestamp 1234567)
 
 rootFixture, childFixture :: StoredGrant
 rootFixture = StoredGrant (GrantSnapshot rootIdentifier Nothing (WholeCollection collection) (Set.fromList [minBound .. maxBound]) Nothing 0) (ByteString.replicate 32 1) Nothing
@@ -135,10 +138,17 @@ withDatabase use = withEmptyDatabase $ \_ _ connection -> do
     requireRight =<< initializeSchema connection collection
     use connection
 
+-- | Store an article with its tags in one commit, because each one waits for the disk.
 insertArticle :: Connection -> StoredArticle -> IO ()
-insertArticle connection article = do
+insertArticle connection article = SQL.withSavepoint connection $ do
     row <- requireRight (toArticleRow article)
-    SQL.execute connection "INSERT INTO article (id, title, url, state, created_at, revision) VALUES (?, ?, ?, ?, ?, ?)" row
+    SQL.execute connection "INSERT INTO article (id, title, title_folded, url, state, created_at, revision) VALUES (?, ?, ?, ?, ?, ?, ?)" row
+    forM_ (tagList (articleTags (storedArticle article))) $ \tag ->
+        SQL.execute connection "INSERT INTO article_tag (article_id, tag) VALUES (?, ?)" (rowArticleId row, renderTag tag)
+
+-- | The start of a statement for t'ArticleRow's, which the tests write on their own instead of taking it from the Store.
+selectArticles :: SQL.Query
+selectArticles = "SELECT id, title, url, coalesce((SELECT group_concat(tag, ', ' ORDER BY tag) FROM article_tag WHERE article_id = article.id), ''), state, created_at, revision FROM article"
 
 insertGrant :: Connection -> CollectionId -> StoredGrant -> IO ()
 insertGrant connection owner grant = insertGrants connection owner [grant]

@@ -249,7 +249,7 @@ withDatabase collection use =
     withExistingCollection (collectionDirectory collection) (collectionIdentifier collection) use >>= requireRight
 
 insertArticleRow :: Connection -> ArticleRow -> IO ()
-insertArticleRow connection = SQL.execute connection "INSERT INTO article (id, title, url, state, created_at, revision) VALUES (?, ?, ?, ?, ?, ?)"
+insertArticleRow connection = SQL.execute connection "INSERT INTO article (id, title, title_folded, url, state, created_at, revision) VALUES (?, ?, ?, ?, ?, ?, ?)"
 
 -- | 16 bytes of the seed with the UUIDv4 version and variant bits set.
 uuidBytes :: Word8 -> ByteString

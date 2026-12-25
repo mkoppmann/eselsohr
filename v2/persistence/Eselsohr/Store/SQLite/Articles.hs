@@ -116,8 +116,14 @@ selectArticle (ReadRequest identifier) = decoded (toArticleBytes identifier) >>=
 selectRow :: ByteString -> Tx mode tx (Maybe ArticleRow)
 selectRow identifier = do
     TxContext connection _ _ <- askContext
-    rows <- liftTxIO (SQL.query connection "SELECT id, title, url, state, created_at, revision FROM article WHERE id = ? LIMIT 2" (Only identifier))
+    rows <- liftTxIO (SQL.query connection (articleColumns <> " WHERE id = ? LIMIT 2") (Only identifier))
     checked (atMostOne rows)
+
+{- | The start of a statement that selects t'ArticleRow's from the table of articles.
+The tags are joined like those of 'renderTags', so the decoded article shows whether each of them is valid.
+-}
+articleColumns :: SQL.Query
+articleColumns = "SELECT id, title, url, (SELECT coalesce(group_concat(tag, ', ' ORDER BY tag), '') FROM article_tag WHERE article_id = article.id), state, created_at, revision FROM article"
 
 ------------------------------------------------------------------------
 -- Listing articles
@@ -163,7 +169,7 @@ countArticles = do
 findArticle :: WebUrl -> ReadTx tx (Maybe (View, ArticleRow))
 findArticle url = do
     TxContext connection _ _ <- askContext
-    rows <- liftTxIO (SQL.query connection "SELECT id, title, url, state, created_at, revision FROM article WHERE url = ? LIMIT 2" (Only (renderWebUrl url)))
+    rows <- liftTxIO (SQL.query connection (articleColumns <> " WHERE url = ? LIMIT 2") (Only (renderWebUrl url)))
     stored <- checked (atMostOne rows)
     for stored $ \row -> do
         position <- locateArticle (rowArticleId row) >>= checked . maybe (Left StoreCorrupt) Right
@@ -191,7 +197,7 @@ selectWindow :: Sizes -> View -> ReadTx tx [ArticleRow]
 selectWindow sizes view = do
     TxContext connection _ _ <- askContext
     let (skipped, selected) = pageWindow sizes view
-    rows <- liftTxIO (SQL.query connection "SELECT id, title, url, state, created_at, revision FROM article WHERE rowid IN (SELECT rowid FROM article WHERE ? OR state = 'unread' ORDER BY created_at DESC, id LIMIT ? OFFSET ?) ORDER BY created_at DESC, id LIMIT ?" (viewFilter view == Everything, selected, skipped, selected + 1))
+    rows <- liftTxIO (SQL.query connection (articleColumns <> " WHERE rowid IN (SELECT rowid FROM article WHERE ? OR state = 'unread' ORDER BY created_at DESC, id LIMIT ? OFFSET ?) ORDER BY created_at DESC, id LIMIT ?") (viewFilter view == Everything, selected, skipped, selected + 1))
     checked $ unless (length rows == selected) (Left StoreCorrupt)
     pure rows
 
@@ -241,7 +247,7 @@ writeArticle generate (AddRequest url title instant disclosure) = do
     identifier <- liftTxIO generate
     row <- decoded . toArticleRow $ StoredArticle (newArticle identifier title url (wholeMicroseconds instant)) 0
     -- A stored URL is replaced by itself, because a commit that writes nothing is much faster and would reveal it.
-    stored <- liftTxIO (SQL.query connection "INSERT INTO article (id, title, url, state, created_at, revision) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (url) DO UPDATE SET url = excluded.url RETURNING id" row)
+    stored <- liftTxIO (SQL.query connection "INSERT INTO article (id, title, title_folded, url, state, created_at, revision) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (url) DO UPDATE SET url = excluded.url RETURNING id" row)
     pure $ case disclosure of
         Disclosed | stored /= [Only (rowArticleId row)] -> AlreadyStored
         _ -> Accepted
@@ -313,9 +319,9 @@ storeEdit identifier expected edit = do
     result <- checked (applyEdit edit expected current)
     when (result /= current) $ do
         updated <- decoded (toArticleRow result)
-        let parameters = (rowTitle updated, rowState updated, rowRevision updated, bytes, rowRevision row)
+        let parameters = (rowTitle updated, foldText (rowTitle updated), rowState updated, rowRevision updated, bytes, rowRevision row)
 
-        liftTxIO (SQL.execute connection "UPDATE article SET title = ?, state = ?, revision = ? WHERE id = ? AND revision = ?" parameters)
+        liftTxIO (SQL.execute connection "UPDATE article SET title = ?, title_folded = ?, state = ?, revision = ? WHERE id = ? AND revision = ?" parameters)
         count <- liftTxIO (SQL.changes connection)
         checked $ unless (count == 1) (Left StoreCorrupt)
 

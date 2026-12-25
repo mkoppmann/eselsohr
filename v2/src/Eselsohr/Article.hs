@@ -1,14 +1,23 @@
 {- |
 Module      : Eselsohr.Article
-Description : Articles, validated titles, and pure edits
+Description : Articles, validated titles and tags, and pure edits
 
-An t'Article' contains an identifier, title, bookmark URL, read state, and creation time.
+An t'Article' contains an identifier, title, bookmark URL, tags, read state, and creation time.
 
 'mkTitle' constructs validated titles by normalizing whitespace and checking input limits and characters.
 A title contains at least one visible character, because it is also the text of the link to its article.
-'newArticle' creates an unread article from the supplied values.
 
-'rename' and 'setReadState' change only their corresponding field, preserving the remaining article data.
+A t'Tag' is a short text that several articles can share, such as their topic.
+'mkTag' checks it like a title and writes it in lower case, because phones capitalize the first letter of a field and one topic would otherwise get two tags.
+It contains no comma, which separates tags where several of them stand in one text.
+t'Tags' are those of one article, each of them once.
+'parseTags' reads them from such a text, in which empty places don’t count, and 'renderTags' writes them in a fixed order, so equal tags have equal texts.
+
+> (renderTags <$> parseTags "Security,  functional  programming,,security") == Right "functional programming, security"
+
+'newArticle' creates an unread article without tags from the supplied values.
+
+'rename', 'retag', and 'setReadState' change only their corresponding field, preserving the remaining article data.
 -}
 module Eselsohr.Article
     ( -- * Titles
@@ -17,16 +26,30 @@ module Eselsohr.Article
     , mkTitle
     , renderTitle
 
+      -- * Tags
+    , Tag
+    , TagError (..)
+    , mkTag
+    , renderTag
+    , Tags
+    , noTags
+    , parseTags
+    , renderTags
+    , tagList
+
       -- * Articles
     , ArticleState (..)
     , Article (..)
     , newArticle
     , rename
+    , retag
     , setReadState
     ) where
 
 import Data.Char (isControl, isSpace)
 import Data.Ix (inRange)
+import Data.Set (Set)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
@@ -94,6 +117,53 @@ renderTitle :: Title -> Text
 renderTitle (Title title) = title
 
 ------------------------------------------------------------------------
+-- Tags
+------------------------------------------------------------------------
+
+newtype Tag = Tag Text
+    deriving stock (Eq, Ord, Show)
+
+data TagError
+    = -- | The text shows nothing.
+      EmptyTag
+    | InvalidTag
+    | TooManyTags
+    | TagInputTooLong
+    deriving stock (Eq, Show)
+
+-- | A tag of at most 50 characters without a comma, which is normalized and checked like a title and written in lower case.
+mkTag :: Text -> Either TagError Tag
+mkTag input = case Text.toLower . renderTitle <$> mkTitle input of
+    Right tag | Text.compareLength tag 50 /= GT && Text.all (/= ',') tag -> Right (Tag tag)
+    Left EmptyTitle -> Left EmptyTag
+    _ -> Left InvalidTag
+
+renderTag :: Tag -> Text
+renderTag (Tag tag) = tag
+
+-- | At most 10 different tags.
+newtype Tags = Tags (Set Tag)
+    deriving stock (Eq, Show)
+
+noTags :: Tags
+noTags = Tags Set.empty
+
+-- | The tags between the commas of a text.
+parseTags :: Text -> Either TagError Tags
+parseTags input
+    | Text.compareLength input 4096 == GT = Left TagInputTooLong
+    | otherwise = do
+        tags <- Set.fromList <$> sequence (filter (/= Left EmptyTag) (map mkTag (Text.split (== ',') input)))
+        if Set.size tags > 10 then Left TooManyTags else Right (Tags tags)
+
+-- | The tags in the order of their characters, separated by a comma and a space.
+renderTags :: Tags -> Text
+renderTags = Text.intercalate ", " . map renderTag . tagList
+
+tagList :: Tags -> [Tag]
+tagList (Tags tags) = Set.toAscList tags
+
+------------------------------------------------------------------------
 -- Articles
 ------------------------------------------------------------------------
 
@@ -104,16 +174,20 @@ data Article = Article
     { articleId :: ArticleId
     , articleTitle :: Title
     , articleUrl :: WebUrl
+    , articleTags :: Tags
     , articleState :: ArticleState
     , articleCreatedAt :: UTCTime
     }
     deriving stock (Eq)
 
 newArticle :: ArticleId -> Title -> WebUrl -> UTCTime -> Article
-newArticle identifier title url = Article identifier title url Unread
+newArticle identifier title url = Article identifier title url noTags Unread
 
 rename :: Title -> Article -> Article
 rename title article = article{articleTitle = title}
+
+retag :: Tags -> Article -> Article
+retag tags article = article{articleTags = tags}
 
 setReadState :: ArticleState -> Article -> Article
 setReadState state article = article{articleState = state}

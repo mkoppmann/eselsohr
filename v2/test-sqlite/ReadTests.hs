@@ -23,7 +23,7 @@ import Database.SQLite.Simple (Connection (..), Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite3 qualified as SQLite
 import Database.SQLite3.Direct qualified as Direct
-import Eselsohr.Article (Article (..))
+import Eselsohr.Article (Article (..), parseTags)
 import Eselsohr.Capability
 import Eselsohr.Id
 import Eselsohr.Listing (Filter (..), Listing (..), View (..))
@@ -207,7 +207,7 @@ storageTests =
             listAt connection bearer >>= assertLeft StoreCorrupt
             readAt connection bearer articleIdentifier >>= assertLeft StoreCorrupt
         , testCase "malformed article values, SQL types, UTF-8, and revisions fail wholly" $
-            forM_ ["UPDATE article SET title = ''", "UPDATE article SET url = 'invalid'", "UPDATE article SET state = 'unknown'", "UPDATE article SET title = CAST(x'ff' AS TEXT)", "UPDATE article SET created_at = 'private stored value'", "UPDATE article SET revision = -1", "UPDATE article SET revision = 1.5", "UPDATE article SET id = x'00'"] $ \mutation -> withReadDatabase $ \_ connection bearer -> do
+            forM_ ["UPDATE article SET title = ''", "UPDATE article SET url = 'invalid'", "UPDATE article SET state = 'unknown'", "UPDATE article SET title = CAST(x'ff' AS TEXT)", "UPDATE article SET created_at = 'private stored value'", "UPDATE article SET revision = -1", "UPDATE article SET revision = 1.5", "UPDATE article SET id = x'00'", "UPDATE article_tag SET tag = upper(tag)", "UPDATE article_tag SET tag = tag || ' '", "INSERT INTO article_tag SELECT id, CAST(x'ff' AS TEXT) FROM article", "INSERT INTO article_tag SELECT id, 'tag ' || column1 FROM article, (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9))"] $ \mutation -> withReadDatabase $ \_ connection bearer -> do
                 loosenArticles connection
                 SQL.execute_ connection "PRAGMA foreign_keys = OFF"
                 SQL.execute_ connection mutation
@@ -370,8 +370,10 @@ readChild :: StoredGrant
 readChild = childFixture{storedGrant = (storedGrant childFixture){grantExpiresAt = Just deadline}, storedTokenHash = zeroDigest}
 
 secondArticle :: StoredArticle
-secondArticle = articleFixture{storedArticle = (storedArticle articleFixture){articleId = identifier, articleUrl = secondUrl}, storedRevision = 7}
+secondArticle = articleFixture{storedArticle = (storedArticle articleFixture){articleId = identifier, articleUrl = secondUrl, articleTags = tags}, storedRevision = 7}
   where
+    -- One tag is also on the first article.
+    tags = either (error . show) id (parseTags "haskell, security")
     identifier = either (error . show) id (parseArticleId "123e4567-e89b-42d3-a456-426614174008")
 
 withReadDatabase :: (FilePath -> Connection -> Bearer -> IO a) -> IO a
