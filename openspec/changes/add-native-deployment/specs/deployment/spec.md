@@ -21,6 +21,10 @@ This also holds if the server is the first process of a container.
 - **WHEN** the server receives SIGTERM while a client keeps a connection open without sending a request
 - **THEN** the server ends within 3 seconds
 
+#### Scenario: Stop with blocked messages
+- **WHEN** the server receives SIGTERM while nobody reads its messages, so that it can’t write another one
+- **THEN** the server ends within 10 seconds with a successful status
+
 #### Scenario: Restart
 - **WHEN** the server starts again after a shutdown
 - **THEN** it opens the existing collections

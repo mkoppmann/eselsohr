@@ -11,6 +11,7 @@ The reply is split into its status code, its headers with case-insensitive names
 'exchangeMaybe' returns 'Nothing' when the server closes without answering, and 'exchangeBytes' returns the raw reply, which is empty then.
 'exchangeAll' sends bytes that may hold several requests, reads until the server closes the connection, and returns the status codes of all replies.
 'exchangeThrough' is 'exchange' for the path of a Unix socket.
+'exchangeLate' runs an action in the middle of a request, keeps its sending side open, and returns 'Nothing' like 'exchangeMaybe'.
 -}
 module RawHttp
     ( RawResponse (..)
@@ -19,6 +20,7 @@ module RawHttp
     , exchangeBytes
     , exchangeAll
     , exchangeThrough
+    , exchangeLate
     , request
     , requestTo
     , header
@@ -63,9 +65,7 @@ exchangeThrough :: FilePath -> ByteString -> IO RawResponse
 exchangeThrough path bytes = exchangeUntil complete AF_UNIX (SockAddrUnix path) bytes >>= either fail pure . parseResponse
 
 exchangeMaybe :: PortNumber -> ByteString -> IO (Maybe RawResponse)
-exchangeMaybe port bytes = do
-    reply <- exchangeBytes port bytes
-    if ByteString.null reply then pure Nothing else Just <$> either fail pure (parseResponse reply)
+exchangeMaybe port bytes = exchangeBytes port bytes >>= parseReply
 
 exchangeBytes :: PortNumber -> ByteString -> IO ByteString
 exchangeBytes = exchangeUntil complete AF_INET . loopback
@@ -78,24 +78,44 @@ exchangeAll port bytes = statuses <$> exchangeUntil (const False) AF_INET (loopb
         (_, "") -> []
         (_, reply) -> maybe [] (\(code, rest) -> code : statuses rest) (Char8.readInt (ByteString.drop 9 reply))
 
+{- | Post a body of this size to a path, where the action returns the body once the application waits for it.
+Warp reports this with the status 100, for which the request asks.
+The reply ends when the server closes the connection, which can take six seconds after a stop.
+-}
+exchangeLate :: PortNumber -> ByteString -> Int -> IO ByteString -> IO (Maybe RawResponse)
+exchangeLate port path size body = do
+    reply <- timeout 10000000 . withConnection AF_INET (loopback port) $ \socket' -> do
+        sendAll socket' (request "POST" path ["Content-Length: " <> Char8.pack (show size), "Expect: 100-continue"] "")
+        interim <- receiveUntil ("\r\n\r\n" `ByteString.isSuffixOf`) socket'
+        if "HTTP/1.1 100 " `ByteString.isPrefixOf` interim then body >>= sendAll socket' else fail ("no status 100: " <> show interim)
+        receiveUntil (const False) socket'
+    maybe (fail "the server did not close the connection within ten seconds") parseReply reply
+
 -- | Send the bytes and read until the predicate holds for what was received or the server closes the connection.
 exchangeUntil :: (ByteString -> Bool) -> Family -> SockAddr -> ByteString -> IO ByteString
 exchangeUntil enough family address bytes = do
-    reply <- timeout 5000000 . bracket open close $ \socket' -> do
+    reply <- timeout 5000000 . withConnection family address $ \socket' -> do
         sendAll socket' bytes
         shutdown socket' ShutdownSend
-        receive socket' ""
+        receiveUntil enough socket'
     maybe (fail "no complete reply within five seconds") pure reply
+
+withConnection :: Family -> SockAddr -> (Socket -> IO a) -> IO a
+withConnection family address = bracket open close
   where
     open = do
         socket' <- socket family Stream defaultProtocol
         connect socket' address
         pure socket'
-    receive socket' received
+
+receiveUntil :: (ByteString -> Bool) -> Socket -> IO ByteString
+receiveUntil enough socket' = receive ""
+  where
+    receive received
         | enough received = pure received
         | otherwise = do
             chunk <- recv socket' 65536
-            if ByteString.null chunk then pure received else receive socket' (received <> chunk)
+            if ByteString.null chunk then pure received else receive (received <> chunk)
 
 loopback :: PortNumber -> SockAddr
 loopback port = SockAddrInet port (tupleToHostAddress (127, 0, 0, 1))
@@ -109,6 +129,10 @@ complete received = case parseResponse received of
         , Just (size, "") <- Char8.readInt value ->
             ByteString.length (rawBody response) >= size
     _ -> False
+
+-- | Parse a reply, unless the server closed the connection without one.
+parseReply :: ByteString -> IO (Maybe RawResponse)
+parseReply reply = if ByteString.null reply then pure Nothing else Just <$> either fail pure (parseResponse reply)
 
 parseResponse :: ByteString -> Either String RawResponse
 parseResponse reply = do

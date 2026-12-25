@@ -31,7 +31,7 @@ pkgs.dockerTools.buildLayeredImage {
     ];
     ExposedPorts."6979/tcp" = { };
     Volumes."/data" = { };
-    # The first process of a container ignores SIGTERM unless it handles it. The runtime of GHC handles SIGINT instead.
+    # The first process of a container ignores SIGTERM unless it handles it, which only the server does. The runtime of GHC handles SIGINT for the other commands.
     StopSignal = "SIGINT";
   };
 }

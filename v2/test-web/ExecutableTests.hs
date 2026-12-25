@@ -9,6 +9,7 @@ Cabal builds it for this suite and puts it into the search path, so the suite ha
 'creationTests' do the same for @create-collection@, also when it fails or nobody can read its output.
 'serveTests' add articles to a created collection through the running server, also up to a configured quota, and without a title, take its collections directory away, and start it with ports and Unix sockets that are free, abandoned, or occupied.
 Their only trusted authority is one of this module, so that the result doesn’t depend on the certificates of the system.
+'stopTests' send signals to a running server while requests wait for their body, connections are idle, no descriptor is free, or nobody reads its messages.
 'backupTests' back up a collection beside a running server, and try outputs and collections that make this fail.
 'storedBackupTests' store backups of all collections beside a running server, and look at the messages about collections with a problem.
 'exportTests' export the articles of a collection beside a running server, and try the same.
@@ -19,9 +20,9 @@ Every run ends after 'limit' at the latest.
 -}
 module ExecutableTests (executableTests) where
 
-import Control.Concurrent (forkIO, killThread, newEmptyMVar, takeMVar, threadDelay, threadWaitRead, tryPutMVar)
-import Control.Exception (bracket)
-import Control.Monad (forM, forM_, replicateM, unless, void, (>=>))
+import Control.Concurrent (forkIO, killThread, newEmptyMVar, putMVar, takeMVar, threadDelay, threadWaitRead, tryPutMVar)
+import Control.Exception (bracket, bracketOnError, tryJust)
+import Control.Monad (forM, forM_, forever, guard, replicateM, unless, void, (>=>))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Base64.URL qualified as Base64
@@ -40,29 +41,31 @@ import Eselsohr.Store.SQLite.Codec (fromTimestamp)
 import Eselsohr.Store.SQLite.Lock (LockError (..), holdExclusiveLock)
 import Eselsohr.Store.SQLite.Open (Wait (..), mkCollectionDirectory, requestWait)
 import Eselsohr.Version (version)
-import Network.Socket (PortNumber, close)
+import Network.Socket (Family (..), PortNumber, SockAddr (..), SocketType (..), close, connect, defaultProtocol, socket, tupleToHostAddress)
 import Network.Wai.Handler.Warp (openFreePort)
-import RawHttp (RawResponse, exchange, exchangeThrough, header, rawBody, rawStatus, request)
+import RawHttp (RawResponse, exchange, exchangeLate, exchangeThrough, header, rawBody, rawStatus, request)
 import System.Directory (copyFile, createDirectory, createDirectoryIfMissing, doesDirectoryExist, doesFileExist, findExecutable, listDirectory, removeDirectory, removeFile, renameDirectory, renameFile)
+import System.Environment (getEnv)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import System.IO (Handle, IOMode (..), hClose, hFlush, openFile)
+import System.IO.Error (isDoesNotExistError, isFullError, isResourceVanishedError)
 import System.IO.Temp (withSystemTempDirectory)
 import System.Info (os)
 import System.Posix.Files (accessModes, createNamedPipe, createSymbolicLink, fileMode, getFileStatus, intersectFileModes, ownerExecuteMode, ownerModes, ownerReadMode, setFileMode, unionFileModes)
 import System.Posix.IO (FdOption (..), closeFd, defaultFileFlags, dup, fdToHandle, openFd, setFdOption)
 import System.Posix.IO qualified as Posix
-import System.Posix.Signals (sigKILL, signalProcess)
+import System.Posix.Signals (Signal, sigINT, sigKILL, sigTERM, signalProcess)
 import System.Posix.Terminal (openPseudoTerminal)
 import System.Posix.Types (Fd)
 import System.Posix.User (getEffectiveUserID)
-import System.Process (CreateProcess (..), ProcessHandle, StdStream (..), createPipe, getPid, getProcessExitCode, proc, terminateProcess, waitForProcess, withCreateProcess)
+import System.Process (CmdSpec (..), CreateProcess (..), ProcessHandle, StdStream (..), createPipe, getPid, getProcessExitCode, proc, terminateProcess, waitForProcess, withCreateProcess)
 import System.Timeout (timeout)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 
 executableTests :: TestTree
-executableTests = testGroup "Executable" [commandTests, creationTests, serveTests, backupTests, storedBackupTests, exportTests, resetTests, restoreTests, lockTests]
+executableTests = testGroup "Executable" [commandTests, creationTests, serveTests, stopTests, backupTests, storedBackupTests, exportTests, resetTests, restoreTests, lockTests]
 
 ------------------------------------------------------------------------
 -- Commands and configuration
@@ -226,7 +229,7 @@ serveTests =
             owner <- createOwner directory
             port <- freePort
             let report = "No certificates of trusted authorities were found, so no titles are fetched, and every new article needs one. Install them, or name their file in SSL_CERT_FILE, and start Eselsohr again. If SSL_CERT_FILE or SSL_CERT_DIR is set, the server reads only what it names."
-            (statuses, _) <- servingAfter [report] terminateProcess [] directory port $ do
+            (statuses, _) <- servingAfter [report] stop [] directory port $ do
                 untitled <- post port (ownerPage owner <> "/add") "url=http%3A%2F%2F127.0.0.1%2Fpage&title="
                 titled <- add port owner "first"
                 pure (map rawStatus [untitled, titled])
@@ -235,7 +238,7 @@ serveTests =
             owner <- createOwner directory
             let path = directory </> "socket"
                 crash process = getFileStatus path >>= (@?= 0o660) . intersectFileModes accessModes . fileMode >> kill process
-            forM_ [crash, terminateProcess] $ \end -> do
+            forM_ [crash, stop] $ \end -> do
                 (page, finished) <- servingAt path [] end [] directory (exchangeThrough path (request "GET" (ownerPage owner) [] ""))
                 rawStatus page @?= 200
                 assertBool (Char8.unpack (rawBody page)) ("Title (optional)" `ByteString.isInfixOf` rawBody page)
@@ -264,7 +267,7 @@ serveTests =
         , testCase "a second server leaves the socket to the first one" . withData $ \directory -> do
             owner <- createOwner directory
             let path = directory </> "socket"
-            (page, reported) <- servingAt path [] terminateProcess [] directory $ do
+            (page, reported) <- servingAt path [] stop [] directory $ do
                 finished <- run [dataDirectory directory, publicOrigin, listener path, authority directory] ["serve"]
                 finished @?= Finished (ExitFailure 1) "" (occupied path "another process listens there")
                 exchangeThrough path (request "GET" (ownerPage owner) [] "")
@@ -290,20 +293,121 @@ serveTests =
   where
     occupied path reason = "The server stopped: " <> Char8.pack path <> ": listen: resource busy (" <> reason <> ")\n"
 
+------------------------------------------------------------------------
+-- Stopping the server
+------------------------------------------------------------------------
+
+stopTests :: TestTree
+stopTests =
+    testGroup
+        "Stopping the server"
+        [ testCase "a running request gets its response, and the next server opens its collection" . withData $ \directory -> do
+            owner <- createOwner directory
+            port <- freePort
+            -- The later signals change nothing.
+            forM_ [("first", sigTERM, sigINT), ("second", sigINT, sigTERM)] $ \(name, one, other) -> do
+                let addition = additionOf name
+                    end process = do
+                        added <- exchangeLate port (ownerPage owner <> "/add") (ByteString.length addition) $ do
+                            signal one process
+                            awaitRefusal port
+                            addition <$ mapM_ (`signal` process) [one, other]
+                        fmap rawStatus added @?= Just 303
+                        waitForProcess process >>= (@?= ExitSuccess)
+                servingAfter [] end [] directory port (pure ()) >>= (@?= ((), ("", "")))
+            (page, _) <- serving [] directory port $ exchange port (request "GET" (ownerPage owner) [] "")
+            forM_ ["first", "second"] $ \name -> assertBool (Char8.unpack name <> " is missing") (name `ByteString.isInfixOf` rawBody page)
+        , testCase "a request to a blocked collection gets the response of a busy one" . withData $ \directory -> do
+            owner <- createOwner directory
+            port <- freePort
+            let addition = additionOf "blocked"
+                end process = do
+                    added <- exchangeLate port (ownerPage owner <> "/add") (ByteString.length addition) (addition <$ signal sigTERM process)
+                    fmap rawStatus added @?= Just 503
+                    waitForProcess process >>= (@?= ExitSuccess)
+            SQL.withConnection (directory </> "collections" </> collectionFile owner) $ \connection -> do
+                SQL.execute_ connection "BEGIN EXCLUSIVE"
+                servingAfter [] end [] directory port (pure ()) >>= (@?= ((), ("", "")))
+        , testCase "an idle connection doesn’t delay the end by more than two seconds" . withData $ \directory -> do
+            port <- freePort
+            let end process = bracket (connecting port) close . const $ do
+                    -- The server accepts connections in their order, so it has accepted the idle one before it answers this request.
+                    _ <- exchange port (request "GET" "/" [] "")
+                    terminateProcess process
+                    timeout 3000000 (waitForProcess process) >>= (@?= Just ExitSuccess)
+            servingAfter [] end [] directory port (pure ()) >>= (@?= ((), ("", "")))
+        , testCase "a request that doesn’t end is cancelled, also if the server waits for a free descriptor" . withData $ \directory -> do
+            owner <- createOwner directory
+            port <- freePort
+            search <- getEnv "PATH"
+            command <- executable [dataDirectory directory, publicOrigin, listener (loopback port), authority directory, ("PATH", search)] []
+            others <- newEmptyMVar
+            let addition = additionOf "unfinished"
+                end process = do
+                    added <- exchangeLate port (ownerPage owner <> "/add") (ByteString.length addition) $ do
+                        replicateM 100 (connecting port) >>= putMVar others
+                        -- Until then, the server has accepted as many of them as it can.
+                        threadDelay 200000
+                        ByteString.dropEnd 1 addition <$ terminateProcess process
+                    added @?= Nothing
+                    takeMVar others >>= mapM_ close
+                    waitForProcess process >>= (@?= ExitSuccess)
+            (_, (output, errors)) <- servingWith command{cmdspec = ShellCommand "ulimit -n 64 && exec eselsohr-v2 serve"} (loopback port) [] end (pure ())
+            (output, nub (Char8.lines errors)) @?= ("", ["A request failed with an exception of type IOException."])
+            stored <- SQL.withConnection (directory </> "collections" </> collectionFile owner) (`SQL.query_` "SELECT count(*) FROM article")
+            stored @?= [SQL.Only (0 :: Int)]
+        , testCase "a server that waits for a reader of its messages ends too" . withData $ \directory -> do
+            port <- freePort
+            command <- executable [dataDirectory directory, publicOrigin, listener (loopback port), authority directory] ["serve"]
+            bracket Posix.createPipe (closeFd . fst) $ \(readEnd, writeEnd) -> do
+                -- The server would otherwise hold both ends of its messages.
+                setFdOption readEnd CloseOnExec True
+                fill writeEnd
+                errors <- fdToHandle writeEnd
+                withCreateProcess command{std_err = UseHandle errors} $ \_ _ _ process -> do
+                    within "the server did not start in time" (awaitListener port)
+                    within "the server did not end in time" (stop process)
+        ]
+  where
+    connecting port = bracketOnError (socket AF_INET Stream defaultProtocol) close $ \client ->
+        client <$ connect client (SockAddrInet port (tupleToHostAddress (127, 0, 0, 1)))
+
+    -- Write to a pipe until it takes no more bytes.
+    fill writeEnd = do
+        setFdOption writeEnd NonBlockingRead True
+        forM_ [4096, 1] $ \size -> tryJust (guard . isFullError) (forever (Posix.fdWrite writeEnd (replicate size '.')))
+        setFdOption writeEnd NonBlockingRead False
+
+    awaitListener port = do
+        connected <- tryJust (guard . isDoesNotExistError) (connecting port >>= close)
+        either (\() -> threadDelay 1000 >> awaitListener port) pure connected
+
+    -- Wait until the server accepts no more connections. It resets one that waits for this at the stop.
+    awaitRefusal port = do
+        connected <- tryJust (\err -> guard (isDoesNotExistError err || isResourceVanishedError err)) (connecting port >>= close)
+        forM_ connected $ \() -> threadDelay 1000 >> awaitRefusal port
+
+-- | Ask the server to stop, and expect a success.
+stop :: ProcessHandle -> IO ()
+stop process = terminateProcess process >> waitForProcess process >>= (@?= ExitSuccess)
+
 -- | The path of the owner’s page.
 ownerPage :: Bearer -> ByteString
 ownerPage owner = "/b/" <> encodeUtf8 (renderBearer owner)
 
 -- | Add an article whose title and URL contain this name.
 add :: PortNumber -> Bearer -> ByteString -> IO RawResponse
-add port owner name = post port (ownerPage owner <> "/add") ("url=https%3A%2F%2Fexample.com%2F" <> name <> "&title=" <> name)
+add port owner = post port (ownerPage owner <> "/add") . additionOf
+
+additionOf :: ByteString -> ByteString
+additionOf name = "url=https%3A%2F%2Fexample.com%2F" <> name <> "&title=" <> name
 
 post :: PortNumber -> ByteString -> ByteString -> IO RawResponse
 post port target body = exchange port (request "POST" target ["Content-Length: " <> Char8.pack (show (ByteString.length body))] body)
 
 -- | Start the server with these additional variables, use it, and return what it wrote to standard output and standard error after its start message.
 serving :: [(String, String)] -> FilePath -> PortNumber -> IO a -> IO (a, (ByteString, ByteString))
-serving = servingAfter [] terminateProcess
+serving = servingAfter [] stop
 
 -- | The same with lines that the server writes to standard error before its start message, and with another way to end it.
 servingAfter :: [ByteString] -> (ProcessHandle -> IO ()) -> [(String, String)] -> FilePath -> PortNumber -> IO a -> IO (a, (ByteString, ByteString))
@@ -313,6 +417,11 @@ servingAfter reports end variables directory port = servingAt (loopback port) re
 servingAt :: String -> [ByteString] -> (ProcessHandle -> IO ()) -> [(String, String)] -> FilePath -> IO a -> IO (a, (ByteString, ByteString))
 servingAt address reports end variables directory use = do
     command <- executable ([dataDirectory directory, publicOrigin, listener address, authority directory] <> variables) ["serve"]
+    servingWith command address reports end use
+
+-- | The same with a process that starts the server.
+servingWith :: CreateProcess -> String -> [ByteString] -> (ProcessHandle -> IO ()) -> IO a -> IO (a, (ByteString, ByteString))
+servingWith command address reports end use =
     within "the server did not end in time" . withCreateProcess command $ \_ output errors process -> case (output, errors) of
         (Just output', Just errors') -> do
             forM_ (reports <> ["Eselsohr listens on " <> Char8.pack address <> " for https://example.org."]) $ \expected ->
@@ -889,7 +998,10 @@ lockTests =
         forM files $ \file -> (file,) <$> ByteString.readFile (directory </> "collections" </> file)
 
 kill :: ProcessHandle -> IO ()
-kill process = getPid process >>= mapM_ (signalProcess sigKILL)
+kill = signal sigKILL
+
+signal :: Signal -> ProcessHandle -> IO ()
+signal number process = getPid process >>= mapM_ (signalProcess number)
 
 -- | Hold the lock alone in this process, which never releases it.
 holdAlone :: FilePath -> IO (Either LockError ())

@@ -100,10 +100,13 @@ Under systemd, where the service prepares the directory, the socket is the defau
 ### Graceful shutdown
 
 SIGTERM and SIGINT start the same shutdown: the server stops accepting connections, closes those without a running request, and lets the others end.
-After 6 seconds, it cancels what is left, waits for at most 2 more until open transactions are rolled back and the databases closed, and then ends with the status 0.
+After 6 seconds, it cancels what is left, waits until open transactions are rolled back and the databases closed, and then ends with the status 0.
+It ends after 9 seconds in any case, for example if the disk is slow or nobody reads its messages, and SQLite then rolls back at the next access.
 Fetching a title takes up to 5 seconds, so a request that isn’t stuck can end, and Docker kills a container after 10 seconds.
-Warp cancels its threads without waiting for them, so the server counts the running requests itself.
+Warp has a limit for this time too, but it doesn’t wait for the requests that it cancels, and doesn’t notice the shutdown while it waits for a free descriptor, so the server limits the time itself and waits for them.
+A connection that the server hasn’t accepted yet is rejected, like one after the shutdown.
 A second signal changes nothing, because SIGKILL already exists.
+If the server can’t accept connections anymore, the running requests have the same time, but it then ends with a failure, so that systemd starts it again.
 
 Linux ignores SIGTERM for the first process of a container unless this process handles it, which `serve` then does.
 The other commands keep the behavior of the runtime, which handles only SIGINT: an interrupted backup fails, and an interrupted restore leaves the previous collection or the complete backup.

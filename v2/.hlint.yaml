@@ -30,6 +30,10 @@
     within: Main
     message: The executable chooses the environment.
 
+  - name: System.Posix.Signals
+    within: Main
+    message: The executable chooses what a signal does.
+
   # They let a capability outlive its scope.
   - name: [Bluefin.Capability.AskCapability, Bluefin.GadtEffect, Bluefin.HandleReader, Type.Reflection.Unsafe, Unsafe.Coerce]
     within: []

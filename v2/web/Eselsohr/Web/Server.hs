@@ -15,6 +15,8 @@ Warp then waits up to two seconds for the other side to close too, because closi
 
 'serve' runs 'application' with 'serverSettings' for a configuration, the collections of a host, and the same handler, and reports the listener and public origin to the operator once the server listens.
 The listener is a port, which Warp opens, or a socket of "Eselsohr.Web.UnixSocket".
+Once the given wait has ended, the server accepts no more connections and closes those without a running request.
+The other requests have six seconds to end and are then cancelled, and 'serve' returns once their transactions are rolled back and their databases closed.
 'serverSettings' configures Warp for an operator-message sink, but not the listener.
 Warp answers malformed requests and uncaught exceptions itself, outside the application, so its exception-response hook renders the error pages with the same headers.
 Its exception hook writes only a fixed message with the exception's type, never the exception's text or the request, and skips the exceptions that Warp's default hook skips, such as malformed requests and closed connections.
@@ -23,7 +25,7 @@ HTTP/2 is disabled, because the reverse proxy doesn’t need it, and its threads
 'writeMessage' turns a handle into an operator-message sink that keeps messages of parallel requests apart.
 It writes each message at once, while @Text.hPutStrLn@ can write the characters one by one to an unbuffered handle such as standard error.
 
-> serve config host Nothing (writeMessage stderr)
+> serve config host Nothing (writeMessage stderr) (readMVar stopped)
 -}
 module Eselsohr.Web.Server
     ( -- * Application
@@ -40,9 +42,11 @@ module Eselsohr.Web.Server
 
 import Bluefin.Capability.Yield (forEach)
 import Bluefin.IO (IOE, effIO, runEff)
-import Control.Exception (SomeAsyncException, SomeException (..), fromException, throw)
-import Control.Monad (when)
+import Control.Concurrent (forkIO, forkIOWithUnmask, killThread, newEmptyMVar, putMVar, takeMVar, threadDelay)
+import Control.Exception (SomeAsyncException, SomeException (..), bracket, fromException, throw, throwIO, try)
+import Control.Monad (unless, void, when)
 import Data.ByteString qualified as ByteString
+import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.String (fromString)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -55,6 +59,7 @@ import Eselsohr.Web.Answer (answer, pageResponse)
 import Eselsohr.Web.Html (Page (..))
 import Eselsohr.Web.Style (styleSource)
 import Eselsohr.Web.UnixSocket (withUnixSocket)
+import GHC.Conc (atomically, retry)
 import Network.HTTP.Types
 import Network.Wai
 import Network.Wai.Handler.Warp
@@ -99,26 +104,54 @@ addSecurityHeaders = mapResponseHeaders $ \headers ->
 -- Running the server
 ------------------------------------------------------------------------
 
--- | Serve until the process ends; failing to resolve or open the listener throws an 'IOError'.
-serve :: Config -> CollectionHost -> (forall e. Maybe (IOE e -> PublicWeb e)) -> (Text -> IO ()) -> IO ()
-serve config host web logMessage = case configListener config of
-    PortListener name port -> runSettings (setHost (fromString (Text.unpack name)) . setPort port . announcing $ portAddress name port) served
-    SocketListener path -> withUnixSocket path $ \listener -> runSettingsSocket (announcing (Text.pack path)) listener served
+-- | Serve until the wait ends and the requests have ended or were cancelled; failing to resolve or open the listener, or to accept connections, throws an 'IOError'.
+serve :: Config -> CollectionHost -> (forall e. Maybe (IOE e -> PublicWeb e)) -> (Text -> IO ()) -> IO () -> IO ()
+serve config host web logMessage awaitStop = do
+    (state, settings) <- makeSettingsAndServerState
+    runUntil awaitStop state (setBeforeMainLoop (logMessage started) (serverSettings logMessage settings)) $ \settings' -> case configListener config of
+        PortListener name port -> runSettings (setHost (fromString (Text.unpack name)) (setPort port settings')) served
+        SocketListener path -> withUnixSocket path $ \listener -> runSettingsSocket settings' listener served
   where
     served = application (configPublicOrigin config) logMessage web host
-    announcing address = setBeforeMainLoop (logMessage (started address)) (serverSettings logMessage)
-    started address = "Eselsohr listens on " <> address <> " for " <> renderPublicOrigin (configPublicOrigin config) <> "."
-    portAddress name port
-        | Text.any (== ':') name = "[" <> name <> "]:" <> Text.pack (show port)
-        | otherwise = name <> ":" <> Text.pack (show port)
+    started = "Eselsohr listens on " <> address (configListener config) <> " for " <> renderPublicOrigin (configPublicOrigin config) <> "."
+    address = \case
+        PortListener name port
+            | Text.any (== ':') name -> "[" <> name <> "]:" <> Text.pack (show port)
+            | otherwise -> name <> ":" <> Text.pack (show port)
+        SocketListener path -> Text.pack path
 
-serverSettings :: (Text -> IO ()) -> Settings
+{- | Run Warp with these settings until the wait ends, and then until its connections have ended, which it cancels after six seconds.
+The limit of Warp alone isn’t enough, because Warp notices no stop while it waits for a free descriptor, and doesn’t wait for the requests that it cancels.
+If Warp can’t accept connections anymore, they have the same time, and this throws an 'IOError'.
+-}
+runUntil :: IO () -> ServerState -> Settings -> (Settings -> IO ()) -> IO ()
+runUntil awaitStop state settings start = do
+    ended <- newEmptyMVar
+    stopping <- newIORef False
+    let stopLater stop = void . forkIO $ do
+            awaitStop
+            writeIORef stopping True
+            stop
+            threadDelay 6000000
+            putMVar ended (Right ())
+        runWarp = start (setGracefulShutdownTimeout (Just 6) (setInstallShutdownHandler stopLater settings))
+
+    bracket (forkIOWithUnmask (\unmask -> try @SomeException (unmask runWarp) >>= putMVar ended)) killThread $ \_ ->
+        takeMVar ended >>= either throwIO pure
+
+    atomically $ do
+        open <- currentOpenConnectionsSTM state
+        when (open > 0) retry
+
+    stopped <- readIORef stopping
+    unless stopped (ioError (userError "no more connections can be accepted"))
+
+serverSettings :: (Text -> IO ()) -> Settings -> Settings
 serverSettings logMessage =
     setHTTP2Disabled
         . setGracefulCloseTimeout1 2000
         . setOnException (const (logException logMessage))
         . setOnExceptionResponse exceptionResponse
-        $ defaultSettings
 
 -- | Report the exception's type only, because its text could contain request data.
 logException :: (Text -> IO ()) -> SomeException -> IO ()
