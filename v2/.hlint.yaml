@@ -1,0 +1,90 @@
+# The module rules that HLint can check in the libraries and the executable, as the module-authority spec requires.
+# scripts/check.sh passes this file to HLint, which doesn’t find it here by itself.
+# A function is restricted by its bare name, so that it doesn’t matter which module exports it.
+# A new dependency or module that gives access to the host needs an entry of its own.
+
+- modules:
+  # Some of their functions run IO without evaluating the IOE that they take, and whoever holds a file handle of Bluefin.System.IO can run any IO with it.
+  - name: [Bluefin.CloneableHandle, Bluefin.IO, Bluefin.System.IO]
+    within: &adapters [Main, Eselsohr.Store.Runtime.**, Eselsohr.Store.SQLite.**, Eselsohr.Web.Server]
+    message: Only the executable and the adapters may use unrestricted IO.
+
+  # They let a capability outlive its scope.
+  - name: [Bluefin.Capability.AskCapability, Bluefin.GadtEffect, Bluefin.HandleReader, Type.Reflection.Unsafe, Unsafe.Coerce]
+    within: []
+    message: No module may bypass the scope of a capability.
+
+  - name:
+      - Control.Monad.ST.Lazy.Unsafe
+      - Control.Monad.ST.Unsafe
+      - Data.ByteString.Builder.Internal
+      - Data.ByteString.Builder.Prim.Internal
+      - Data.ByteString.Internal
+      - Data.ByteString.Unsafe
+      - Data.Text.Internal.Unsafe
+      - Data.Text.Unsafe
+      - Debug.Trace
+      - Foreign.Marshal.Unsafe
+      - GHC.Base
+      - GHC.Exts
+      - GHC.IO
+      - GHC.IO.Unsafe
+      - System.IO.Unsafe
+    within: []
+    message: Pure code must not hide effects.
+
+  - name: Network.Wai.Internal
+    within: []
+    message: Responses are built from values only.
+
+  - name: Eselsohr.Store.Runtime.Host
+    within: [Main, Eselsohr.Store.Runtime.**]
+    message: Only the executable constructs a host.
+
+- functions:
+  - name: [IOE, rethrowIO, runEff, runEff_]
+    within: *adapters
+    message: Only the executable and the adapters may use unrestricted IO.
+
+  - name: oneWayCoercibleTrustMe
+    within: []
+    message: No module may bypass the scope of a capability.
+
+  - name: [epochTime, getCurrentTime, getCurrentTimeZone, getPOSIXTime, getSystemTime, getTimeZone, getZonedTime, taiClock, utcToLocalZonedTime]
+    within: Main
+    message: The executable chooses the clock.
+
+  - name: [executablePath, getArgs, getEnv, getEnvDefault, getEnvironment, getExecutablePath, getFullArgs, getProgName, getSearchPath, lookupEnv]
+    within: Main
+    message: The executable chooses the environment.
+
+  - name:
+      - getAppUserDataDirectory
+      - getCurrentDirectory
+      - getHomeDirectory
+      - getTemporaryDirectory
+      - getUserDocumentsDirectory
+      - getWorkingDirectory
+      - getXdgDirectory
+      - getXdgDirectoryList
+    within: Main
+    message: The executable chooses the directories.
+
+  - name: [responseFile, responseRaw, responseStream]
+    within: []
+    message: Responses are built from values only.
+
+# Pragmas could otherwise turn off the checks: CPP hides code from HLint, and the others override the stanza module-rules in eselsohr-v2.cabal.
+# HLint accepts no message for the default, which forbids every OPTIONS_GHC pragma.
+- extensions:
+  - name: CPP
+    within: []
+    message: No module may hide code from the check of the module rules.
+  - name: ForeignFunctionInterface
+    within: []
+    message: Pure code must not hide effects.
+- flags:
+  - default: false
+  - name: -Wno-orphans
+    within: []
+    message: No module may bypass the scope of a capability.

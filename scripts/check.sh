@@ -9,10 +9,22 @@ project=--project-file=cabal-v2.project
 quality() {
     git ls-files -z --cached --others --exclude-standard 'v2/*.hs' | xargs -0 fourmolu --mode check
     hlint v2
+    module_rules
     # Compared with the empty tree, so that committed whitespace errors fail too.
     # The excluded files belong to the legacy package and have such errors.
     git diff --check "$(git hash-object -t tree /dev/null)" -- . \
         ':!bin/format' ':!.github/workflows/code-scanning.yml' ':!.github/workflows/scorecards.yml'
+}
+
+# Check the restrictions of v2/.hlint.yaml in everything except the tests.
+# With --show, a comment in a module can’t turn them off, and --only hides the default hints.
+module_rules() {
+    local kind only=()
+    for kind in module identifiers function extensions flags; do
+        only+=(--only="Avoid restricted $kind")
+    done
+    git ls-files -z --cached --others --exclude-standard 'v2/*.hs' ':!v2/test*' |
+        xargs -0 hlint --hint=v2/.hlint.yaml --show "${only[@]}"
 }
 
 specs() {
