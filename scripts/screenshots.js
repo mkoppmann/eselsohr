@@ -27,6 +27,17 @@ const views = {
   'desktop-light': desktop,
 }
 
+// What the owner does on the page before a screenshot, by the prefix of its name.
+const states = {
+  '': async () => {},
+  'stored-url-': async (page) => {
+    await page.getByLabel('URL').fill(articles[3][0])
+    await page.getByLabel('Title').first().fill('Lighthouse keepers and their bird diaries')
+    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await page.getByText('already contains').waitFor()
+  },
+}
+
 async function main(target) {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'eselsohr-screenshots-'))
   const port = await freePort()
@@ -60,11 +71,14 @@ async function main(target) {
     await reader.getByRole('button', { name: 'Mark as read', exact: true }).nth(1).click()
     await reader.getByRole('button', { name: 'Mark as unread', exact: true }).waitFor()
     await reader.close()
-    for (const [name, options] of Object.entries(views)) {
-      const page = await browser.newPage({ ...options, javaScriptEnabled: false })
-      await page.goto(owner)
-      await page.screenshot({ path: path.join(target, `${name}.png`) })
-      await page.close()
+    for (const [prefix, prepare] of Object.entries(states)) {
+      for (const [name, options] of Object.entries(views)) {
+        const page = await browser.newPage({ ...options, javaScriptEnabled: false })
+        await page.goto(owner)
+        await prepare(page)
+        await page.screenshot({ path: path.join(target, `${prefix}${name}.png`) })
+        await page.close()
+      }
     }
   } finally {
     await browser?.close()

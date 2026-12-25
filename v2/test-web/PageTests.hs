@@ -56,6 +56,10 @@ pageTests =
             assertContains rejected "value=\"&quot;&gt;&lt;script&gt;\""
             assertContains rejected "value=\"&lt;b&gt;title&lt;/b&gt;\""
             assertMissing rejected "<script"
+        , testCase "a URL that the collection already contains has its own message at the add form" $ do
+            let html = LazyByteString.toStrict (renderBearerPage "token" plainPage{extrasInput = AddInput "https://example.com/" "Submitted" [StoredUrl]} (GrantView (Set.fromList [ReadArticles, AddArticles]) whole Nothing) (Just [listed]))
+            mapM_ (assertContains html) ["This collection already contains an article with this URL, so nothing was added. The article keeps its title.", "value=\"https://example.com/\"", "value=\"Submitted\"", ">Listed</a>"]
+            mapM_ (assertMissing html) ["Your article was submitted.", "The URL must be", "The title must"]
         , testCase "form decoding ignores other fields and rejects non-UTF-8 text" $ do
             decodeAddForm "url=https%3A%2F%2Fexample.com%2F&title=A+title&_method=DELETE&goto=https%3A%2F%2Fevil.example" @?= Just ("https://example.com/", "A title")
             decodeAddForm "title=Only" @?= Just ("", "Only")

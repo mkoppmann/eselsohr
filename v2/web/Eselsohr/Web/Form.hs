@@ -7,7 +7,7 @@ Only @&@ separates fields, a missing field counts as empty, other fields such as
 
 'decodeAddForm' reads the @url@ and @title@ fields.
 'validateAdd' checks both values with the domain constructors, after trimming surrounding whitespace from the URL, and reports every field that fails as a t'FieldProblem'.
-An t'AddInput' keeps the submitted text and its problems so that the add form can show them again; 'emptyAddInput' is the form before any submission.
+An t'AddInput' keeps the submitted text and its problems, which also include a URL that the collection already contains, so that the add form can show them again; 'emptyAddInput' is the form before any submission.
 
 'decodeTitleForm' reads the @article@, @revision@, and @title@ fields of an edit, and 'decodeStateForm' reads @article@, @revision@, and @state@, which is @read@ or @unread@.
 The server renders all of them except the title into the form, so a body in which one of these is malformed is undecodable, whereas the title stays the text that the holder typed.
@@ -54,7 +54,8 @@ import Network.HTTP.Types (SimpleQuery, urlDecode)
 -- Adding articles
 ------------------------------------------------------------------------
 
-data FieldProblem = InvalidUrl | InvalidTitle
+-- | A field is not valid, or the collection already contains the submitted URL.
+data FieldProblem = InvalidUrl | InvalidTitle | StoredUrl
     deriving stock (Eq, Show)
 
 data AddInput = AddInput

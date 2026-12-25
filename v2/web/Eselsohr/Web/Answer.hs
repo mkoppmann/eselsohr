@@ -12,8 +12,8 @@ The @added@ query flag adds the fixed submission notice, and other query paramet
 
 Submissions are read and decoded with "Eselsohr.Web.Form" before any Store call; an undecodable body gives 400.
 
-An addition runs 'submitArticle' and redirects with 303 to @/b/\<bearer\>?added@, the same for a new and an already stored URL.
-Invalid input gives 422 with the page, the submitted values, and a message for each failed field.
+An addition runs 'submitArticle' and redirects with 303 to @/b/\<bearer\>?added@, for a grant without ReadArticles also if the collection already contains the URL.
+A grant with ReadArticles receives 409 for such a URL, and invalid input gives 422, both with the page, the submitted values, and a message for each problem.
 
 A title edit runs 'submitTitle' and redirects with 303 to @/b/\<bearer\>@.
 An invalid title gives 422 and a stale edit 409, both with the page and the submitted title, or with a notice when the article no longer exists.
@@ -55,7 +55,7 @@ import Eselsohr.Capability (Scope (..))
 import Eselsohr.Id (CollectionId, renderCollectionId)
 import Eselsohr.Store (StoreFault (..))
 import Eselsohr.Store.Runtime (Collections, Presented (..), present)
-import Eselsohr.Web.Form (RejectedEdit (..), TitleProblem (..), decodeAddForm, decodeDeleteForm, decodeStateForm, decodeTitleForm)
+import Eselsohr.Web.Form (AddInput (..), FieldProblem (..), RejectedEdit (..), TitleProblem (..), decodeAddForm, decodeDeleteForm, decodeStateForm, decodeTitleForm)
 import Eselsohr.Web.Handler (ChangeOutcome (..), DeleteOutcome (..), PageOutcome (..), SubmitOutcome (..), showPage, submitArticle, submitDeletion, submitState, submitTitle)
 import Eselsohr.Web.Html (Page (..), renderPage)
 import Eselsohr.Web.Page (PageExtras (..), plainPage, renderBearerPage)
@@ -145,10 +145,14 @@ pageResult collection bearer extras = \case
 submitResult :: CollectionId -> Text -> SubmitOutcome -> (Maybe Text, Response)
 submitResult collection bearer = \case
     Submitted -> (Nothing, redirect ("/b/" <> bearer <> "?added"))
-    SubmitRejected input (PageShown view articles) -> (Nothing, htmlResponse status422 (renderBearerPage bearer plainPage{extrasInput = input} view articles))
+    SubmitRejected input (PageShown view articles) -> (Nothing, htmlResponse (inputStatus input) (renderBearerPage bearer plainPage{extrasInput = input} view articles))
     SubmitRejected _ outcome -> pageResult collection bearer plainPage outcome
     SubmitDenied -> (Nothing, invalidLink)
     SubmitFault fault -> faultResult collection fault
+  where
+    inputStatus input
+        | StoredUrl `elem` inputProblems input = status409
+        | otherwise = status422
 
 -- | The redirect to the page, or the response to an edit that was not applied.
 changeResult :: CollectionId -> Text -> ChangeOutcome -> (Maybe Text, Response)
