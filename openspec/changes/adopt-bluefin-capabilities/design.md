@@ -138,7 +138,7 @@ data CollectionHost = CollectionHost
 ```
 
 `bound` fills the three records from the protected operations, and `parsed` is `parseBearer` without its error.
-The constructor of `CollectionHost` is exported by `Eselsohr.Store.Runtime.Host`, which only `Main` and tests import; for the web component the type is opaque.
+The constructor of `CollectionHost` is exported by `Eselsohr.Store.Runtime.Host`, which only `Main`, `Eselsohr.Store.Runtime`, and tests import; for the web component the type is opaque.
 Runners for a single capability disappear, and the tests use `withHost` like the server does.
 
 ### A bridge to Warp
@@ -201,14 +201,14 @@ The nominal parameter of `ReadTx` and `WriteTx` rejects exactly that, so both st
 
 | Rule | Check |
 | --- | --- |
-| No IO outside `Main` and the adapters | types, for functions in `Eff es` without `IOE`; HLint restricts the names `IO`, `IOE`, `runEff`, `runEff_`, and `rethrowIO`, and the modules `Bluefin.IO`, `Bluefin.CloneableHandle`, and `Bluefin.System.IO` |
-| Clock, generator, environment, and directories come from `Main` | HLint restricts the functions that read them; those that only measure a duration are left out, such as `getMonotonicTime`, with which the adapter limits its wait for a lock |
+| No IO outside `Main` and the adapters | types, for functions in `Eff es` without `IOE`; HLint restricts the names `IO`, `IOE`, `MonadIO`, `liftIO`, `Application`, `Middleware`, `runEff`, `runEff_`, and `rethrowIO`, and the modules `Bluefin.IO`, `Bluefin.CloneableHandle`, `Bluefin.System.IO`, and `Network.Wai.Handler.Warp`; review of functions without a signature |
+| Clock, generator, environment, and directories come from `Main` | HLint restricts the functions that read them; those that only measure a duration are left out, such as `getMonotonicTime`, with which the adapter limits its wait for a lock; review of SQL, whose functions also read the clock and random bytes |
 | A capability ends with its request | types; code with `IOE` could still turn an operation into a plain `IO` action, so the bridge is reviewed |
 | No storage access from web code | `build-depends` of the components |
 | No bypass of Bluefin’s scopes | `bluefin-internal` is no direct dependency; HLint forbids `Unsafe.Coerce`, `Type.Reflection.Unsafe`, `oneWayCoercibleTrustMe`, and the modules `Bluefin.Capability.AskCapability`, `Bluefin.HandleReader`, and `Bluefin.GadtEffect`; the libraries and the executable are built with `-Werror=orphans`; review of `OneWayCoercible` and handwritten `Generic` instances |
 | No effects in pure code | HLint forbids `System.IO.Unsafe`, `GHC.Base`, `GHC.Exts`, `GHC.IO`, `GHC.IO.Unsafe`, `Control.Monad.ST.Unsafe`, `Control.Monad.ST.Lazy.Unsafe`, `Foreign.Marshal.Unsafe`, `Data.ByteString.Internal`, `Data.ByteString.Builder.Internal`, `Data.ByteString.Builder.Prim.Internal`, `Data.ByteString.Unsafe`, `Data.Text.Internal.Unsafe`, `Data.Text.Unsafe`, and `Debug.Trace`; the libraries and the executable are built with `NoForeignFunctionInterface` |
 | Responses are built from values | HLint forbids `responseFile`, `responseStream`, `responseRaw`, and `Network.Wai.Internal` |
-| Web code can’t construct a `CollectionHost` | HLint restricts `Eselsohr.Store.Runtime.Host` to `Main` and the runtime |
+| Web code can’t construct a `CollectionHost` | HLint restricts `Eselsohr.Store.Runtime.Host` to `Main` and `Eselsohr.Store.Runtime` |
 | Only the needed capabilities are passed on, narrow exports, no top-level state | review |
 
 The restrictions belong in `v2/.hlint.yaml`, because a file in the root would also apply to the legacy code.
