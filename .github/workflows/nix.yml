@@ -1,6 +1,6 @@
 name: nix
 
-# gate doesn’t include this workflow; openspec/decisions/nix-gate.md explains why.
+# gate doesn’t include this workflow, because pull requests shouldn’t wait for a slow CI.
 # scripts/pull-request.sh still waits for it in the pull requests that start it.
 on:
   workflow_dispatch:

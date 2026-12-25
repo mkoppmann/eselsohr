@@ -145,7 +145,7 @@ On NixOS and in the container, the package brings its libraries along.
 ### Updates
 
 An update is a new version of the flake input or of the image, and a restart.
-The guide asks for a backup first, because until somebody uses Eselsohr 2, an update can change the format of collections without a migration; see the open decision [first-migration](../../decisions/first-migration.md).
+The guide asks for a backup first, because until somebody uses Eselsohr 2, an update can change the format of collections without a migration.
 
 ## Risks / Trade-offs
 

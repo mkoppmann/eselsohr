@@ -42,7 +42,7 @@ The development shell waits until nixpkgs contains the final GHC 9.12.5, as expl
 D4 applies: the flake uses the SQLite engine bundled with `direct-sqlite`.
 
 The author wants Eselsohr 2 to be Nix-native without a slow CI.
-What this means for `gate` and for a binary cache are the open decisions [nix-gate](../../decisions/nix-gate.md) and [nix-cache](../../decisions/nix-cache.md), and whether the image is published is [image-registry](../../decisions/image-registry.md).
+Therefore, `gate` doesn’t wait for Nix.
 
 ## Impact
 

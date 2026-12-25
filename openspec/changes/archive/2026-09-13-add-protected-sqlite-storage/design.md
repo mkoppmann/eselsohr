@@ -70,6 +70,8 @@ The `SQLite.Internal` modules are hidden Cabal modules; the component's exposed 
 
 Use the SQLite engine bundled with `direct-sqlite`, with `systemlib` disabled, so deployment needs no separate SQLite library.
 Verify the embedded engine's version when updating the dependency and rebuild to deliver SQLite fixes.
+The author kept version 3.45.0 from January 2024, although `direct-sqlite` has had no release since then: each CVE published until 2026-12-25 needs SQL or a database file from an attacker, a part that isn’t built, or a C function that nothing calls.
+If a CVE needs none of these, or Eselsohr needs a newer SQLite, the alternatives are `systemlib` and a copy of `direct-sqlite` with a current one.
 Cabal specification 3.0 enables private component visibility, keeping SQLite out of the public domain library.
 
 ### Storage boundary and SQL layer

@@ -228,7 +228,7 @@ By hand, it was also ended at each of its system calls, and each of those that r
 Offline migrations are agreed: a request never migrates a file, and a migration is a command of the operator.
 There is only one schema version, though, so a command would have nothing to migrate, and its tests would need an invented second version.
 Version 2 comes with the first change of the schema after somebody depends on stored collections.
-The change that introduces it therefore also adds the command, unless the author wants it earlier; this is the open decision [first-migration](../../decisions/first-migration.md).
+The author decided that the change that introduces it also adds the command.
 Everything that has to exist before that is part of this change: the lock, which lets the migration notice an application of this version, the check of a copy, and the refusal of other versions.
 
 The migration then works like a restore and has the same contract after an interruption:
@@ -348,5 +348,4 @@ Within one process, GHC itself refuses to open the lock file twice if one of the
 
 ## Open Questions
 
-- Whether a command for migrations is needed before there is a second schema version: [first-migration](../../decisions/first-migration.md).
 - How long operators should keep backups: [backup-retention](../../decisions/backup-retention.md).

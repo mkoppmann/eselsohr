@@ -48,7 +48,7 @@ This change covers milestone M7: make delegated access and its limits observable
 Depends on `add-scoped-store-effects` and `add-manual-bookmark-web` for the transaction and web foundations, on `add-page-design` for the structure and style of its forms, and on the approved pure policy in [operation-policy](../../../specs/operation-policy/spec.md) and [capability-grants](../../../specs/capability-grants/spec.md).
 The author approved D5, the deletion lifecycle described in `design.md`.
 The author also approved a collection quota of 5,000 articles by default, which the operator can change.
-How many links a collection may have is the open decision [link-limit](../../../decisions/link-limit.md), with an assumption.
+A collection may have 1,000 links, which the operator can’t change.
 Owner-link recovery UX and backup retention expectations remain open human choices; see `design.md`.
 
 ## Impact

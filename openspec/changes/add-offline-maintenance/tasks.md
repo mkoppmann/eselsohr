@@ -4,7 +4,7 @@ Slices 1 to 4 are planned; slice 5 is outlined and needs bounded tasks before `/
 One pull request each, in the order of the numbers.
 Each new module changes the manifest, so run `scripts/update-nix.sh` and `nix flake check` too.
 1.1 should be merged before Eselsohr 2 is deployed anywhere, since later versions rely on its lock.
-A migration has no task; see the open decision [first-migration](../../decisions/first-migration.md).
+A migration has no task, because it waits for the second schema version.
 
 ## 1. Exclusion and backup
 
