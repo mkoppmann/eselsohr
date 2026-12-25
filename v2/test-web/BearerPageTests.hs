@@ -34,7 +34,7 @@ import Eselsohr.Id (ArticleId, parseArticleId, renderArticleId, renderCollection
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Web.Server (application, securityHeaders, serverSettings)
 import Network.HTTP.Types (renderSimpleQuery)
-import Network.Wai (defaultRequest, pathInfo)
+import Network.Wai (defaultRequest, pathInfo, queryString)
 import Network.Wai.Handler.Warp (testWithApplicationSettings)
 import RawHttp (RawResponse (..), exchange, header, request)
 import System.Directory (listDirectory)
@@ -112,6 +112,14 @@ bearerPageTests =
             assertMissing (exchangeBody firstPage) "Second collection"
             assertContains (exchangeBody secondPage) "Second collection"
             assertMissing (exchangeBody secondPage) "First collection"
+        , testCase "a query parameter other than the notice changes nothing" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            _ <- addArticle owner articleA "Listed article" "https://example.com/listed" (day 1)
+
+            plain <- runApplication (application ignoreMessages host) (pageRequest (ownerToken owner))
+            tracked <- runApplication (application ignoreMessages host) (pageRequest (ownerToken owner)){queryString = [("utm_source", Just "added"), ("_method", Just "DELETE")]}
+            exchangeStatus tracked @?= 200
+            assertSameResponse plain tracked
         , testCase "titles and URLs are escaped" . withCollections $ \_ host -> do
             owner <- newCollection host
             _ <- addArticle owner articleA "<script>alert(\"x\")</script> & 'quotes'" "https://example.com/?a=1&b=2" (day 1)

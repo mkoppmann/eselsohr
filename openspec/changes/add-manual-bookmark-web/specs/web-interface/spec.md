@@ -47,6 +47,7 @@ Any other request MUST receive the invalid-link response, whatever its method or
 ### Requirement: Bearer URL form
 A bearer URL SHALL be the configured public origin followed by `/b/` and the bearer.
 Each page and form target MUST have exactly one path form; a trailing slash or extra segment receives the invalid-link response instead of a redirect.
+A percent-encoded character counts as the character it stands for.
 A GET request for the target of a form SHALL receive the page of the bearer, because browsers keep this address after a rejected submission.
 The only query parameter interpreted is the server-generated `added` notice flag, and other query parameters are ignored.
 

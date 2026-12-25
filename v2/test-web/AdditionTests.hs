@@ -15,6 +15,7 @@ import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
 import Data.Set qualified as Set
 import Data.Text (Text)
+import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time (UTCTime (..), fromGregorian)
 import Eselsohr.Capability (Permission (..), Scope (..))
@@ -132,6 +133,11 @@ additionTests =
             runApplication (application ignoreMessages host) undecodable >>= (@?= 400) . exchangeStatus
             oversized <- formRequest (ownerToken owner) "add" (ByteString.replicate (160 * 1024 + 1) 0x61)
             runApplication (application ignoreMessages host) oversized >>= (@?= 413) . exchangeStatus
+        , testCase "the longest input within the limits of both fields is validated" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            let fourBytes count = encodeUtf8 (Text.replicate count "\x1F434")
+            rejected <- submit host (ownerToken owner) [("url", fourBytes 8192), ("title", fourBytes 4096)]
+            exchangeStatus rejected @?= 422
         , testCase "a form that is cut off on the connection stores nothing" . withCollections $ \_ host -> do
             owner <- newCollection host
             let body = "url=https%3A%2F%2Fexample.com%2Fnew&title=New"
