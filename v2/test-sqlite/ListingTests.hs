@@ -12,9 +12,6 @@ module ListingTests (listingTests) where
 
 import BearerTests (goldenDigest, goldenToken, zeroDigest, zeroToken)
 import Control.Monad (forM, forM_, (>=>))
-import Data.List (elemIndex, sortOn)
-import Data.Maybe (listToMaybe)
-import Data.Ord (Down (..))
 import Data.Set qualified as Set
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
@@ -30,6 +27,7 @@ import Eselsohr.Store.SQLite.Bearer (Bearer, parseBearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Schema (initializeSchema)
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)
+import ListingModel (listingOf, newestFirst)
 import SqliteFixtures
 import Test.Tasty (TestTree, localOption, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
@@ -50,21 +48,19 @@ pageTests =
             ioProperty . withCollection articles $ \connection bearer ->
                 forM_ [minBound .. maxBound] $ \chosen -> do
                     let pages = listingPages (expected articles (View chosen 1))
-                    forM_ [1 .. pages] $ \page ->
-                        list connection bearer (View chosen page) Nothing >>= assertSame (Right (expected articles (View chosen page)))
+                    listings <- forM [1 .. pages] $ \page -> requireRight =<< list connection bearer (View chosen page) Nothing
+                    assertSame (map (expected articles . View chosen) [1 .. pages]) listings
+                    -- All pages together contain each article of the list once and in order.
+                    let contained = [stored | stored <- newestFirst storedArticle articles, chosen == Everything || articleState (storedArticle stored) == Unread]
+                    assertSame contained (concatMap listingArticles listings)
                     -- Outside of the list, the nearest page counts.
                     forM_ [(minBound, 1), (0, 1), (pages + 1, pages), (maxBound, pages)] $ \(page, nearest) ->
                         list connection bearer (View chosen page) Nothing >>= assertSame (Right (expected articles (View chosen nearest)))
         , localOption (QuickCheckTests 40) . testProperty "a focus finds the page of every kind of article" . forAllShow collections summary $ \articles ->
             ioProperty . withCollection articles $ \connection bearer ->
-                forM_ (everyTenth articles) $ \stored -> forM_ [minBound .. maxBound] $ \chosen -> do
-                    let article = storedArticle stored
-                        place = placeOf articles article
-                        shown = if chosen == OnlyUnread && articleState article == Read then Everything else chosen
-
-                    list connection bearer (View chosen 2) (Just (ShowArticle (articleId article))) >>= assertSame (Right (expected articles (View shown (place shown))))
-                    list connection bearer (View chosen 2) (Just (FindUrl (articleUrl article)))
-                        >>= assertSame (Right (expected articles (View chosen 2)){listingFound = Just (View Everything (place Everything), stored)})
+                forM_ (everyTenth articles) $ \(StoredArticle article _) -> forM_ [View chosen 2 | chosen <- [minBound .. maxBound]] $ \view ->
+                    forM_ [Just (ShowArticle (articleId article)), Just (FindUrl (articleUrl article))] $ \focus ->
+                        list connection bearer view focus >>= assertSame (Right (listingOf storedArticle articles view focus))
         , testCase "a focus that the collection does not store changes nothing" $ do
             let stored = numbered 1
                 missing = storedArticle (numbered 2)
@@ -171,33 +167,7 @@ storageTests =
 
 -- | The listing of an existing page without a focus, computed from all articles.
 expected :: [StoredArticle] -> View -> Listing StoredArticle
-expected articles (View chosen requested) =
-    Listing
-        { listingView = View chosen page
-        , listingSizes = Sizes (length (contained OnlyUnread articles)) (length articles)
-        , listingBefore = if page == 1 then Nothing else Just (last before)
-        , listingArticles = shown
-        , listingAfter = listToMaybe after
-        , listingFound = Nothing
-        }
-  where
-    ordered = contained chosen articles
-    page = min requested (max 1 ((length ordered + 49) `div` 50))
-    (before, rest) = splitAt (50 * (page - 1)) ordered
-    (shown, after) = splitAt 50 rest
-
--- | The page of an article in a list that contains it.
-placeOf :: [StoredArticle] -> Article -> Filter -> Int
-placeOf articles article chosen = maybe (error "not in this list") ((+ 1) . (`div` 50)) (elemIndex (articleId article) (map (articleId . storedArticle) (contained chosen articles)))
-
--- | The articles of a list, newest first, and by identifier for the same time.
-contained :: Filter -> [StoredArticle] -> [StoredArticle]
-contained chosen = sortOn (order . storedArticle) . filter ((`elem` states) . articleState . storedArticle)
-  where
-    order article = (Down (articleCreatedAt article), articleId article)
-    states = case chosen of
-        OnlyUnread -> [Unread]
-        Everything -> [Unread, Read]
+expected articles view = listingOf storedArticle articles view Nothing
 
 ------------------------------------------------------------------------
 -- Generated collections
