@@ -238,6 +238,7 @@ test-suite eselsohr-v2-sqlite-test
         DescendantTests
         GrantTests
         LinkTests
+        LinkTree
         ListingTests
         ReadTests
         RuntimeTests
