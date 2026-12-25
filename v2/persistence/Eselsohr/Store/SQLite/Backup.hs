@@ -22,14 +22,17 @@ module Eselsohr.Store.SQLite.Backup
     , withSeparateBackup
     , lockShared
     , withCheckedCopy
+    , emptyCopies
     ) where
 
 import Control.Exception (bracket, finally, handle, mask_, try)
-import Control.Monad (unless)
+import Control.Monad (filterM, unless)
 import Data.Bifunctor (first)
 import Data.ByteString qualified as ByteString
+import Data.Char (isDigit)
 import Data.Int (Int64)
 import Data.Text (Text)
+import Data.Text qualified as Text
 import Database.SQLite.Simple (Connection (..), Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite3.Direct qualified as Direct
@@ -39,10 +42,11 @@ import Eselsohr.Store.SQLite.Internal.Files (openRegular)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..), Wait (..), collectionPath, directoryPath, whileBlocked, withExistingFile, withLockedCollection)
 import Foreign.C.Error (Errno (..), eACCES, eAGAIN)
 import GHC.IO.Exception (IOException (..))
-import System.Directory (removeFile)
+import System.Directory (listDirectory, removeFile)
+import System.FilePath ((</>))
 import System.IO (Handle, SeekMode (..), hClose, hFlush, hSeek, openBinaryTempFile)
 import System.IO.Error (isDoesNotExistError)
-import System.Posix.Files (fileSize, getSymbolicLinkStatus)
+import System.Posix.Files (fileSize, getSymbolicLinkStatus, isRegularFile)
 import System.Posix.IO (LockRequest (..), OpenMode (..), defaultFileFlags, setLock)
 import System.Posix.Types (Fd)
 
@@ -94,6 +98,15 @@ withEmptyFile directory use = bracket create (mapM_ (hClose . snd)) $ \case
     Right (path, file) -> use path file
   where
     create = try @IOException (openBinaryTempFile directory "backup.tmp")
+
+-- | The files that 'withEmptyFile' created in the directory at the path. A backup leaves one behind if it is killed before it removes the name.
+emptyCopies :: FilePath -> IO [FilePath]
+emptyCopies directory = listDirectory directory >>= filterM isEmpty . map (directory </>) . filter named
+  where
+    named name = case Text.splitOn "-" <$> (Text.stripPrefix "backup" (Text.pack name) >>= Text.stripSuffix ".tmp") of
+        Just parts@[_, _] -> all (\part -> not (Text.null part) && Text.all isDigit part) parts
+        _ -> False
+    isEmpty path = (\status -> isRegularFile status && fileSize status == 0) <$> getSymbolicLinkStatus path
 
 -- | Remove the name of the empty file with this path and handle, let the action fill it, and use the copy if it is the one of this collection and passes the check.
 copyInto :: FilePath -> Handle -> CollectionId -> (Connection -> IO (Either BackupError ())) -> (Connection -> IO (Either BackupError a)) -> IO (Either BackupError a)

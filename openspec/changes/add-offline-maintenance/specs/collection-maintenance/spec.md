@@ -395,14 +395,13 @@ Operator guidance SHALL ask the operator to recognize the owner by other means t
 - **THEN** the command fails, and every link still works
 
 ### Requirement: Deleted-file cleanup
-Cleanup SHALL remove the files of deleted collections, and hold the lock alone, so that it never unlinks a file that a request still uses.
-It SHALL first let SQLite recover an interrupted transaction, and remove a file only if its identity then matches its name, its schema version is supported, the integrity and foreign-key checks pass, and it stores no article, grant, or permission.
-Every other collection keeps its recovered contents, and those that can’t be recovered, fail a check, or have no root grant are reported.
-It also removes what interrupted backups and restores left in the collections directory.
+The command `cleanup` SHALL hold the lock alone, and remove the files of deleted collections and what interrupted backups and restores left beside them.
+It SHALL let SQLite undo an interrupted transaction first, and only remove a file that then has the identity in its name, neither articles nor grants, and passes every other check of a restore.
+Other collections keep their contents, and the command MUST name those that it can’t check, and fail at the end.
 
 #### Scenario: Collection deleted by its owner
 - **WHEN** cleanup finds the file of a collection that its owner deleted
-- **THEN** it removes the file
+- **THEN** it removes the file and names the collection
 
 #### Scenario: Interrupted deletion
 - **WHEN** cleanup finds a file whose deletion was interrupted before it committed and left a journal
@@ -410,7 +409,19 @@ It also removes what interrupted backups and restores left in the collections di
 
 #### Scenario: Damaged collection
 - **WHEN** cleanup finds a file that is empty, fails the integrity check, or stores articles but no grant
-- **THEN** it reports the file and leaves it unchanged
+- **THEN** it reports the collection, leaves the file unchanged, and removes the files of other deleted collections
+
+### Requirement: Files of collections with stored backups
+If the operator names the directory of the stored backups, `cleanup` SHALL keep the file of a deleted collection as long as this directory contains a backup of it, because `backup-all` needs the time of its deletion and reports backups without a file.
+If this directory can’t be read, the command MUST remove nothing.
+
+#### Scenario: Deleted collection with a backup
+- **WHEN** the operator runs `cleanup` with this directory before `backup-all` has deleted the last backup of a deleted collection
+- **THEN** the file stays, and later runs of `backup-all` succeed
+
+#### Scenario: Deleted collection without a backup
+- **WHEN** the operator runs `cleanup` again after `backup-all` has deleted the last backup
+- **THEN** the file is removed, and later runs of `backup-all` succeed
 
 ### Requirement: Other collections remain unchanged
 Maintenance of one collection SHALL leave every other collection file unchanged, including collections that reuse the same article or grant IDs.

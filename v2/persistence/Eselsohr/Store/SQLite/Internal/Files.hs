@@ -9,6 +9,8 @@ module Eselsohr.Store.SQLite.Internal.Files
     , createPrivate
     , exists
     , removeFiles
+    , journals
+    , withJournals
     , synchronize
     , synchronizeDirectory
     ) where
@@ -45,6 +47,14 @@ exists path = either (not . isDoesNotExistError) (const True) <$> try (getSymbol
 -- | Remove the files that exist.
 removeFiles :: [FilePath] -> IO ()
 removeFiles = mapM_ $ \path -> removeFile path `catch` \err -> unless (isDoesNotExistError err) (throwIO err)
+
+-- | A database at the path and its 'journals'.
+withJournals :: FilePath -> [FilePath]
+withJournals path = path : journals path
+
+-- | The files in which SQLite looks for changes of the database at the path: its journal, or a write-ahead log and the index of it.
+journals :: FilePath -> [FilePath]
+journals path = map (path <>) ["-journal", "-wal", "-shm"]
 
 -- | Wait until the contents of a file, or the names in a directory, are stored.
 synchronize :: FilePath -> IO ()

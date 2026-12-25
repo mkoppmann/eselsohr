@@ -60,6 +60,7 @@ library sqlite-internal
         Eselsohr.Store.SQLite.BackupDirectory
         Eselsohr.Store.SQLite.Bearer
         Eselsohr.Store.SQLite.Check
+        Eselsohr.Store.SQLite.Cleanup
         Eselsohr.Store.SQLite.Codec
         Eselsohr.Store.SQLite.Create
         Eselsohr.Store.SQLite.Delete
@@ -265,6 +266,7 @@ test-suite eselsohr-v2-sqlite-test
         BackupTests
         BearerTests
         CheckTests
+        CleanupTests
         CodecTests
         CollectionDeletionTests
         CreateTests

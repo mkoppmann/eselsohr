@@ -17,7 +17,10 @@ It prints nothing after a success, and a problem with one collection doesn’t s
 These six share the lock of "Eselsohr.Store.SQLite.Lock", so they can run at the same time.
 @restore@ loads the same configuration, holds this lock alone, reads a backup from standard input, unless this is a terminal, stores it with 'restoreCollection', and prints the identifier of its collection.
 With @--replace@ and an identifier, it may replace this collection, and restores no other one.
-A configuration error, a collections directory that is unusable, belongs to another user, or is locked by a command that it can’t share the lock with, or a listener that cannot be resolved or bound is reported on standard error with a failing exit status before any request is served, collection created, changed, or replaced, or backup or export written.
+@cleanup@ loads the same configuration, holds this lock alone too, removes the files of deleted collections with 'Cleanup.cleanUp', and prints their identifiers.
+With @--backups@ and a directory, it keeps those of which this directory contains backups.
+A problem with one collection doesn’t stop it, but leads to a failing exit status.
+A configuration error, a collections directory that is unusable, belongs to another user, or is locked by a command that it can’t share the lock with, or a listener that cannot be resolved or bound is reported on standard error with a failing exit status before any request is served, collection created, changed, replaced, or removed, or backup or export written.
 If the owner URL cannot be printed, the command fails too and names the collection, because nobody can open it without this URL.
 A backup or an export that cannot be written completely is a failure as well, but what arrived of it remains where it was written.
 Paths are read as UTF-8 in every locale.
@@ -29,7 +32,7 @@ module Main (main) where
 import Bluefin.IO (effIO, runEff)
 import Control.Concurrent (forkIO, newEmptyMVar, readMVar, threadDelay, tryPutMVar)
 import Control.Exception (IOException, try)
-import Control.Monad (forM_, void, when)
+import Control.Monad (forM_, unless, void, when)
 import Crypto.Random.Entropy (getEntropy)
 import Data.Bits ((.&.))
 import Data.ByteString.Lazy qualified as Lazy
@@ -51,6 +54,8 @@ import Eselsohr.Store.SQLite.Backup (BackupError (..), withBackup)
 import Eselsohr.Store.SQLite.BackupDirectory (BackupProblem (..), backUpAll)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, renderBearer)
 import Eselsohr.Store.SQLite.Check (CopyError (..))
+import Eselsohr.Store.SQLite.Cleanup (Cleaned (..), CleanupError (..), CleanupProblem, cleanUp)
+import Eselsohr.Store.SQLite.Cleanup qualified as Cleanup
 import Eselsohr.Store.SQLite.Create (CreateError (..), createCollection)
 import Eselsohr.Store.SQLite.Export (ExportError (..), allArticles)
 import Eselsohr.Store.SQLite.Lock (ExclusiveLock, LockError (..), holdExclusiveLock, holdSharedLock)
@@ -91,8 +96,10 @@ main = do
         ["reset-owner", identifier] -> withIdentifier identifier (withCollections . resetOwnerUrl)
         ["restore"] -> restore Nothing
         ["restore", "--replace", identifier] -> withIdentifier identifier (restore . Just)
+        ["cleanup"] -> withCollectionsAlone (const (cleanup Nothing))
+        ["cleanup", "--backups", directory] -> withCollectionsAlone (const (cleanup (Just directory)))
         _ -> do
-            hPutStrLn stderr "Usage: eselsohr-v2 serve | eselsohr-v2 create-collection | eselsohr-v2 backup COLLECTION | eselsohr-v2 backup-all [--days DAYS] DIRECTORY | eselsohr-v2 export COLLECTION | eselsohr-v2 reset-owner COLLECTION | eselsohr-v2 restore [--replace COLLECTION] | eselsohr-v2 --version"
+            hPutStrLn stderr "Usage: eselsohr-v2 serve | eselsohr-v2 create-collection | eselsohr-v2 backup COLLECTION | eselsohr-v2 backup-all [--days DAYS] DIRECTORY | eselsohr-v2 export COLLECTION | eselsohr-v2 reset-owner COLLECTION | eselsohr-v2 restore [--replace COLLECTION] | eselsohr-v2 cleanup [--backups DIRECTORY] | eselsohr-v2 --version"
             exitFailure
 
 {- | Stop if standard output or standard error isn’t open for writing.
@@ -296,6 +303,19 @@ restore replaced = do
                 -- The restore succeeded, even if nobody can read this.
                 void . try @IOException $ Server.writeMessage stdout ("Restored collection " <> renderCollectionId collection <> ".") >> hFlush stdout
 
+cleanup :: Maybe FilePath -> ExclusiveLock -> IO ()
+cleanup backups lock = do
+    finished <- cleanUp lock backups
+    case finished of
+        Left NoBackups -> failWith "Nothing was removed, because the directory with the backups cannot be read."
+        Left NoCollections -> failWith "No collection was removed, because the collections directory cannot be read or changed, or the file restore.tmp in it cannot be removed."
+        Right results -> do
+            -- The files are gone, even if nobody can read this.
+            void . try @IOException $ mapM_ (Server.writeMessage stdout . uncurry cleanedMessage) [(collection, cleaned) | (collection, Right cleaned) <- results] >> hFlush stdout
+            let problems = [(collection, problem) | (collection, Left problem) <- results]
+            mapM_ (Server.writeMessage stderr . uncurry cleanupFailure) problems
+            unless (null problems) exitFailure
+
 lockFailure :: Text -> LockError -> Text
 lockFailure held = \case
     ForeignDirectory -> "The collections directory belongs to another user, and only this user can run the command."
@@ -313,12 +333,17 @@ backupFailure = \case
     NotOpened err -> openFailure err
     Interrupted -> "A change of the collection was interrupted. To undo it, open the collection in the browser or back it up with the command backup."
     NotCopied -> "The collection could not be copied. The command needs write access to the collections directory, space for a temporary copy there, and enough memory for another copy."
-    Refused UnsupportedJournal -> "Another program has changed the collection to use a write-ahead log, which Eselsohr does not support."
-    Refused UnsupportedVersion -> openFailure UnsupportedSchema
-    Refused ForeignSchema -> "The tables of the collection differ from those that this version of Eselsohr creates."
-    Refused InvalidIdentity -> openFailure InvalidMetadata
-    Refused Deleted -> "The collection has no owner link, because its owner deleted it."
-    Refused _ -> damaged
+    Refused err -> copyFailure err
+
+copyFailure :: CopyError -> Text
+copyFailure = \case
+    UnsupportedJournal -> "Another program has changed the collection to use a write-ahead log, which Eselsohr does not support."
+    UnsupportedVersion -> openFailure UnsupportedSchema
+    ForeignSchema -> "The tables of the collection differ from those that this version of Eselsohr creates."
+    InvalidIdentity -> openFailure InvalidMetadata
+    Deleted -> "The collection has no owner link, because its owner deleted it."
+    NotDatabase -> "Its file is not a database. If it is empty, which an interrupted create-collection can cause, you can delete it."
+    _ -> damaged
 
 storingFailure :: CollectionId -> BackupProblem -> Text
 storingFailure collection = \case
@@ -345,6 +370,20 @@ resetFailure = \case
     Unconfirmed -> "Storing the new owner link ended with an error, and all previous links to the collection may have ended. Run the command again to get a new owner URL."
   where
     unchanged reason = "The links were not changed. " <> reason
+
+cleanedMessage :: CollectionId -> Cleaned -> Text
+cleanedMessage collection = \case
+    Removed -> "Removed the file of the deleted collection " <> renderCollectionId collection <> "."
+    Kept -> "Kept the file of the deleted collection " <> renderCollectionId collection <> " until backup-all has deleted the last backup."
+
+cleanupFailure :: CollectionId -> CleanupProblem -> Text
+cleanupFailure collection = \case
+    Cleanup.NotOpened err -> unusable (openFailure err)
+    Cleanup.Refused err -> unusable (copyFailure err)
+    Cleanup.NotRemoved -> "The file of the deleted collection " <> name <> " could not be removed."
+  where
+    name = renderCollectionId collection
+    unusable reason = "There is a problem with collection " <> name <> ". " <> reason
 
 openFailure :: OpenError -> Text
 openFailure = \case

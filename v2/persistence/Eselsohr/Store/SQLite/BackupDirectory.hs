@@ -17,6 +17,7 @@ module Eselsohr.Store.SQLite.BackupDirectory
     ( BackupProblem (..)
     , backUpAll
     , storeFile
+    , backupFiles
 
       -- * Names
     , BackupFile (..)
@@ -69,7 +70,7 @@ The seconds are those of 'withSeparateBackup' for each collection.
 backUpAll :: IO UTCTime -> Double -> Natural -> CollectionDirectory -> FilePath -> IO (Maybe [(CollectionId, BackupProblem)])
 backUpAll clock seconds days directory target = do
     stored <- storedCollections directory
-    listed <- try @IOException ((,) <$> canonicalizePath target <*> (mapMaybe parseBackupFileName <$> listDirectory target))
+    listed <- try @IOException ((,) <$> canonicalizePath target <*> backupFiles target)
     case (stored, listed) of
         (Right collections, Right (temporary, files)) -> do
             let known = Set.toAscList . Set.fromList $ collections <> map backedUp files
@@ -95,6 +96,10 @@ backUpAll clock seconds days directory target = do
 
     deleteOutdated = maybe (pure (Left WrongClock)) (attempt NotDeleted . removeFiles . map pathOf)
     pathOf = (target </>) . backupFileName
+
+-- | The backups in the directory at the path, also incomplete ones.
+backupFiles :: FilePath -> IO [BackupFile]
+backupFiles target = mapMaybe parseBackupFileName <$> listDirectory target
 
 -- | Write the copy to the second path, where nothing may be yet, and rename the complete file to the first one. If this fails, neither path has a new file, unless only the directory can’t be synchronized.
 storeFile :: FilePath -> FilePath -> Handle -> IO ()
