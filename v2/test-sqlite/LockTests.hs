@@ -12,31 +12,30 @@ import Control.Monad (forM_, unless, void)
 import Data.Bits ((.&.))
 import Eselsohr.Store.SQLite.Lock
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, directoryPath, mkCollectionDirectory)
-import SqliteFixtures (requireRight)
+import SqliteFixtures (requireRight, withDirectory)
 import System.Directory (createDirectory, listDirectory)
 import System.FilePath ((</>))
-import System.IO.Temp (withSystemTempDirectory)
 import System.Info (os)
 import System.Mem (performMajorGC)
 import System.Posix.Files (createSymbolicLink, fileMode, fileSize, getSymbolicLinkStatus, ownerWriteMode, setFileMode, setOwnerAndGroup)
 import System.Posix.User (getEffectiveUserID)
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (Assertion, testCase, (@?=))
+import Test.Tasty.HUnit (testCase, (@?=))
 
 lockTests :: TestTree
 lockTests =
     testGroup
         "Lock of the collections directory"
-        [ testCase "the lock file is created for its owner only, and stays" . withDirectory $ \directory -> do
+        [ testCase "the lock file is created for its owner only, and stays" . withDirectory $ \_ directory -> do
             holdSharedLock directory >>= (@?= Right ())
             listDirectory (directoryPath directory) >>= (@?= ["lock"])
             status <- getSymbolicLinkStatus (lockFile directory)
             fileMode status .&. 0o777 @?= 0o600
-        , testCase "an existing lock file keeps its contents" . forM_ [holdSharedLock, exclusive] $ \hold -> withDirectory $ \directory -> do
+        , testCase "an existing lock file keeps its contents" . forM_ [holdSharedLock, exclusive] $ \hold -> withDirectory $ \_ directory -> do
             writeFile (lockFile directory) "kept"
             hold directory >>= (@?= Right ())
             getSymbolicLinkStatus (lockFile directory) >>= (@?= 4) . fileSize
-        , testCase "something else in the place of the lock file is an error and stays" . forM_ obstacles $ \(name, obstruct) -> withDirectory $ \directory -> do
+        , testCase "something else in the place of the lock file is an error and stays" . forM_ obstacles $ \(name, obstruct) -> withDirectory $ \_ directory -> do
             obstruct (directoryPath directory)
             before <- listDirectory (directoryPath directory)
 
@@ -44,7 +43,7 @@ lockTests =
             alone <- exclusive directory
             (name, shared, alone) @?= (name, Left LockUnavailable, Left LockUnavailable)
             listDirectory (directoryPath directory) >>= (@?= before)
-        , testCase "a lock file that can’t be read is an error" . withDirectory $ \directory -> do
+        , testCase "a lock file that can’t be read is an error" . withDirectory $ \_ directory -> do
             writeFile (lockFile directory) ""
             setFileMode (lockFile directory) ownerWriteMode
             -- Root can read it anyway.
@@ -52,7 +51,7 @@ lockTests =
             unless (user == 0) $ do
                 holdSharedLock directory >>= (@?= Left LockUnavailable)
                 exclusive directory >>= (@?= Left LockUnavailable)
-        , testCase "a directory of another user is refused, and nothing is created there" . withDirectory $ \directory -> do
+        , testCase "a directory of another user is refused, and nothing is created there" . withDirectory $ \_ directory -> do
             user <- getEffectiveUserID
             foreignDirectory <-
                 if user == 0
@@ -61,12 +60,12 @@ lockTests =
             holdSharedLock foreignDirectory >>= (@?= Left ForeignDirectory)
             exclusive foreignDirectory >>= (@?= Left ForeignDirectory)
             listDirectory (directoryPath directory) >>= (@?= [])
-        , testCase "shared locks go together and exclude an exclusive one, also after a garbage collection" . withDirectory $ \directory -> do
+        , testCase "shared locks go together and exclude an exclusive one, also after a garbage collection" . withDirectory $ \_ directory -> do
             holdSharedLock directory >>= (@?= Right ())
             holdSharedLock directory >>= (@?= Right ())
             collectGarbage
             exclusive directory >>= (@?= Left LockHeld)
-        , testCase "an exclusive lock excludes all others, also after a garbage collection" . withDirectory $ \directory -> do
+        , testCase "an exclusive lock excludes all others, also after a garbage collection" . withDirectory $ \_ directory -> do
             lock <- requireRight =<< holdExclusiveLock directory
             directoryPath (lockedDirectory lock) @?= directoryPath directory
             collectGarbage
@@ -90,6 +89,3 @@ lockFile directory = directoryPath directory </> "lock"
 
 exclusive :: CollectionDirectory -> IO (Either LockError ())
 exclusive = fmap void . holdExclusiveLock
-
-withDirectory :: (CollectionDirectory -> Assertion) -> Assertion
-withDirectory use = withSystemTempDirectory "eselsohr-lock" $ \path -> mkCollectionDirectory path >>= requireRight >>= use

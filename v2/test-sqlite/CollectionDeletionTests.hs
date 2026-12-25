@@ -231,10 +231,10 @@ writes number =
            ]
 
 newIdentifier :: ArticleId
-newIdentifier = either (error . show) id (parseArticleId "123e4567-e89b-42d3-a456-426614174011")
+newIdentifier = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174011")
 
 newUrl :: WebUrl
-newUrl = either (error . show) id (parseWebUrl "https://example.com/new")
+newUrl = valid (parseWebUrl "https://example.com/new")
 
 ------------------------------------------------------------------------
 -- Assertions

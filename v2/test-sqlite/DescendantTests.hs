@@ -23,7 +23,6 @@ import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.List qualified as List
 import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
-import Data.Text (Text)
 import Data.Tree (Tree (..))
 import Database.SQLite.Simple (Connection (..), Only (..))
 import Database.SQLite.Simple qualified as SQL
@@ -31,7 +30,6 @@ import Database.SQLite.Simple.Function (createFunction)
 import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Article (Article (..))
 import Eselsohr.Capability
-import Eselsohr.Link (LinkName, mkLinkName)
 import Eselsohr.Store (IssueResult (..), LinkList (..), LinkTarget (..), ListedLink (..))
 import Eselsohr.Store.SQLite.Articles (StoreError (..), runWriteTransaction)
 import Eselsohr.Store.SQLite.Bearer (bearerHash)
@@ -352,6 +350,3 @@ subtrees tree = tree : concatMap subtrees (subForest tree)
 
 mirrored :: Tree a -> Tree a
 mirrored (Node value children) = Node value (reverse (map mirrored children))
-
-named :: Text -> LinkName
-named = either (error . show) id . mkLinkName

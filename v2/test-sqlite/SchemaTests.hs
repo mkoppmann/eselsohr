@@ -291,6 +291,3 @@ partialSchema connection = do
 
 setVersion :: Connection -> Int64 -> IO ()
 setVersion connection version = SQL.execute_ connection . SQL.Query $ "PRAGMA user_version = " <> Text.pack (show version)
-
-unexpectedCallback :: Connection -> IO ()
-unexpectedCallback _ = assertFailure "callback ran"
