@@ -11,7 +11,8 @@ Its transaction parameter prevents a request from being used in a different tran
 
 'addArticle' also takes a generator of article identifiers, which it samples once inside its transaction; the runtime passes 'randomArticleId' with the random generator of the host, and tests pass fixed identifiers.
 It requires AddArticles on the whole collection and inserts a new unread article at revision zero, created at the instant of its authorization truncated to the whole microseconds that storage keeps.
-If the collection already stores the article's canonical URL, it inserts nothing and changes nothing, and it returns the same empty result either way, so the result cannot tell an add-only holder whether the URL was new.
+If the collection already stores the article's canonical URL, it inserts nothing and changes no value, and it returns the same empty result either way, so the result cannot tell an add-only holder whether the URL was new.
+It still writes the stored URL again, because a commit without a write is so much faster that its time would tell this.
 A generated identifier that already exists is a primary-key collision and fails the transaction.
 
 'deleteArticle' requires DeleteArticles on the article, but not ReadArticles.
@@ -126,7 +127,8 @@ writeArticle generate (AddRequest url title instant) = do
     TxContext connection _ _ <- askContext
     identifier <- liftTxIO generate
     row <- decoded . toArticleRow $ StoredArticle (newArticle identifier title url (wholeMicroseconds instant)) 0
-    liftTxIO (SQL.execute connection "INSERT INTO article (id, title, url, state, created_at, revision) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (url) DO NOTHING" row)
+    -- A stored URL is replaced by itself, because a commit that writes nothing is much faster and would reveal it.
+    liftTxIO (SQL.execute connection "INSERT INTO article (id, title, url, state, created_at, revision) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (url) DO UPDATE SET url = excluded.url" row)
 
 -- | Drop the fraction of a microsecond that storage cannot represent.
 wholeMicroseconds :: UTCTime -> UTCTime

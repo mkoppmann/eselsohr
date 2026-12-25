@@ -13,8 +13,9 @@ It MUST NOT return the grant’s petname or depth, its ancestors, or any other g
 - **THEN** the operation is denied
 
 ### Requirement: Adding an article
-An addition SHALL insert a new unread article at revision zero with a fresh random identifier, unless the collection already stores the canonical URL, in which case it changes nothing.
-The result tells these outcomes apart only if the acting grant has ReadArticles, and the operation fetches nothing.
+An addition SHALL insert a new unread article at revision zero with a fresh random identifier, unless the collection already stores the canonical URL, in which case it changes no stored value.
+The result tells these outcomes apart only if the acting grant has ReadArticles, and both write to the collection file, because a commit without a write is so fast that it reveals a stored URL.
+The operation fetches nothing.
 Its sealed request holds the validated URL and title.
 
 #### Scenario: Add a new URL
@@ -27,7 +28,7 @@ Its sealed request holds the validated URL and title.
 
 #### Scenario: Result for an add-only grant
 - **WHEN** a grant with only AddArticles adds a new URL and then a stored one
-- **THEN** both results are the same
+- **THEN** both results are the same, and both additions have written to the collection file
 
 #### Scenario: Add without whole-collection scope
 - **WHEN** a one-article grant holding AddArticles requests an addition
