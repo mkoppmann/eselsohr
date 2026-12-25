@@ -59,7 +59,7 @@ The modules of the handler return a small ADT for the expected failures, on whic
 
 The modules of the private library are adapters in the sense of the module rules, so they have entries in `v2/.hlint.yaml`, which also restricts `Network.Socket` and the modules of the HTTP and TLS libraries to them.
 The executable constructs the handler and gives it the network, the clock, and the certificates of the trusted authorities, since reading these takes the environment and the file system.
-It also gives the web component the handler, or none as long as automatic fetching is off, and the web component turns it into the capability of each request.
+It also gives the web component the handler, or none if there are no such certificates, and the web component turns it into the capability of each request.
 
 Do not catch all exceptions as success or fallback, and do not dump raw HTTP exceptions containing URLs and parameters into logs.
 This replaces the legacy scraper’s broad network authority, classified REPLACE: a restricted PublicWeb handler with actual connector tests.
@@ -210,6 +210,18 @@ It never asks the processor itself, as version 1 did unless a flag turned this o
 No test can tell where random bytes come from, so an update of `crypton` needs another look at `Crypto.Random.Entropy` and its C code.
 On Linux, `strace -xx -s 64 -e trace=getrandom` shows the secret of a new owner URL as the result of a single call.
 
+### What the server needs at its start
+
+The certificates of the authorities and the own host are the only things that fetching needs from the operator, and most servers already have both.
+
+| Choice | Alternatives | Reason and cost |
+| --- | --- | --- |
+| Source of the certificates | `crypton-x509-system`; a list of usual paths in the executable; certificates inside of the executable | The library, which adds no other package. It knows the paths of Linux distributions and FreeBSD, asks macOS for the authorities that it trusts, and uses the certificates that `SSL_CERT_FILE` and `SSL_CERT_DIR`, or on Linux also `SYSTEM_CERTIFICATE_PATH`, name instead of those of the system. Certificates inside of the executable would only change with a new version of Eselsohr. They are read once, which takes less than a tenth of a second, so a new authority needs a restart. |
+| No certificates | run without fetching titles; stop; fetch from sites without TLS only | Run and report it. Eselsohr is useful without titles, and the form then asks for one, whereas nearly every article would otherwise get the host. |
+| Public origin with a host that no article could have | reject it for every command; run without fetching titles | Reject it. The two parsers only differ for names that IDNA 2008 forbids, and one rule for both means that the own host is always known. A server under such a name, for example one with an emoji, needs another one. |
+
+There is no variable that turns fetching off, because a holder decides about each fetch by leaving the title empty.
+
 ### Limits
 
 The numbers are the open decision [fetch-limits](../../decisions/fetch-limits.md): five redirects, five seconds in total including DNS and body reading, 100 response headers of up to 16 KiB each, 64 KiB before the body, one MiB of the body, 32 MiB of memory, and eight fetches at once.
@@ -287,8 +299,8 @@ Two virtual machines offer one: a server, and a website with a name server that 
 A check of the flake runs them, since the release gate asks for the real resolver, on x86-64 Linux like the test of the NixOS module.
 
 The server runs Eselsohr with the service of this module, and the test adds articles through HTTP, so nothing between the form and the network is replaced.
-Until task 6.2, the executable has no handler to pass on, and a small program with the same parts takes its place there.
 The firewall records every address and port to which the user of Eselsohr opens a TCP connection or sends a UDP packet, and the test compares the whole record with the addresses of the website and its name server.
+Eight additions whose name server stays silent then leave no place for the lookup of another one, so all requests share the limits of the server.
 At the end, `curl` requests the same forbidden URLs and redirects as this user and gets a page from each, which shows that only the checks of Eselsohr kept it from doing so, and that the record contains such addresses.
 
 ## Risks / Trade-offs

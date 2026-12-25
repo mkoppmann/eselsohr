@@ -1,7 +1,6 @@
 # Tasks
 
-Slice 6 is outlined; before `/opsx:apply`, expand the next slice into bounded tasks as the project’s task rules require.
-Automatic fetching stays off until 6.2, so no earlier task gives the web component of the running server the handler that fetches.
+Automatic fetching stayed off until 6.2, so no earlier task gave the web component of the running server the handler that fetches.
 
 ## 1. Address and redirect policy
 
@@ -193,4 +192,9 @@ Automatic fetching stays off until 6.2, so no earlier task gives the web compone
     By hand, 300,000 fetches before this fix and 100,000 after it from a local website that sent random responses, changed TLS handshakes, changed certificates with a valid signature, or something else than TLS all ended within the time limit with a page or an expected failure, and left no descriptor open.
     The policy refuses the first, the last, and 200 random addresses of each of the 51 blocks of the IANA registries for special-purpose addresses, in their copies in version 0.20261214.0 of Boulder, the software of Let’s Encrypt, because the sessions can’t reach the registries themselves.
   - Unverified: websites of the real web, which the sessions only reach through a proxy, and the check of the flake on ARM and macOS.
-- [ ] 6.2 Enable automatic fetching: the executable reads the certificates of the system, for example with `crypton-x509-system`, takes the host of Eselsohr from the public origin, reports one that `parseOwnHost` refuses at the start, and passes the handler to the web component; the check of 6.1 runs this executable, without `nix/test-fetch/Server.hs`; the README says that no title is fetched if the server can’t resolve the public origin; the container image of `add-nix-flake` contains the certificates of the trusted authorities; verified by a fetch under the NixOS module and one from a container; then sync the specs, whose purpose of `article-management` only speaks of adding manually, archive the change, and update the status in `AGENTS.md`.
+- [x] 6.2 Enable automatic fetching: the executable reads the certificates of the system with `crypton-x509-system`, takes the host of Eselsohr from the public origin, reports one that `parseOwnHost` refuses at the start, and passes the handler to the web component; the check of 6.1 runs this executable, without `nix/test-fetch/Server.hs`; the README says that no title is fetched if the server can’t resolve the public origin; the container image of `add-nix-flake` contains the certificates of the trusted authorities; verified by a fetch under the NixOS module and one from a container.
+  - Verified on x86-64 Linux: `scripts/check.sh`, `scripts/check-advisories.sh`, `nix/test-image.sh`, and the check of 6.1 passed, the last one with the unchanged service of the NixOS module and the executable of the package.
+    On macOS: `scripts/pull-request.sh macos` passed, whose tests of the executable contain a server with and one without certificates.
+    On the runners of GitHub for x86-64 and ARM, the container found the titles of 18 public websites, one of them behind a redirect from `http` to `https`, and none of four websites with a certificate that is expired, for another name, self-signed, or from an unknown authority.
+  - Unverified: public websites through IPv6, which the runner doesn’t have, and the certificates that macOS trusts.
+- [ ] 6.3 Sync the specs, whose purpose of `article-management` only speaks of adding manually, archive the change, and update the status in `AGENTS.md`.

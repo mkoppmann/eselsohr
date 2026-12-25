@@ -9,11 +9,12 @@ Both parse what a possibly hostile site sends, and the handler has to open each 
 
 Assumption: `http-client` and `tls`, without `http-client-tls`, whose connections resolve names themselves.
 It keeps the executable free of libraries that the operator has to install, for the same reason as the SQLite in it (D4).
+`crypton-x509-system`, from the authors of the packages for certificates, finds the certificates of the trusted authorities on each platform and needs no further package; `HsOpenSSL` would find them itself.
 The packages for certificates had three advisories in 2026.
 All have fixes, and `tls` 2.7 with the pinned `crypton` 2.3 accepts the fixed versions.
 The nightly comparison with advisories covers all of these packages, while it wouldn’t cover OpenSSL.
 
-Changing it later means replacing the modules `Eselsohr.Fetch.Connect` and `Eselsohr.Fetch.Http` of the private library, and their tests.
+Changing it later means replacing the modules `Eselsohr.Fetch.Connect` and `Eselsohr.Fetch.Http` of the private library, their tests, and one function of the executable.
 The policy, the interface for the application, and the pages name none of these libraries.
 
-Relied on by: slices 2 and 3 of the change [add-restricted-metadata-fetch](../changes/add-restricted-metadata-fetch/design.md#enforce-restrictions-at-the-actual-connection), which are implemented.
+Relied on by: slices 2, 3, and 6 of the change [add-restricted-metadata-fetch](../changes/add-restricted-metadata-fetch/design.md#enforce-restrictions-at-the-actual-connection), which are implemented.

@@ -4,6 +4,8 @@ Description : Command entry point
 
 @--version@ prints the package name and version.
 @serve@ loads the configuration from the environment, locks the collections directory, and runs the web server with the system clock and the random generator of the operating system until the process ends.
+The server fetches titles through the network of the operating system, and trusts the authorities whose certificates the system has at the start, or the variables @SSL_CERT_FILE@ and @SSL_CERT_DIR@ name.
+If there are none, it reports this and runs without fetching titles.
 @create-collection@ loads the same configuration, locks the same directory, creates a collection in it with the same generator, and prints its owner URL once on standard output, formed as the public origin, @/b/@, and the owner bearer.
 @backup@ takes the identifier of a collection, loads the same configuration, locks the same directory, and writes the database of 'withBackup' to standard output, unless this is a terminal.
 These three share the lock of "Eselsohr.Store.SQLite.Lock", so they can run at the same time.
@@ -28,7 +30,11 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
 import Data.Time (getCurrentTime)
-import Eselsohr.Config (Config (..), PublicOrigin, bearerUrl, collectionsDirectory, loadConfig, renderConfigError)
+import Data.X509.CertificateStore (isEmptyCertificateStore)
+import Eselsohr.Config (Config (..), PublicOrigin, bearerUrl, collectionsDirectory, loadConfig, publicHost, renderConfigError)
+import Eselsohr.Fetch.Connect (Connector, newConnector)
+import Eselsohr.Fetch.Http (publicWeb)
+import Eselsohr.Fetch.Network (systemNetwork)
 import Eselsohr.Id (CollectionId, parseCollectionId, renderCollectionId)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.SQLite.Backup (BackupError (..), withBackup)
@@ -48,6 +54,7 @@ import System.IO (hClose, hFlush, hIsTerminalDevice, hPutStrLn, mkTextEncoding, 
 import System.IO.Error (isFullError, isResourceVanishedError)
 import System.Posix.Files (fileMode, fileTypeModes, getFdStatus)
 import System.Posix.IO (fdWrite, stdError, stdInput, stdOutput)
+import System.X509 (getSystemCertificateStore)
 
 main :: IO ()
 main = do
@@ -130,10 +137,27 @@ withConfig run = do
 
 serve :: Config -> CollectionDirectory -> IO ()
 serve config directory = do
-    served <- try @IOException (Server.serve config (CollectionHost directory getCurrentTime getEntropy (configQuota config)) Nothing (Server.writeMessage stderr))
+    served <- try @IOException $ do
+        connector <- openWeb
+        Server.serve config collections (fmap (\found io -> publicWeb io found own) connector) (Server.writeMessage stderr)
     case served of
         Left err -> failWith ("The server stopped: " <> Text.pack (show err))
         Right () -> pure ()
+  where
+    collections = CollectionHost directory getCurrentTime getEntropy (configQuota config)
+    own = publicHost (configPublicOrigin config)
+
+{- | The connector to public websites, or 'Nothing' without a certificate of an authority.
+
+Almost every website uses TLS, so nearly all fetches would fail then, and their articles would get the host as a title.
+With 'Nothing', the add form asks for a title instead.
+-}
+openWeb :: IO (Maybe Connector)
+openWeb = do
+    found <- try @IOException getSystemCertificateStore
+    case found of
+        Right authorities | not (isEmptyCertificateStore authorities) -> Just <$> newConnector systemNetwork authorities getCurrentTime
+        _ -> Nothing <$ Server.writeMessage stderr "No certificates of trusted authorities were found, so no titles are fetched, and every new article needs one. Install them, or name their file in SSL_CERT_FILE, and start Eselsohr again. If SSL_CERT_FILE or SSL_CERT_DIR is set, the server reads only what it names."
 
 createOwnerUrl :: Config -> CollectionDirectory -> IO ()
 createOwnerUrl config directory = do

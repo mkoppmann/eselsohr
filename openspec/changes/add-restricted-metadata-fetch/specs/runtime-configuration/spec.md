@@ -1,3 +1,19 @@
+## ADDED Requirements
+
+### Requirement: Certificates of trusted authorities
+The server SHALL trust, when it fetches titles, the authorities whose certificates are in the file that `SSL_CERT_FILE` names or in the directories that `SSL_CERT_DIR` names, or, if neither variable is set, those that the operating system trusts.
+These variables belong to the system rather than to the configuration of Eselsohr, and other programs use them too.
+It reads them once at its start, so a later change needs a restart.
+If it finds none, the server SHALL report this on standard error and run without fetching titles.
+
+#### Scenario: Certificates of the operating system
+- **WHEN** the server starts on a system that has certificates of authorities, without either variable
+- **THEN** a holder can add an article without a title, and the title of a page whose certificate one of them issued is fetched
+
+#### Scenario: No certificates
+- **WHEN** `SSL_CERT_FILE` names a file that doesn’t exist
+- **THEN** the server starts, its message says that no titles are fetched, and an addition without a title receives 422
+
 ## MODIFIED Requirements
 
 ### Requirement: Public origin format

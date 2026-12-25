@@ -2,37 +2,9 @@
 #
 # The tests in v2/test-fetch replace the resolver, the addresses of the server, or the connection, because they have no network of their own.
 # Here, none of them is replaced, and the firewall records each TCP connection that the user of Eselsohr attempts, and everything that it sends through UDP.
-{
-  pkgs,
-  haskellPackages,
-  module,
-}:
+{ pkgs, module }:
 let
   inherit (pkgs) lib;
-
-  # The executable can’t fetch titles yet, so this program serves the collections instead.
-  fetching = pkgs.haskell.lib.overrideCabal haskellPackages.eselsohr-v2 {
-    pname = "eselsohr-fetching";
-    isLibrary = false;
-    postPatch = ''
-      mkdir fetching
-      cp ${./test-fetch/Server.hs} fetching/Main.hs
-      cat >> eselsohr-v2.cabal <<'CABAL'
-
-      executable eselsohr-fetching
-          import:         language
-          main-is:        Main.hs
-          hs-source-dirs: fetching
-          ghc-options:    -threaded
-          build-depends:
-              base, bluefin, crypton, crypton-x509-store, directory, eselsohr-v2, eselsohr-v2:fetch,
-              eselsohr-v2:sqlite-internal, eselsohr-v2:store-runtime, eselsohr-v2:web, text, time
-      CABAL
-    '';
-    buildTarget = "exe:eselsohr-fetching";
-    doCheck = false;
-    mainProgram = "eselsohr-fetching";
-  };
 
   certificates = pkgs.runCommand "certificates" { nativeBuildInputs = [ pkgs.minica ]; } ''
     minica --domains site.test
@@ -160,12 +132,13 @@ pkgs.testers.runNixOSTest {
           enable = true;
           publicOrigin = "https://eselsohr.test";
         };
-        systemd.services.eselsohr = {
-          serviceConfig.ExecStart = lib.mkForce "${lib.getExe fetching} /etc/ssl/certs/ca-certificates.crt eselsohr.test";
-          environment = lib.genAttrs [ "http_proxy" "https_proxy" "HTTP_PROXY" "HTTPS_PROXY" ] (
-            _: "http://1.2.3.2"
-          );
-        };
+        # Eselsohr has to ignore these variables.
+        systemd.services.eselsohr.environment = lib.genAttrs [
+          "http_proxy"
+          "https_proxy"
+          "HTTP_PROXY"
+          "HTTPS_PROXY"
+        ] (_: "http://1.2.3.2");
         security.pki.certificateFiles = [ "${certificates}/authority.pem" ];
 
         networking = {
@@ -307,6 +280,11 @@ pkgs.testers.runNixOSTest {
 
     with subtest("A name server that doesn’t answer ends the fetch, but not the addition"):
         t.assertEqual(fetched_title("http://silent.test/", seconds=25), "silent.test")
+
+    with subtest("All requests share the limits of the server"):
+        # The lookups of these eight outlast their fetches, so none is left for another one.
+        server.succeed(f"seq 8 | xargs -P 8 -I @ curl --silent --show-error --fail --retry 5 --max-time 25 {collection}/add --data url=http://silent.test/@ --data title=")
+        t.assertEqual(fetched_title("http://site.test/shared"), "site.test")
 
     with subtest("Without the checks, each forbidden URL leads to a page"):
         redirects = [f"http://site.test/forbidden/{number}" for number in range(len(forbidden))]
