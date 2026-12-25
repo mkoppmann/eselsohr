@@ -28,7 +28,7 @@ Collections live in the data directory as `data/collections/<collection-id>.sqli
 
 **Non-Goals:**
 
-- Choosing configuration names or formats; `add-manual-bookmark-web` proposes `ESELSOHR_DATA_DIR`, `ESELSOHR_LISTEN`, `ESELSOHR_PUBLIC_ORIGIN`, and `ESELSOHR_LOG_LEVEL`.
+- Choosing configuration names or formats, which belong to `add-manual-bookmark-web` and `add-link-sharing-and-owner-lifecycle`.
 - Application-level bearer redaction, which the web interface owns; this change applies the same contract to the proxy.
 
 ## Decisions
@@ -92,6 +92,5 @@ Remove the legacy flake's workarounds only after demonstrating a small replaceme
 
 ## Open Questions
 
-- Exact configuration formats and defaults, settled with `add-manual-bookmark-web`.
 - Which reverse proxy the documentation covers, and the bound for graceful shutdown.
 - Which Linux and macOS architectures the optional flake supports, and which platforms CI can affordably prove.

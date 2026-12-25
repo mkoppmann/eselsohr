@@ -5,7 +5,7 @@ Use a planning pass where an operator choice remains.
 
 ## 1. Configuration contract
 
-- [ ] 1.1 Settle the operator-facing configuration contract with one mechanism, building on the names proposed by `add-manual-bookmark-web`; verified by tests that malformed values fail at startup and by the documented example starting the application.
+- [ ] 1.1 Settle the operator-facing configuration contract with one mechanism, building on the variables of `add-manual-bookmark-web` and `add-link-sharing-and-owner-lifecycle`; verified by tests that malformed values fail at startup and by the documented example starting the application.
 
 ## 2. Service definition and filesystem permissions
 

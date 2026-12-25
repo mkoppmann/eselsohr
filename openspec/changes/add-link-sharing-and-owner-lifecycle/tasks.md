@@ -5,7 +5,8 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
 
 ## 1. Collection quota
 
-- [ ] 1.1 Check the quota, whose size is an [open decision](../../decisions/collection-quota.md), inside the write transaction of an addition, with a failure of its own in the Store, the deltas for `application-store` and `protected-article-operations`, and the 409 of `design.md`; this comes first, because the links of the next slices let others add articles; verified by SQLite tests of two connections that compete for the last place and of a stored URL in a full collection, and by HTTP tests of the responses to an owner, an add-only holder, and a holder without AddArticles.
+- [ ] 1.1 Check the quota, which the Store receives with its host and which is 5,000 for now, inside the write transaction of an addition, with a failure of its own in the Store, the deltas for `application-store` and `protected-article-operations`, and the 409 of `design.md`; this comes first, because the links of the next slices let others add articles; verified by SQLite tests of two connections that compete for the last place and of a stored URL in a full collection, and by HTTP tests of the responses to an owner, an add-only holder, and a holder without AddArticles.
+- [ ] 1.2 Read the quota from `ESELSOHR_COLLECTION_QUOTA`, with 5,000 as the default; verified by configuration tests that accept 1 and, unchanged, a number that doesn’t fit into 64 bits, that reject an empty value, zero, a sign, a leading zero, and a separator, and that get a chosen quota and the default from `loadConfig`, and by an SQLite test that the articles of a collection above a lowered quota can still be read, edited, and deleted, and that it accepts additions again once it is below the quota.
 
 ## 2. Bounded child issuance
 

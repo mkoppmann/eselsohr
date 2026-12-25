@@ -103,7 +103,7 @@ An empty list has one page, which says “No articles yet.” if the collection 
 | Place | query parameters; path segments | The query. It selects what a holder sees of the same page, while a path selects the operation, and unknown segments still receive the invalid-link page. |
 | Page size | 50; 100 as in Miniflux; a setting | 50, which makes about 85 KB of HTML with all forms. A setting would need a place to store it. |
 | Pages | numbers; a position such as “older than this article” | Numbers. An article that moves to the next page while someone adds another is acceptable, and “Page 2 of 3” tells more than a position. |
-| Where the list is cut | in the page function; in SQL | In the page function. Reading and checking 5,000 articles takes about 100 ms on a cloud machine. SQL would move the order, the filter, and both counts into the protected read. Revisit this if collections grow beyond the quota. |
+| Where the list is cut | in the page function; in SQL | In the page function. Reading and checking 5,000 articles takes about 100 ms on a cloud machine. SQL would move the order, the filter, and both counts into the protected read. Revisit this if collections grow beyond the default quota. |
 
 Articles with the same creation time are ordered by their identifier, because the Store returns rows in no defined order and an article could otherwise appear on two pages or on none.
 The page shows the number of all and of unread articles, which a reader of the whole collection could count anyway.
