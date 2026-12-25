@@ -34,6 +34,7 @@ A listing can be traversed over its articles, so the adapter selects a listing o
 The statement orders by the time of creation, newest first, and then by the identifier.
 The bytes of a stored identifier have the same order as its text, so articles of the same time keep their places.
 An inner query selects the `rowid` of each article on the page, and the outer one the complete rows, because the database would otherwise also read and sort the titles and URLs of other articles.
+SQLite keeps temporary data in memory, since the pages of a collection far above the default quota would otherwise need a writable directory for the file in which it sorts.
 
 ### Interface of the reads
 

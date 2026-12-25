@@ -70,8 +70,8 @@ openingTests =
         [ testCase "identity, settings, binding, and nested savepoints" . withFixture $ \_ root -> do
             result <- withExistingCollection root collection $ \connection -> do
                 readIORef (connectionTempNameCounter connection) >>= (@?= 0)
-                mapM (SQL.query_ connection) ["PRAGMA foreign_keys", "PRAGMA trusted_schema", "PRAGMA busy_timeout"]
-                    >>= (@?= [[Only (1 :: Int)], [Only 0], [Only 0]])
+                mapM (SQL.query_ connection) ["PRAGMA foreign_keys", "PRAGMA trusted_schema", "PRAGMA busy_timeout", "PRAGMA temp_store"]
+                    >>= (@?= [[Only (1 :: Int)], [Only 0], [Only 0], [Only 2]])
 
                 let title = "quotes ' \" ; -- ? & # é 😀" :: Text
                 SQL.withSavepoint connection . SQL.withSavepoint connection $ do

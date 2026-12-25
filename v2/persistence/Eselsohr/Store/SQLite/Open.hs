@@ -147,20 +147,23 @@ closeConnection connection outcome = do
         Right (Left err) -> pure (Left err)
         Right (Right value) -> pure (value <$ closed)
 
+-- | Without the setting for temporary data, sorting a large collection would need a writable directory for a temporary file.
 configure :: Connection -> IO (Either OpenError ())
 configure connection = fmap join . databaseCheck $ do
     SQL.execute_ connection "PRAGMA foreign_keys = ON"
     SQL.execute_ connection "PRAGMA trusted_schema = OFF"
     SQL.execute_ connection "PRAGMA busy_timeout = 0"
+    SQL.execute_ connection "PRAGMA temp_store = MEMORY"
 
     foreignKeys <- SQL.query_ connection "PRAGMA foreign_keys"
     trustedSchema <- SQL.query_ connection "PRAGMA trusted_schema"
     busyTimeout <- SQL.query_ connection "PRAGMA busy_timeout"
-    pure (validateSettings foreignKeys trustedSchema busyTimeout)
+    temporaryStore <- SQL.query_ connection "PRAGMA temp_store"
+    pure (validateSettings foreignKeys trustedSchema busyTimeout temporaryStore)
 
-validateSettings :: [[SQLData]] -> [[SQLData]] -> [[SQLData]] -> Either OpenError ()
-validateSettings [[SQLInteger 1]] [[SQLInteger 0]] [[SQLInteger 0]] = Right ()
-validateSettings _ _ _ = Left DatabaseFault
+validateSettings :: [[SQLData]] -> [[SQLData]] -> [[SQLData]] -> [[SQLData]] -> Either OpenError ()
+validateSettings [[SQLInteger 1]] [[SQLInteger 0]] [[SQLInteger 0]] [[SQLInteger 2]] = Right ()
+validateSettings _ _ _ _ = Left DatabaseFault
 
 ------------------------------------------------------------------------
 -- Opening checks
