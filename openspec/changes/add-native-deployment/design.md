@@ -2,98 +2,160 @@
 
 ## Context
 
-The legacy [README](../../../README.md) says Eselsohr is distributed as a single binary without other dependencies, yet it also requires a static resources directory.
-The legacy [Dockerfile](../../../Dockerfile) copies shared libraries and static assets next to the executable.
-The README's deployment path `dist` also differs from the actual [contrib](../../../contrib/systemd/eselsohr.service) directory.
-Preserve the README's understated writing style, not these stale assertions.
-
-The legacy systemd unit shows useful security intent: a private state directory, a restrictive umask, and privilege restrictions such as a read-only system, no new privileges, and an empty capability bounding set.
-Its compatibility with the replacement still needs testing.
-The legacy [server](../../../src/Lib/Ui/Server.hs) trusts a forwarded client-IP header without a configured trusted-proxy boundary, and HTTPS and HSTS behavior needs an explicit proxy contract; see [AddHsts](../../../src/Network/Wai/Middleware/AddHsts.hs).
+The legacy [README](../../../README.md) says Eselsohr is distributed as a single binary without other dependencies, yet it also requires a static resources directory, and its [Dockerfile](../../../Dockerfile) copies shared libraries next to the executable.
+The legacy [server](../../../src/Lib/Ui/Server.hs) trusts a forwarded client-IP header without a configured trusted-proxy boundary.
 [Config](../../../src/Config.hs) silently falls back for several malformed values, clears the entire process environment, and confuses file and directory paths.
 
-Under D4 the replacement compiles SQLite into the executable; Linux `ldd` and macOS `otool -L` of the SQLite test executable list no SQLite shared library.
-Collections live in the data directory as `data/collections/<collection-id>.sqlite`, and initial deployment supports one application process per data directory.
+The replacement already avoids most of this:
+
+- The [NixOS module](../../../nix/module.nix) and the [container image](../../../nix/image.nix) run it as an unprivileged user with one writable directory, and tests check their restrictions; see the design of [add-nix-flake](../add-nix-flake/design.md).
+- [Backups and restores](../add-offline-maintenance/design.md) have commands and a guide for both.
+- Its [configuration](../../specs/runtime-configuration/spec.md) consists of four environment variables, and a malformed value stops the start.
+- Links start with the configured public origin, plain HTTP is only accepted for loopback hosts, and no forwarded header is trusted; see the [web interface](../../specs/web-interface/spec.md).
+- The pages contain their stylesheet, so there is no directory for static files.
 
 ## Goals / Non-Goals
 
 **Goals:**
 
-- A small deployment whose writable state, logging, restart, shutdown, and restore behavior are checked, not assumed.
-- Documentation that names the actual runtime requirements.
+- A server that an operator can configure, start, stop, and update without surprises.
+- Documentation whose commands and configuration files are the ones that tests ran.
 
 **Non-Goals:**
 
-- Choosing configuration names or formats, which belong to `add-manual-bookmark-web` and `add-link-sharing-and-owner-lifecycle`.
-- Application-level bearer redaction, which the web interface owns; this change applies the same contract to the proxy.
+- A static or dependency-free binary.
+- Protection against the operator, root, or other processes of the same user.
 
 ## Decisions
 
-### One executable, private state, and a reverse proxy
+### Two ways to run on a server
 
-Prefer one executable, one configuration mechanism, a private data directory, and a reverse proxy where appropriate.
-Deployment starts with one non-root process, a loopback listener behind a configured TLS proxy, private writable state, and bounded graceful shutdown.
-Construct absolute links from the configured canonical public origin, not from untrusted Host or forwarded headers.
-HTTPS is mandatory for deployed bearer URLs; localhost development is distinct.
+NixOS uses the module, and other Linux servers use the container image.
+Someone who wants neither can build the executable with Cabal, and the README names the variables, directories, and libraries that it needs.
 
-| Existing mechanism | Classification | Reason |
-| --- | --- | --- |
-| Deployment | SIMPLIFY | Retain non-root/private-state intent, validate one executable and explicit operational dependencies. |
+The legacy package also offers units for systemd and FreeBSD in [contrib](../../../contrib/systemd/eselsohr.service), and its README mentions binaries from CI.
+Both need work for as long as they exist: a unit repeats the restrictions of the module and needs its own test, and a binary only runs on systems with a recent enough glibc, needs a workflow whose results nobody can replace, and has to be published for every release.
+Whether someone needs them is the open decision [other-servers](../../decisions/other-servers.md), with the assumption that nobody does.
 
-### Actual runtime requirements
+### Variables only for what differs between servers
 
-State the actual runtime libraries and CA-certificate requirements instead of claiming a dependency-free binary.
-The restricted fetcher's TLS verification needs trusted CA certificates.
-There is no directory for static files, since the pages contain their stylesheet; see [add-page-design](../archive/2026-12-25-add-page-design/design.md).
+Environment variables stay the only mechanism, because systemd, NixOS, and containers can all set them without a file format of our own.
+A setting becomes a variable if the right value depends on the server, like the directory, the listener, the origin, and the quota.
+Limits that follow from the code, such as those of links, fetches, and requests, stay constants, since an operator couldn’t choose a better value without reading it.
 
-### Service definition and filesystem permissions
+A variable whose name starts with `ESELSOHR_` and that Eselsohr doesn’t know stops the start, for the server and for every command.
+Otherwise, a misspelled `ESELSOHR_COLLECTION_QUOTA` would leave the default in place.
+A warning was rejected, because nobody reads the log of a service that runs.
+The cost is that Kubernetes sets such variables itself for a service named `eselsohr`, which its option `enableServiceLinks` turns off.
 
-Keep the legacy unit's intent, a private state directory, restrictive umask, and privilege restrictions, and test each setting against the replacement rather than copying it.
-The data directory and its writers are trusted; the application is not a sandbox against hostile filesystem replacement.
+The executable passes only the variables with this prefix to the configuration, so that this code never sees the rest of the environment.
 
-### Form lengths and compression
+### Unix socket
 
-The application answers a chunked form with 411, so the proxy has to pass on the `Content-Length` of a form.
-It speaks no HTTP/2, so the proxy has to use HTTP/1.1 toward it.
-The proxy must not compress pages, because the length of a compressed page could reveal parts of its bearer; see [add-page-design](../archive/2026-12-25-add-page-design/design.md).
+`ESELSOHR_LISTEN` also accepts an absolute path, which can’t be mistaken for `host:port`.
+The server then listens on a Unix socket, which only processes with access to its directory and to the socket itself can reach, while every user of a server can connect to a loopback port.
 
-### Proxy logs
+The socket gets the mode 0660, so the reverse proxy needs the group of the socket, which also comes from a directory with the setgid bit.
+On NixOS, this group is `eselsohr`, whose members still can’t open the data directory.
+The path consists of at most 103 visible ASCII characters, which is what macOS and the `network` package allow.
 
-Do not put bearer URLs in logs, analytics, exception messages, or outbound metadata requests.
-Proxy access logs need the same redaction contract, and they leave out the query, which contains the tag and the text that limit a list.
+The server gives the socket its mode before it listens, so nobody can connect earlier.
+`bindPath` of `streaming-commons` does it the other way round, and removes any file at the path.
+
+A server that ended leaves its socket behind.
+The next one connects to it first and removes it only if the operating system refuses the connection, which it does if nobody listens.
+After any other result, such as a connection, a full queue, or a path that names something else than a socket, it fails.
+
+A socket that systemd opens and passes on was rejected.
+It would survive a restart without a pause, but Docker can’t pass one on, and a request would start a stopped service again, for example during a restore.
+The cost of our own socket is that the NixOS module has to allow the address family of Unix sockets and another writable directory if the operator chooses a path.
+Only the service gets this directory, because systemd would otherwise remove it, together with the socket, when a command such as `eselsohr-backup` ends.
+
+The loopback port stays the default, because it needs no preparation.
 
 ### Graceful shutdown
 
-Shutdown is bounded and lets asynchronous cancellation unwind bracketed resources, so open transactions roll back and connections close.
-It has to work with SIGTERM also for the first process of a container, for which Linux ignores this signal as long as the process doesn’t handle it.
-The image of `add-nix-flake` then no longer needs its own stop signal.
+SIGTERM and SIGINT start the same shutdown: the server stops accepting connections, closes those without a running request, and lets the others end.
+After 6 seconds, it cancels what is left, waits for at most 2 more until open transactions are rolled back and the databases closed, and then ends with the status 0.
+Fetching a title takes up to 5 seconds, so a request that isn’t stuck can end, and Docker kills a container after 10 seconds.
+Warp cancels its threads without waiting for them, so the server counts the running requests itself.
+A second signal changes nothing, because SIGKILL already exists.
 
-### Nix
+Linux ignores SIGTERM for the first process of a container unless this process handles it, which `serve` then does.
+The other commands keep the behavior of the runtime, which handles only SIGINT: an interrupted backup fails, and an interrupted restore leaves the previous collection or the complete backup.
+The image therefore keeps SIGINT as its stop signal.
 
-The Nix flake, the NixOS module, and the container image belong to [add-nix-flake](../add-nix-flake/design.md), whose module contains tested restrictions for the service.
+### Messages for the operator
 
-### Optional release binaries
+A missing file means an invalid link, but a missing collections directory, for example after its volume was unmounted, is a fault that the operator has to know about.
+If the file of a collection is missing, the server therefore looks for the lock file of the directory, which it keeps open since its start.
+If the path no longer leads to this file, the storage is unavailable, with the response and the operator message that belong to it.
+This doesn’t tell anyone more about a collection, because it is the same for every identifier.
+The device and the inode of the directory itself wouldn’t be enough, because a new directory can get the numbers of a removed one.
 
-The legacy README points to CI artifacts for binaries, but GitHub deletes these after some time, and the workflows of the replacement keep none.
-If binaries are offered, a workflow builds them for a version tag with the pins of the repository and keeps them as artifacts of its run, and the author checks and publishes them.
-It restores no caches, since other workflows can write to these.
-A workflow that publishes by itself was rejected, because it needs write access, with which a compromised action could replace the binaries of earlier releases.
+A server that can’t resolve its own public origin fetches no titles, so every article gets its host as a title.
+One message says so, the first time this happens; a check at the start was rejected, because a server often starts before its network works.
 
-The tag has to agree with the version in the Cabal file.
-This doesn’t identify the source, because many commits share a version, so each artifact is named after its commit, which the author compares with the tag.
+There is no address for health checks: a page without a bearer answers with 404 from the running server, which is enough for a check from outside.
 
-Since the executable is linked dynamically, a binary only runs on systems that have its libraries, such as a recent enough glibc.
-Binaries are offered for Linux only, because macOS blocks a downloaded one that isn’t notarized, which needs an Apple developer account.
+### Connections
+
+Each connection needs a descriptor and a thread, so the server handles a fixed number at once, below the usual limit of 1,024 descriptors, and accepts further ones when another ends.
+Until then, they wait in the queue of the operating system.
+The wait for a free place also ends with a shutdown, since Warp doesn’t interrupt it.
+The proxy buffers requests, so a connection from it carries a complete request and ends soon.
+
+### Turns for the requests to one collection
+
+SQLite lets one writer at a time change a collection and has no order for those who wait.
+Inside the server, the operations on one collection therefore run one after another, in the order in which they arrive, and each presented bearer has only a few places in this order.
+Collections don’t wait for each other.
+
+| Alternative | Why not |
+| --- | --- |
+| Turns only for writes | A write also waits for the reads that started before it. |
+| A longer wait for the lock of SQLite | It gives no order. |
+| A limit for each client in the application | It only sees the proxy, and would have to trust a header that names the client. The proxy knows its clients, so this limit belongs there. |
+
+A bearer that isn’t accepted only takes the time to look for its grant.
+The cost is that two readers of one collection no longer run in parallel, which matters less for a bookmark manager than for a public website.
+Another process, such as a backup, still competes through the locks of SQLite.
+This is one more reason to run only one server for a data directory.
+
+### Reverse proxy
+
+The documentation contains one complete configuration, which a test runs in a virtual machine.
+It uses nginx, because its limits for clients need no plugin; Caddy is the alternative in the open decision [reverse-proxy](../../decisions/reverse-proxy.md).
+The module doesn’t configure nginx itself, since a server usually has other websites, but the README shows the options of NixOS that do.
+
+The proxy has to do the following, also if it is another one:
+
+- offer HTTPS with HSTS and speak HTTP/1.1 to Eselsohr, which speaks no HTTP/2
+- pass on the `Content-Length` of a form, since a chunked form receives 411
+- compress no page, because the length of a compressed page could reveal parts of its bearer; see [add-page-design](../archive/2026-12-25-add-page-design/design.md)
+- write neither paths nor queries to any log, which includes the messages about failed requests: a path contains a bearer, and a query a tag or a searched text
+- limit the connections and requests of each client
+
+### Runtime requirements
+
+The documentation lists the libraries, certificates, and connections that the executable needs, instead of claiming that there are none.
+SQLite is part of the executable under D4.
+On NixOS and in the container, the package brings its libraries along.
+
+### Updates
+
+An update is a new version of the flake input or of the image, and a restart.
+The guide asks for a backup first, because until somebody uses Eselsohr 2, an update can change the format of collections without a migration; see the open decision [first-migration](../../decisions/first-migration.md).
 
 ## Risks / Trade-offs
 
-- [Documentation promises a static binary that the build does not produce] → List the actual dynamic libraries and CA-certificate requirements from the shipped executable.
-- [Proxy access logs record bearer URLs] → Apply the application's redaction contract to the documented proxy configuration and check the logs.
-- [Legacy systemd hardening may not suit the replacement] → Test each setting against the replacement before adopting it.
-- [Restoring a backup restores revoked authority] → The restore guidance states it, following `add-offline-maintenance`.
-- [A rehearsal expands into production changes] → A tightly specified authorized rehearsal may use `/goal`, but cannot silently expand into external production changes.
+- [An unknown variable stops a server that ran before an update] → The message names the variable and those that exist.
+- [The documented configuration of nginx gets outdated] → The test takes it from the README.
+- [A holder of many links has places for each of them in the order of a collection] → The owner can revoke the link from which they come.
+- [A rehearsal on a test deployment misses what differs on a real server] → The exit review lists what nobody has tried.
+- [Restoring a backup restores revoked authority] → The guide of `add-offline-maintenance` says so.
 
 ## Open Questions
 
-- Which reverse proxy the documentation covers, and the bound for graceful shutdown.
-- Which platforms CI can affordably prove.
+- [other-servers](../../decisions/other-servers.md) and [reverse-proxy](../../decisions/reverse-proxy.md).
+- The number of connections, and the places of a bearer in the order of a collection, which 3.1 and 3.2 measure.
