@@ -58,7 +58,7 @@ The integration branch is `rewrite`, which is also the default branch for the ti
 
 ### Choosing the next task
 
-1. Repair what slows everyone down: a red `rewrite` branch, a stuck pull request (`scripts/pull-request.sh list`), a flaky test, a broken tool, or a warm `gate` run above ten minutes.
+1. Repair what slows everyone down: a red `rewrite` branch, a failed macOS run on `rewrite`, a stuck pull request (`scripts/pull-request.sh list`), a flaky test, a broken tool, or a warm `gate` run above ten minutes.
 2. Apply answers that the author gave to open decisions.
 3. Take the next open task from `openspec/changes/`, in this order: `add-native-ci`, `adopt-bluefin-capabilities`, `add-manual-bookmark-web`, `add-page-design`, `add-link-sharing-and-owner-lifecycle`, `add-restricted-metadata-fetch`, `add-offline-maintenance`, `add-native-deployment`, `cut-over-to-root-package`.
 4. Between two milestones, do a health pass: read the code, tests, specs, and docs of the finished milestone again with fresh eyes, then simplify, remove what is unused or outdated, and close gaps in the tests.
@@ -74,8 +74,9 @@ Each task gets its own branch from `rewrite`, with a short kebab-case name, and 
 2. Have the diff reviewed by a subagent with a fresh context. It gets the spec, the diff, and this file, but not the reasoning behind the change.
 3. For changes to authorization, grants, bearer handling, storage, or fetching, a second subagent tries to break the property that the change should guarantee. Every hole it finds becomes a failing test first.
 4. Fold each fix into the commit it belongs to, since the rebase merge keeps every commit.
-5. Open the pull request with `scripts/pull-request.sh open` after the reviews, so that it only waits for `gate`, and use the same command for later pushes. If only CI can test the change, open it as a draft before the reviews.
-6. Merge it with `scripts/pull-request.sh merge` once `gate` is green, also if another thread opened it. A pull request that isn’t ready, or that only the author may merge, is a draft or has the label `blocked`.
+5. Test the change on macOS with `scripts/pull-request.sh macos` if it depends on the platform, for example on files, sockets, or native dependencies, or if it touches the pins, `scripts/versions.env`, `scripts/check.sh`, `build.yml`, or `macos.yml`. `gate` doesn’t include this run, so repeat it before a later push that affects macOS.
+6. Open the pull request with `scripts/pull-request.sh open` after the reviews, so that it only waits for `gate`, and use the same command for later pushes. If only CI can test the change, open it as a draft before the reviews.
+7. Merge it with `scripts/pull-request.sh merge` once `gate` is green, also if another thread opened it. A pull request that isn’t ready, or that only the author may merge, is a draft or has the label `blocked`.
 
 If the merge is refused, don’t look for another way around it.
 Leave the pull request open with the label `blocked`, and branch the next task from it, with the same label, if it depends on the change.
