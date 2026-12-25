@@ -22,6 +22,7 @@ The body then gets one MiB, again counted at the socket.
 What arrived of a longer or interrupted body is still returned, because the title of a page is near its start, except for a last chunk without its end.
 
 A fetch also ends when it has allocated 32 MiB, because the libraries can need many times the size of what they receive, for example for a page in tiny chunks or a certificate with thousands of names.
+Both of these limits arrive as asynchronous exceptions, so the caller must not mask them.
 
 A t'PageFailure' contains neither a URL nor an error message, because both could contain secrets.
 
