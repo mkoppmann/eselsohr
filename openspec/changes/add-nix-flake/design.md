@@ -2,8 +2,8 @@
 
 ## Context
 
-The legacy [flake.nix](../../../flake.nix) has outputs for x86-64 Linux and Intel Macs, an implicit nixpkgs input from 2024, global `allowBroken`, a project without version bounds, and an override of base32 that disables its tests and its broken mark.
-[default.nix](../../../default.nix) and [shell.nix](../../../shell.nix) only translate it for Nix without flakes.
+The flake of the legacy package had outputs for x86-64 Linux and Intel Macs, an implicit nixpkgs input from 2024, global `allowBroken`, a project without version bounds, and an override of base32 that disables its tests and its broken mark.
+`default.nix` and `shell.nix` only translated it for Nix without flakes.
 
 A prototype on x86-64 Linux with nixos-unstable of 2026-12-16 answered the main questions:
 
