@@ -74,8 +74,8 @@ import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId, renderArticleId)
 import Eselsohr.Link (LinkScope (..))
 import Eselsohr.Listing (Filter (..), Listing (..), Sizes (..), View (..), listingPages, withNeighbors)
-import Eselsohr.Store (DescribedGrant (..), GrantView (..), Revised (..), Revision (..))
-import Eselsohr.Web.Form (AddInput (..), AddProblem (..), LinkProblem (..), RejectedEdit (..), TitleInput (..), TitleProblem (..), emptyAddInput, rejectedArticle)
+import Eselsohr.Store (DescribedGrant (..), GrantView (..), Revised (..))
+import Eselsohr.Web.Form (AddInput (..), AddProblem (..), LinkProblem (..), RejectedEdit (..), TitleInput (..), TitleProblem (..), emptyAddInput, rejectedArticle, renderEdition)
 import Eselsohr.Web.Html (ariaLabel, describedBy, document, invalidValue, pageLinks, pageTitle, unknownLanguage)
 import Eselsohr.Web.Offer
 import Eselsohr.Web.View (renderView, viewFields)
@@ -293,7 +293,7 @@ articleItem presented places rejected view heading listed@(Revised article _) = 
 
     when (mayChangeReadState view identifier) (stateForm presented (afterState places) heading listed)
     when (coversCollection view && mayShare view (LinkToArticle identifier)) $
-        articleButton identifier [heading] [form_ "share"] "Share"
+        submitButton "article" (renderArticleId identifier) [heading] [form_ "share"] "Share"
     when (mayTitle || mayDelete) . details_ [open_ "" | isJust rejected] $ do
         summary_ (describedBy [heading]) (if mayTitle then "Edit" else "Delete")
         when mayTitle (titleForm presented (afterTitle places) rejected heading listed)
@@ -312,9 +312,7 @@ stateText = \case
 -- | The form that offers the opposite read state of a listed article.
 stateForm :: Text -> Text -> Text -> Revised Article -> Html ()
 stateForm presented place heading (Revised article stored) =
-    editForm presented "state" place stored $ do
-        input_ [type_ "hidden", name_ "state", value_ opposite]
-        articleButton (articleId article) [heading] [] label
+    articleForm presented "state" place (submitButton opposite (renderEdition (articleId article) stored) [heading] [] label)
   where
     (opposite, label) = case articleState article of
         Unread -> ("read", "Mark as read")
@@ -322,10 +320,10 @@ stateForm presented place heading (Revised article stored) =
 
 -- | The title form of a listed article, showing its rejected title again if there is one.
 titleForm :: Text -> Text -> Maybe (TitleInput, TitleProblem) -> Text -> Revised Article -> Html ()
-titleForm presented place rejected heading (Revised article stored) = editForm presented "title" place expected $ do
+titleForm presented place rejected heading (Revised article stored) = articleForm presented "title" place $ do
     textField "edit-problem" (titleProblemText <$> problem) [heading] "Title" $
         titleField title <> [invalidValue | problem == Just TitleInvalid]
-    articleButton (articleId article) [heading] [class_ "main"] "Change title"
+    submitButton "edition" (renderEdition (articleId article) expected) [heading] [class_ "main"] "Change title"
   where
     (problem, title, expected) = case rejected of
         Just (input, TitleInvalid) -> (Just TitleInvalid, titleText input, titleRevision input)
@@ -353,22 +351,15 @@ deleteForm presented place context identifier = articleForm presented "delete" p
     label_ $ do
         input_ ([type_ "checkbox", required_ ""] <> describedBy context)
         " Delete this article permanently"
-    articleButton identifier context [] "Delete"
+    submitButton "article" (renderArticleId identifier) context [] "Delete"
 
--- | A form that posts an edit of an article at the expected revision to an action of the bearer.
-editForm :: Text -> Text -> Text -> Revision -> Html () -> Html ()
-editForm presented verb place (Revision expected) fields =
-    articleForm presented verb place $ do
-        input_ [type_ "hidden", name_ "revision", value_ (Text.show expected)]
-        fields
-
--- | A form that posts to an action of the bearer, whose path is followed by the place, and which an 'articleButton' submits.
+-- | A form that posts to an action of the bearer, whose path is followed by the place, and which a 'submitButton' submits.
 articleForm :: Text -> Text -> Text -> Html () -> Html ()
 articleForm presented verb place = form_ [class_ verb, method_ "post", action_ ("/b/" <> presented <> "/" <> verb <> place)]
 
--- | The button of a form about an article, which sends its identifier without another field and refers to the elements with the other identifiers.
-articleButton :: ArticleId -> [Text] -> [Attribute] -> Html () -> Html ()
-articleButton identifier context attributes = button_ (attributes <> [name_ "article", value_ (renderArticleId identifier)] <> describedBy context)
+-- | The button of a form about an article, which sends a field with this name and value and refers to the elements with these identifiers.
+submitButton :: Text -> Text -> [Text] -> [Attribute] -> Html () -> Html ()
+submitButton name value context attributes = button_ (attributes <> [name_ name, value_ value] <> describedBy context)
 
 ------------------------------------------------------------------------
 -- Fields
