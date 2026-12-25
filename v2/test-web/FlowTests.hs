@@ -11,7 +11,7 @@ module FlowTests (flowTests) where
 
 import Control.Monad (forM_)
 import Data.ByteString (ByteString)
-import Data.List (find)
+import Data.List (find, sort)
 import Data.Maybe (fromMaybe, isJust, listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -46,18 +46,16 @@ flowTests =
             deleted <- submit host "Delete" [] unread
             links deleted @?= []
             map formButton (forms deleted) @?= ["Add", "Share this collection"]
-        , testCase "a contributor adds an article, and a holder who can’t see it deletes it" . withCollections $ \_ host -> do
+        , testCase "a holder deletes an article that it can’t see" . withCollections $ \_ host -> do
             owner <- newCollection host
-            contributor <- addGrant owner 1 (Set.singleton AddArticles) (WholeCollection (collectionIdentifier owner)) later
             target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Target" "https://example.com/target" (day 0)
-            holder <- addGrant owner 2 (Set.singleton DeleteArticles) (OneArticle (collectionIdentifier owner) target) later
+            _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174003" "Other" "https://example.com/other" (day 0)
+            holder <- addGrant owner 1 (Set.singleton DeleteArticles) (OneArticle (collectionIdentifier owner) target) later
 
-            receipt <- open host ("/b/" <> contributor) >>= submit host "Add" [("url", "https://example.com/new"), ("title", "New")]
-            (links receipt, map formButton (forms receipt)) @?= ([], ["Add"])
             notice <- open host ("/b/" <> holder) >>= submit host "Delete" []
             assertBool "no deletion notice" (any (("The article was deleted." `Text.isInfixOf`) . content) notice)
             remaining <- open host ("/b/" <> ownerToken owner)
-            links remaining @?= [("https://example.com/new", "New")]
+            links remaining @?= [("https://example.com/other", "Other")]
         , testCase "a reader goes through all pages of a collection and back" . withCollections $ \_ host -> do
             owner <- newCollection host
             reader <- addGrant owner 1 (Set.singleton ReadArticles) (WholeCollection (collectionIdentifier owner)) later
@@ -157,6 +155,29 @@ flowTests =
             page <- open (at 29 host) shared
             map formButton (forms page) @?= ["Add", "Change title"]
             assertInvalid (at 30 host) shared
+        , testCase "a contributor and a friend add articles through links of which neither shows any" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            addArticles owner [numberedArticle 1]
+            let today = at 2 host
+                share chosen page = send today "Share this collection" [] page >>= send today "Create link" (map ("permission",) chosen)
+                permitted page = map content (elements ["li"] page)
+                shown = ["This link expires in 7 days, on 2026-01-10 at 00:00 UTC.", "Add an article", "URL", "Title", "Add"]
+                received = ["Collection - Eselsohr", "Collection", "Your article was submitted."]
+
+            created <- open today ("/b/" <> ownerToken owner) >>= share ["read", "add", "delegate inspect revoke"]
+            permitted created @?= ["add articles", "create further links, which can’t do more than this one"]
+            contributor <- newLink created >>= open today
+            new <- submit today "Add" [("url", "https://example.com/new"), ("title", "New")] contributor
+            texts (elements ["title", "main"] new) @?= received <> shown <> ["Share this collection"]
+            again <- submit today "Add" [("url", "https://example.com/1"), ("title", "Another title")] new
+            again @?= new
+
+            forwarded <- share ["add"] again
+            permitted forwarded @?= ["add articles"]
+            friend <- newLink forwarded >>= open today
+            submit today "Add" [("url", "https://example.com/friend"), ("title", "From a friend")] friend >>= (@?= received <> shown) . texts . elements ["title", "main"]
+            everything <- open today ("/b/" <> ownerToken owner)
+            sort (links everything) @?= [("https://example.com/1", "Article 1"), ("https://example.com/friend", "From a friend"), ("https://example.com/new", "New")]
         , testCase "a link that would outlive the one of its holder ends with it" . withCollections $ \_ host -> do
             owner <- newCollection host
             holder <- addGrant owner 1 (Set.fromList [ReadArticles, Delegate]) (WholeCollection (collectionIdentifier owner)) (day 5)
@@ -244,7 +265,7 @@ submitAt :: CollectionHost -> Text -> [(ByteString, Text)] -> [Node] -> IO (Mayb
 submitAt = submitExpecting 303
 
 {- | Submit a form and return the page of the response with this status, or the page to which it redirects.
-The typed values replace those of the text fields and choose the checkboxes with these values, besides the ones that are already chosen.
+The typed values replace those of the text fields and switch the checkboxes with these values, like a click on each of them.
 -}
 submitExpecting :: Int -> CollectionHost -> Text -> [(ByteString, Text)] -> [Node] -> IO (Maybe Text, [Node])
 submitExpecting status host button typed page = do
@@ -255,7 +276,7 @@ submitExpecting status host button typed page = do
 
     let fields = [(fieldName field, encodeUtf8 text) | field <- formFields form, Just text <- [submitted field]] <> formSubmitter form
         submitted field = case fieldKind field of
-            Box False | not (any (`fills` field) typed) -> Nothing
+            Box chosen | chosen == any (`fills` field) typed -> Nothing
             _ -> Just (maybe (fieldValue field) snd (find (`fills` field) typed))
     request <- case formMethod form of
         "post" -> requestFor (formAction form) <$> formRequest "" "" (renderSimpleQuery False fields)
@@ -302,7 +323,7 @@ data Field = Field
 -- | A checkbox with whether it is chosen at first, or another field.
 data Kind = Hidden | Typed | Box Bool
 
--- | Whether a holder who types this value into a field with this name, or chooses the checkbox with both, means this field.
+-- | Whether a holder who types this value into a field with this name, or switches the checkbox with both, means this field.
 fills :: (ByteString, Text) -> Field -> Bool
 fills (name, text) field =
     name == fieldName field && case fieldKind field of
@@ -337,6 +358,12 @@ listed title page = case [item | item <- elements ["li"] page, title `elem` map 
 -- | The number of the page, if its list has several.
 shownPage :: [Node] -> [Text]
 shownPage page = map content (elements ["span"] (elements ["nav"] page))
+
+-- | Each text on the page, in its order.
+texts :: [Node] -> [Text]
+texts = concatMap $ \case
+    Element _ _ children -> texts children
+    Content text -> [Text.strip text | not (Text.null (Text.strip text))]
 
 -- | The address and the text of the link to each article.
 links :: [Node] -> [(Text, Text)]

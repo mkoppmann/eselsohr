@@ -15,6 +15,10 @@ An authorized request for an article that no longer exists MUST store nothing, a
 - **WHEN** a holder with Delegate requests a child with a subset of its permissions, a scope within its own, and a lifetime that ends before its own link
 - **THEN** the child is stored and its URL is shown
 
+#### Scenario: Link for contributors
+- **WHEN** the owner issues a link to the whole collection with AddArticles, but without ReadArticles
+- **THEN** its holder can add articles, but sees none, and no link that it issues can read them
+
 #### Scenario: Request more than the presenting link allows
 - **WHEN** a holder requests a child with a permission that it lacks, with the whole collection although its link is limited to one article, or below a link at depth four
 - **THEN** issuance is denied and no child is stored

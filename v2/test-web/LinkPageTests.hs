@@ -130,10 +130,11 @@ linkPageTests =
             withoutRead <- addGrant owner 2 (allBut ReadArticles) whole later
             limited <- addGrant owner 3 (Set.fromList [minBound .. maxBound]) (OneArticle (collectionIdentifier owner) target) later
             expired <- addGrant owner 4 (Set.fromList [minBound .. maxBound]) whole (day 0)
+            contributor <- addGrant owner 5 (Set.fromList [AddArticles, Delegate]) whole later
             stranger <- unknownBearer owner
 
             before <- storedGrants owner
-            forM_ [(withoutDelegate, collectionRequest), (withoutRead, collectionRequest), (withoutRead, scopedTo target), (limited, collectionRequest), (limited, scopedTo other), (expired, collectionRequest), (stranger, collectionRequest)] $ \(bearer, fields) ->
+            forM_ [(withoutDelegate, collectionRequest), (withoutRead, collectionRequest), (withoutRead, scopedTo target), (contributor, ("permission", "add") : collectionRequest), (limited, collectionRequest), (limited, scopedTo other), (expired, collectionRequest), (stranger, collectionRequest)] $ \(bearer, fields) ->
                 askForLink host bearer fields >>= assertSameResponse unknown
             holdWriteLock owner . forM_ [withoutDelegate, expired, stranger] $ \bearer ->
                 askForLink host bearer collectionRequest >>= assertSameResponse unknown
