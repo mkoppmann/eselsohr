@@ -107,7 +107,7 @@ Each one leaves a working application whose responses are unchanged, and gets it
     GHC rejected throwaway modules that import a translation from `Eselsohr.Store.Runtime`, construct a `CollectionHost` or `Collections` with only this module, construct a `CollectionDirectory` or a `Bearer`, name the type of a sealed request or use one in another transaction, and import the storage adapter with only the dependencies of the web library.
     A web module that imports `Eselsohr.Store.Runtime.Host` compiles, and only HLint rejects it.
   - Unverified: macOS and HLS.
-- [ ] 4.2 Add the remaining lint restrictions.
+- [x] 4.2 Add the remaining lint restrictions.
   - Goal: a violation of the module rules fails `scripts/check.sh` where HLint can see it.
   - Scope: the restrictions of `design.md` that 2.2 left out and lists, because the code didn’t meet them yet; the module name `Eselsohr.Store.Runtime` instead of a pattern in the entry for `Eselsohr.Store.Runtime.Host`, because the pattern also admits a web module with such a name.
   - Non-goals: disabling default hints, and rules for tests or legacy code.
@@ -116,6 +116,14 @@ Each one leaves a working application whose responses are unchanged, and gets it
   - Completion checks: `scripts/check.sh`; for each new restriction, a throwaway violation that HLint rejects, also with a qualified import; every restriction of `design.md` is configured.
   - Security constraints: the configuration contains only restrictions and no `ignore`.
   - Execution: no manifest changes.
+  - Verified on x86-64 Linux with GHC 9.12.5 and HLint 3.10: `scripts/check.sh` passed with 121, 139, and 242 tests, and no code had to change.
+    HLint reported 460 generated violations, which cover every restricted module and function with an open, a qualified, and a missing import list, behind a re-export, and below a comment that ignores all hints; GHC found every restricted name.
+    It also reported `IO` in 17 other places of a type, such as a field, a type synonym, an instance, and a type application, and three misplaced uses in the adapters: the host in another module of the runtime, the generator in the module that creates collections, and the opening of the directory there.
+    `scripts/check.sh quality` rejected a throwaway module in the web library whose signature names `IO`.
+    A comparison of `v2/.hlint.yaml` with `design.md` found no restriction left to configure.
+    `Network.Wai.Handler.Warp`, `Application`, `Middleware`, `MonadIO`, and `liftIO` joined the restrictions of `design.md`, because throwaway web modules read and wrote files with them without naming `IO`.
+  - Not visible to HLint: `IO` in a function without a signature, and SQL functions such as `CURRENT_TIMESTAMP` and `randomblob`, which read the clock and random bytes in the adapter.
+  - Unverified: macOS and HLS.
 
 ## 5. Review
 

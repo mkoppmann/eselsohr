@@ -1,12 +1,17 @@
 # The module rules that HLint can check in the libraries and the executable, as the module-authority spec requires.
 # scripts/check.sh passes this file to HLint, which doesn’t find it here by itself.
-# A function is restricted by its bare name, so that it doesn’t matter which module exports it.
+# A function or type is restricted by its bare name, so that it doesn’t matter which module exports it.
 # A new dependency or module that gives access to the host needs an entry of its own.
 
 - modules:
   # Some of their functions run IO without evaluating the IOE that they take, and whoever holds a file handle of Bluefin.System.IO can run any IO with it.
   - name: [Bluefin.CloneableHandle, Bluefin.IO, Bluefin.System.IO]
     within: &adapters [Main, Eselsohr.Store.Runtime.**, Eselsohr.Store.SQLite.**, Eselsohr.Web.Server]
+    message: Only the executable and the adapters may use unrestricted IO.
+
+  # Warp’s settings contain hooks in IO.
+  - name: Network.Wai.Handler.Warp
+    within: *adapters
     message: Only the executable and the adapters may use unrestricted IO.
 
   # They let a capability outlive its scope.
@@ -38,11 +43,12 @@
     message: Responses are built from values only.
 
   - name: Eselsohr.Store.Runtime.Host
-    within: [Main, Eselsohr.Store.Runtime.**]
+    within: [Main, Eselsohr.Store.Runtime]
     message: Only the executable constructs a host.
 
 - functions:
-  - name: [IOE, rethrowIO, runEff, runEff_]
+  # Application and Middleware are synonyms for functions in IO.
+  - name: [Application, IO, IOE, Middleware, MonadIO, liftIO, rethrowIO, runEff, runEff_]
     within: *adapters
     message: Only the executable and the adapters may use unrestricted IO.
 
@@ -58,7 +64,12 @@
     within: Main
     message: The executable chooses the environment.
 
+  - name: [createEntropyPool, drgNew, getEntropy, getRandomBytes, getSystemDRG, seedNew, withRandomBytes]
+    within: Main
+    message: The executable chooses the random generator.
+
   - name:
+      - doesDirectoryExist
       - getAppUserDataDirectory
       - getCurrentDirectory
       - getHomeDirectory
@@ -68,6 +79,11 @@
       - getXdgDirectory
       - getXdgDirectoryList
     within: Main
+    message: The executable chooses the directories.
+
+  # The definition of a function counts as a use.
+  - name: mkCollectionDirectory
+    within: [Main, Eselsohr.Store.SQLite.Open]
     message: The executable chooses the directories.
 
   - name: [responseFile, responseRaw, responseStream]
