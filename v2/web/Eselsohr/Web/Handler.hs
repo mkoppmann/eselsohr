@@ -45,7 +45,7 @@ import Data.Text (Text)
 import Eselsohr.Article (Article (..), mkTitle)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId)
-import Eselsohr.Link (LinkRequest, LinkScope (..))
+import Eselsohr.Link (LinkName, LinkRequest (..), LinkScope (..))
 import Eselsohr.Listing (Focus (..), View)
 import Eselsohr.Store
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), LinkProblem (..), RejectedEdit (..), StateInput (..), TitleInput (..), TitleProblem (..), rejectedArticle, validateAdd)
@@ -166,8 +166,8 @@ submitDeletion grants writer identifier =
 
 -- | The result of a request for a link.
 data LinkOutcome
-    = -- | The link, with the presenting grant.
-      LinkIssued GrantView IssuedLink
+    = -- | The link, with the presenting grant and the requested name, which the Store doesn’t return.
+      LinkIssued GrantView (Maybe LinkName) IssuedLink
     | -- | No link was issued; the page belongs to a holder who may issue links.
       LinkRejected LinkProblem PageContent
 
@@ -177,7 +177,7 @@ submitLink grants reader issuer view request =
         result <- issueLink issuer request
         case result of
             Left failure -> pure (Left failure)
-            Right (Issued link) -> pure (Right (LinkIssued grant link))
+            Right (Issued link) -> pure (Right (LinkIssued grant (requestedName request) link))
             Right ArticleMissing -> reject LinkArticleGone
             Right LinkLimitReached -> reject NoPlaceForLink
   where

@@ -39,9 +39,9 @@ import Eselsohr.Listing (View)
 import Eselsohr.Store (GrantView (..))
 import Eselsohr.Web.Form (permissionName, scopeName)
 import Eselsohr.Web.Html (document)
-import Eselsohr.Web.Page (aboutLinks, describedBy, renderDeadline, returnAddress, shareable)
+import Eselsohr.Web.Page (describedBy, renderDeadline, returnAddress, shareable)
 import Eselsohr.Web.View (renderShared)
-import Eselsohr.Web.Wording (Subject (..), permissionTexts, withoutReading)
+import Eselsohr.Web.Wording (aboutLinks, permissionTexts, subjectOf, withoutReading)
 import Lucid
 
 -- | What the new links of a page are about.
@@ -97,9 +97,7 @@ shareForm action scope view = do
         button_ [class_ "main"] "Create link"
   where
     offered = shareable view scope
-    subject = case scope of
-        LinkToCollection -> TheCollection
-        LinkToArticle _ -> TheArticle
+    subject = subjectOf scope
     notes = withoutReading subject offered
     reading = checked_ : describedBy ["without-reading" | not (null notes)]
     deadline = viewExpiresAt view

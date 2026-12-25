@@ -195,6 +195,11 @@ A redirect would need the secret in its address or in storage.
 Reloading this page sends the form again and issues another link, about which browsers warn.
 The URL is formed from the public origin and never from the Host header.
 
+The page also describes the grant that the Store returned, in the words of the form, so that a holder notices a wrong choice before passing the link on.
+Only the name comes from the request, since the Store doesn’t return it.
+The title of the article is missing for the same reason, and the heading only says that the link is about one article.
+The page leaves out what a link can’t do for lack of another permission, such as changing titles without reading, because the list would otherwise promise something that the policy denies.
+
 ### Delegate and copying
 
 Delegate allows issuance of a subset; it never creates a right absent from the parent.

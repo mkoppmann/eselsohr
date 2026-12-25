@@ -9,9 +9,10 @@ A request without exactly one valid scope and lifetime, with an unknown permissi
 -}
 module LinkPageTests (linkPageTests) where
 
-import Control.Monad (forM_)
+import Control.Monad (foldM, forM_)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
+import Data.List (subsequences)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -38,7 +39,7 @@ linkPageTests =
 
             response <- askForLink host{hostClock = pure (day 0)} (ownerToken owner) [("permission", "read"), ("scope", encodeUtf8 (renderArticleId target)), ("days", "7"), ("name", "For a neighbor")]
             (exchangeStatus response, lookup "Location" (exchangeHeaders response)) @?= (200, Nothing)
-            assertContains (exchangeBody response) "It expires on 2026-01-08 at 00:00 UTC."
+            assertContains (exchangeBody response) "The link expires on 2026-01-08 at 00:00 UTC."
             link <- newLink (ownerToken owner) response
 
             page <- exchangeBody <$> runApplication (application ignoreMessages host{hostClock = pure (day 6)}) (pageRequest link)
@@ -57,11 +58,55 @@ linkPageTests =
                 assertContains page expected
                 assertMissing page "No articles yet."
             storedGrants owner >>= (@?= [[], ["add"], ["add", "delegate", "delete", "inspect", "read", "revoke", "state", "title"]])
+        , testCase "the page with a new link says what it permits, in the words of the form" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Target" "https://example.com/target" (day 0)
+            holder <- addGrant owner 1 (Set.fromList [minBound .. maxBound]) (WholeCollection (collectionIdentifier owner)) later
+            let everything = "read add title state delete delegate inspect revoke"
+                shown bearer scope permissions = do
+                    response <- askForLink host bearer [("permission", permissions), ("scope", scope), ("days", "7")]
+                    _ <- newLink bearer response
+                    let page = parsePage (exchangeBody response)
+                    pure (map content (elements ["h1", "title"] page), map content (elements ["li"] page), [content note | note <- drop 1 (elements ["p"] page), attribute "class" note /= Just "quiet"])
+                collection = shown (ownerToken owner) "collection"
+                oneArticle = shown (ownerToken owner) (encodeUtf8 (renderArticleId target))
+                can = "Whoever has the link can"
+                deletion = "Deleting works without reading, for articles known from another link."
+                further = "create further links, which can’t do more than this one"
+                aboutCollection = ["New link to the collection - Eselsohr", "New link to the collection"]
+                aboutArticle = ["New link to one article - Eselsohr", "New link to one article"]
+            collection everything >>= (@?= (aboutCollection, ["read all articles, also those added later", "add articles", "mark articles as read or unread, for everyone", "change titles", "delete articles permanently", further], [can]))
+            oneArticle everything >>= (@?= (aboutArticle, ["read the article", "mark the article as read or unread, for everyone", "change the title of the article", "delete the article permanently", "create further links to the article, which can’t do more than this one"], [can]))
+            forM_ [("read", ["read all articles, also those added later"], []), ("add", ["add articles"], []), ("add title state", ["add articles"], ["To mark articles as read or change titles, the link also has to allow reading."]), ("delete", ["delete articles permanently"], [deletion]), ("add delegate", ["add articles", further], [])] $ \(permission, texts, notes) ->
+                collection permission >>= (@?= (aboutCollection, texts, can : notes))
+            oneArticle "delete state" >>= (@?= (aboutArticle, ["delete the article permanently"], [can, "To mark the article as read, the link also has to allow reading."]))
+            forM_ [(collection "inspect revoke", []), (collection "delegate", []), (oneArticle "add delegate", []), (collection "title", ["To change titles, the link also has to allow reading."]), (collection "state", ["To mark articles as read, the link also has to allow reading."])] $ \(page, notes) ->
+                page >>= \(_, texts, shownNotes) -> (texts, shownNotes) @?= ([], "Whoever has the link can do nothing with it." : notes)
+
+            limited <- foldM (\bearer _ -> askForLink host bearer [("permission", everything), ("scope", "collection"), ("days", "7")] >>= newLink bearer) holder [2, 3 :: Int]
+            shown limited "collection" "read delegate inspect revoke" >>= (@?= (aboutCollection, ["read all articles, also those added later"], [can]))
+        , testCase "a new link can do nothing exactly if its own page offers nothing" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Target" "https://example.com/target" (day 0)
+            forM_ [(permissions, scope) | permissions <- subsequences ["read", "add", "title", "state", "delete", "delegate inspect revoke"], scope <- ["collection", encodeUtf8 (renderArticleId target)]] $ \(permissions, scope) -> do
+                response <- askForLink host (ownerToken owner) ([("permission", permission) | permission <- permissions] <> [("scope", scope), ("days", "7")])
+                own <- newLink (ownerToken owner) response >>= runApplication (application ignoreMessages host) . pageRequest
+                let says text = ByteString.isInfixOf text . exchangeBody
+                    -- The page of such a link can't name an article, but a request with an identifier from another link deletes it.
+                    unseen = scope == "collection" && "delete" `elem` permissions
+                (permissions, scope, says "can do nothing with it" response) @?= (permissions, scope, says "This link offers no actions on this page." own && not unseen)
+        , testCase "the page with a new link shows its name as text, of unknown language and direction" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            let named fields = do
+                    page <- parsePage . exchangeBody <$> askForLink host (ownerToken owner) (collectionRequest <> fields)
+                    pure [(attribute "lang" name, attribute "dir" name, content name) | (label, name) <- zip <*> drop 1 $ elements ["p"] page, content label == "Its name:"]
+            named [("name", encodeUtf8 " <b>Book</b> &amp; \x202e club ")] >>= (@?= [(Just "", Just "auto", "<b>Book</b> &amp; \x202e club")])
+            mapM named [[], [("name", " ")]] >>= (@?= [[], []])
         , testCase "a link that would outlive the presented one shows the deadline of both" . withCollections $ \_ host -> do
             owner <- newCollection host
             holder <- addGrant owner 1 (Set.fromList [ReadArticles, Delegate]) (WholeCollection (collectionIdentifier owner)) (addUTCTime 3600 (day 3))
             response <- askForLink host{hostClock = pure (day 0)} holder collectionRequest
-            assertContains (exchangeBody response) "It expires on 2026-01-04 at 01:00 UTC."
+            assertContains (exchangeBody response) "The link expires on 2026-01-04 at 01:00 UTC."
         , testCase "the way back and the page of a refused request keep the list and its page" . withCollections $ \_ host -> do
             owner <- newCollection host
             addArticles owner (map numberedArticle [1 .. 120])

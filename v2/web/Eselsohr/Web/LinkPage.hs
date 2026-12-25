@@ -4,22 +4,45 @@ Description : The page that shows a new link
 
 'renderLinkPage' renders the response to the request that issued a link, which is the only page that ever contains its URL.
 The URL is the text and the target of a link, so a holder can copy it, or share it from a phone.
-The page also shows the deadline of the new link, which can be earlier than requested, and leads back to the page of the presenting link.
+
+The page also shows what the link permits, so that a holder notices a wrong choice before passing it on.
+The permissions, the scope, which the heading names, and the deadline, which can be earlier than requested, are those of the grant that the Store returned.
+Only the name is the requested one, because the Store returns it only with the links below a grant.
+
+A permission that allows nothing is missing in the list, and a sentence says so if reading would give it an effect.
+The name has a block of its own, since the effect of an unpaired control character in it ends only with a block.
 -}
 module Eselsohr.Web.LinkPage (renderLinkPage) where
 
+import Control.Monad (unless)
 import Data.ByteString.Lazy (LazyByteString)
+import Data.Set qualified as Set
 import Data.Text (Text)
-import Data.Time (UTCTime)
+import Eselsohr.Capability (Permission (..), Scope (..))
+import Eselsohr.Link (LinkName, renderLinkName)
+import Eselsohr.Store (GrantView (..))
 import Eselsohr.Web.Html (document)
 import Eselsohr.Web.Page (renderDeadline)
+import Eselsohr.Web.Wording (Subject (..), permissionTexts, withoutReading)
 import Lucid
 
--- | The page with the address of the holder’s own page, and the URL and the deadline of the new link.
-renderLinkPage :: Text -> Text -> Maybe UTCTime -> LazyByteString
-renderLinkPage back url deadline = renderBS . document "New link" "New link" $ do
+-- | The page with the address of the holder’s own page, and the URL, the name, and the grant of the new link.
+renderLinkPage :: Text -> Text -> Maybe LinkName -> GrantView -> LazyByteString
+renderLinkPage back url name granted = renderBS . document heading heading $ do
     div_ [class_ "notice"] $ do
         "Copy this link now. Eselsohr does not store it and cannot show it again."
         p_ (a_ [href_ url, rel_ "noreferrer noopener"] (toHtml url))
-    mapM_ (\end -> p_ [class_ "quiet"] ("It expires on " <> toHtml (renderDeadline end) <> ".")) deadline
+    case permissionTexts subject permissions of
+        [] -> p_ "Whoever has the link can do nothing with it."
+        texts -> do
+            p_ "Whoever has the link can"
+            ul_ [class_ "plain"] (mapM_ (li_ . toHtml . snd) texts)
+    unless (ReadArticles `Set.member` permissions) (mapM_ (p_ . toHtml) (withoutReading subject permissions))
+    mapM_ (\end -> p_ [class_ "quiet"] ("The link expires on " <> toHtml (renderDeadline end) <> ".")) (viewExpiresAt granted)
+    mapM_ (\chosen -> p_ [class_ "quiet"] "Its name:" >> p_ [lang_ "", dir_ "auto"] (toHtml (renderLinkName chosen))) name
     nav_ (a_ [href_ back] "Back to your page")
+  where
+    permissions = viewPermissions granted
+    (subject, heading) = case viewScope granted of
+        WholeCollection _ -> (TheCollection, "New link to the collection")
+        OneArticle _ _ -> (TheArticle, "New link to one article")

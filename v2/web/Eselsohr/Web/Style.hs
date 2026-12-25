@@ -64,6 +64,8 @@ stylesheet =
 
     ul { margin: 0; padding: 0; list-style: none; }
     li { margin-bottom: .75rem; padding: .5rem .75rem .375rem; border: 1px dotted var(--line); scroll-margin-top: 1rem; }
+    .plain { margin: .5rem 0 .5rem 1.25rem; list-style: disc; }
+    .plain li { margin: 0 0 .25rem; padding: 0; border: 0; }
     li:target { border: 1px solid var(--link); }
     li h2, li .quiet { margin: 0; }
     li a, .error a, .notice a { display: block; padding: .125rem 0; }

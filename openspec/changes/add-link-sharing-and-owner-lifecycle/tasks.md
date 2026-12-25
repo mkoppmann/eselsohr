@@ -82,15 +82,16 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
   - Security constraints: the form has no hidden value for anything that it also has a control for, and an article that can’t be found never widens the scope.
   - Execution: no change to the manifests except for the new modules, and none to the schema.
   - Verified on x86-64 Linux: `scripts/check.sh` and `scripts/screenshots.js` passed; axe-core found no violation of WCAG level A or AA in Chromium, Firefox, and WebKitGTK; and Orca read the fields of both forms with their descriptions in Firefox and WebKitGTK. Safari and the screen readers of phones are untested.
-- [ ] 3.3 Show on the page of a new link what it permits.
+- [x] 3.3 Show on the page of a new link what it permits.
   - Goal: the holder can check the link before passing it on.
   - Scope: the permissions in the words of the form, the scope, and the name on the page with the new URL; the delta for `web-interface`.
-  - Non-goals: the title of the article, because reading it would need another transaction that can fail after the link was issued.
+  - Non-goals: the title of the article, which the Store doesn’t return for a new link.
   - Likely files: `v2/web/Eselsohr/Web/LinkPage.hs`, `v2/web/Eselsohr/Web/SharePage.hs`, `v2/test-web/LinkPageTests.hs`.
   - Dependencies: 3.2.
   - Completion checks: `scripts/check.sh` with tests of each permission, of both scopes, of a link that permits nothing, and of a name with markup; screenshots.
   - Security constraints: the page shows the permissions, scope, and deadline that the Store returned, and only the name, which the Store doesn’t return, comes from the request.
   - Execution: no change to the manifests or the schema.
+  - Verified on x86-64 Linux: `scripts/check.sh` and `scripts/screenshots.js` passed; a test compares the page with the one that the new link opens, for all combinations of permissions; axe-core found no violation of WCAG level A or AA in Chromium, Firefox, and WebKitGTK; and Orca read the page in Firefox.
 - [ ] 3.4 Show the time left beside each deadline.
   - Goal: holders understand a deadline without converting it from UTC.
   - Scope: the time of the transaction in the result of every operation that returns a deadline, for a new link in the precision of its deadline; the time left on the holder’s page, on the page with the forms, and on the page of a new link; the deltas for `application-store` and `protected-article-operations`.
