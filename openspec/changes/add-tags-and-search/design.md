@@ -74,7 +74,7 @@ The form shows no numbers beside them, because they would count all articles whi
 
 The page offers them in a `select` element inside a form with GET.
 A link for each tag was rejected, because each would repeat the bearer, and phones show a native control that also handles a long list.
-The form lists the 200 most used tags in alphabetical order, so their number stays bounded.
+The form lists the 200 most used tags, so their number stays bounded, in the order of their code points, since sorting `ö` beside `o` would need a dependency.
 The tag that limits the list is always among them, because a form without it would end the filter with the next searched text.
 
 The tag is part of the address like the page number, percent-encoded and validated, and an invalid one counts as none.
@@ -117,7 +117,7 @@ The task of the search therefore measures the whole page and, if needed, selects
 - [A later version of Unicode gives a character in a stored tag another lower case] → Every page with this article would fail until the tag is corrected in the file. Accepted, because this concerns characters that were unknown when the tag was stored. Case folding, which Unicode keeps stable, would turn `straße` into `strasse`.
 - [Tags and searched texts stand in addresses] → They reach the history of the browser, like the bearer. The proxy of `add-native-deployment` keeps queries out of its logs.
 - [Someone shares an article and doesn’t think of its tags] → The form for links names them. This can’t be taken back, but hiding tags later costs only a condition in the policy and in the pages.
-- [The longest tag and text, in emoji, stand in up to 150 addresses of a page and make it several times larger] → Accepted; the limit of 100 KB applies to a page with an ordinary tag and text.
+- [The longest tag and text, in emoji, stand in up to 150 addresses of a page and make it several times larger] → Accepted; the limit of 100 KB applies to a list without a limit. An ordinary tag adds about 3 KB, so such a page has to stay below 104 KB.
 - [More than 200 tags in use hide the rarest from the form] → Accepted until someone has as many. The address still accepts each of them.
 - [The folded title and the title disagree] → Every statement that writes one writes both, and a test compares them. A mistake would hide an article from the search, and from nothing else.
 - [The tag field makes every page larger] → The limit of 100 KB stays, so the task before it saves as much elsewhere, for example `noopener` beside `noreferrer`, which implies it.

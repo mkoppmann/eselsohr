@@ -1,6 +1,6 @@
 // Screenshots of the pages of eselsohr-v2 with invented articles, for pull requests.
-// It also fails if a page with extreme articles doesn’t fit a narrow phone, also with text of twice the size, if an article covers another one, if a link or control is covered or too small for a finger,
-// if the message about a stored URL doesn’t lead to its article, if a submission loses the place in its list or hides its message, if a deletion or a revocation needs no confirmation, if the form for a link accepts a lifetime beyond the limits, if a new link doesn’t open its article, if a link that only adds shows one, if a deleted collection still opens,
+// It also fails if a page with extreme articles doesn’t fit a narrow phone, also with text of twice the size, if an article covers another one, if a link or control is covered or too small for a finger, if a line ends inside of a word of a button,
+// if the message about a stored URL doesn’t lead to its article, if a submission loses the place in its list or hides its message, if going back shows another tag than the list has, if a deletion or a revocation needs no confirmation, if the form for a link accepts a lifetime beyond the limits, if a new link doesn’t open its article, if a link that only adds shows one, if a deleted collection still opens,
 // or if Chromium reports a problem, such as a style that the policy forbids.
 // Usage: node scripts/screenshots.js DIRECTORY
 // Needs Playwright with Chromium, which the cloud environment provides, and a build of the executable.
@@ -60,6 +60,9 @@ const states = {
     await page.getByRole('link', { name: `All (${common.length})` }).click()
     await page.getByRole('link', { name: 'Older' }).click()
     await page.getByRole('link', { name: 'Delete this collection' }).scrollIntoViewIfNeeded()
+  },
+  'tag-': async (page) => {
+    await chooseTag(page, 'history')
   },
   'edit-': async (page) => {
     await article(page, 5).getByText('Edit').click()
@@ -150,6 +153,12 @@ function listed(page, title) {
   return page.getByRole('listitem').filter({ has: page.getByRole('link', { name: title, exact: true }) })
 }
 
+async function chooseTag(page, tag) {
+  await page.getByRole('combobox', { name: 'Tag' }).selectOption(tag)
+  await page.getByRole('button', { name: 'Filter' }).click()
+  await page.getByText(`Only articles with the tag ${tag} are listed.`).waitFor()
+}
+
 // Submit the URL of a stored article, and return the link to this article in the message.
 async function addAgain(page, [url, title]) {
   await page.getByText('Add an article').click()
@@ -235,11 +244,17 @@ async function checkLayout(page) {
       const { left, top, width, height } = size(control)
       return !control.contains(document.elementFromPoint(left + width / 2, top + height / 2))
     }
-    const controls = [...document.querySelectorAll('a, button, input, summary')].filter((control) => control.checkVisibility())
+    const controls = [...document.querySelectorAll('a, button, input, select, summary')].filter((control) => control.checkVisibility())
+    const split = (button) => [...button.textContent.matchAll(/\S+/g)].some(({ 0: word, index }) => {
+      const range = document.createRange()
+      range.setStart(button.firstChild, index)
+      range.setEnd(button.firstChild, index + word.length)
+      return range.getClientRects().length > 1
+    })
     const names = (test) => controls.filter(test).map((control) => control.outerHTML.slice(0, 80))
-    return { width: document.documentElement.scrollWidth, small: names(small), covered: names(covered) }
+    return { width: document.documentElement.scrollWidth, small: names(small), covered: names(covered), split: names((control) => control.matches('button') && split(control)) }
   })
-  assert.deepEqual(layout, { width: 320, small: [], covered: [] })
+  assert.deepEqual(layout, { width: 320, small: [], covered: [], split: [] })
 }
 
 // An element looks the same with and without another one, which must not draw over it.
@@ -322,7 +337,7 @@ async function checkLinks(browser, owner) {
 // The tag after one that reverses the direction still stands to the right of it or below, and the comma after a tag directly behind it.
 // Neither a title nor a tag draws over the lines around it.
 async function checkTags(page) {
-  const [reversing, following] = await Promise.all([isolated, 'zebras'].map((tag) => page.getByText(tag, { exact: true }).boundingBox()))
+  const [reversing, following] = await Promise.all([isolated, 'zebras'].map((tag) => page.locator('bdi').filter({ hasText: tag }).boundingBox()))
   assert.ok(following.y > reversing.y || following.x >= reversing.x + reversing.width, 'a tag changes the place of the next one')
   const strays = await page.evaluate(() => [...document.querySelectorAll('bdi')].filter((tag) => {
     const comma = document.createRange()
@@ -354,6 +369,18 @@ async function checkExtremes(browser, owner) {
   await page.evaluate(() => document.querySelectorAll('details').forEach((fold) => fold.remove()))
   await checkLayout(page)
   await page.reload()
+
+  for (const [, , [tag]] of extremes) {
+    await chooseTag(page, tag)
+    await checkLayout(page)
+  }
+  // Going back must not show the last choice beside a list with another limit.
+  await page.goBack()
+  const previous = extremes[extremes.length - 2][2][0]
+  await page.getByText(`Only articles with the tag ${previous} are listed.`).waitFor()
+  assert.equal(await page.getByRole('combobox', { name: 'Tag' }).inputValue(), previous, 'the form shows another tag than the list has')
+  await page.getByRole('link', { name: 'Remove the filter' }).click()
+  await page.getByText(`Unread (${extremes.length - 1})`).waitFor()
   for (const fold of await page.getByText('Edit', { exact: true }).all()) await fold.click()
 
   const shortest = page.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'i', exact: true }) })

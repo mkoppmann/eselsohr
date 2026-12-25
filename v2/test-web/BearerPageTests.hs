@@ -38,7 +38,7 @@ import Eselsohr.Article (Article (..), ArticleState (..), parseTags, retag, setR
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Config (Listener (..))
 import Eselsohr.Id (ArticleId, parseArticleId, renderArticleId, renderCollectionId)
-import Eselsohr.Listing (View (..))
+import Eselsohr.Listing (View (..), unlimited)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Web.Route (route)
 import Eselsohr.Web.Server (securityHeaders, serverSettings)
@@ -218,6 +218,17 @@ listTests =
                 page <- pageWithQuery host (ownerToken owner) query
                 exchangeStatus page @?= 200
                 (query, take 1 (articleTitles page)) @?= (query, ["Article " <> Text.show (newest :: Int)])
+        , testCase "a tag in the query limits both lists, but neither the add form nor the page that deletes the collection" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            addArticles owner [(if number <= 60 then retag (valid (parseTags "Long reads")) else id) (setReadState (if number == 1 then Read else Unread) (numberedArticle number)) | number <- [1 .. 120]]
+            deletion <- runApplication (application ignoreMessages host) (pageRequest (ownerToken owner)){pathInfo = ["b", ownerToken owner, "delete-collection"], queryString = parseQuery "?tag=unknown"}
+            assertContains (exchangeBody deletion) "120 articles"
+
+            forM_ [("?tag=long+reads", [60, 59 .. 11], 59, 60), ("?all&tag=LONG%20READS&page=2", [10, 9 .. 1], 59, 60), ("?tag=long", [], 0, 0), ("?tag=", [120, 119 .. 71], 119, 120)] $ \(query, numbers, unread, every) -> do
+                page <- pageWithQuery host (ownerToken owner) query
+                (query, articleTitles page) @?= (query, ["Article " <> Text.show number | number <- numbers :: [Int]])
+                [content link | nav <- take 1 (elements ["nav"] (parsePage (exchangeBody page))), link <- elements ["a"] [nav]] @?= ["Unread (" <> Text.show (unread :: Int) <> ")", "All (" <> Text.show (every :: Int) <> ")"]
+                assertContains (exchangeBody page) "<summary>Add an article</summary>"
         , testCase "the message about a stored URL links to the page with its article" . withCollections $ \_ host -> do
             owner <- newCollection host
             addArticles owner (map (setReadState Read . numberedArticle) [1 .. 120])
@@ -252,7 +263,7 @@ listTests =
                 forM_ [("edit", edit missingArticle "0" "New"), ("state", mark missingArticle "0" "read")] $ \(verb, fields) -> do
                     missing <- submitWith (parseQuery query) verb ignoreMessages host (ownerToken owner) fields
                     (exchangeStatus missing, pageTitle missing) @?= (409, "Not saved: " <> list <> ", page 2 of 3 - Eselsohr")
-        , testProperty "a redirect contains the list and the page number of the query and nothing else" . forAll generatedQuery $ \query -> ioProperty . withCollections $ \_ host -> do
+        , testProperty "a redirect contains the list, its tag, and the page number of the query and nothing else" . forAll generatedQuery $ \query -> ioProperty . withCollections $ \_ host -> do
             owner <- newCollection host
             target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
             blind <- addGrant owner 1 (Set.fromList [AddArticles, DeleteArticles]) (WholeCollection (collectionIdentifier owner)) later
@@ -264,7 +275,7 @@ listTests =
                 response <- submitWith query verb ignoreMessages host token fields
                 let suffix = lookup "Location" (exchangeHeaders response) >>= ByteString.stripPrefix ("/b/" <> encodeUtf8 token)
                     shown = parseView query
-                    expected = if verb == "add" then shown{viewPage = 1} else shown
+                    expected = if verb == "add" then unlimited (viewFilter shown) 1 else shown
                 pure . counterexample (show (verb, suffix)) $
                     (exchangeStatus response, parseView . parseQuery <$> suffix, maybe False (onlyView (["added" | verb == "add"] <> ["all"])) suffix) === (303, Just expected, True)
         , testCase "a holder of one read article sees it without lists, pages, or counts, whatever the query is" . withCollections $ \_ host -> do
@@ -275,15 +286,15 @@ listTests =
             page <- pageWithQuery host holder ""
             articleTitles page @?= ["Article 1"]
             mapM_ (assertMissing (exchangeBody page)) ["<nav", "Unread (", "All (", "Page 1"]
-            forM_ ["?all", "?page=2", "?all&page=2"] $ pageWithQuery host holder >=> assertSameResponse page
+            forM_ ["?all", "?page=2", "?all&page=2", "?tag=unknown"] $ pageWithQuery host holder >=> assertSameResponse page
         , testCase "a query reveals nothing to a holder without ReadArticles" . withCollections $ \_ host -> do
             owner <- newCollection host
             let whole = WholeCollection (collectionIdentifier owner)
             holders <- sequence [addGrant owner seed (Set.fromList permissions) whole later | (seed, permissions) <- [(1, [AddArticles]), (2, filter (/= ReadArticles) [minBound .. maxBound])]]
             empty <- mapM (flip (pageWithQuery host) "") holders
-            addArticles owner (map numberedArticle [1 .. 60])
+            addArticles owner [(if even number then retag (valid (parseTags "even")) else id) (numberedArticle number) | number <- [1 .. 60]]
 
-            forM_ [(holder, page, query) | (holder, page) <- zip holders empty, query <- ["", "?all", "?all&page=2", "?page=2"]] $ \(holder, page, query) ->
+            forM_ [(holder, page, query) | (holder, page) <- zip holders empty, query <- ["", "?all", "?all&page=2", "?page=2", "?tag=even", "?tag=unknown"]] $ \(holder, page, query) ->
                 pageWithQuery host holder query >>= assertSameResponse page
         , testCase "a holder without ReadArticles gets the same pages, and the same responses to edits, deletions, invalid additions, and requests for links that read, with and without articles" . withCollections $ \_ host -> do
             owner <- newCollection host
@@ -291,7 +302,7 @@ listTests =
             let article = articleId (numberedArticle 1)
                 reading scope = [("permission", "add read"), ("scope", scope), ("days", "7")]
                 addresses holder = [["b", holder] <> action | action <- [] : map pure ["add", "edit", "state", "delete", "link"]]
-                queries = ["", "?added", "?all&page=2", "?article=" <> encodeUtf8 (renderArticleId article)]
+                queries = ["", "?added", "?all&page=2", "?tag=tag+1", "?article=" <> encodeUtf8 (renderArticleId article)]
                 submissions = [("edit", edit article "0" "New"), ("edit", edit article "7" ""), ("edit", editTags article "0" "new"), ("state", mark article "0" "read"), ("add", [("url", ""), ("title", "")]), ("link", reading "collection"), ("link", reading (renderArticleId article)), ("delete", [("article", renderArticleId article)])]
                 answers = forM holders $ \holder -> do
                     pages <- sequence [runApplication (application ignoreMessages host) defaultRequest{pathInfo = address, queryString = parseQuery query} | address <- addresses holder, query <- queries]
@@ -306,12 +317,14 @@ listTests =
     pageWithQuery host token query = runApplication (application ignoreMessages host) (pageRequest token){queryString = parseQuery query}
     articleTitles page = [content link | link <- elements ["a"] (elements ["li"] (parsePage (exchangeBody page)))]
     pageTitle page = Text.concat (map content (elements ["title"] (parsePage (exchangeBody page))))
-    -- Whether a query has only these names without a value, each at most once, and a page number in its shortest form.
+    -- Whether a query has only these names without a value, a tag without a character that needs an encoding, and a page number in its shortest form, each at most once.
     onlyView flags query = case ByteString.stripPrefix "?" query of
         Nothing -> ByteString.null query
         Just parameters ->
-            let (numbers, names) = partition ("page=" `ByteString.isPrefixOf`) (Char8.split '&' parameters)
-             in all (`elem` flags) names && names == nub names && length numbers <= 1 && all (shortest . ByteString.drop 5) numbers
+            let (numbers, others) = partition ("page=" `ByteString.isPrefixOf`) (Char8.split '&' parameters)
+                (tags, names) = partition ("tag=" `ByteString.isPrefixOf`) others
+             in all (`elem` flags) names && names == nub names && all ((<= 1) . length) [numbers, tags] && all (shortest . ByteString.drop 5) numbers && all (Char8.all (`elem` unreserved) . ByteString.drop 4) tags
+    unreserved = "%-._~" <> ['0' .. '9'] <> ['a' .. 'z'] <> ['A' .. 'Z']
     shortest number = Char8.all isDigit number && not (ByteString.null number) && Char8.take 1 number /= "0"
 
 editFormTests :: TestTree
@@ -902,7 +915,7 @@ submitWith query verb logMessage host token fields = do
 
 -- | Queries of a view with other names and values, some of which would lead elsewhere if a redirect contained them.
 generatedQuery :: Gen Query
-generatedQuery = listOf ((,) <$> oneof [QuickCheck.elements ["all", "page"], hostile] <*> oneof [pure Nothing, Just <$> hostile, Just . Char8.pack . show <$> choose (0, 200 :: Int)])
+generatedQuery = listOf ((,) <$> oneof [QuickCheck.elements ["all", "tag", "page"], hostile] <*> oneof [pure Nothing, Just <$> hostile, Just . Char8.pack . show <$> choose (0, 200 :: Int)])
   where
     hostile = oneof [QuickCheck.elements ["", "goto", "added", "https://evil.example/", "2&goto=//evil.example", "2#fragment", "2\r\nSet-Cookie: a=b", "\xff"], encodeUtf8 . Text.pack <$> arbitrary]
 

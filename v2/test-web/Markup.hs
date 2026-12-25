@@ -72,7 +72,7 @@ disconnected :: [Node] -> [(Text, Text)]
 disconnected page =
     [("repeated", identifier) | identifier <- identifiers \\ nub identifiers]
         <> [("missing", reference) | element <- allElements page, reference <- maybeToList (attribute "form" element) <> references element, reference `notElem` identifiers]
-        <> [("unlabeled", Text.show field) | (field, around) <- elementsIn ["input"] page, isShown field, null [() | label@(Element "label" _ _) <- around, not (Text.null (Text.strip (content label)))]]
+        <> [("unlabeled", Text.show field) | (field, around) <- elementsIn ["input", "select"] page, isShown field, null [() | Element "label" _ children <- around, not (all (Text.null . Text.strip . content) (filter (`notElem` elements ["select"] children) children))]]
   where
     identifiers = mapMaybe (attribute "id") (allElements page)
 

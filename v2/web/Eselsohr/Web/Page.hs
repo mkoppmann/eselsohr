@@ -11,6 +11,7 @@ A title also has a block of its own, because the effect of characters that rever
 Tags share a line, so the stylesheet gives each of them such a block inside of it, the element @bdi@, which leaves its direction open without an attribute.
 
 If this grant covers the whole collection, the page shows the t'Listing' that was read for it, which is one page of the unread or of all articles, with links to both lists and to the neighboring pages.
+A form above them limits both lists to the articles with one of the tags in use, unless there are none and no tag limits them yet.
 The links and the actions of the forms contain nothing except the t'View' of this listing and the bearer.
 The page of any other grant has no lists, counts, or page numbers.
 
@@ -35,7 +36,7 @@ If such a grant may see the links below it, as 'mayInspectLinks' decides, it als
 Without the button there is no such link either, because the grant can create no links, or only for articles that its page doesn’t show.
 Below the list, the owner, whom 'mayDeleteCollection' recognizes, sees a link to the page that deletes the collection.
 
-The forms that edit or delete a listed article are folded, and so is the add form if the holder may read the articles of the collection and there are some.
+The forms that edit or delete a listed article are folded, and so is the add form if the holder may read the articles of the collection and there are some, whether the list contains any of them or not.
 Every control in the list refers to the title of its article, because its own text is the same for each of them.
 
 t'PageExtras' adds whether the server can find a title, which makes the one in the add form optional, and what a submission led to: the fixed notice that an article was submitted, after the redirect of an addition, or the submitted values with a message for each problem, after a submission that was not applied.
@@ -60,16 +61,17 @@ module Eselsohr.Web.Page
     , returnAddress
     ) where
 
-import Control.Monad (unless, when, zipWithM_)
+import Control.Monad (forM_, unless, when, zipWithM_)
 import Data.ByteString.Lazy (LazyByteString)
 import Data.Foldable (toList)
 import Data.List (find, intersperse)
-import Data.Maybe (fromMaybe, isJust)
+import Data.Maybe (fromMaybe, isJust, isNothing)
+import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (defaultTimeLocale, formatTime)
-import Eselsohr.Article (Article (..), ArticleState (..), renderTag, renderTags, renderTitle, tagList)
+import Eselsohr.Article (Article (..), ArticleState (..), Tag, renderTag, renderTags, renderTitle, tagList)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId, renderArticleId)
 import Eselsohr.Link (LinkScope (..))
@@ -150,10 +152,12 @@ linkProblemText = \case
 -- | The form that opens the page with the forms for links, whose identifier the buttons at the articles of a list name.
 shareButton :: Text -> GrantView -> Maybe View -> Html ()
 shareButton presented view listed = form_ [id_ "share", method_ "get", action_ ("/b/" <> presented <> "/link")] $ do
-    mapM_ (mapM_ hidden . viewFields) listed
+    mapM_ hiddenView listed
     button_ (if coversCollection view then "Share this collection" else "Share this article")
-  where
-    hidden (name, value) = input_ [type_ "hidden", name_ name, value_ value]
+
+-- | The fields with which a form sends a view as its query.
+hiddenView :: View -> Html ()
+hiddenView view = forM_ (viewFields view) $ \(name, value) -> input_ [type_ "hidden", name_ name, value_ value]
 
 ------------------------------------------------------------------------
 -- Adding articles
@@ -162,7 +166,7 @@ shareButton presented view listed = form_ [id_ "share", method_ "get", action_ (
 -- | The add form beside a listing with the input of a rejected addition, folded unless it has a message or the holder sees no articles in the collection.
 addForm :: Text -> Bool -> AddInput -> Maybe (Listing (Revised Article)) -> Html ()
 addForm presented titleOptional input listing
-    | maybe 0 (sizeAll . listingSizes) listing == 0 = section_ $ do
+    | maybe 0 listingTotal listing == 0 = section_ $ do
         h2_ "Add an article"
         form
     | otherwise = details_ [open_ "" | not (null (inputProblems input))] $ do
@@ -199,18 +203,19 @@ problemText = \case
 -- Listed articles
 ------------------------------------------------------------------------
 
--- | The links to both lists of a collection, one page of the selected list, and the links to its other pages.
+-- | The filter of both lists of a collection, the links to them, one page of the selected list, and the links to its other pages.
 collectionList :: Text -> Maybe RejectedEdit -> GrantView -> Listing (Revised Article) -> Html ()
 collectionList presented rejected view listing = do
+    unless (null (listingTags listing) && isNothing limit) (tagFilter presented shown (listingTags listing))
     nav_ [ariaLabel "Lists"] $ do
         listLink OnlyUnread "Unread" (sizeUnread sizes)
         listLink Everything "All" (sizeAll sizes)
-    if null (listingArticles listing) && sizeAll sizes > 0
-        then p_ "No unread articles."
+    if null (listingArticles listing) && listingTotal listing > 0
+        then p_ ((if sizeAll sizes > 0 then "No unread articles" else "No articles") <> (if isJust limit then " with this tag." else "."))
         else articleList presented rejected view [(places listed neighbor, listed) | (listed, neighbor) <- withNeighbors listing]
     pageLinks "Newer" "Older" (\number -> listAddress presented shown{viewPage = number}) page (listingPages listing)
   where
-    shown@(View chosen _ page) = listingView listing
+    shown@(View chosen limit page) = listingView listing
     sizes = listingSizes listing
     isTarget = case rejected of
         Just (StaleState _) -> False
@@ -224,11 +229,36 @@ collectionList presented rejected view listing = do
     listLink list name size =
         a_ (href_ (listAddress presented shown{viewFilter = list, viewPage = 1}) : [makeAttribute "aria-current" "true" | list == chosen]) (name <> " (" <> toHtml (Text.show size) <> ")")
 
--- | The name of the selected list, and the page if it has more than one.
-listTitle :: Listing article -> Text
-listTitle listing = pageTitle name (viewPage (listingView listing)) (listingPages listing)
+{- | The form that limits both lists to the articles with a tag, and the limit that is in effect.
+When the holder goes back to a page, a browser would show the last choice again beside a list with another limit, unless the form has @autocomplete="off"@.
+The page also states the limit as text, for browsers that ignore this and for holders who changed the choice without sending it.
+The form offers the current tag even if it is not among the given ones, because it would otherwise choose another limit.
+-}
+tagFilter :: Text -> View -> Set Tag -> Html ()
+tagFilter presented shown@(View _ limit _) tags = do
+    form_ [class_ "filter", method_ "get", action_ ("/b/" <> presented), autocomplete_ "off"] $ do
+        hiddenView unfiltered
+        label_ $ do
+            "Tag "
+            select_ [name_ "tag", lang_ ""] $ do
+                option_ [value_ "", lang_ "en"] "Any"
+                forM_ (Set.toAscList (maybe id Set.insert limit tags)) $ \tag ->
+                    option_ [selected_ "" | Just tag == limit] (toHtml (renderTag tag))
+        button_ "Filter"
+    forM_ limit $ \tag -> div_ [class_ "notice"] $ do
+        "Only articles with the tag " <> tagText tag <> " are listed. "
+        a_ [href_ (listAddress presented unfiltered)] "Remove the filter"
   where
-    name = case viewFilter (listingView listing) of
+    unfiltered = shown{viewTag = Nothing, viewPage = 1}
+
+{- | The name of the selected list, the page if it has more than one, and the tag that limits it.
+Only the name of the application follows the tag, because nothing in a title could keep its characters from changing the direction of the text after it.
+-}
+listTitle :: Listing article -> Text
+listTitle listing = pageTitle name page (listingPages listing) <> foldMap ((", tag " <>) . renderTag) limit
+  where
+    View chosen limit page = listingView listing
+    name = case chosen of
         OnlyUnread -> "Unread articles"
         Everything -> "All articles"
 
@@ -284,6 +314,10 @@ articleList presented rejected view = \case
         Just (RejectedInput input problem) | editedArticle input == articleId (revisedValue listed) -> Just (input, problem)
         _ -> Nothing
 
+-- | A tag inside of a line, as text of unknown language and direction.
+tagText :: Tag -> Html ()
+tagText tag = term "bdi" [lang_ ""] (toHtml (renderTag tag))
+
 concerns :: RejectedEdit -> Revised Article -> Bool
 concerns rejected listed = rejectedArticle rejected == articleId (revisedValue listed)
 
@@ -297,7 +331,7 @@ articleItem presented places rejected view heading listed@(Revised article _) = 
         toHtml (stateText (articleState article) <> ", " <> urlHost (articleUrl article) <> ", added ")
         time_ (toHtml (formatTime defaultTimeLocale "%Y-%m-%d" (articleCreatedAt article)))
     unless (null tags) . p_ [class_ "quiet tags"] $
-        "Tags: " <> mconcat (intersperse ", " [wbr_ [] <> term "bdi" [lang_ ""] (toHtml (renderTag tag)) | tag <- tags])
+        "Tags: " <> mconcat (intersperse ", " [wbr_ [] <> tagText tag | tag <- tags])
 
     when (mayChangeReadState view identifier) (stateForm presented (afterState places) heading listed)
     when (coversCollection view && mayShare view (LinkToArticle identifier)) $
@@ -392,6 +426,6 @@ textField problem message context label attributes = do
 titleField :: Text -> [Attribute]
 titleField title = [name_ "title"] <> unknownLanguage <> [maxlength_ "4096", value_ title]
 
--- | The attributes of a field for tags.
+-- | The attributes of a field for tags, without @maxlength@, because every article would repeat it for a text that hardly anyone pastes.
 tagsField :: Text -> [Attribute]
-tagsField tags = [name_ "tags"] <> unknownLanguage <> [maxlength_ "4096", value_ tags]
+tagsField tags = [name_ "tags"] <> unknownLanguage <> [value_ tags]

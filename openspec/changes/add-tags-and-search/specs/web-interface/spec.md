@@ -31,6 +31,31 @@ Pages MUST work with plain HTML forms and MUST NOT include JavaScript, including
 - **WHEN** a holder lists, adds, and edits articles in a browser with JavaScript disabled
 - **THEN** every flow completes with plain forms
 
+### Requirement: Server-generated redirects
+After a mutation other than issuing a link, the interface SHALL redirect to a location that the server generates from the operation, the grant's scope, and the list, its limits, and the page number in the query of the form's target.
+It MUST NOT accept a redirect target, such as `goto`, from the request, and nothing else from the request may reach the location besides the presented bearer.
+A tag or a searched text that limits the list MUST reach it only in its normalized form and percent-encoded.
+An addition that is not rejected redirects to the first page of the list, without limits and with the `added` notice flag, and edits redirect to the list, its limits, and the page number.
+A deletion does so too, unless it removed the holder’s own grant, in which case it redirects to the public notice about the deleted article or collection.
+A revocation redirects to the submitted page of the list of issued links.
+A request that issues a link is answered with its URL instead, because a redirect would need the secret in its address or in storage.
+
+#### Scenario: Submitted redirect target
+- **WHEN** a mutation request includes a field or a query parameter naming an external or arbitrary redirect target
+- **THEN** the response does not redirect to that target, and its location does not contain it
+
+#### Scenario: Holder deletes its own article
+- **WHEN** a holder whose grant is scoped to one article deletes that article
+- **THEN** the response redirects to the notice about an article, which needs no bearer
+
+#### Scenario: Owner deletes the collection
+- **WHEN** the owner deletes the collection
+- **THEN** the response redirects to the notice about a collection, whose address and text contain nothing from the request
+
+#### Scenario: Tag with characters that have a meaning in addresses
+- **WHEN** a holder edits an article in the list of the tag `c++ & co#1`
+- **THEN** the response redirects to the list of this tag, and its location contains no parameter besides those of the list
+
 ### Requirement: Request body limit
 Request bodies larger than 160 KiB SHALL be rejected before their form fields are decoded.
 The rejection MUST change no stored state.

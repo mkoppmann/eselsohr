@@ -3,7 +3,7 @@ Module      : FlowTests
 Description : Whole flows through the forms that the pages offer
 
 Each flow starts at a bearer URL and takes every other request from the page it has received, like a browser without scripts.
-It fills in the visible fields of a form, submits them with the hidden ones and the button to the action of the form, and follows the redirect, or it opens a link to another list or page.
+It fills in the visible fields of a form, chooses from the options that it offers, submits them with the hidden ones and the button to the action of the form, and follows the redirect, or it opens a link to another list or page.
 Like a browser, it keeps the fragment of the action, which a redirect lacks, and continues at the article that this fragment names.
 The flows know no route, query, or hidden field, so they fail if a page and the route of its form or link disagree.
 -}
@@ -17,7 +17,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
-import Eselsohr.Article (ArticleState (..), setReadState)
+import Eselsohr.Article (ArticleState (..), parseTags, retag, setReadState)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Markup
@@ -42,7 +42,7 @@ flowTests =
             read' <- submit host "Mark as read" [] renamed
             links read' @?= []
             unread <- follow host "All (1)" read' >>= submit host "Mark as unread" []
-            map formButton (forms unread) @?= map formButton (forms added)
+            map formButton (forms unread) @?= ["Add", "Share this collection", "Filter", "Mark as read", "Share", "Save", "Delete"]
             map content (elements ["bdi"] unread) @?= ["haskell", "reading list"]
             untagged <- submit host "Save" [("tags", "")] unread
             (links untagged, elements ["bdi"] untagged) @?= (links renamed, [])
@@ -102,6 +102,32 @@ flowTests =
 
             (added, afterAddition) <- submitAt host "Add" [("url", "https://example.com/new"), ("title", "New")] afterDeletion
             (added, shownPage afterAddition, take 1 (links afterAddition)) @?= (Nothing, ["Page 1 of 3"], [("https://example.com/new", "New")])
+        , testCase "the owner works through the articles with a tag, and leaves them with an addition" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            addArticles owner [(if even number then retag (valid (parseTags "c++ & co#1, science")) else id) (numberedArticle number) | number <- [1 .. 120]]
+            let titleOf = map content . elements ["title"]
+            filtered <- open host ("/b/" <> ownerToken owner) >>= follow host "Older" >>= send host "Filter" [("tag", "c++ & co#1")]
+            titleOf filtered @?= ["Unread articles, page 1 of 2, tag c++ & co#1 - Eselsohr"]
+            start <- follow host "Older" filtered
+            (titleOf start, map snd (links start)) @?= (["Unread articles, page 2 of 2, tag c++ & co#1 - Eselsohr"], ["Article " <> Text.show number | number <- [20, 18 .. 2 :: Int]])
+
+            (read', afterRead) <- listed "Article 16" start >>= submitAt host "Mark as read" []
+            (read', titleOf afterRead) @?= (Just "Article 14", titleOf start)
+            (removed, afterRemoval) <- listed "Article 14" afterRead >>= submitAt host "Save" [("tags", "science")]
+            (removed, titleOf afterRemoval, map snd (links afterRemoval)) @?= (Nothing, titleOf start, ["Article " <> Text.show number | number <- [20, 18] <> [12, 10 .. 2 :: Int]])
+            (place, rejected) <- listed "Article 12" afterRemoval >>= submitExpecting 422 host "Save" [("title", "")]
+            (place, titleOf rejected) @?= (Just "Article 12", ["Not saved: Unread articles, page 2 of 2, tag c++ & co#1 - Eselsohr"])
+            shared <- shareArticle host "Article 12" afterRemoval >>= send host "Create link" [] >>= follow host "Back to your page"
+            titleOf shared @?= titleOf start
+
+            everything <- follow host "All (59)" shared
+            titleOf everything @?= ["All articles, page 1 of 2, tag c++ & co#1 - Eselsohr"]
+            (_, invalid) <- submitExpecting 422 host "Add" [("url", "invalid"), ("title", "New")] everything
+            titleOf invalid @?= ["Not saved: All articles, page 1 of 2, tag c++ & co#1 - Eselsohr"]
+            unfiltered <- follow host "Older" everything >>= follow host "Remove the filter"
+            titleOf unfiltered @?= ["All articles, page 1 of 3 - Eselsohr"]
+            added <- submit host "Add" [("url", "https://example.com/new"), ("title", "New")] everything
+            (titleOf added, take 1 (links added)) @?= (["All articles, page 1 of 3 - Eselsohr"], [("https://example.com/new", "New")])
         , testCase "a holder who deletes the last article of the last page continues on the page before it" . withCollections $ \_ host -> do
             owner <- newCollection host
             addArticles owner (map numberedArticle [1 .. 101])
@@ -122,6 +148,27 @@ flowTests =
             (again, accepted) <- listed "Article 21" rejected >>= submitAt host "Save" []
             (again, shownPage accepted) @?= (Just "Submitted", ["Page 2 of 3"])
             length (links accepted) @?= 50
+        , testCase "a title that is rejected because the article lost the tag of the list is submitted again from the list of all articles" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            addArticles owner [(if even number then retag (valid (parseTags "trains")) else id) (numberedArticle number) | number <- [1 .. 120]]
+            filtered <- open host ("/b/" <> ownerToken owner) >>= send host "Filter" [("tag", "trains")]
+            outdated <- listed "Article 30" filtered
+            _ <- submit host "Save" [("tags", "")] outdated
+
+            (place, rejected) <- submitExpecting 409 host "Save" [("title", "Submitted")] outdated
+            (place, map content (elements ["title"] rejected)) @?= (Just "Article 30", ["Not saved: All articles, page 2 of 3 - Eselsohr"])
+            [address | element <- allElements rejected, name <- ["href", "action"], Just address <- [attribute name element], "tag=" `Text.isInfixOf` address] @?= []
+            (again, accepted) <- listed "Article 30" rejected >>= submitAt host "Save" [("tags", "")]
+            (again, shownPage accepted) @?= (Just "Submitted", ["Page 2 of 3"])
+        , testCase "a tag that is not among the 200 most used limits the list by its address, and stands in the form only there" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            let common number = Text.intercalate ", " ["common " <> Text.show (number `mod` 20) <> " " <> Text.show digit | digit <- [0 .. 9 :: Int]]
+            addArticles owner [retag (valid (parseTags (if number == 41 then "rare" else common number))) (numberedArticle number) | number <- [1 .. 41]]
+            let offered page = (length (elements ["option"] page), [content option | option <- elements ["option"] page, content option == "rare" || isJust (attribute "selected" option)])
+            page <- open host ("/b/" <> ownerToken owner)
+            offered page @?= (201, [])
+            rare <- open host ("/b/" <> ownerToken owner <> "?tag=rare")
+            (offered rare, map snd (links rare)) @?= ((202, ["rare"]), ["Article 41"])
         , testCase "a read state that is rejected names its article at the top, where a browser stays because the fragment has no target" . withCollections $ \_ host -> do
             owner <- newCollection host
             addArticles owner (map numberedArticle [1 .. 120])
@@ -209,7 +256,7 @@ flowTests =
             owner <- newCollection host
             addArticles owner (map numberedArticle [1 .. 120])
             start <- open host ("/b/" <> ownerToken owner) >>= follow host "All (120)" >>= follow host "Older"
-            sharing <- listed "Article 50" start >>= send host "Share" [] . ([form | form <- elements ["form"] start, attribute "id" form == Just "share"] <>)
+            sharing <- shareArticle host "Article 50" start
             (map content (elements ["h1", "strong"] sharing), map formButton (forms sharing)) @?= (["Share this article", "Article 50"], ["Create link"])
             created <- send host "Create link" [] sharing
             shared <- newLink created >>= open host
@@ -252,6 +299,8 @@ flowTests =
         ]
   where
     at time host = host{hostClock = pure (day time)}
+    -- The buttons of the articles belong to a form outside of the list.
+    shareArticle host title page = listed title page >>= send host "Share" [] . ([form | form <- elements ["form"] page, attribute "id" form == Just "share"] <>)
     expiration page = [content note | note <- elements ["p"] page, attribute "class" note == Just "quiet", "This link expires" `Text.isPrefixOf` content note]
     assertInvalid host address = do
         response <- runApplication (application ignoreMessages host) (requestFor address defaultRequest)
@@ -268,9 +317,9 @@ open host path = do
     exchangeStatus page @?= 200
     pure (parsePage (exchangeBody page))
 
--- | Open the link to another list or page that has this text.
+-- | Open the link to another list or page that has this text, also in a notice about the current one.
 follow :: CollectionHost -> Text -> [Node] -> IO [Node]
-follow host text page = case [address | (address, shown) <- navigation page, shown == text] of
+follow host text page = case [address | (address, shown) <- navigation page <> addresses [notice | notice <- elements ["div"] page, attribute "class" notice == Just "notice"], shown == text] of
     [address] -> open host address
     found -> assertFailure ("found " <> show (length found) <> " links to " <> show text)
 
@@ -357,8 +406,8 @@ data Field = Field
     , fieldKind :: Kind
     }
 
--- | A checkbox with whether it is chosen at first, or another field.
-data Kind = Hidden | Typed | Box Bool
+-- | A checkbox with whether it is chosen at first, a list with the values of its options, or another field.
+data Kind = Hidden | Typed | Box Bool | Choice [Text]
 
 -- | Whether a holder who types this value into a field with this name, or switches the checkbox with both, means this field.
 fills :: (ByteString, Text) -> Field -> Bool
@@ -367,11 +416,12 @@ fills (name, text) field =
         Hidden -> False
         Typed -> True
         Box _ -> text == fieldValue field
+        Choice values -> text `elem` values
 
 -- | The form of each button, which can stand elsewhere and name its form.
 forms :: [Node] -> [Form]
 forms page =
-    [ Form (value "method" form) (value "action" form) (mapMaybe field (elements ["input"] [form])) (content button) [(name, encodeUtf8 (value "value" button)) | Just name <- [nameOf button]]
+    [ Form (value "method" form) (value "action" form) (mapMaybe field (elements ["input", "select"] [form])) (content button) [(name, encodeUtf8 (value "value" button)) | Just name <- [nameOf button]]
     | (button, around) <- elementsIn ["button"] page
     , form <- case attribute "form" button of
         Just identifier -> [found | found <- elements ["form"] page, attribute "id" found == Just identifier]
@@ -381,10 +431,13 @@ forms page =
     nameOf = fmap encodeUtf8 . attribute "name"
     field input = do
         name <- nameOf input
-        pure . Field name (value "value" input) $ case attribute "type" input of
-            Just "hidden" -> Hidden
-            Just "checkbox" -> Box (isJust (attribute "checked" input))
-            _ -> Typed
+        pure $ case (options input, attribute "type" input) of
+            (choices@(first' : _), _) -> Field name (maybe (fst first') fst (find snd choices)) (Choice (map fst choices))
+            (_, Just "hidden") -> Field name (value "value" input) Hidden
+            (_, Just "checkbox") -> Field name (value "value" input) (Box (isJust (attribute "checked" input)))
+            _ -> Field name (value "value" input) Typed
+    -- The value of each option, which is its text unless it has another one, and whether it is chosen at first.
+    options select = [(fromMaybe (content option) (attribute "value" option), isJust (attribute "selected" option)) | option <- elements ["option"] [select]]
 
 -- | The part of the page that shows the article with this title.
 listed :: Text -> [Node] -> IO [Node]
