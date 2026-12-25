@@ -107,7 +107,7 @@ Backup and restore check a copy in the same way, so that every complete backup c
 2. The schema version is supported.
 3. The text encoding and the schema objects, with their SQL, equal those of a new collection.
 4. The identity is valid.
-5. The integrity check and the foreign-key check pass.
+5. The integrity check and the foreign-key check pass, and the entries of each index with repeated keys are in order.
 6. Exactly one owner grant is stored.
 
 SQLite reads the missing end of a last page as zeros, and some files without their last bytes passed the other checks with a changed article.
@@ -121,6 +121,9 @@ It also comes before the integrity check, with which SQLite [recommends](https:/
 From the start, SQLite checks the structure of each page that it reads.
 Checking only the identity and the version was rejected, because a file in which `article` is a view passes both.
 SQLite sorts texts by their stored bytes, so a file in UTF-16 would return the tags of an article in an order that the application takes for damage.
+The integrity check compares neighboring entries only in tables and in unique indexes.
+In other indexes, it can accept an entry in a wrong place, where the queries of the application don’t find it, so that a forged backup could hide a link from the owner’s list and from a revocation.
+Rebuilding the indexes instead would change the file that was checked.
 The last check keeps a restore from replacing a collection with a deleted one.
 It only counts the owner grant and doesn’t decode it, because a root reset repairs a collection whose owner grant is malformed.
 
