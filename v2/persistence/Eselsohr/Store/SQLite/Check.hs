@@ -46,6 +46,8 @@ data CopyError
     | Damaged
     | -- | The owner deleted the collection, or its grants lost their root.
       NoOwner
+    | -- | The depth of a grant isn’t one more than the one of its parent.
+      MisplacedGrant
     deriving stock (Eq, Show)
 
 {- | Check a file through a readable handle and a connection to the same file, and return the identity of its collection.
@@ -63,7 +65,7 @@ checkCopy file connection = do
             case identity of
                 Left InvalidMetadata -> pure (Left InvalidIdentity)
                 Left _ -> pure (Left Damaged)
-                Right collection -> fmap (collection <$) (inOrder [checkIntegrity connection, checkIndexes connection, checkOwner connection])
+                Right collection -> fmap (collection <$) (inOrder [checkIntegrity connection, checkIndexes connection, checkOwner connection, checkDepths connection])
 
 -- | Run steps until one of them fails.
 inOrder :: [IO (Either e ())] -> IO (Either e ())
@@ -139,6 +141,14 @@ checkOwner :: Connection -> IO (Either CopyError ())
 checkOwner connection = databaseCheck $ do
     roots <- SQL.query_ connection "SELECT count(*) FROM main.capability WHERE parent_id IS NULL"
     pure (unless (roots == [[SQLInteger 1]]) (Left NoOwner))
+
+{- | Check that each grant is one level below its parent.
+The schema limits the depth, so this also excludes grants below each other and longer chains, which SQLite could be unable to delete with their root.
+-}
+checkDepths :: Connection -> IO (Either CopyError ())
+checkDepths connection = databaseCheck $ do
+    misplaced <- SQL.query_ connection "SELECT count(*) FROM main.capability AS child JOIN main.capability AS parent ON parent.id = child.parent_id WHERE child.depth <> parent.depth + 1"
+    pure (unless (misplaced == [[SQLInteger 0]]) (Left MisplacedGrant))
 
 databaseCheck :: IO (Either CopyError ()) -> IO (Either CopyError ())
 databaseCheck = handle (\(_ :: SQL.SQLError) -> pure (Left Damaged))
