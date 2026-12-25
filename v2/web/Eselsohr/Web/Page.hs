@@ -54,17 +54,6 @@ module Eselsohr.Web.Page
     , PageExtras (..)
     , plainPage
     , renderBearerPage
-    , mayAddArticles
-    , mayChangeTitle
-    , mayChangeReadState
-    , mayDeleteArticle
-    , mayIssueLinks
-    , mayInspectLinks
-    , mayRevokeLinks
-    , mayShare
-    , mayDeleteCollection
-    , ownScope
-    , shareable
     , listAddress
     , returnAddress
     ) where
@@ -73,21 +62,22 @@ import Control.Monad (unless, when, zipWithM_)
 import Data.ByteString.Lazy (LazyByteString)
 import Data.Foldable (toList)
 import Data.List (find)
-import Data.Maybe (isJust, isNothing)
+import Data.Maybe (isJust)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (defaultTimeLocale, formatTime)
 import Eselsohr.Article (Article (..), ArticleState (..), renderTitle)
-import Eselsohr.Capability (Permission (..), Permissions, Scope (..))
+import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId, renderArticleId)
 import Eselsohr.Link (LinkScope (..))
 import Eselsohr.Listing (Filter (..), Listing (..), Sizes (..), View (..), listingPages, withNeighbors)
 import Eselsohr.Store (DescribedGrant (..), GrantView (..), Revised (..), Revision (..))
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), LinkProblem (..), RejectedEdit (..), TitleInput (..), TitleProblem (..), emptyAddInput, rejectedArticle)
 import Eselsohr.Web.Html (ariaLabel, describedBy, document, invalidValue, pageLinks, pageTitle, unknownLanguage)
+import Eselsohr.Web.Offer
 import Eselsohr.Web.View (renderView, viewFields)
-import Eselsohr.Web.Wording (Subject (..), effective, expiration, subjectOf)
+import Eselsohr.Web.Wording (expiration)
 import Eselsohr.WebUrl (renderWebUrl, urlHost)
 import Lucid
 import Lucid.Base (makeAttribute)
@@ -142,78 +132,8 @@ renderBearerPage presented extras (DescribedGrant instant view) readable = rende
     stale = [article | Just (StaleState identifier) <- [extrasRejected extras], Revised article _ <- articles, articleId article == identifier]
     missing = any (\rejected -> not (any (concerns rejected) articles)) (extrasRejected extras)
     unsaved = isJust (extrasRejected extras) || isJust (extrasLink extras) || not (null (inputProblems (extrasInput extras)))
-    heading = if wholeCollection (viewScope view) then "Collection" else "Article"
+    heading = if coversCollection view then "Collection" else "Article"
     title = (if unsaved then "Not saved: " else "") <> maybe heading listTitle listing
-
--- | Whether the grant may add articles, which needs AddArticles on the whole collection.
-mayAddArticles :: GrantView -> Bool
-mayAddArticles view = AddArticles `Set.member` viewPermissions view && wholeCollection (viewScope view)
-
--- | Whether the grant may change the title of the article, which needs ReadArticles and ChangeTitles on it.
-mayChangeTitle :: GrantView -> ArticleId -> Bool
-mayChangeTitle = mayEdit ChangeTitles
-
--- | Whether the grant may change the read state of the article, which needs ReadArticles and ChangeReadState on it.
-mayChangeReadState :: GrantView -> ArticleId -> Bool
-mayChangeReadState = mayEdit ChangeReadState
-
--- | Whether the grant may delete the article, which needs DeleteArticles on it, but not ReadArticles.
-mayDeleteArticle :: GrantView -> ArticleId -> Bool
-mayDeleteArticle = permitsOn [DeleteArticles]
-
-{- | Whether the grant may issue links, which needs Delegate; a description leaves it out for a grant at the last depth.
-It also needs a permission that allows something besides, because no link below it could do anything otherwise, and useless links would only use up the places of others.
--}
-mayIssueLinks :: GrantView -> Bool
-mayIssueLinks view = Delegate `Set.member` effective (subjectOf (ownScope view)) (viewPermissions view)
-
--- | Whether the grant may see the links below it, which needs InspectLinks; a description leaves it out for a grant that can have none.
-mayInspectLinks :: GrantView -> Bool
-mayInspectLinks view = InspectLinks `Set.member` viewPermissions view
-
--- | Whether the grant may revoke links below it, which needs RevokeLinks; a description leaves it out for a grant that can have none.
-mayRevokeLinks :: GrantView -> Bool
-mayRevokeLinks view = RevokeLinks `Set.member` viewPermissions view
-
-{- | The permissions that a link of this scope below the grant can have and that its holder could use on a page.
-A link to the collection without ReadArticles shows no article that could be deleted.
--}
-shareable :: GrantView -> LinkScope -> Permissions
-shareable view scope = effective subject (if deletable then issuable else Set.delete DeleteArticles issuable)
-  where
-    issuable = viewIssuable view
-    subject = subjectOf scope
-    deletable = subject == TheArticle || ReadArticles `Set.member` issuable
-
--- | Whether the grant can issue a link of this scope that allows something.
-mayShare :: GrantView -> LinkScope -> Bool
-mayShare view = not . Set.null . shareable view
-
--- | Whether the grant may delete the whole collection, which only the owner’s may; every other grant expires.
-mayDeleteCollection :: GrantView -> Bool
-mayDeleteCollection = isNothing . viewExpiresAt
-
--- | The scope of a link that reaches as much as the grant.
-ownScope :: GrantView -> LinkScope
-ownScope view = case viewScope view of
-    WholeCollection _ -> LinkToCollection
-    OneArticle _ identifier -> LinkToArticle identifier
-
-mayEdit :: Permission -> GrantView -> ArticleId -> Bool
-mayEdit permission = permitsOn [ReadArticles, permission]
-
--- | Whether the grant has all the permissions on the article.
-permitsOn :: [Permission] -> GrantView -> ArticleId -> Bool
-permitsOn permissions view article = all (`Set.member` viewPermissions view) permissions && covered
-  where
-    covered = case viewScope view of
-        WholeCollection _ -> True
-        OneArticle _ identifier -> identifier == article
-
-wholeCollection :: Scope -> Bool
-wholeCollection = \case
-    WholeCollection _ -> True
-    OneArticle _ _ -> False
 
 linkProblemText :: LinkProblem -> Html ()
 linkProblemText = \case
@@ -228,7 +148,7 @@ linkProblemText = \case
 shareButton :: Text -> GrantView -> Maybe View -> Html ()
 shareButton presented view listed = form_ [id_ "share", method_ "get", action_ ("/b/" <> presented <> "/link")] $ do
     mapM_ (mapM_ hidden . viewFields) listed
-    button_ (if wholeCollection (viewScope view) then "Share this collection" else "Share this article")
+    button_ (if coversCollection view then "Share this collection" else "Share this article")
   where
     hidden (name, value) = input_ [type_ "hidden", name_ name, value_ value]
 
@@ -309,7 +229,7 @@ listAddress presented view = "/b/" <> presented <> renderView view
 -- | The page of the bearer for the way back to a view and, if it is a list, to the place of this article.
 returnAddress :: Text -> View -> GrantView -> Maybe ArticleId -> Text
 returnAddress presented listed view = \case
-    Just identifier | ReadArticles `Set.member` viewPermissions view && wholeCollection (viewScope view) -> "/b/" <> presented <> articlePlace listed identifier
+    Just identifier | ReadArticles `Set.member` viewPermissions view && coversCollection view -> "/b/" <> presented <> articlePlace listed identifier
     _ -> listAddress presented listed
 
 -- | The query of a view and the fragment of an article that it lists.
@@ -364,7 +284,7 @@ articleItem presented places rejected view heading listed@(Revised article _) = 
         time_ (toHtml (formatTime defaultTimeLocale "%Y-%m-%d" (articleCreatedAt article)))
 
     when (mayChangeReadState view identifier) (stateForm presented (afterState places) heading listed)
-    when (wholeCollection (viewScope view) && mayShare view (LinkToArticle identifier)) $
+    when (coversCollection view && mayShare view (LinkToArticle identifier)) $
         button_ ([form_ "share", name_ "article", value_ (renderArticleId identifier)] <> describedBy [heading]) "Share"
     when (mayTitle || mayDelete) . details_ [open_ "" | isJust rejected] $ do
         summary_ (describedBy [heading]) (if mayTitle then "Edit" else "Delete")

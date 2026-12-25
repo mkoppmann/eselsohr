@@ -6,11 +6,11 @@ Description : The page with the forms for new links
 Its heading says which of them, because a link to the collection reveals far more than one to an article, and the title of an article appears below it if the holder may read it.
 For an article that no longer exists, the page has a notice and no form, since a form for the collection in its place would share more than the holder chose.
 
-The form for a link to share lists what such a link can permit, as 'shareable' of "Eselsohr.Web.Page" decides.
+The form for a link to share lists what such a link can permit, as 'shareable' decides.
 Each checkbox stands for one text of 'permissionTexts'.
 Reading is chosen at first, and the other permissions are not, so a note says what happens without a choice if reading isn’t offered.
 
-The owner, whose link is the only one without an expiration, gets a second form for a link to one of the owner’s devices.
+The owner gets a second form for a link to one of the owner’s devices.
 It permits everything about the articles and expires later, so that the owner link itself can stay in a safe place.
 There are two forms, because one form couldn’t change its lifetime with its purpose without a script.
 
@@ -26,7 +26,7 @@ module Eselsohr.Web.SharePage
 
 import Control.Monad (unless, when)
 import Data.ByteString.Lazy (LazyByteString)
-import Data.Maybe (isJust, isNothing)
+import Data.Maybe (isJust)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -38,7 +38,8 @@ import Eselsohr.Listing (View)
 import Eselsohr.Store (DescribedGrant (..), GrantView (..))
 import Eselsohr.Web.Form (permissionName, scopeName)
 import Eselsohr.Web.Html (backLink, describedBy, document, unknownLanguage)
-import Eselsohr.Web.Page (returnAddress, shareable)
+import Eselsohr.Web.Offer (isOwner, shareable)
+import Eselsohr.Web.Page (returnAddress)
 import Eselsohr.Web.View (renderShared)
 import Eselsohr.Web.Wording (aboutLinks, expiration, permissionTexts, subjectOf, withoutReading)
 import Lucid
@@ -67,7 +68,7 @@ renderSharePage presented listed described@(DescribedGrant _ view) = \case
         page "Share this article" (back Nothing) $
             p_ [class_ "error"] "This article no longer exists, so it can’t be shared."
   where
-    owner = isNothing (viewExpiresAt view)
+    owner = isOwner view
     action article = "/b/" <> presented <> "/link" <> renderShared listed article
     back = returnAddress presented listed view
 

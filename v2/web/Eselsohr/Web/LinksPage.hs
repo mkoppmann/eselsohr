@@ -38,7 +38,7 @@ import Eselsohr.Link (renderLinkName)
 import Eselsohr.Store (GrantView, LinkList (..), LinkTarget (..), ListedLink (..))
 import Eselsohr.Web.Html (backLink, describedBy, document, pageLinks, pageTitle, unknownLanguage)
 import Eselsohr.Web.LinkPage (permitted)
-import Eselsohr.Web.Page (mayRevokeLinks)
+import Eselsohr.Web.Offer (mayRevokeLinks)
 import Eselsohr.Web.Wording (Subject (..), expiration)
 import Lucid
 
