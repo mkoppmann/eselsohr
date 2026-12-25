@@ -2,7 +2,7 @@
 Module      : Values
 Description : Identifier, title, and URL validation tests
 
-'valueTests' covers accepted input, normalization, rejection, and rendering for identifiers, titles, and bookmark URLs.
+'valueTests' covers accepted input, normalization, rejection, and rendering for identifiers, titles, and bookmark URLs, and the host of a URL.
 Examples exercise format and length boundaries; generated inputs check round trips and stable normalization.
 -}
 module Values (valueTests) where
@@ -125,6 +125,8 @@ urlTests =
             [ testCase (Text.unpack input) $ (renderWebUrl <$> parseWebUrl input) @?= Right expected
             | (input, expected) <- validUrls
             ]
+        , testCase "the host is the normalized one without the rest of the URL" $
+            mapM_ (\(input, host) -> (input, urlHost <$> parseWebUrl input) @?= (input, Right host)) urlHosts
         , testCase "reject malformed URLs" $
             mapM_ (\input -> assertBool ("accepted " ++ show input) (isLeft (parseWebUrl input))) invalidUrls
         , testCase "reject literal whitespace and controls"
@@ -174,6 +176,18 @@ validUrls =
     , ("https://example.com/a//b/../c?x=1&x=2&q=a+b#part", "https://example.com/a//b/../c?x=1&x=2&q=a+b#part")
     , ("https://example.com/%2f/%FF?x=%26%3d&empty=#%23", "https://example.com/%2f/%FF?x=%26%3d&empty=#%23")
     , ("https://example.com/?#", "https://example.com/?#")
+    ]
+
+urlHosts :: [(Text, Text)]
+urlHosts =
+    [ ("https://example.com", "example.com")
+    , ("HTTPS://WWW.Example.com:443/a", "www.example.com")
+    , ("https://example.com?q=/a", "example.com")
+    , ("https://example.com#/a", "example.com")
+    , ("https://example.com/a@b:80/https://other.example/", "example.com")
+    , ("https://bücher.example/ä", "xn--bcher-kva.example")
+    , ("https://example.com./", "example.com.")
+    , ("http://[2001:DB8::1]:80/a", "[2001:db8::1]")
     ]
 
 invalidUrls :: [Text]
