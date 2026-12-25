@@ -12,8 +12,9 @@ A revocation between the two calls also ends in 'PageDenied'.
 'submitDeletion' deletes an article, and its outcome has no place for the contents of one.
 Each first checks with 'mayAddArticles', 'mayChangeTitle', 'mayChangeReadState', or 'mayDeleteArticle' that the bound grant permits the submission, so a grant that doesn’t is denied for every input and never starts a write transaction.
 This check grants nothing, because the protected operation authorizes the submission again.
-When the input is invalid, or the edited article changed or no longer exists, the first three call 'showPage', so that the holder can correct the submission on the current page.
-The outcome of an accepted addition is the same for a new and an already stored URL, and that of a deletion for a stored and a missing article.
+When the input is invalid, the collection already contains the submitted URL, or the edited article changed or no longer exists, the first three call 'showPage', so that the holder can correct the submission on the current page.
+The Store names an already stored URL only to a grant with ReadArticles, so the outcome of an addition through any other grant is the same for a new and a stored URL.
+The outcome of a deletion is the same for a stored and a missing article.
 -}
 module Eselsohr.Web.Handler
     ( PageOutcome (..)
@@ -34,7 +35,7 @@ import Eselsohr.Article (Article, mkTitle)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId)
 import Eselsohr.Store
-import Eselsohr.Web.Form (AddInput (..), RejectedEdit (..), StateInput (..), TitleInput (..), TitleProblem (..), validateAdd)
+import Eselsohr.Web.Form (AddInput (..), FieldProblem (..), RejectedEdit (..), StateInput (..), TitleInput (..), TitleProblem (..), validateAdd)
 import Eselsohr.Web.Page (mayAddArticles, mayChangeReadState, mayChangeTitle, mayDeleteArticle)
 
 data PageOutcome
@@ -85,7 +86,14 @@ submitArticle grants reader writer url title = do
         Left (ReadFault fault) -> pure (SubmitFault fault)
         Right _ -> case validateAdd url title of
             Left problems -> SubmitRejected (AddInput url title problems) <$> showPage grants reader
-            Right (validUrl, validTitle) -> either (unrevisedFailure SubmitDenied SubmitFault) (const Submitted) <$> addArticle writer validUrl validTitle
+            Right (validUrl, validTitle) -> addArticle writer validUrl validTitle >>= addOutcome grants reader (AddInput url title [StoredUrl])
+
+-- | The outcome of a protected addition, which rejects the given input if the Store says that the collection already contains its URL.
+addOutcome :: (e1 <: es, e2 <: es) => GrantReader e1 -> ArticleReader e2 -> AddInput -> Either EditFailure AddResult -> Eff es SubmitOutcome
+addOutcome grants reader rejected = \case
+    Right Accepted -> pure Submitted
+    Right AlreadyStored -> SubmitRejected rejected <$> showPage grants reader
+    Left failure -> pure (unrevisedFailure SubmitDenied SubmitFault failure)
 
 -- | The outcome of a failed addition or deletion, which fails only with a denial or a fault; the other edit failures cannot occur and count as faults.
 unrevisedFailure :: outcome -> (StoreFault -> outcome) -> EditFailure -> outcome

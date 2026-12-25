@@ -131,6 +131,7 @@ problemText :: FieldProblem -> Html ()
 problemText = \case
     InvalidUrl -> "The URL must be a complete http or https address, such as https://example.org/article, without a user name or a port other than the default."
     InvalidTitle -> "The title must contain text, at most 500 characters once spaces are joined, and no control characters."
+    StoredUrl -> "This collection already contains an article with this URL, so nothing was added. The article keeps its title."
 
 articleList :: Text -> Maybe RejectedEdit -> GrantView -> [Revised Article] -> Html ()
 articleList presented rejected view articles = section_ $ do

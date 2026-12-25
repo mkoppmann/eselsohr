@@ -2,9 +2,10 @@
 Module      : AdditionTests
 Description : Tests of the add form through the whole application
 
-Each test submits the add form to the application, in process except for a form that is cut off on a real connection, with real collections in a temporary directory, and checks the redirect, the submission notice, the stored articles, and the 422, 400, 411, 413, and 503 responses.
+Each test submits the add form to the application, in process except for a form that is cut off on a real connection, with real collections in a temporary directory, and checks the redirect, the submission notice, the stored articles, and the 409, 422, 400, 411, 413, and 503 responses.
 Every bearer that may not add must receive the invalid-link page for valid and invalid input.
-Receipts for new and stored URLs must be identical, and an add-only holder's receipt page must show no stored article, count, or other bearer URL.
+A holder with ReadArticles must receive 409 with its page for a stored URL.
+For any other holder, receipts for new and stored URLs must be identical, and its receipt page must show no stored article, count, or other bearer URL.
 -}
 module AdditionTests (additionTests) where
 
@@ -43,13 +44,32 @@ additionTests =
             assertContains (exchangeBody page) "A new article"
             plain <- runApplication (application ignoreMessages host) (pageRequest (ownerToken owner))
             assertMissing (exchangeBody plain) "Your article was submitted."
-        , testCase "receipts for new and stored URLs are identical and reveal nothing to a contributor" . withCollections $ \_ host -> do
+        , testCase "a reader learns that the collection already contains the URL and keeps the submitted values" . withCollections $ \_ host -> do
             owner <- newCollection host
             _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Stored article" "https://example.com/stored" (day 1)
-            contributor <- addGrant owner 2 (Set.singleton AddArticles) (WholeCollection (collectionIdentifier owner)) later
+            reader <- addGrant owner 2 (Set.fromList [ReadArticles, AddArticles]) (WholeCollection (collectionIdentifier owner)) later
+            before <- runApplication (application ignoreMessages host) (pageRequest (ownerToken owner))
+
+            forM_ [ownerToken owner, reader] $ \holder -> do
+                rejected <- submit host holder [("url", " HTTPS://EXAMPLE.com:443/stored"), ("title", "\"><script>alert(1)</script>")]
+                (exchangeStatus rejected, lookup "Location" (exchangeHeaders rejected)) @?= (409, Nothing)
+                assertContains (exchangeBody rejected) "This collection already contains an article with this URL"
+                assertContains (exchangeBody rejected) "value=\" HTTPS://EXAMPLE.com:443/stored\""
+                assertContains (exchangeBody rejected) "value=\"&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;\""
+                assertContains (exchangeBody rejected) ">Stored article</a>"
+                mapM_ (assertMissing (exchangeBody rejected)) ["<script", "Your article was submitted.", "The URL must be", "The title must"]
+                assertSingleBearer (exchangeBody rejected) holder
+
+            after <- runApplication (application ignoreMessages host) (pageRequest (ownerToken owner))
+            exchangeBody after @?= exchangeBody before
+        , testCase "receipts for new and stored URLs are identical and reveal nothing to a contributor" . withCollections $ \_ host -> forM_ [Set.singleton AddArticles, Set.delete ReadArticles (Set.fromList [minBound .. maxBound])] $ \permissions -> do
+            owner <- newCollection host
+            _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Stored article" "https://example.com/stored" (day 1)
+            contributor <- addGrant owner 2 permissions (WholeCollection (collectionIdentifier owner)) later
 
             fresh <- submit host contributor [("url", "https://example.com/fresh"), ("title", "Fresh")]
             stored <- submit host contributor [("url", "https://example.com/stored"), ("title", "Another title")]
+            exchangeStatus stored @?= 303
             (exchangeStatus fresh, exchangeHeaders fresh, exchangeBody fresh) @?= (exchangeStatus stored, exchangeHeaders stored, exchangeBody stored)
 
             receipt <- runApplication (application ignoreMessages host) (pageRequest contributor){queryString = [("added", Nothing)]}

@@ -375,6 +375,7 @@ servedRequests =
     [ Served "GET" "" "" 200
     , Served "GET" "?added" "" 200
     , Served "POST" "/add" "url=https%3A%2F%2Fexample.com%2Fnew&title=New" 303
+    , Served "POST" "/add" "url=https%3A%2F%2Fexample.com%2Fstored&title=New" 409
     , Served "POST" "/add" "url=&title=" 422
     , Served "POST" "/title" ("article=" <> encodeUtf8 storedArticle <> "&revision=0&title=New") 303
     , Served "POST" "/title" ("article=" <> encodeUtf8 storedArticle <> "&revision=0&title=") 422
