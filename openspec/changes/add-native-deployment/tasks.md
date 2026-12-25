@@ -27,6 +27,7 @@ Use a planning pass where an operator choice remains.
 
 - [ ] 6.1 When needed, add a container that packages the same executable; verified by running the image with the native configuration.
 - [ ] 6.2 When needed, replace the legacy flake with a small one that builds the same package with the flags of `cabal-v2.project` and without blanket broken-package overrides; verified by a Nix build on each supported architecture whose `crypton` has `support_rdrand` turned off, alongside the unchanged native Build and Test.
+- [ ] 6.3 When needed, add a workflow that builds the executable on Linux for a version tag, compares the tag with the version, and keeps the binary as an artifact named after its commit, with read-only permissions and without restoring caches; verified by runs started by hand, which are never published, for a matching and for another version, and by `--version` and `serve` of the binary on a system without GHC.
 
 ## 7. Exit review
 

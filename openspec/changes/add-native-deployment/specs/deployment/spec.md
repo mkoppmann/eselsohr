@@ -92,6 +92,23 @@ An optional container image SHALL package the same executable as the native buil
 - **WHEN** the operator runs the optional container image
 - **THEN** it runs the same executable with the same configuration mechanism as a native deployment
 
+### Requirement: Optional release binaries
+Binaries that are offered with a release SHALL be built by CI from the tagged commit with the pinned dependencies and without restored caches, and report the version of the release.
+The release SHALL name the platform and the runtime libraries that each binary needs.
+CI MUST NOT publish a release or its binaries, which is left to the author.
+
+#### Scenario: Downloaded binary
+- **WHEN** a user runs a binary of a release with `--version` on a platform that the release names
+- **THEN** it prints the version of this release
+
+#### Scenario: Tag with another version
+- **WHEN** the author pushes a version tag that differs from the version in the Cabal file
+- **THEN** the workflow fails and offers no binary
+
+#### Scenario: Matching tag
+- **WHEN** the workflow for a version tag succeeds
+- **THEN** the author can download the binaries from its run, under a name that contains the commit, and CI creates no release
+
 ### Requirement: Optional Nix flake
 An optional Nix flake SHALL build the same package as the native Cabal path and MUST NOT rely on blanket broken-package overrides.
 
