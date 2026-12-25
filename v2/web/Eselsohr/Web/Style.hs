@@ -27,6 +27,7 @@ styleSource :: ByteString
 styleSource = "'sha256-" <> Base64.encode (SHA256.hash (encodeUtf8 stylesheet)) <> "'"
 
 -- Safari on a phone zooms in when a form field with a font below 16 pixels gets the focus, so fields inherit the font of the page.
+-- WebKit lets the Tab key stop at a hidden field if a rule gives it a box, so the rule for fields only covers those in a label.
 stylesheet :: Text
 stylesheet =
     """
@@ -80,7 +81,7 @@ stylesheet =
     summary { width: fit-content; padding: .625rem .25rem .625rem 0; overflow: hidden; color: var(--link); cursor: pointer; }
     details form { clear: both; padding-bottom: .75rem; }
     label { display: block; margin-bottom: .5rem; }
-    input {
+    label input {
       display: block; width: 100%; min-height: 2.75rem; padding: .5rem;
       border: 1px solid var(--line); background: var(--back); color: inherit; font: inherit;
     }

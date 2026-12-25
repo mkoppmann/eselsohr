@@ -34,6 +34,7 @@ Links and controls MUST measure at least 24 by 24 CSS pixels.
 
 ### Requirement: Keyboard use
 Every link and control SHALL be reachable and usable with a keyboard, in the order in which the page shows them, and show when it has the focus.
+The Tab key MUST NOT stop at anything else, such as the hidden fields of a form.
 
 #### Scenario: Edit a title without a pointer
 - **WHEN** a holder moves through the page with the Tab key, unfolds the forms of an article, and changes its title
