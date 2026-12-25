@@ -11,7 +11,7 @@ Everyone with a link knows the identifier of a collection, so somebody could for
 The replaced file can be damaged or have another schema version, but it is kept if it contains another collection.
 
 The steps of 'replacementSteps' put the checked file in the place of the stored one.
-If the process ends before or between them, the collection still has its previous contents, or already those of the backup, and the next restore removes what is left of the copy.
+If the process ends before or between them, the collection still has its previous contents, or already those of the backup, and the next restore or cleanup removes what is left of the copy.
 A previous collection that is damaged stays damaged until then, and the attempt to recover it can change it.
 
 No other process may use a collection meanwhile, because it could damage the new file, so both functions take an t'ExclusiveLock'.
@@ -21,6 +21,7 @@ module Eselsohr.Store.SQLite.Restore
     ( RestoreError (..)
     , restoreCollection
     , replacementSteps
+    , copyPath
     ) where
 
 import Control.Exception (IOException, bracket, finally, handle, try)
@@ -29,7 +30,7 @@ import Data.Bifunctor (bimap, first)
 import Data.ByteString qualified as ByteString
 import Eselsohr.Id (CollectionId)
 import Eselsohr.Store.SQLite.Check (CopyError, checkCopy, inOrder)
-import Eselsohr.Store.SQLite.Internal.Files (createPrivate, exists, removeFiles, synchronize)
+import Eselsohr.Store.SQLite.Internal.Files (createPrivate, exists, journals, removeFiles, synchronize, withJournals)
 import Eselsohr.Store.SQLite.Lock (ExclusiveLock, lockedDirectory)
 import Eselsohr.Store.SQLite.Open (OpenError (..), collectionPath, directoryPath, recoverCollection, storedIdentity, withExistingFile)
 import System.Directory (renameFile)
@@ -83,6 +84,7 @@ permitReplacement :: Maybe CollectionId -> CollectionId -> Bool -> Either Restor
 permitReplacement (Just replaced) collection _ = unless (replaced == collection) (Left (OtherCollection collection))
 permitReplacement Nothing collection stored = if stored then Left (AlreadyStored collection) else Right ()
 
+-- | The file that a restore leaves behind if it is killed, maybe with journals.
 copyPath :: ExclusiveLock -> FilePath
 copyPath lock = directoryPath (lockedDirectory lock) </> "restore.tmp"
 
@@ -148,17 +150,6 @@ replaceable collection = \case
     Left InvalidMetadata -> Right ()
     Left err -> Left (NotRecovered err)
     Right stored -> unless (stored == collection) (Left (OtherStored stored))
-
-------------------------------------------------------------------------
--- Files
-------------------------------------------------------------------------
-
-withJournals :: FilePath -> [FilePath]
-withJournals path = path : journals path
-
--- | The files in which SQLite looks for changes of a database: its journal, or a write-ahead log and the index of it.
-journals :: FilePath -> [FilePath]
-journals path = map (path <>) ["-journal", "-wal", "-shm"]
 
 attempt :: RestoreError -> IO () -> IO (Either RestoreError ())
 attempt err action = first (const err) <$> try @IOException action

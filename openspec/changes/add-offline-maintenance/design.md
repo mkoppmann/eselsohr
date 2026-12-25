@@ -164,12 +164,12 @@ In a container, a second one with the volume of the first and a directory for th
 
 ### Checking a copy
 
-Backup and restore check a copy in the same way, so that every complete backup can be restored:
+Backup, restore, and cleanup check a copy in the same way, so that every complete backup can be restored:
 
 1. The header names a rollback journal, and the file is as long as the size and the number of its pages there say.
 2. The schema version is supported.
 3. The text encoding and the schema objects, with their SQL, equal those of a new collection.
-4. The identity is valid, and for a backup the one in the name of the stored file.
+4. The identity is valid, and for a backup or a cleanup the one in the name of the stored file.
 5. The integrity check and the foreign-key check pass, and the entries of each index with repeated keys are in order.
 6. Exactly one owner grant is stored.
 7. Each other grant is one level deeper than the one it comes from.
@@ -356,18 +356,22 @@ Every holder of a link can name the collection, so the operator has to recognize
 
 ### Deleted-file cleanup
 
-Owner deletion removes articles and grants in one transaction and keeps the file, as D5 in the design of [add-link-sharing-and-owner-lifecycle](../archive/2026-12-25-add-link-sharing-and-owner-lifecycle/design.md) describes.
-Cleanup holds the lock alone, so no request holds the file, and opens it like the application does, which recovers an interrupted transaction.
-A read that ignores the journal could take a collection for deleted although its deletion never committed.
-The cleanup then removes the file only if all of these hold:
+The deletion by the owner removes the articles and grants in one transaction and keeps the file, as D5 in the design of [add-link-sharing-and-owner-lifecycle](../archive/2026-12-25-add-link-sharing-and-owner-lifecycle/design.md) describes.
+`eselsohr-v2 cleanup [--backups DIRECTORY]` removes such files.
+It holds the lock alone, so no request uses them, first removes what interrupted backups and restores left, and then handles each collection:
 
-- the stored identity matches the file name, and the schema version is supported,
-- the integrity and foreign-key checks pass, and
-- no article, grant, or permission is stored.
+1. SQLite locks the file exclusively and undoes an interrupted transaction. A read that ignores the journal could take a collection for deleted although its deletion never committed.
+2. The file is checked like a [copy](#checking-a-copy). It belongs to a deleted collection if it stores the identity in its name and neither a grant nor an article, and passes every other check.
+3. The journals are removed before the file, so that none stays behind without it.
 
-The command leaves every other collection alone, and reports those that can’t be recovered, fail a check, or have no root.
-It also removes the copies that interrupted backups and restores left behind.
-File removal and backup retention must be explained separately from logical deletion.
+Nothing is synchronized.
+A power loss can bring back a file, which the next cleanup removes, or the last backup without its file, which `backup-all` reports until the operator deletes it.
+Every other collection keeps its file, and those that fail step 1 or 2 are reported with a failing status.
+
+| Choice | Alternatives | Reason and cost |
+| --- | --- | --- |
+| Stored backups of a deleted collection | `--backups`, with which the file stays until they are gone; remove the file, and let `backup-all` record the deletion beside the backups; accept backups without a file | The option. `backup-all` takes the time of the deletion from the file, and a missing one has to stay an error, because a disk that isn’t mounted looks the same. A record would need rules of its own for a wrong clock. The cost is that the operator runs the command again later. |
+| Empty file | report it; remove it | Report. A creation that was killed leaves one, but so can a damaged file system, and then the operator should learn about it. |
 
 ### No central index
 

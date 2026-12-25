@@ -224,7 +224,7 @@ The directory therefore needs about 30 times the space of the collections.
 The option `services.eselsohr.backup.days`, or `--days` in front of the directory, changes this number, but a lower one takes effect over several runs, because each deletes at most two backups of a collection.
 
 If a collection has no new backup, for example because it is damaged, the command keeps the old ones, names the collection, and ends with a failing status, which `systemctl status eselsohr-backup` shows on NixOS.
-Once the owner deletes a collection, its last backup is deleted 30 days later, but its file stays, because no command removes it yet.
+Once the owner deletes a collection, its last backup is deleted 30 days later, while its file stays until a [cleanup](#removing-deleted-collections).
 If you remove or move a collection yourself, do the same with its backups, or the command fails.
 If you end the daily backups, delete the stored ones yourself.
 
@@ -318,6 +318,22 @@ The command ends every previous link to the collection, also the shared ones, an
 Only restoring an earlier backup brings the previous links back, also a stolen one.
 
 After Ctrl+C, the command can continue in the background, so wait half a minute before you run it again.
+
+### Removing deleted collections
+
+When an owner deletes a collection, its file stays as large as before, but without the articles and links.
+To remove such files, stop Eselsohr, run this command as the user and with the variables of the server, and start Eselsohr again.
+NixOS and the container have no command for this yet.
+
+```shell
+eselsohr-v2 cleanup --backups /var/backups/eselsohr
+```
+
+With `--backups` and the directory that `backup-all` writes to, a file stays until the last backup of its collection is gone, by default 30 days after the deletion, so run the command again then.
+Without this option, or with another directory, `backup-all` fails afterward until you delete the backups of the removed collections yourself.
+
+The command prints which files it removed or kept.
+If it can’t check a collection, for example because it is damaged, it keeps the file, names the collection, and ends with a failing status.
 
 ### Exporting the articles
 

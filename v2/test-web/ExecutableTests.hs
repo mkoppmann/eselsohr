@@ -15,6 +15,7 @@ Their only trusted authority is one of this module, so that the result doesn’t
 'exportTests' export the articles of a collection beside a running server, and try the same.
 'resetTests' replace the owner link of a collection beside a running server, and try the same.
 'restoreTests' restore such a backup in the same and in another data directory, and try inputs that are no backup.
+'cleanupTests' delete a collection like its owner, and clean up beside a server and after it has ended.
 'lockTests' try which commands go together, where this process takes the exclusive lock, because no command holds it for long.
 Every run ends after 'limit' at the latest.
 -}
@@ -44,7 +45,7 @@ import Eselsohr.Version (version)
 import Network.Socket (Family (..), PortNumber, SockAddr (..), SocketType (..), close, connect, defaultProtocol, socket, tupleToHostAddress)
 import Network.Wai.Handler.Warp (openFreePort)
 import RawHttp (RawResponse, exchange, exchangeLate, exchangeThrough, header, rawBody, rawStatus, request)
-import System.Directory (copyFile, createDirectory, createDirectoryIfMissing, doesDirectoryExist, doesFileExist, findExecutable, listDirectory, removeDirectory, removeFile, renameDirectory, renameFile)
+import System.Directory (copyFile, createDirectory, createDirectoryIfMissing, doesDirectoryExist, doesFileExist, findExecutable, listDirectory, removeDirectory, removeFile, renameDirectory, renameFile, setModificationTime)
 import System.Environment (getEnv)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
@@ -65,7 +66,7 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 
 executableTests :: TestTree
-executableTests = testGroup "Executable" [commandTests, creationTests, serveTests, stopTests, backupTests, storedBackupTests, exportTests, resetTests, restoreTests, lockTests]
+executableTests = testGroup "Executable" [commandTests, creationTests, serveTests, stopTests, backupTests, storedBackupTests, exportTests, resetTests, restoreTests, cleanupTests, lockTests]
 
 ------------------------------------------------------------------------
 -- Commands and configuration
@@ -78,8 +79,8 @@ commandTests =
         [ testCase "--version prints the name and the version" $ do
             run [] ["--version"] >>= (@?= Finished ExitSuccess ("eselsohr-v2 " <> Char8.pack version <> "\n") "")
         , testCase "other arguments print the usage" $ do
-            let usage = "Usage: eselsohr-v2 serve | eselsohr-v2 create-collection | eselsohr-v2 backup COLLECTION | eselsohr-v2 backup-all [--days DAYS] DIRECTORY | eselsohr-v2 export COLLECTION | eselsohr-v2 reset-owner COLLECTION | eselsohr-v2 restore [--replace COLLECTION] | eselsohr-v2 --version\n"
-            finished <- mapM (run []) [[], ["--help"], ["serve", "extra"], ["create-collection", "extra"], ["backup"], ["backup", someCollection, "extra"], ["backup-all"], ["backup-all", "--days"], ["backup-all", "--days", "30"], ["backup-all", "directory", "extra"], ["backup-all", "--days", "30", "directory", "extra"], ["export"], ["export", someCollection, "extra"], ["reset-owner"], ["reset-owner", someCollection, "extra"], ["restore", someCollection], ["restore", "--replace"], ["restore", "--replace", someCollection, "extra"], ["--version", "extra"]]
+            let usage = "Usage: eselsohr-v2 serve | eselsohr-v2 create-collection | eselsohr-v2 backup COLLECTION | eselsohr-v2 backup-all [--days DAYS] DIRECTORY | eselsohr-v2 export COLLECTION | eselsohr-v2 reset-owner COLLECTION | eselsohr-v2 restore [--replace COLLECTION] | eselsohr-v2 cleanup [--backups DIRECTORY] | eselsohr-v2 --version\n"
+            finished <- mapM (run []) [[], ["--help"], ["serve", "extra"], ["create-collection", "extra"], ["backup"], ["backup", someCollection, "extra"], ["backup-all"], ["backup-all", "--days"], ["backup-all", "--days", "30"], ["backup-all", "directory", "extra"], ["backup-all", "--days", "30", "directory", "extra"], ["export"], ["export", someCollection, "extra"], ["reset-owner"], ["reset-owner", someCollection, "extra"], ["restore", someCollection], ["restore", "--replace"], ["restore", "--replace", someCollection, "extra"], ["cleanup", "directory"], ["cleanup", "--backups"], ["cleanup", "--backups", "directory", "extra"], ["--version", "extra"]]
             nub finished @?= [Finished (ExitFailure 1) "" usage]
         , testCase "an unusable configuration starts nothing and creates nothing" . withSystemTempDirectory "eselsohr-executable" $ \directory -> do
             let empty = directory </> "empty"
@@ -943,6 +944,74 @@ restoreTests =
         (page, _) <- serving [] directory port (exchange port (request "GET" (ownerPage owner) [] ""))
         pure (rawStatus page, [("https://example.com/" <> name) `ByteString.isInfixOf` rawBody page | name <- ["kept", "newer"]])
 
+------------------------------------------------------------------------
+-- Removing the files of deleted collections
+------------------------------------------------------------------------
+
+cleanupTests :: TestTree
+cleanupTests =
+    testGroup
+        "Removing the files of deleted collections"
+        [ testCase "a deleted collection keeps its file until the server and the last backup are gone" . withData $ \directory -> do
+            [deleted, other] <- replicateM 2 (createOwner directory)
+            let backups = directory </> "backups"
+                backup = backups </> identifierOf deleted <> ".2026-01-01T00-00-00Z.sqlite"
+                file = directory </> "collections" </> collectionFile deleted
+                message start end = Finished ExitSuccess (start <> " the file of the deleted collection " <> Char8.pack (identifierOf deleted) <> end <> "\n") ""
+                backUpAll = run [dataDirectory directory, publicOrigin] ["backup-all", backups] >>= (@?= Finished ExitSuccess "" "")
+            createDirectory backups
+            writeFile backup ""
+
+            port <- freePort
+            _ <- serving [] directory port $ do
+                post port (ownerPage deleted <> "/delete-collection") "confirm=yes" >>= (@?= 303) . rawStatus
+                cleanUp directory [] >>= (@?= Finished (ExitFailure 1) "" "Eselsohr or one of its commands is using the collections. Stop it and try again.\n")
+                mapM (fmap rawStatus . visit port) [deleted, other] >>= (@?= [404, 200])
+
+            -- The backup is older than the deletion, which was 31 days ago.
+            getCurrentTime >>= setModificationTime file . addUTCTime (-(31 * nominalDay))
+            cleanUp directory ["--backups", backups] >>= (@?= message "Kept" " until backup-all has deleted the last backup.")
+            backUpAll
+            doesFileExist backup >>= (@?= False)
+            cleanUp directory ["--backups", backups] >>= (@?= message "Removed" ".")
+            listDirectory (directory </> "collections") >>= (@?= sort ["lock", collectionFile other]) . sort
+
+            -- Two backups of the other collection can’t begin in the same second.
+            threadDelay 1000000
+            backUpAll
+            cleanUp directory [] >>= (@?= Finished ExitSuccess "" "")
+            (statuses, _) <- serving [] directory port (mapM (fmap rawStatus . visit port) [deleted, other])
+            statuses @?= [404, 200]
+        , testCase "a problem is an error that names the collection, and the files of the others are removed" . withData $ \directory -> do
+            owners@[empty, newer, stuck, _] <- replicateM 4 (createOwner directory)
+            let path owner = directory </> "collections" </> collectionFile owner
+            forM_ owners $ \owner -> SQL.withConnection (path owner) $ \connection ->
+                mapM_ (SQL.execute_ connection) ["DELETE FROM capability_permission", "DELETE FROM capability"]
+            writeFile (path empty) ""
+            SQL.withConnection (path newer) (`SQL.execute_` "PRAGMA user_version = 2")
+            createDirectory (path stuck <> "-shm")
+
+            finished <- cleanUp directory []
+            (finishedStatus finished, length (Char8.lines (finishedOutput finished))) @?= (ExitFailure 1, 1)
+            sort (Char8.lines (finishedErrors finished))
+                @?= sort
+                    [ "There is a problem with collection " <> Char8.pack (identifierOf empty) <> ". Its file is not a database. If it is empty, which an interrupted create-collection can cause, you can delete it."
+                    , "There is a problem with collection " <> Char8.pack (identifierOf newer) <> ". This version of Eselsohr does not support the schema version of the collection."
+                    , "The file of the deleted collection " <> Char8.pack (identifierOf stuck) <> " could not be removed."
+                    ]
+            files <- listDirectory (directory </> "collections")
+            sort files @?= sort (["lock", collectionFile stuck <> "-shm"] <> map collectionFile [empty, newer, stuck])
+        , testCase "a missing directory of backups removes nothing" . withData $ \directory -> do
+            owner <- createOwner directory
+            _ <- SQL.withConnection (directory </> "collections" </> collectionFile owner) $ \connection ->
+                mapM_ (SQL.execute_ connection) ["DELETE FROM capability_permission", "DELETE FROM capability"]
+            cleanUp directory ["--backups", directory </> "missing"]
+                >>= (@?= Finished (ExitFailure 1) "" "Nothing was removed, because the directory with the backups cannot be read.\n")
+            listDirectory (directory </> "collections") >>= (@?= sort ["lock", collectionFile owner]) . sort
+        ]
+  where
+    cleanUp directory arguments = run [dataDirectory directory, publicOrigin] ("cleanup" : arguments)
+
 -- | Supply the inner end of a new terminal.
 withTerminal :: (Handle -> IO a) -> IO a
 withTerminal use = bracket openPseudoTerminal (\(outer, inner) -> closeFd outer >> closeFd inner) $ \(_, inner) -> dup inner >>= fdToHandle >>= use
@@ -963,7 +1032,7 @@ lockTests =
             -- The server would report the occupied address if it tried to listen.
             bracket openFreePort (close . snd) $ \(port, _) -> forM_ collectionCommands $ \command -> do
                 finished <- run [dataDirectory directory, publicOrigin, listener (loopback (fromIntegral port))] command
-                finished @?= Finished (ExitFailure 1) "" (if command == ["restore"] then "Eselsohr or one of its commands is using the collections. Stop it and try again.\n" else "Another command of Eselsohr is replacing or removing collections. Try again when it has ended.\n")
+                finished @?= Finished (ExitFailure 1) "" (if command `elem` [["restore"], ["cleanup"]] then "Eselsohr or one of its commands is using the collections. Stop it and try again.\n" else "Another command of Eselsohr is replacing or removing collections. Try again when it has ended.\n")
             stored directory >>= (@?= before)
         , testCase "a server lets other commands share the lock until it is killed" . withData $ \directory -> do
             owner <- createOwner directory
@@ -1083,7 +1152,7 @@ collectionFile owner = identifierOf owner <> ".sqlite"
 
 -- | The arguments of every command that opens collections.
 collectionCommands :: [[String]]
-collectionCommands = [["serve"], ["create-collection"], ["backup", someCollection], ["backup-all", "."], ["export", someCollection], ["reset-owner", someCollection], ["restore"]]
+collectionCommands = [["serve"], ["create-collection"], ["backup", someCollection], ["backup-all", "."], ["export", someCollection], ["reset-owner", someCollection], ["restore"], ["cleanup"]]
 
 -- | An identifier that no test stores.
 someCollection :: String

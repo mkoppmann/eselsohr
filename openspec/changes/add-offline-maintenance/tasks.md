@@ -1,6 +1,5 @@
 # Tasks
 
-Slices 1 to 4 are planned; slice 5 is outlined and needs bounded tasks before `/opsx:apply`, for which `design.md` settles the exclusion and what an interruption leaves behind.
 One pull request each, in the order of the numbers.
 Each new module changes the manifest, so run `scripts/update-nix.sh` and `nix flake check` too.
 1.1 should be merged before Eselsohr 2 is deployed anywhere, since later versions rely on its lock.
@@ -142,8 +141,17 @@ A migration has no task, because it waits for the second schema version.
 
 ## 5. Deleted-file cleanup
 
-- [ ] 5.1 Add cleanup of the files of deleted collections; verified by tests that cleanup removes the file of a deleted collection and the leftovers of interrupted commands with their journals, refuses to run beside a server, keeps a collection whose deletion was interrupted, reports empty and damaged files and files with articles but no grant without changing them, and leaves other collections unchanged.
-  The backups of a removed collection make `backup-all` fail until the operator deletes them, so the guidance has to say when to run the cleanup.
+- [x] 5.1 Add the command that removes the files of deleted collections.
+  - Goal: a deleted collection leaves nothing behind, and the daily backups continue to succeed.
+  - Scope: `cleanup [--backups DIRECTORY]`, and the README for the plain executable.
+  - Completion checks: a test for each scenario of the two requirements, and, by hand, the command killed at each of its system calls; `scripts/pull-request.sh macos`.
+  - Security constraints: the function takes the exclusive lock, and no file is removed before its recovery and all checks.
+  - Verified on x86-64 Linux, and the tests also on macOS.
+- [ ] 5.2 Let operators clean up on NixOS and with the container.
+  - Goal: the operator of a deployed Eselsohr removes these files with documented commands.
+  - Scope: `eselsohr-cleanup` in the NixOS module, which can only read the stored backups, a second container, a test of both, and the README.
+  - Dependencies: 5.1.
+  - Completion checks: `nix flake check` and `nix/test-image.sh`.
 
 ## 6. Exit review
 

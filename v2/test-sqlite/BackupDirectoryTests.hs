@@ -6,7 +6,7 @@ The tests of whole runs use a directory with two filled collections, another one
 The files that they place there before a run contain their own names, so that a changed one is noticed.
 What the command prints is tested in @ExecutableTests@ of the web suite.
 -}
-module BackupDirectoryTests (backupDirectoryTests) where
+module BackupDirectoryTests (backupDirectoryTests, withCollections) where
 
 import BackupTests (withStoredFile)
 import Control.Exception (IOException, try)
