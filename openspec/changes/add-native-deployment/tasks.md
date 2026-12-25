@@ -8,7 +8,7 @@ A reviewer with a fresh context looks at each pull request; “Execution” name
 
 ## 1. Configuration contract
 
-- [ ] 1.1 Reject unknown variables, and document the configuration.
+- [x] 1.1 Reject unknown variables, and document the configuration.
   - Goal: a misspelled variable is noticed at the start, and the README describes how to run the executable without NixOS and without a container.
   - Scope: the executable passes the variables that start with `ESELSOHR_` to `loadConfig`, which fails for one it doesn’t know before it looks for missing or malformed ones; the message with its name and the existing names; a section of the README with the variables, their defaults, the directories, the libraries, and references to the certificates and connections that fetching needs.
   - Non-goals: a configuration file, new variables, a unit for systemd, and the legacy section of the README, which `cut-over-to-root-package` removes.
@@ -17,6 +17,7 @@ A reviewer with a fresh context looks at each pull request; “Execution” name
   - Completion checks: `scripts/check.sh` with a test that the server and every command name a misspelled variable and change nothing; the variables and defaults of the README compared with the code; the documented commands run by hand from an empty directory; `ldd` of the executable against the list; `nix flake check` and `nix/test-image.sh`, since the module and the image set variables.
   - Security constraints: no message contains a value, and the configuration never sees the other variables.
   - Execution: no second reviewer.
+  - Verified on x86-64 Linux by `scripts/check.sh`, the workflow `nix`, and the commands of the README.
 - [ ] 1.2 Listen on a Unix socket.
   - Goal: the permissions of files decide which local users can reach the server.
   - Scope: an absolute path in `ESELSOHR_LISTEN` with its checks; the socket with mode 0660, the replacement of an abandoned one, and the refusal of one in use or of another file; the message about the listener; the variable in the README.
