@@ -1,5 +1,6 @@
 # Advisories that don’t affect the replacement, for scripts/check-advisories.sh.
 # Each one is named alone and with its reason, so that a new advisory for the same package still fails the check.
+# SQLite is the exception, because it sometimes gets dozens in a month, and all so far have preconditions that don’t apply.
 
 [[IgnoredVulns]]
 id = "HSEC-2023-0007"
@@ -8,3 +9,13 @@ reason = "Only readFloat in base is affected, which neither v2 nor the pinned pa
 [[IgnoredVulns]]
 id = "HSEC-2026-0006"
 reason = "Cabal before 3.18.1.0 can delete C headers of the project that it builds, and v2 has none."
+
+# From this date on, the check fails and lists all of them.
+# Go through those published since the review, then move both dates.
+[[PackageOverrides]]
+ecosystem = "Debian:14"
+name = "sqlite3"
+version = "3.45.0-1"
+ignore = true
+effectiveUntil = 2027-04-01
+reason = "Reviewed on 2026-12-25: each one needs SQL or a database file from an attacker, a part of SQLite that isn’t built, or a C function that nothing calls."

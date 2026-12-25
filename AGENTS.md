@@ -181,7 +181,7 @@ M1 to M6 are implemented: CI on Linux for every pull request and on macOS every 
 An operator creates collections with the executable, and no page issues further links yet.
 `add-page-design` comes next.
 D1–D5 are approved.
-[Automatic merges](openspec/decisions/auto-merge.md), [macOS in the gate](openspec/decisions/macos-gate.md), and [`process` in the tests](openspec/decisions/process-in-tests.md) are open decisions with assumptions.
+[Automatic merges](openspec/decisions/auto-merge.md), [macOS in the gate](openspec/decisions/macos-gate.md), [`process` in the tests](openspec/decisions/process-in-tests.md), and [the version of SQLite](openspec/decisions/sqlite-version.md) are open decisions with assumptions.
 
 For documentation-only changes, run `openspec validate --all --strict`, inspect new files and relative links, run `git status --short` and `git diff --check`, and check untracked files explicitly.
 `git diff` does not show their contents.
