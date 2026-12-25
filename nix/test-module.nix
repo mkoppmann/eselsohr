@@ -10,6 +10,11 @@ let
     id --user --name
     find / '(' -path /proc -o -path '/nix/*store' ')' -prune -o '(' -type d -o -type f ')' -writable -print 2>/dev/null || true
   '';
+
+  # The script of the README that backs up all collections.
+  readme = builtins.readFile ../README.md;
+  afterFirstLine = lib.elemAt (lib.splitString "\n```shell\n#!/bin/sh\n" readme) 1;
+  backUpAll = pkgs.writeShellScript "back-up-all" (lib.head (lib.splitString "```" afterFirstLine));
 in
 pkgs.testers.runNixOSTest {
   name = "eselsohr";
@@ -30,6 +35,7 @@ pkgs.testers.runNixOSTest {
       };
 
       users.users.alice.isNormalUser = true;
+      environment.systemPackages = [ pkgs.sqlite ];
 
       specialisation = {
         malformed.configuration.services.eselsohr.publicOrigin =
@@ -41,6 +47,7 @@ pkgs.testers.runNixOSTest {
   testScript = { nodes, ... }: ''
     origin = "https://bookmarks.example.org"
     collections = "/var/lib/eselsohr/collections"
+    backups = "/var/backups/eselsohr"
 
 
     def create_collection() -> str:
@@ -69,14 +76,58 @@ pkgs.testers.runNixOSTest {
         assert "Create an Eselsohr collection" in journal
         assert secret not in journal
 
-    with subtest("Other users can’t read the collections or create one"):
-        file = machine.succeed(f"ls {collections}/*.sqlite").strip()
+    file = machine.succeed(f"ls {collections}/*.sqlite").strip()
+    collection = file.removeprefix(f"{collections}/").removesuffix(".sqlite")
+
+    with subtest("Root gets a backup that doesn’t reach the journal"):
+        machine.succeed(f"eselsohr-backup {collection} >/root/backup.sqlite")
+        assert machine.succeed("sqlite3 /root/backup.sqlite 'SELECT title FROM article'") == "Migratory birds\n"
+        machine.succeed("journalctl --sync", "journalctl --boot --output=export >/root/journal")
+        machine.succeed("grep --text 'Back up an Eselsohr collection' /root/journal")
+        machine.fail("grep --text 'Migratory birds' /root/journal")
+
+    with subtest("A failed backup gives a message, a failing status, and no output"):
+        message = machine.fail("eselsohr-backup 00000000-0000-4000-8000-000000000000 2>&1 >/root/none")
+        assert "There is no collection with this identifier." in message, message
+        assert machine.succeed("cat /root/none") == ""
+
+    with subtest("A backup that systemd stops is a failure"):
+        machine.succeed(f"(echo 'BEGIN EXCLUSIVE;'; exec sleep 60) | sqlite3 {file} >/dev/null 2>&1 &")
+        machine.wait_until_fails(f"sqlite3 {file} 'SELECT 1 FROM article'")
+        machine.succeed(f"(status=0; eselsohr-backup {collection} || status=$?; echo $status >/root/status) >/root/none 2>/root/message &")
+        machine.wait_until_succeeds("systemctl show --property=ExecMainPID --value 'run-*.service' | grep '^[1-9]'")
+        machine.succeed("systemctl stop 'run-*.service'")
+        assert machine.wait_until_succeeds("grep . /root/status") != "0\n"
+        # Otherwise, the command would only have waited in vain for the collection.
+        message = machine.succeed("cat /root/message")
+        assert "Another program" not in message, message
+        machine.succeed("pkill sqlite3")
+
+    with subtest("Other users can’t read the collections, back one up, or create one"):
         machine.succeed("runuser -u alice -- true")
         machine.fail("runuser -u alice -- ls /var/lib/eselsohr")
         machine.fail(f"runuser -u alice -- ls {collections}")
         machine.fail(f"runuser -u alice -- cat {file}")
-        machine.fail("runuser -u alice -- eselsohr-create-collection")
+        for command in [f"eselsohr-backup {collection}", "eselsohr-create-collection"]:
+            message = machine.fail(f"runuser -u alice -- {command} 2>&1")
+            assert "Failed to start transient service unit" in message, message
         assert machine.succeed(f"ls {collections}/*.sqlite").strip() == file
+
+    with subtest("The script of the README keeps the previous backup of a damaged collection"):
+        create_collection()
+        machine.succeed("${backUpAll}")
+        assert machine.succeed(f"stat --format=%a {backups} {backups}/*").split() == ["700", "600", "600"]
+        previous = machine.succeed(f"sha256sum {backups}/{collection}.sqlite")
+        machine.succeed(
+            f"find {backups} -type f -not -name {collection}.sqlite -delete",
+            f"cp {file} /root/undamaged.sqlite",
+            f"truncate --size=-1 {file}",
+        )
+        message = machine.fail("${backUpAll} 2>&1")
+        assert message.count("There is no new backup") == 1 and collection in message, message
+        assert machine.succeed(f"sha256sum {backups}/{collection}.sqlite") == previous
+        assert len(machine.succeed(f"ls {backups}").split()) == 2
+        machine.succeed(f"cat /root/undamaged.sqlite >{file}")
 
     with subtest("Root can’t leave files in the directory of the service"):
         machine.succeed("install --directory --owner=eselsohr /srv/moved /srv/moved/collections")
@@ -109,7 +160,7 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds("journalctl --unit=eselsohr.service | grep ESELSOHR_PUBLIC_ORIGIN")
         machine.wait_for_closed_port(7000, "::1")
 
-    with subtest("The service and the command can only write to the data directory"):
+    with subtest("The service and the commands can only write to the data directory"):
         machine.succeed("/run/booted-system/specialisation/probe/bin/switch-to-configuration test")
         machine.wait_until_fails("systemctl is-active eselsohr.service")
         files = machine.succeed(f"ls {collections}/*").split()
@@ -117,6 +168,7 @@ pkgs.testers.runNixOSTest {
         invocation = machine.succeed("systemctl show --property=InvocationID --value eselsohr.service").strip()
         for output in [
             machine.succeed("eselsohr-create-collection"),
+            machine.succeed(f"eselsohr-backup {collection}"),
             machine.succeed(f"journalctl --output=cat _SYSTEMD_INVOCATION_ID={invocation}"),
         ]:
             assert sorted(output.split()) == expected, output

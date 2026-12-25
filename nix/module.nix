@@ -1,4 +1,4 @@
-# The NixOS module, which runs Eselsohr as a service and installs a command that creates collections.
+# The NixOS module, which runs Eselsohr as a service and installs commands that create collections and back them up.
 { self }:
 {
   config,
@@ -21,8 +21,8 @@ let
     ESELSOHR_COLLECTION_QUOTA = toString cfg.collectionQuota;
   };
 
-  # The service and the command run with the same user, directories, and restrictions.
-  # Settings that a server adds to the unit of the service itself don’t reach the command.
+  # The service and the commands run with the same user, directories, and restrictions.
+  # Settings that a server adds to the unit of the service itself don’t reach the commands.
   shared = {
     User = "eselsohr";
     Group = "eselsohr";
@@ -90,13 +90,16 @@ let
       ) shared
     );
 
-  # systemd passes the standard output of this command to the unit, so the owner URL doesn’t reach the journal.
-  createCollection = pkgs.writeShellScriptBin "eselsohr-create-collection" ''
-    exec ${config.systemd.package}/bin/systemd-run --quiet --pipe --wait --collect --service-type=exec \
-      --description='Create an Eselsohr collection' \
-      ${lib.escapeShellArgs settings} \
-      ${lib.getExe cfg.package} create-collection
-  '';
+  # systemd passes the standard output of a command to the unit, so neither the owner URL nor a backup reaches the journal.
+  # With another type of service, a backup that systemd stops early would count as a success.
+  command =
+    name: description: arguments:
+    pkgs.writeShellScriptBin name ''
+      exec ${config.systemd.package}/bin/systemd-run --quiet --pipe --wait --collect --service-type=oneshot \
+        --description=${lib.escapeShellArg description} \
+        ${lib.escapeShellArgs settings} \
+        ${lib.getExe cfg.package} ${arguments}
+    '';
 in
 {
   options.services.eselsohr = {
@@ -137,7 +140,10 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    environment.systemPackages = [ createCollection ];
+    environment.systemPackages = [
+      (command "eselsohr-create-collection" "Create an Eselsohr collection" "create-collection")
+      (command "eselsohr-backup" "Back up an Eselsohr collection" ''backup "$@"'')
+    ];
 
     users.users.eselsohr = {
       isSystemUser = true;

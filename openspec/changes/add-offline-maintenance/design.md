@@ -102,6 +102,11 @@ The command refuses to write to a terminal.
 It closes its output before it reports a success, because some file systems report only then that something is missing.
 If the output fails, it ends with a failing status, and the incomplete file fails the check of a restore.
 
+On NixOS, the module starts the command for root with the user and the restrictions of the service, like the one that creates collections.
+Its unit has the type `oneshot`, because systemd would otherwise count a backup that it stops early as a success, and the operator’s script would replace the last good one with it.
+The README contains such a script for all collections.
+A command of our own for this was rejected, because it would also need names, a place, and a time for old backups, which backup programs already have.
+
 Backup, export, and root reset wait up to ten seconds until they can open or read a blocked collection, instead of the half second of a request, because nobody waits for a page and a missing backup is worse than a late one.
 They repeat opening and reading together, so they hold no lock of SQLite during this wait, and one free moment is enough.
 They look for it every millisecond, because additions that follow each other without a pause leave the collection free only between two commits.
