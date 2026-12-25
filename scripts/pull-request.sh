@@ -2,6 +2,7 @@
 # Open and merge pull requests for the branch rewrite.
 #
 #   list                                  show the open pull requests and their gate
+#   macos                                 push this branch and test it on macOS, or show the result
 #   open [--draft] TITLE FILE [LABEL...]  push this branch and open its pull request, or update it
 #   ready NUMBER                          end the draft state of a pull request
 #   merge NUMBER                          rebase-merge a pull request whose gate is green
@@ -53,6 +54,40 @@ list() {
     done <<<"$open"
 }
 
+# Print this branch if it may be pushed.
+topic_branch() {
+    local branch
+    [ -z "$(git status --porcelain)" ] || die "Commit or remove the remaining changes first."
+    branch=$(git symbolic-ref --short HEAD)
+    case $branch in
+        rewrite | main | openspec-migration) die "$branch is not the branch of a pull request." ;;
+    esac
+    echo "$branch"
+}
+
+# GitHub deletes merged branches, and --force-with-lease fails on the leftover reference.
+# Fetching instead would accept commits that someone else pushed to this branch.
+push() { # BRANCH
+    git remote prune origin >/dev/null
+    git push --quiet --force-with-lease --set-upstream origin "$1"
+}
+
+macos() {
+    [ $# -eq 0 ] || usage
+    local branch commit workflow=repos/$repo/actions/workflows/macos.yml run
+    branch=$(topic_branch)
+    commit=$(git rev-parse HEAD)
+    run=$(gh api "$workflow/runs?head_sha=$commit&per_page=1" --jq '
+        .workflow_runs[] | "\(.conclusion // .status): \(.html_url)"')
+    if [ -n "$run" ]; then
+        echo "$run"
+        return
+    fi
+    push "$branch"
+    gh api "$workflow/dispatches" -f ref="$branch" --silent
+    echo "The run takes about ten minutes. Schedule a check that calls this command again."
+}
+
 remind() { # NUMBER
     echo "The event that CI has finished may not arrive, so schedule a check in five minutes:"
     echo "scripts/pull-request.sh merge $1"
@@ -69,11 +104,7 @@ open() {
     shift 2
     local labels=("$@")
     [ -s "$description" ] || die "$description is missing or empty."
-    [ -z "$(git status --porcelain)" ] || die "Commit or remove the remaining changes first."
-    branch=$(git symbolic-ref --short HEAD)
-    case $branch in
-        rewrite | main | openspec-migration) die "$branch is not the branch of a pull request." ;;
-    esac
+    branch=$(topic_branch)
 
     open=$(pulls)
     while IFS=$'\t' read -r number commit head state _; do
@@ -92,10 +123,7 @@ open() {
         die "$limit pull requests are in progress. Merge one that is ready and green, or wait."
     fi
 
-    # GitHub deletes merged branches, and --force-with-lease fails on the leftover reference.
-    # Fetching instead would accept commits that someone else pushed to this branch.
-    git remote prune origin >/dev/null
-    git push --quiet --force-with-lease --set-upstream origin "$branch"
+    push "$branch"
     if [ -n "$existing" ]; then
         number=$existing
         gh api -X PATCH "repos/$repo/pulls/$number" -f title="$title" -F body=@"$description" --silent
@@ -137,11 +165,11 @@ merge() {
 }
 
 usage() {
-    sed -n '4,7s/^# *//p' "$0" >&2
+    sed -n '4,8s/^# *//p' "$0" >&2
     exit 2
 }
 
 case ${1:-} in
-    list | open | ready | merge) "$@" ;;
+    list | macos | open | ready | merge) "$@" ;;
     *) usage ;;
 esac
