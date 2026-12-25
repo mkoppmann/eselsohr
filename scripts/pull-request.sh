@@ -8,7 +8,7 @@
 #   ready NUMBER                          end the draft state of a pull request
 #   merge NUMBER                          rebase-merge a pull request whose gate is green
 #
-# FILE contains the description.
+# FILE contains the description. AGENTS.md limits its length and that of the commit messages.
 # An open pull request is ready to merge as soon as its gate is green,
 # unless it is a draft or has the label blocked. Those from forks are left alone.
 set -euo pipefail
@@ -16,6 +16,7 @@ set -euo pipefail
 repo=mkoppmann/eselsohr
 base=rewrite
 limit=3
+export LC_ALL=C.UTF-8
 cd "$(dirname "$0")/.."
 
 die() {
@@ -135,6 +136,28 @@ images() {
     printf "https://raw.githubusercontent.com/$repo/$commit/screenshots/%s\n" "${files[@]##*/}"
 }
 
+# Count the words on standard input, without HTML tags, comments, and bare punctuation.
+words() {
+    awk '{ gsub(/<[^>]*>/, ""); for (i = 1; i <= NF; i++) if ($i ~ /[[:alnum:]]/) n++ } END { print n + 0 }'
+}
+
+# Refuse texts that are longer than people want to read.
+check_lengths() { # DESCRIPTION
+    local commits commit subject count long=""
+    count=$(words <"$1")
+    [ "$count" -le 150 ] || long+="The description has $count words, but the limit is 150."$'\n'
+    git fetch --quiet origin "$base"
+    # Commits of another pull request that this branch contains may have been rebased onto the base meanwhile.
+    commits=$(git rev-list --no-merges --right-only --cherry-pick FETCH_HEAD...HEAD)
+    for commit in $commits; do
+        subject=$(git log -1 --format=%s "$commit")
+        [ ${#subject} -lt 52 ] || long+="“${subject}” has ${#subject} characters, but the limit is 51."$'\n'
+        count=$(git log -1 --format=%b "$commit" | words)
+        [ "$count" -le 50 ] || long+="The body of “${subject}” has $count words, but the limit is 50."$'\n'
+    done
+    [ -z "$long" ] || die "${long}Keep the reason and leave out the rest, see “Writing” in AGENTS.md."
+}
+
 remind() { # NUMBER
     echo "The event that CI has finished may not arrive, so schedule a check in five minutes:"
     echo "scripts/pull-request.sh merge $1"
@@ -152,6 +175,7 @@ open() {
     local labels=("$@")
     [ -s "$description" ] || die "$description is missing or empty."
     branch=$(topic_branch)
+    check_lengths "$description"
 
     open=$(pulls)
     while IFS=$'\t' read -r number commit head state _; do

@@ -83,15 +83,11 @@ Open such a change first and on its own, without `AGENTS.md` and other files tha
 If the merge is refused, don’t look for another way around it.
 Leave the pull request open with the label `blocked`, and branch the next task from it, with the same label, if it depends on the change.
 
-The description gives an overview for a reader who hasn’t seen the commits, a starting point for the review, the parts CI doesn’t cover, and links to the decisions the change relies on.
 Label a pull request `review-first` if it changes authorization, grants, bearer handling, storage, fetching, dependencies, or these instructions, or if it relies on an open decision.
 
 A pull request that changes a page shows it in its description, on a phone in light and dark colors and on a desktop.
 `node scripts/screenshots.js DIRECTORY` takes these screenshots with invented articles; extend it if they don’t show the change.
 Before opening the pull request, push them with `scripts/pull-request.sh images DIRECTORY` and link the addresses that it prints.
-
-Each commit message gives the reason for its change: the problem, the decision, and the rejected alternatives.
-Keep the subject under 52 characters, wrap the body at 80, and leave out measured figures and AI attribution trailers.
 
 ### Decisions
 
@@ -128,6 +124,16 @@ Move the settled decision into the `design.md` of its change and delete the file
 These rules cover docs, specs, comments, Haddock, commit messages, and pull requests.
 If the skill `lattice-writing` is available, use it for longer texts, with the README and the commit messages from 2021 and 2022 as samples of the author’s own writing.
 
+People read these texts, often on a phone, so the shortest one that answers their question is the best.
+
+- Commit message: a subject under 52 characters that says what changes, and no body if this is enough. Otherwise, up to three short sentences give the reason, with at most 50 words, wrapped at 80. Alternatives belong in `design.md`.
+- Description of a pull request: at most 150 words on what changes for the reader, where to start the review, what CI doesn’t cover, and which open decisions it relies on. `scripts/pull-request.sh open` refuses longer messages and descriptions.
+- Decision file: at most 150 words.
+- Task in `tasks.md`: at most 100 words.
+- Comment: only what the code can’t show, usually in one sentence. The Haddock block of a module may be longer.
+
+These rules apply to all texts:
+
 - Write one sentence per line in files, without wrapping it at a fixed width.
 - Write for a reader who knows Haskell and web security. Don’t explain terms such as capability, transaction, or CSRF.
 - Leave out what this reader expects anyway. A few points that matter are better than a complete list.
@@ -137,7 +143,6 @@ If the skill `lattice-writing` is available, use it for longer texts, with the R
 - Give the reason for a decision in one clause, and leave out consequences the reader can infer. Go easy on “so” and “therefore”.
 - Don’t announce a fact before you state it, and don’t repeat or summarize it afterward.
 - Delete words that claim quality or importance, such as “robust”, “seamless”, “simply”, or “crucial”.
-- Prefer shorter texts. They stay correct for longer, and people read them.
 - Keep a hedge that states real doubt, and use it once. Never turn doubt into a fact.
 - Docs and comments describe the current state, and the commit message describes the change. A comment states what the code can’t show.
 - Use a list for three or more parallel items, and prose for everything else. No bold for emphasis, no emoji.

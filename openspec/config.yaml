@@ -64,24 +64,23 @@ rules:
     - State the limits of each property honestly, including what a check does not establish.
     - Cite the test module that verifies an implemented requirement where that helps a reviewer.
   design:
-    - Record the alternatives considered and why the chosen one earns its complexity.
+    - Record the alternatives considered, each with the reason against it in one sentence.
     - Put evidence from the legacy application here, citing the legacy source files it concerns.
     - Keep open decisions visibly open; do not treat examples or proposals as approval.
   tasks:
     - Before applying an outlined change, expand its next slice into tasks of roughly an hour of focused work or a few hundred meaningful lines, and settle the decisions that slice consumes.
-    - Each task names its goal and sequence reason, scope, non-goals, likely files, dependencies, completion checks with the verification commands from the context, security constraints, execution mode, and whether a separate branch or worktree helps.
+    - Each task names its goal, scope, and completion checks in at most 100 words, and non-goals, dependencies, or security constraints only where someone could get them wrong.
     - Use a fresh planning pass for an unresolved interface or security contract; never use an open-ended goal such as "make SSRF safe".
-    - Mark a task done only with the commands actually run and their results; record unverified platforms and cases.
+    - Mark a task done once its checks have passed, and add only what stays unverified.
 
 operations:
   apply:
     guidance:
       - Work on one change at a time and keep unrelated changes intact.
       - Keep substantive decisions in pure functions and sequence effects in short, named steps.
-      - Report the diff scope, commands and actual results, unverified cases, and remaining approval gates.
+      - Report what stays unverified and the remaining approval gates.
       - Commit, push, and merge as described under Autonomous work in AGENTS.md.
   archive:
     guidance:
       - Archive a change only after its exit review.
       - Archiving moves the change one directory deeper; fix its relative links afterwards.
-      - Update the status in AGENTS.md when it names the archived change.
