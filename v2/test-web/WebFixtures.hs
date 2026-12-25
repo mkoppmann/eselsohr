@@ -126,7 +126,7 @@ data Collection = Collection
 withCollections :: (FilePath -> CollectionHost -> IO a) -> IO a
 withCollections use = withSystemTempDirectory "eselsohr-web" $ \path -> do
     directory <- mkCollectionDirectory path >>= requireRight
-    use path (CollectionHost directory getCurrentTime getEntropy 5000)
+    use path (CollectionHost directory (pure True) getCurrentTime getEntropy 5000)
 
 newCollection :: CollectionHost -> IO Collection
 newCollection host = do

@@ -30,7 +30,7 @@ One pull request each, whose checks and reviews follow `AGENTS.md`.
   - Checks: tests for each scenario, and for a blocked collection; the status of the service and the container, also with SIGTERM; macOS.
   - Security: the process holds its lock until the end, and no message contains the path of a request.
   - Review: stop it at random moments during writes, and compare the collections with the responses.
-- [ ] 2.2 Report a missing collections directory.
+- [x] 2.2 Report a missing collections directory.
   - Goal: the operator learns from the log that the collections are gone.
   - Scope: if the file of a collection is missing, compare the open lock file with the one at its path, and report a fault if they differ.
   - Non-goals: opening the new directory, and a check in intervals.
