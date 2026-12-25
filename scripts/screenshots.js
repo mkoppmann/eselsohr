@@ -1,6 +1,9 @@
 // Screenshots of the pages of eselsohr-v2 with invented articles, for pull requests.
+// It also fails if a page with extreme articles doesn’t fit a narrow phone, if a link or control is covered or too small for a finger,
+// if a deletion needs no confirmation, or if Chromium reports a problem, such as a style that the policy forbids.
 // Usage: node scripts/screenshots.js DIRECTORY
 // Needs Playwright with Chromium, which the cloud environment provides, and a build of the executable.
+const assert = require('node:assert/strict')
 const { execFileSync, spawn } = require('node:child_process')
 const fs = require('node:fs')
 const net = require('node:net')
@@ -17,6 +20,13 @@ const articles = [
   ['https://trains.example.net/essays/night-train', 'Why the night train is slower than it was in 1970, and what it would take to change that'],
   ['https://example.com/history/paper-clip', 'A short history of the paper clip'],
   ['https://magazine.example.org/2026/rooftop-gardens', 'How rooftop gardens cool a city'],
+]
+
+// The longest title and URL, whose host is as long as a name can be, and the shortest title.
+const longHost = `https://${[63, 63, 63, 61].map((length) => 'w'.repeat(length)).join('.')}/`
+const extremes = [
+  [longHost.padEnd(8192, 'w'), 'W'.repeat(500)],
+  ['https://example.org/', 'i'],
 ]
 
 const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
@@ -43,7 +53,7 @@ const states = {
   'stale-title-': async (page, owner) => {
     await article(page, 5).getByText('Edit').click()
     await article(page, 5).getByLabel('Title').fill('The night train, and why it is so slow')
-    const other = await page.context().browser().newPage({ javaScriptEnabled: false })
+    const other = await open(page.context().browser())
     await other.goto(owner)
     for (const state of ['read', 'unread']) await article(other, 5).getByRole('button', { name: `Mark as ${state}`, exact: true }).click()
     await other.close()
@@ -54,6 +64,59 @@ const states = {
 
 function article(page, index) {
   return page.getByRole('listitem').filter({ has: page.getByRole('link', { name: articles[index][1], exact: true }) })
+}
+
+// The page-design spec sets the width of the narrowest phone and the size of the smallest control.
+async function checkLayout(page) {
+  const layout = await page.evaluate(() => {
+    const size = (control) => control.getBoundingClientRect()
+    const small = (control) => size(control).width < 24 || size(control).height < 24
+    const covered = (control) => {
+      control.scrollIntoView({ block: 'center' })
+      const { left, top, width, height } = size(control)
+      return !control.contains(document.elementFromPoint(left + width / 2, top + height / 2))
+    }
+    const controls = [...document.querySelectorAll('a, button, input, summary')].filter((control) => control.checkVisibility())
+    const names = (test) => controls.filter(test).map((control) => control.outerHTML.slice(0, 80))
+    return { width: document.documentElement.scrollWidth, small: names(small), covered: names(covered) }
+  })
+  assert.deepEqual(layout, { width: 320, small: [], covered: [] })
+}
+
+async function checkExtremes(browser, owner) {
+  const page = await open(browser, { viewport: { width: 320, height: 640 } })
+  await page.goto(owner)
+  await checkLayout(page)
+  await page.getByText('Add an article').click()
+  for (const fold of await page.getByText('Edit', { exact: true }).all()) await fold.click()
+  await checkLayout(page)
+  // A holder who may only change the read state sees no folds.
+  await page.evaluate(() => document.querySelectorAll('details').forEach((fold) => fold.remove()))
+  await checkLayout(page)
+  await page.reload()
+  for (const fold of await page.getByText('Edit', { exact: true }).all()) await fold.click()
+
+  const shortest = page.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'i', exact: true }) })
+  const confirmation = shortest.getByLabel('Delete this article permanently')
+  const requests = []
+  page.on('request', (request) => requests.push(request.method()))
+  await shortest.getByRole('button', { name: 'Delete' }).click()
+  await page.waitForTimeout(500)
+  assert.deepEqual(requests, [], 'the browser submitted a deletion without a confirmation')
+  assert.ok(await confirmation.evaluate((element) => element === document.activeElement), 'the browser asked for no confirmation')
+  await confirmation.check()
+  await shortest.getByRole('button', { name: 'Delete' }).click()
+  await shortest.waitFor({ state: 'detached' })
+  await page.close()
+}
+
+const problems = []
+
+// Chromium also reports the status of a rejected submission, which the states cause on purpose.
+async function open(browser, options) {
+  const page = await browser.newPage({ ...options, javaScriptEnabled: false })
+  page.on('console', (message) => message.text().includes('status of 409') || problems.push(message.text()))
+  return page
 }
 
 async function main(target) {
@@ -71,33 +134,35 @@ async function main(target) {
   let browser
   try {
     fs.mkdirSync(path.join(data, 'collections'))
-    const [owner] = execFileSync(executable, ['create-collection'], { env, encoding: 'utf8' }).match(/http:\S+/)
+    const [owner, extreme] = [1, 2].map(() => execFileSync(executable, ['create-collection'], { env, encoding: 'utf8', timeout: 60000 }).match(/http:\S+/)[0])
     server = spawn(executable, ['serve'], { env, stdio: ['ignore', 'ignore', 'pipe'] })
     await new Promise((resolve, reject) => {
       server.stderr.once('data', resolve)
       server.once('exit', () => reject(new Error('The server did not start.')))
     })
-    for (const [url, title] of articles) {
-      const response = await fetch(`${owner}/add`, { method: 'POST', body: new URLSearchParams({ url, title }), redirect: 'manual' })
+    for (const [collection, url, title] of [...articles.map((added) => [owner, ...added]), ...extremes.map((added) => [extreme, ...added])]) {
+      const response = await fetch(`${collection}/add`, { method: 'POST', body: new URLSearchParams({ url, title }), redirect: 'manual' })
       if (response.status !== 303) throw new Error(`Adding an article gave ${response.status}.`)
     }
 
     fs.mkdirSync(target, { recursive: true })
     browser = await chromium.launch()
-    const reader = await browser.newPage({ javaScriptEnabled: false })
+    await checkExtremes(browser, extreme)
+    const reader = await open(browser)
     await reader.goto(owner)
     await reader.getByRole('button', { name: 'Mark as read', exact: true }).nth(1).click()
     await reader.getByRole('button', { name: 'Mark as unread', exact: true }).waitFor()
     await reader.close()
     for (const [prefix, prepare] of Object.entries(states)) {
       for (const [name, options] of Object.entries(views)) {
-        const page = await browser.newPage({ ...options, javaScriptEnabled: false })
+        const page = await open(browser, options)
         await page.goto(owner)
         await prepare(page, owner)
         await page.screenshot({ path: path.join(target, `${prefix}${name}.png`) })
         await page.close()
       }
     }
+    assert.deepEqual(problems, [], 'Chromium reported problems')
   } finally {
     await browser?.close()
     server?.kill()
