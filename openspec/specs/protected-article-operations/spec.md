@@ -6,7 +6,7 @@ The operations that authenticate a presented bearer, check its current authority
 ## Requirements
 
 ### Requirement: Named protected operations
-Describing the presented grant, reading articles, adding an article, changing a title, changing the read state, and deleting an article SHALL each run as a named operation in a transaction of its own, which authenticates the bearer, checks its authority, and executes the request.
+Describing the presented grant, reading an article, listing a page of articles, adding an article, changing a title, changing the read state, and deleting an article SHALL each run as a named operation in a transaction of its own, which authenticates the bearer, checks its authority, and executes the request.
 Every call MUST load the authority again, and there is no generic framework for authorized actions.
 
 #### Scenario: Repeated reads reload authority
@@ -26,7 +26,7 @@ The number of rows that are loaded for this MUST be bounded, whatever is stored,
 - **THEN** the operation is denied
 
 ### Requirement: Sealed requests
-The authorization SHALL seal the exact inputs of an operation in a private request, which is the only source of target and values for its execution, such as the scope of a read, or the article, title, and expected revision of a title change.
+The authorization SHALL seal the exact inputs of an operation in a private request, which is the only source of target and values for its execution, such as the article of a read, the page of a list, or the article, title, and expected revision of a title change.
 A sealed request MUST only be executable in the transaction that checked it, and a read transaction can’t execute writes.
 The storage component exposes neither the connection nor the context of a transaction, nor a way to run a single action outside it.
 A seal is neither a reusable token nor a proof of single use.
@@ -40,20 +40,30 @@ A seal is neither a reusable token nor a proof of single use.
 - **THEN** it does not compile
 
 ### Requirement: Reading articles
-A read SHALL return the articles of the requested scope with their revisions, in no defined order and without pagination.
-A missing article or an empty collection gives an empty list, and one malformed article in the scope fails the whole read.
+Reading an article SHALL return it with its revision, or nothing if the collection does not store it.
+Listing articles SHALL require ReadArticles on the whole collection, and the number of articles that it loads and returns MUST be bounded, whatever the collection stores.
+A malformed article fails every read that returns it, and no other.
+Apart from their types and text encoding, the values of the loaded rows MUST be validated after the transaction has ended, so that this delays no other connection.
 
 #### Scenario: Add-only access cannot read
-- **WHEN** a grant holding only AddArticles requests a read
-- **THEN** the read is denied
+- **WHEN** a grant holding only AddArticles requests an article or a list
+- **THEN** the operation is denied
 
-#### Scenario: Malformed article outside the scope
-- **WHEN** a one-article grant reads its article while another article of the collection is malformed
+#### Scenario: One-article grant requests a list
+- **WHEN** a grant with ReadArticles on one article requests a list
+- **THEN** the operation is denied
+
+#### Scenario: Malformed article outside the result
+- **WHEN** a holder reads one article or a page while an article that the read doesn’t return is malformed
 - **THEN** the read succeeds
 
 #### Scenario: Read a missing article
-- **WHEN** an authorized one-article read names an article that does not exist
-- **THEN** it returns an empty list
+- **WHEN** an authorized read names an article that does not exist
+- **THEN** it returns nothing
+
+#### Scenario: Malformed article in the result
+- **WHEN** a read selects an article whose stored URL is invalid
+- **THEN** it reports corruption after its transaction has ended
 
 ### Requirement: Changing a title
 A title change SHALL look at the submitted revision and the article only after the authorization, so that a denied request learns nothing about either.

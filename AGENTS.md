@@ -60,7 +60,7 @@ The integration branch is `rewrite`, which is also the default branch for the ti
 
 1. Repair what slows everyone down: a red `rewrite` branch, a failed run of `macos`, `advisories`, or `nix` on it, a stuck pull request (`scripts/pull-request.sh list` shows both), a flaky test, a broken tool, or a warm `gate` run above ten minutes.
 2. Apply answers that the author gave to open decisions.
-3. Take the next open task from `openspec/changes/`, in this order: `add-page-design`, `add-paged-reads`, `add-nix-flake`, `add-link-sharing-and-owner-lifecycle`, `add-restricted-metadata-fetch`, `add-offline-maintenance`, `add-native-deployment`, `cut-over-to-root-package`.
+3. Take the next open task from `openspec/changes/`, in this order: `add-page-design`, `add-nix-flake`, `add-link-sharing-and-owner-lifecycle`, `add-restricted-metadata-fetch`, `add-offline-maintenance`, `add-native-deployment`, `cut-over-to-root-package`.
 4. Between two milestones, do a health pass: read the code, tests, specs, and docs of the finished milestone again with fresh eyes, then simplify, remove what is unused or outdated, close gaps in the tests, and update nixpkgs with `nix flake update`.
 
 At most three pull requests are in progress at once, not counting blocked ones, and only one of them touches the manifests, the freeze file, or the schema.

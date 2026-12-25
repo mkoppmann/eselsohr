@@ -23,7 +23,7 @@ One pull request each, in this order, before the first task of `add-link-sharing
   - Execution: owns the manifests.
   - Verified on x86-64 Linux: `scripts/check.sh` passed.
 - [x] 1.3 Use this read for the pages.
-  - Goal: the work for a page depends on its own articles.
+  - Goal: a page loads and checks only its own articles and those beside them.
   - Scope: `readArticle` and `listArticles` in the Store and the runtime, instead of the read of a whole collection; `showPage`, the page function, and what remains of `Eselsohr.Web.View`; the designs of `add-page-design` and `add-link-sharing-and-owner-lifecycle`.
   - Non-goals: any visible change.
   - Likely files: `v2/web/Eselsohr/Web/`, `v2/src/Eselsohr/Store.hs`, `v2/runtime/Eselsohr/Store/Runtime.hs`, `v2/persistence/Eselsohr/Store/SQLite/Articles.hs`, `v2/test/`, `v2/test-web/`, `v2/test-sqlite/`.
@@ -34,4 +34,6 @@ One pull request each, in this order, before the first task of `add-link-sharing
 
 ## 2. Review
 
-- [ ] 2.1 Compare the time of a page and of an addition during page loads with the state before this change, for a full collection, sync the specs, and archive the change.
+- [x] 2.1 Compare the time of a page and of an addition during page loads with the state before this change, for a full collection, sync the specs, and archive the change.
+  - Measured on x86-64 Linux with 5,000 articles: with URLs of 60 characters, a page took 0.01 instead of 0.07 seconds, and with 8,100 characters, 0.1 instead of 6.
+  - While 16 clients loaded pages without a pause, every addition succeeded, for both lengths of the URLs; before, half of them failed with the short ones, and with the long ones, two clients were enough to make all of them fail.

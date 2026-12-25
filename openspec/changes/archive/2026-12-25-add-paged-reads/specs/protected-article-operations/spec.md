@@ -12,7 +12,7 @@ Every call MUST load the authority again, and there is no generic framework for 
 Reading an article SHALL return it with its revision, or nothing if the collection does not store it.
 Listing articles SHALL require ReadArticles on the whole collection, and the number of articles that it loads and returns MUST be bounded, whatever the collection stores.
 A malformed article fails every read that returns it, and no other.
-The titles, URLs, and other values of the loaded rows MUST be validated after the transaction has ended, so that this delays no other connection.
+Apart from their types and text encoding, the values of the loaded rows MUST be validated after the transaction has ended, so that this delays no other connection.
 
 #### Scenario: Add-only access cannot read
 - **WHEN** a grant holding only AddArticles requests an article or a list
@@ -22,7 +22,7 @@ The titles, URLs, and other values of the loaded rows MUST be validated after th
 - **WHEN** a grant with ReadArticles on one article requests a list
 - **THEN** the operation is denied
 
-#### Scenario: Malformed article outside the scope
+#### Scenario: Malformed article outside the result
 - **WHEN** a holder reads one article or a page while an article that the read doesn’t return is malformed
 - **THEN** the read succeeds
 

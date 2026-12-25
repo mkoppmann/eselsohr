@@ -151,7 +151,7 @@ Each operator message MUST be a line of its own, also when several requests fail
 - **THEN** the response is 503 with `Retry-After: 1`, and no operator message is written
 
 #### Scenario: Corrupt collection
-- **WHEN** a holder opens the page of a collection whose stored rows are corrupt
+- **WHEN** a holder opens a page that contains a corrupt article or is next to one
 - **THEN** the response is 500 with the error page, and the operator message names the collection identifier but not the bearer
 
 #### Scenario: Corrupt collections at the same time
