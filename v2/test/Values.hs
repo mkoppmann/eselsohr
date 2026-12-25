@@ -2,7 +2,7 @@
 Module      : Values
 Description : Identifier, title, tag, URL, and lifetime validation tests
 
-'valueTests' covers accepted input, normalization, rejection, and rendering for identifiers, titles, tags, and bookmark URLs, the host of a URL, references that are resolved against one, the bounds of a lifetime, and names of links.
+'valueTests' covers accepted input, normalization, rejection, and rendering for identifiers, titles, tags, and bookmark URLs, the host of a URL, also as a title, references that are resolved against one, the bounds of a lifetime, and names of links.
 Examples exercise format and length boundaries; generated inputs check round trips and stable normalization.
 -}
 module Values (valueTests) where
@@ -186,6 +186,10 @@ urlTests =
             ]
         , testCase "the host is the normalized one without the rest of the URL" $
             mapM_ (\(input, host) -> (input, urlHost <$> parseWebUrl input) @?= (input, Right host)) urlHosts
+        , testProperty "every host is a title" . checkCoverage . forAll genHost $ \host ->
+            let result = parseWebUrl ("https://" <> host)
+             in cover 20 (isRight result) "accepted" . cover 1 (either (const False) ((> 200) . Text.length . urlHost) result) "long" $
+                    either (const True) (\url -> mkTitle (urlHost url) == Right (hostTitle url)) result
         , testCase "the target is the path and the query, and starts with a slash" $
             mapM_ (\(input, target) -> (input, urlTarget <$> parseWebUrl input) @?= (input, Right target)) urlTargets
         , testCase "reject malformed URLs" $
@@ -452,6 +456,18 @@ genUrl = do
     scheme <- elements ["http://", "https://"]
     suffix <- Text.concat <$> resize 30 (listOf (elements ["a", "字", "😀", "%2f", "%26", "/", "?", "=", "&", "+"]))
     pure (scheme <> host <> "/" <> suffix <> "#fragment")
+
+-- | Names from parts of which some are invalid, names around the limits of their length, and addresses.
+genHost :: Gen Text
+genHost =
+    frequency
+        [ (8, Text.concat <$> resize 12 (listOf (frequency [(9, elements valid), (1, elements unusual)])))
+        , (1, Text.intercalate "." <$> vectorOf 4 ((`Text.replicate` "a") <$> chooseInt (58, 64)))
+        , (1, elements ["127.0.0.1", "[::1]", "[2001:db8:1111:2222:3333:4444:5555:6666]"])
+        ]
+  where
+    valid = ["a", "B", "7", "ü", "字", "xn--bcher-kva", "a."]
+    unusual = ["-", ".", "_", "%2e", "%41", "%20", "%00", "%C2%AD", "\x200d", "\x3002", "😀", "\\", ":443"]
 
 genInput :: Gen Text
 genInput = do

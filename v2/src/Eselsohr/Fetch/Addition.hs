@@ -3,6 +3,7 @@ Module      : Eselsohr.Fetch.Addition
 Description : Addition of an article with the title of its page
 
 'addWithFetchedTitle' adds an article for a URL without a title, which it takes from the page behind this URL.
+If the page has no title or can’t be fetched, the host of the URL takes its place, so an unreachable website doesn’t prevent the addition.
 Its only authority is to write articles with the bound bearer and to learn the titles of public websites.
 
 It fetches nothing unless 'previewAddition' says that the addition would be accepted, so nobody without the permission to add can make Eselsohr visit a website.
@@ -13,25 +14,23 @@ Authority, quota, and stored URLs can change meanwhile, and 'addArticle' checks 
 If the collection has a free place, a holder with ReadArticles learns without a fetch that a URL is already stored.
 For any other holder, a stored URL is fetched like a new one, because a missing request or a shorter response time would tell that it is stored.
 
-If the page has no title, nothing is checked again, so 'Nothing' doesn’t mean that the bearer is still valid.
-
 > addWithFetchedTitle web (presentedWriter presented) url
 -}
 module Eselsohr.Fetch.Addition (addWithFetchedTitle) where
 
 import Bluefin.Eff (Eff, type (<:))
+import Data.Maybe (fromMaybe)
+import Eselsohr.Article (hostTitle)
 import Eselsohr.Fetch (PublicWeb, fetchTitle)
 import Eselsohr.Store (AddResult (..), ArticleWriter, Failure, addArticle, previewAddition)
 import Eselsohr.WebUrl (WebUrl)
 
--- | Add an article with the title of its page, or add nothing and return 'Nothing' if 'fetchTitle' finds no title.
-addWithFetchedTitle :: (e1 <: es, e2 <: es) => PublicWeb e1 -> ArticleWriter e2 -> WebUrl -> Eff es (Either Failure (Maybe AddResult))
+-- | Add an article with the title of its page, or with its host if 'fetchTitle' finds no title.
+addWithFetchedTitle :: (e1 <: es, e2 <: es) => PublicWeb e1 -> ArticleWriter e2 -> WebUrl -> Eff es (Either Failure AddResult)
 addWithFetchedTitle web writer url = do
     previewed <- previewAddition writer url
     case previewed of
         Right Accepted -> do
-            found <- fetchTitle web url
-            case found of
-                Nothing -> pure (Right Nothing)
-                Just title -> fmap Just <$> addArticle writer url title
-        refused -> pure (Just <$> refused)
+            title <- fromMaybe (hostTitle url) <$> fetchTitle web url
+            addArticle writer url title
+        refused -> pure refused
