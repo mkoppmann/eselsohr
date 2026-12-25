@@ -50,7 +50,7 @@ serve config = do
     case resolved of
         Nothing -> failWith "The collections directory cannot be opened."
         Just directory -> do
-            served <- try @IOException (Server.serve config (CollectionHost directory getCurrentTime) (Text.hPutStrLn stderr))
+            served <- try @IOException (Server.serve config (CollectionHost directory getCurrentTime) (Server.writeMessage stderr))
             case served of
                 Left err -> failWith ("The server stopped: " <> Text.pack (show err))
                 Right () -> pure ()
@@ -81,4 +81,4 @@ creationFailure = \case
     CreateFault -> "Creating the collection failed, and no collection file was kept."
 
 failWith :: Text -> IO ()
-failWith message = Text.hPutStrLn stderr message >> exitFailure
+failWith message = Server.writeMessage stderr message >> exitFailure

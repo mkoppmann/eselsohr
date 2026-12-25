@@ -15,7 +15,10 @@ It also forbids a base URL, allows form submissions only to the same origin, and
 Warp answers malformed requests and uncaught exceptions itself, outside the application, so its exception-response hook renders the error pages with the same headers.
 Its exception hook writes only a fixed message with the exception's type, never the exception's text or the request, and skips the exceptions that Warp's default hook skips, such as malformed requests and closed connections.
 
-> serve config host (Text.hPutStrLn stderr)
+'writeMessage' turns a handle into an operator-message sink that keeps messages of parallel requests apart.
+It writes each message at once, while @Text.hPutStrLn@ can write the characters one by one to an unbuffered handle such as standard error.
+
+> serve config host (writeMessage stderr)
 -}
 module Eselsohr.Web.Server
     ( -- * Application
@@ -29,15 +32,18 @@ module Eselsohr.Web.Server
     , serve
     , serverSettings
     , exceptionResponse
+    , writeMessage
     ) where
 
 import Bluefin.Capability.Yield (forEach)
 import Bluefin.IO (effIO, runEff)
 import Control.Exception (SomeAsyncException, SomeException (..), fromException, throw)
 import Control.Monad (when)
+import Data.ByteString qualified as ByteString
 import Data.String (fromString)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Text.Encoding (encodeUtf8)
 import Data.Typeable (typeOf)
 import Eselsohr.Config (Config (..), Listener (..), renderPublicOrigin)
 import Eselsohr.Store.Runtime (CollectionHost, withHost)
@@ -46,6 +52,7 @@ import Eselsohr.Web.Html (Page (..))
 import Network.HTTP.Types
 import Network.Wai
 import Network.Wai.Handler.Warp
+import System.IO (Handle)
 
 ------------------------------------------------------------------------
 -- Application
@@ -119,3 +126,7 @@ exceptionResponse exception
         Just RequestHeaderFieldsTooLarge -> pageResponse status431 BadRequestPage
         Just _ -> pageResponse status400 BadRequestPage
         Nothing -> pageResponse status500 ServerErrorPage
+
+-- | Write a message and its line break as UTF-8 at once.
+writeMessage :: Handle -> Text -> IO ()
+writeMessage handle message = ByteString.hPutStr handle (encodeUtf8 (message <> "\n"))
