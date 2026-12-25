@@ -3,25 +3,27 @@
 ## Why
 
 Eselsohr 2 runs on NixOS and in a container since `add-nix-flake`, and operators can back up and restore collections since `add-offline-maintenance`.
-This change adds what else a server needs every day: a configuration that rejects a misspelled variable, a stop that lets running requests end, a fair order of requests, and a documented reverse proxy that keeps bearers out of its logs.
+This change adds what else a server needs every day: a configuration that rejects a misspelled variable, a stop that lets running requests end, a fair order of requests, a reverse proxy that keeps bearers out of its logs, and a way to run without NixOS and containers.
 Bearer URLs carry all authority, so TLS, proxy logs, and the access to the listener are part of the security model.
 This change covers milestone M11.
 
 ## What Changes
 
 - Reject unknown `ESELSOHR_` variables, and document the configuration of the executable and what it needs from the system.
-- Let the server listen on a Unix socket, whose access follows the permissions of files.
+- Let the server listen on a Unix socket, whose access follows the permissions of files, and make it the default under systemd.
 - Stop within a fixed time after SIGTERM or SIGINT, let requests that end in this time succeed, and cancel the others.
 - Tell the operator if the collections directory is gone, or if no title can be fetched because the public origin doesn’t resolve.
 - Limit the number of connections, and let the requests to one collection take turns.
-- Document a reverse proxy with TLS that logs no bearer, compresses no page, and limits its clients, and test this configuration.
+- Configure nginx or Caddy through an option of the NixOS module, so that an operator only sets the domain, and document both for other servers: with TLS, without bearers in the logs, and without compressed pages.
+- Add a hardened service file for other Linux servers with systemd, from which the NixOS module takes its restrictions.
+- Add a workflow that builds and tests a binary for a version tag, which the author publishes as a GitHub release.
 - Document updates, and rehearse the installation, an update, and a restore with the documented commands.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `deployment`: how the server stops and shares its capacity, and what its documentation tells operators about the reverse proxy, the runtime requirements, and updates.
+- `deployment`: how the server stops and shares its capacity, the reverse proxy, the service file and the binaries, and what the documentation tells operators about runtime requirements and updates.
 
 ### Modified Capabilities
 
@@ -32,22 +34,24 @@ This change covers milestone M11.
 ## Non-goals
 
 - The NixOS module and the container image themselves, their restrictions, and collections, backups, and restores on them, which `add-nix-flake` and `add-offline-maintenance` cover.
-- A systemd unit without NixOS and binaries for download, unless the open decision [other-servers](../../decisions/other-servers.md) asks for them.
+- Packages of distributions, binaries for other systems than x86-64 Linux, and services for other init systems.
+- Tags and releases, which only the author creates.
 - TLS in the application, Kubernetes, and several servers for one data directory.
 - Metrics, a request log, and an address for health checks.
 - Changes to the author’s servers.
 
 ## Dependencies and approval gates
 
-The socket and the shutdown change what the NixOS module and the image promise, so their tasks also correct the capability `nix-packaging`, which `add-nix-flake` hasn’t archived yet.
+The socket, the shutdown, and the reverse proxy change what the NixOS module and the image promise, so their tasks also correct the capability `nix-packaging`, which `add-nix-flake` hasn’t archived yet.
 The update and the exit review also depend on the last commands of `add-offline-maintenance`, because they rehearse what operators do.
 The other slices can be built while the other changes are in progress.
 
-Open decisions with assumptions: [other-servers](../../decisions/other-servers.md) and [reverse-proxy](../../decisions/reverse-proxy.md).
+No decision is open.
 No registry offers the image, so a server without Nix gets it as an archive.
 
 ## Impact
 
 - `Eselsohr.Config`, `Eselsohr.Web.Server`, the runtime of the Store, and the executable.
 - `nix/module.nix`, `nix/image.nix`, and their tests.
+- A service file in `v2/contrib/`, which `cut-over-to-root-package` moves to `contrib/`, and a workflow for the binaries.
 - The README, whose section about deployment still describes the legacy package first until `cut-over-to-root-package`.

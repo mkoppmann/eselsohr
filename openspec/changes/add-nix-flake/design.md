@@ -97,8 +97,8 @@ Creating a collection needs the user, the directories, and the origin of the ser
 It starts the executable as a transient unit with the settings of the service, which also creates the directories if the service has never run.
 The output of this unit goes to the terminal and not to the journal, because it contains the owner bearer.
 
-The module opens no port in the firewall and configures no reverse proxy, because this depends on the server.
-What the proxy has to do is part of `add-native-deployment`.
+The module opens no port in the firewall, because this depends on the server.
+The option for a reverse proxy is part of `add-native-deployment`.
 
 The service starts from the restrictions of the [legacy unit](../../../contrib/systemd/eselsohr.service).
 Its user is fixed, because the data of a dynamic one would be in `/var/lib/private`, where a backup of `/var/lib/eselsohr` only finds a symbolic link.

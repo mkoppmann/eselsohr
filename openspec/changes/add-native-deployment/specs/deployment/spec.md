@@ -1,6 +1,6 @@
 ## Purpose
 
-Defines how the server stops and shares its capacity, and what its documentation tells operators about the reverse proxy, the runtime requirements, and updates.
+Defines how the server stops and shares its capacity, how a reverse proxy and a service for systemd protect it, what a release contains, and what the documentation tells operators about runtime requirements and updates.
 
 ## ADDED Requirements
 
@@ -56,39 +56,65 @@ The message MUST NOT contain the URL of an article or a bearer.
 - **THEN** each article gets its URL as title, and the server writes one message
 
 ### Requirement: Documented reverse proxy
-The documentation SHALL contain a complete configuration of a reverse proxy on the same host as the server, which offers HTTPS with HSTS and limits the connections and requests of each client.
+The documentation SHALL link to a complete configuration of nginx and one of Caddy for the host of the server, which offer HTTPS with HSTS.
 Other hosts MUST reach the server only through this proxy, which applies to the published port of a container too.
-A test runs this configuration on NixOS; with another proxy, or on another system, the operator has to check it.
+Tests run both configurations; with another proxy, the operator has to check what the documentation lists.
 
 #### Scenario: Request from another host
 - **WHEN** another host connects to the server without the documented proxy
 - **THEN** it reaches nothing
 
 #### Scenario: Page through the proxy
-- **WHEN** a client opens an owner URL through the documented proxy and adds an article
+- **WHEN** a client opens an owner URL through either documented proxy and adds an article
 - **THEN** it receives both pages over HTTPS with the header of HSTS
 
+### Requirement: Reverse proxy on NixOS
+If the operator chooses nginx or Caddy in the NixOS module, the module SHALL configure this proxy for the host of the public origin, with the same properties as the documented configuration.
+The module MUST leave the other websites of this proxy as they are, and configure no proxy unless the operator chooses one.
+The operator still opens the firewall and, for nginx, accepts the terms of the certificate authority.
+
+#### Scenario: New website
+- **WHEN** an operator sets the public origin, chooses a proxy, opens the ports for HTTP and HTTPS, and, for nginx, accepts these terms
+- **THEN** a browser on another host opens an owner URL over HTTPS, without any other preparation
+
+#### Scenario: Another website
+- **WHEN** the chosen proxy also serves another website with an access log and compression
+- **THEN** this website is still logged and compressed
+
+#### Scenario: Origin that the proxy can’t serve
+- **WHEN** the operator chooses a proxy for a public origin with plain HTTP or a port
+- **THEN** the configuration isn’t built, and the message names the option
+
+### Requirement: Limits for clients
+The configurations of nginx SHALL limit the connections and requests of each client.
+The documentation MUST say that Caddy has no such limits without a plugin.
+
 #### Scenario: Client with many requests
-- **WHEN** a client sends more requests than the documented limit allows
-- **THEN** the proxy rejects some of them without asking the server
+- **WHEN** a client sends more requests than the limit of nginx allows
+- **THEN** nginx rejects some of them without asking the server
 
 ### Requirement: Redacted proxy logs
-The documented reverse proxy MUST NOT write the path, the query, or the form of a request to any of its logs, because these contain bearers, tags, and searched texts.
-This includes its messages about failed and rejected requests.
+The documented reverse proxies and those of the NixOS module MUST NOT write the path, the query, or the form of a request to any of their logs, because these contain bearers, tags, and searched texts.
+This includes redirects from HTTP and messages about failed and rejected requests.
+It doesn’t cover the level DEBUG of Caddy, about which the documentation warns, and requests that are malformed before nginx knows their host.
 
 #### Scenario: Request with a bearer URL
-- **WHEN** a client opens a bearer URL with a tag in its query and submits a form of this page through the documented proxy
+- **WHEN** a client opens a bearer URL with a tag in its query and submits a form of this page through the proxy
 - **THEN** the logs of the proxy contain neither a part of the bearer nor the tag
 
+#### Scenario: Request without TLS
+- **WHEN** a client opens a bearer URL with `http` instead of `https`
+- **THEN** the proxy redirects it, and its logs contain no part of the bearer
+
 #### Scenario: Server that doesn’t answer
-- **WHEN** a client opens a bearer URL while the server is stopped, or the proxy rejects this request because of its limits
+- **WHEN** a client opens a bearer URL while the server is stopped, or nginx rejects this request because of its limits
 - **THEN** the logs of the proxy contain no part of the bearer
 
 ### Requirement: Uncompressed pages
-The documented reverse proxy SHALL NOT compress the pages of the server, because the length of a compressed page can reveal parts of the bearer it contains to someone who adds titles and observes the traffic.
+The documented reverse proxies and those of the NixOS module SHALL NOT compress the pages of the server, because the length of a compressed page can reveal parts of the bearer it contains to someone who adds titles and observes the traffic.
 
 #### Scenario: Client that accepts compression
-- **WHEN** a client that accepts compression opens a page through the documented proxy
+- **WHEN** a client that accepts compression opens a page through the proxy
 - **THEN** it receives the page uncompressed
 
 ### Requirement: Documented runtime requirements
@@ -100,8 +126,36 @@ A deployment runs one server for a data directory, because the order of requests
 - **WHEN** the dynamic dependencies of an executable that Cabal built on x86-64 Linux are listed
 - **THEN** each of these libraries appears in the documentation
 
+### Requirement: Service for systemd
+The repository SHALL contain a service file with which systemd runs an installed executable on Linux servers without NixOS, under an unprivileged user and with the restrictions of the NixOS module.
+Every restriction of this file MUST also apply to the service of the module and its commands.
+
+#### Scenario: Server without NixOS
+- **WHEN** an operator installs the executable and the service file as documented and sets the public origin
+- **THEN** Eselsohr starts with the system and answers on its Unix socket
+
+#### Scenario: Write outside of the data directory
+- **WHEN** a process with the user and the restrictions of this service writes outside of its data directory and the directory of its socket
+- **THEN** the write is denied
+
+### Requirement: Binaries for a version
+For a tag with the version of the executable, a workflow SHALL build the executable for x86-64 Linux, test it, and attach it with the service file to the draft of a GitHub release.
+Only the author creates such a tag and publishes the draft.
+
+#### Scenario: Version tag
+- **WHEN** the author pushes a tag with the version of the executable
+- **THEN** a draft that only maintainers can see contains the binary and the service file with which it was tested
+
+#### Scenario: Tag with another version
+- **WHEN** the tag differs from the version that the executable prints
+- **THEN** the workflow fails and creates no draft
+
+#### Scenario: Run without a tag
+- **WHEN** a contributor starts the workflow for a branch
+- **THEN** it builds and tests the executable and creates no draft
+
 ### Requirement: Rehearsed procedures
-The documented commands for the installation, an update, and a restore SHALL be the ones that were run on a test deployment, on NixOS and with the container image.
+The documented commands for the installation, an update, and a restore SHALL be the ones that were run on a test deployment, on NixOS, with the container image, and with the service file.
 
 #### Scenario: Update
 - **WHEN** an operator follows the documented update from one version to a later one with the same format of collections
