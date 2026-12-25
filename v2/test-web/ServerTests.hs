@@ -270,7 +270,7 @@ secrecyTests =
             expired <- addGrant owner 2 (Set.fromList [minBound .. maxBound]) (WholeCollection (collectionIdentifier owner)) dayOne
             forM_ [ownerToken owner <> ".", wellFormed, unknown, expired] $ \bearer -> allFail host bearer 404 ""
         , testCase "a path or method outside the route table" . withStored $ \host owner ->
-            forM_ [("GET", "/"), ("GET", "/add"), ("POST", ""), ("DELETE", ""), ("POST", "/unknown")] $ \(method, path) ->
+            forM_ [("GET", "/"), ("GET", "/unknown"), ("PUT", "/add"), ("POST", ""), ("DELETE", ""), ("POST", "/unknown")] $ \(method, path) ->
                 assertSecret host (ownerToken owner) (requestTo "evil.example" method (bearerPath (ownerToken owner) <> path) ("Content-Length: 0" : foreignOrigin) "") (Just 404) ""
         , testCase "no served action is missing here" . withStored $ \host owner -> do
             replies <- forM ["/add", "/title", "/state", "/delete"] $ \path ->
@@ -394,6 +394,8 @@ servedRequests :: [Served]
 servedRequests =
     [ Served "GET" "" "" 200
     , Served "GET" "?added" "" 200
+    , Served "GET" "/add" "" 200
+    , Served "GET" "/delete" "" 200
     , Served "POST" "/add" "url=https%3A%2F%2Fexample.com%2Fnew&title=New" 303
     , Served "POST" "/add" "url=https%3A%2F%2Fexample.com%2Fstored&title=New" 409
     , Served "POST" "/add" "url=&title=" 422

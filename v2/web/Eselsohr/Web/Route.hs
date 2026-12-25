@@ -5,6 +5,7 @@ Description : The route table of the web interface
 'route' maps a request method and the decoded path segments to a t'Route', or to 'Nothing' for every request outside the table:
 
 > GET  /b/<bearer>           BearerPage
+> GET  /b/<bearer>/<action>  BearerPage
 > POST /b/<bearer>/add       BearerAction AddArticle
 > POST /b/<bearer>/title     BearerAction ChangeTitle
 > POST /b/<bearer>/state     BearerAction ChangeReadState
@@ -12,6 +13,7 @@ Description : The route table of the web interface
 > GET  /deleted              DeletionNotice
 
 HEAD matches wherever GET does.
+A browser keeps the target of a form as the address of the response to a rejected submission, so a GET request for this address shows the page of the bearer and submits nothing.
 Each path has exactly one form, so a trailing slash, which WAI decodes as a final empty segment, or an extra segment matches nothing.
 The bearer segment stays raw text; callers parse it before opening any collection, and a request that matches nothing receives the invalid-link page.
 -}
@@ -37,7 +39,9 @@ data Action = AddArticle | ChangeTitle | ChangeReadState | DeleteArticle
 route :: Method -> [Text] -> Maybe Route
 route method segments = case segments of
     ["b", bearer] | readOnly -> Just (BearerPage bearer)
-    ["b", bearer, verb] | method == "POST" -> BearerAction bearer <$> action verb
+    ["b", bearer, verb]
+        | method == "POST" -> BearerAction bearer <$> action verb
+        | readOnly -> BearerPage bearer <$ action verb
     ["deleted"] | readOnly -> Just DeletionNotice
     _ -> Nothing
   where

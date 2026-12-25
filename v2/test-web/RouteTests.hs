@@ -7,6 +7,7 @@ The page tests check that every fixed page is a complete document without script
 -}
 module RouteTests (routeTests) where
 
+import Control.Monad (forM_)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
 import Data.ByteString.Lazy qualified as LazyByteString
@@ -35,8 +36,9 @@ tableTests =
             route "POST" ["b", "token", "title"] @?= Just (BearerAction "token" ChangeTitle)
             route "POST" ["b", "token", "state"] @?= Just (BearerAction "token" ChangeReadState)
             route "POST" ["b", "token", "delete"] @?= Just (BearerAction "token" DeleteArticle)
-        , testCase "actions accept only POST" $
-            mapM_ (\method -> route method ["b", "token", "delete"] @?= Nothing) ["GET", "HEAD", "PUT", "DELETE", "PATCH", "post"]
+        , testCase "only POST submits to an action, and GET and HEAD show the page" . forM_ ["add", "title", "state", "delete"] $ \verb -> do
+            mapM_ (\method -> route method ["b", "token", verb] @?= Just (BearerPage "token")) ["GET", "HEAD"]
+            mapM_ (\method -> route method ["b", "token", verb] @?= Nothing) ["PUT", "DELETE", "PATCH", "post", "get"]
         , testCase "deletion notice" $ do
             route "GET" ["deleted"] @?= Just DeletionNotice
             route "HEAD" ["deleted"] @?= Just DeletionNotice
@@ -44,7 +46,7 @@ tableTests =
         , testCase "exact path forms" $
             mapM_
                 (\segments -> route "GET" segments @?= Nothing)
-                [[], [""], ["b"], ["b", "token", ""], ["b", "token", "add"], ["deleted", ""], ["B", "token"], ["b", "token", "page"]]
+                [[], [""], ["b"], ["b", "token", ""], ["b", "token", "add", ""], ["deleted", ""], ["B", "token"], ["b", "token", "page"]]
         , testCase "a trailing slash on an action" $
             mapM_ (\verb -> route "POST" ["b", "token", verb, ""] @?= Nothing) ["add", "title", "state", "delete"]
         , testProperty "matches exactly the documented table" $
@@ -62,7 +64,7 @@ tableTests =
 documented :: Method -> [Text] -> (Bool, Maybe Text)
 documented method = \case
     ["b", bearer] | method `elem` ["GET", "HEAD"] -> (True, Just bearer)
-    ["b", bearer, verb] | method == "POST" && verb `elem` ["add", "title", "state", "delete"] -> (True, Just bearer)
+    ["b", bearer, verb] | method `elem` ["GET", "HEAD", "POST"] && verb `elem` ["add", "title", "state", "delete"] -> (True, Just bearer)
     ["deleted"] | method `elem` ["GET", "HEAD"] -> (True, Nothing)
     _ -> (False, Nothing)
 
