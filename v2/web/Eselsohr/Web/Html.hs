@@ -5,6 +5,7 @@ Description : Fixed pages of the web interface
 'renderPage' renders each t'Page' as a complete HTML document with fixed text.
 No page takes request data, so none can echo a bearer, a path, or submitted text.
 'document' wraps a heading and body in the same document frame, for pages built from stored data.
+The frame declares the language of the interface, English, and contains the stylesheet of "Eselsohr.Web.Style", so a page needs no second request.
 
 'InvalidLinkPage' answers every request that matches no route or presents an unusable bearer, whatever the reason.
 'DeletionNoticePage' is the one page that needs no bearer: a holder whose link was limited to an article lands there after deleting it.
@@ -18,6 +19,7 @@ module Eselsohr.Web.Html
 
 import Data.ByteString.Lazy (LazyByteString)
 import Data.Text (Text)
+import Eselsohr.Web.Style (stylesheet)
 import Lucid
 
 data Page
@@ -50,11 +52,16 @@ layout heading = document heading . p_ . toHtml
 
 -- | A complete document whose title and first heading are the given heading.
 document :: Text -> Html () -> Html ()
-document heading content = doctypehtml_ $ do
-    head_ $ do
-        meta_ [charset_ "utf-8"]
-        meta_ [name_ "viewport", content_ "width=device-width, initial-scale=1"]
-        title_ (toHtml heading <> " - Eselsohr")
-    body_ . main_ $ do
-        h1_ (toHtml heading)
-        content
+document heading content = do
+    doctype_
+    html_ [lang_ "en"] $ do
+        head_ $ do
+            meta_ [charset_ "utf-8"]
+            meta_ [name_ "viewport", content_ "width=device-width, initial-scale=1"]
+            title_ (toHtml heading <> " - Eselsohr")
+            style_ stylesheet
+        body_ $ do
+            header_ "Eselsohr"
+            main_ $ do
+                h1_ (toHtml heading)
+                content

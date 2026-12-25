@@ -6,18 +6,21 @@ No task changes the Store, the runtime, the storage adapter, or the schema.
 
 ## 1. Stylesheet and structure
 
-- [ ] 1.1 Embed the stylesheet and allow it in the policy.
+- [x] 1.1 Embed the stylesheet and allow it in the policy.
   - Goal: every page, including the fixed ones, has the design’s colors, font, and width; this comes first, because the later tasks only add rules to the stylesheet.
-  - Scope: `Eselsohr.Web.Style` with the colors as values, the stylesheet, and the source expression for `style-src`; the `style` element, the language, and the header in `document`; the policy in `securityHeaders`.
+  - Scope: `Eselsohr.Web.Style` with the stylesheet, its colors as custom properties, and the source expression for `style-src`; the `style` element, the language, and the header in `document`; the policy in `securityHeaders`.
   - Non-goals: new markup for articles and forms.
   - Likely files: `v2/web/Eselsohr/Web/Style.hs`, `v2/web/Eselsohr/Web/Html.hs`, `v2/web/Eselsohr/Web/Server.hs`, `v2/eselsohr-v2.cabal`, `v2/test-web/`.
   - Dependencies: `adopt-bluefin-capabilities` and `add-manual-bookmark-web`.
-  - Completion checks: `scripts/check.sh` with tests that compute the contrast of every pair of colors that the design uses, in both schemes, and that compare the digest in the policy with the content of the `style` element of every fixed page and a bearer page; the freeze file is unchanged; Chromium reports no violation of the policy, and ignores a second `style` element.
+  - Completion checks: `scripts/check.sh` with tests that compute the contrast of every pair of colors that a rule uses, in both schemes, and that compare the digest in the policy with the content of the `style` element of every fixed page and a bearer page; the freeze file is unchanged; Chromium reports no violation of the policy, and ignores a second `style` element.
   - Security constraints: the policy contains neither `'unsafe-inline'` nor a host, and the stylesheet contains no `url()`, `@import`, or request data.
   - Execution: owns the manifests.
+  - Verified on x86-64 Linux: `scripts/check.sh` passed, and the freeze file is unchanged.
+    Chromium applied the stylesheet to the owner page, the deletion notice, and the invalid-link page in both color schemes without a violation, and ignored a second `style` element, a `style` attribute, and a stylesheet that differs from the digest.
+  - Unverified: Safari and Firefox.
 - [ ] 1.2 Give articles and forms their structure.
   - Goal: the page has the markup of `design.md`, with folded forms and problems that are announced.
-  - Scope: a heading, the line of details with the host, and an identifier per article; `details` for the add form and for the title and deletion forms; the checkbox before a deletion; `aria-describedby` for repeated controls; `aria-invalid` and a reference to the message for rejected fields; a page title that starts with the problem.
+  - Scope: the colors for errors and for the folded corner; a heading, the line of details with the host, and an identifier per article; `details` for the add form and for the title and deletion forms; the checkbox before a deletion; `aria-describedby` for repeated controls; `aria-invalid` and a reference to the message for rejected fields; a page title that starts with the problem.
   - Non-goals: filter, pages, and fragments.
   - Likely files: `v2/web/Eselsohr/Web/Page.hs`, `v2/web/Eselsohr/Web/Style.hs`, `v2/src/Eselsohr/WebUrl.hs` for the host of a URL, `v2/test/Values.hs`, `v2/test-web/PageTests.hs`.
   - Dependencies: 1.1.

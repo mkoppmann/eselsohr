@@ -7,7 +7,7 @@ This is the only place where a request meets unrestricted IO: each request start
 
 Every response carries 'securityHeaders'.
 They disable caching, send no referrer, disable content-type sniffing, ask crawlers not to index or follow the page, and set a content security policy.
-The policy allows no resources by default, so pages load no scripts, styles, images, or frames.
+The policy allows no resources by default, so pages load no scripts, images, or frames, and no styles except the embedded stylesheet, which 'styleSource' names by its digest.
 It also forbids a base URL, allows form submissions only to the same origin, and forbids framing the page, because @default-src@ does not cover these three directives.
 The same headers close the connection after each response.
 A reverse proxy could otherwise send the requests of several holders over one connection, and the end of one request could be taken for the start of the next one.
@@ -51,6 +51,7 @@ import Eselsohr.Config (Config (..), Listener (..), renderPublicOrigin)
 import Eselsohr.Store.Runtime (CollectionHost, withHost)
 import Eselsohr.Web.Answer (answer, pageResponse)
 import Eselsohr.Web.Html (Page (..))
+import Eselsohr.Web.Style (styleSource)
 import Network.HTTP.Types
 import Network.Wai
 import Network.Wai.Handler.Warp
@@ -79,7 +80,7 @@ securityHeaders =
     , ("Referrer-Policy", "no-referrer")
     , ("X-Content-Type-Options", "nosniff")
     , ("X-Robots-Tag", "noindex, nofollow")
-    , ("Content-Security-Policy", "default-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+    , ("Content-Security-Policy", "default-src 'none'; style-src " <> styleSource <> "; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
     , ("Connection", "close")
     ]
 
