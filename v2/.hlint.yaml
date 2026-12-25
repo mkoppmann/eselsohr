@@ -38,6 +38,11 @@
     within: []
     message: Pure code must not hide effects.
 
+  # Their generators expand a key, keep bytes in memory, or start from a fixed seed, while getEntropy from Crypto.Random.Entropy returns the bytes of the operating system unchanged.
+  - name: [Crypto.Number.Generate, Crypto.Random, Crypto.Random.Entropy.Unsafe, Crypto.Random.EntropyPool, Crypto.Random.Types]
+    within: []
+    message: Random bytes come from the operating system.
+
   - name: Network.Wai.Internal
     within: []
     message: Responses are built from values only.
@@ -74,7 +79,7 @@
     within: Main
     message: The executable chooses the environment.
 
-  - name: [createEntropyPool, drgNew, getEntropy, getRandomBytes, getSystemDRG, seedNew, withRandomBytes]
+  - name: getEntropy
     within: Main
     message: The executable chooses the random generator.
 

@@ -14,7 +14,7 @@ module Main (main) where
 
 import Bluefin.IO (effIO, runEff)
 import Control.Exception (IOException, try)
-import Crypto.Random (getRandomBytes)
+import Crypto.Random.Entropy (getEntropy)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
@@ -79,7 +79,7 @@ serve config = do
     case opened of
         Left _ -> failWith "The collections directory cannot be opened."
         Right directory -> do
-            served <- try @IOException (Server.serve config (CollectionHost directory getCurrentTime getRandomBytes (configQuota config)) (Server.writeMessage stderr))
+            served <- try @IOException (Server.serve config (CollectionHost directory getCurrentTime getEntropy (configQuota config)) (Server.writeMessage stderr))
             case served of
                 Left err -> failWith ("The server stopped: " <> Text.pack (show err))
                 Right () -> pure ()
@@ -90,7 +90,7 @@ createOwnerUrl config = do
     case opened of
         Left _ -> failWith "The collections directory cannot be opened."
         Right directory -> do
-            created <- createCollection getRandomBytes directory
+            created <- createCollection getEntropy directory
             case created of
                 Left err -> failWith (creationFailure err)
                 Right bearer -> showOwnerUrl (configPublicOrigin config) bearer

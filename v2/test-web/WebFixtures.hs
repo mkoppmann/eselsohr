@@ -63,7 +63,7 @@ module WebFixtures
 
 import Control.Exception (bracket)
 import Control.Monad (when)
-import Crypto.Random (getRandomBytes)
+import Crypto.Random.Entropy (getEntropy)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Builder (toLazyByteString)
@@ -117,7 +117,7 @@ data Collection = Collection
 withCollections :: (FilePath -> CollectionHost -> IO a) -> IO a
 withCollections use = withSystemTempDirectory "eselsohr-web" $ \path -> do
     directory <- mkCollectionDirectory path >>= requireRight
-    use path (CollectionHost directory getCurrentTime getRandomBytes 5000)
+    use path (CollectionHost directory getCurrentTime getEntropy 5000)
 
 newCollection :: CollectionHost -> IO Collection
 newCollection host = do

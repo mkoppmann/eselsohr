@@ -11,7 +11,7 @@ module CreateTests (createTests) where
 
 import Control.Exception (AsyncException (..), throw, try)
 import Control.Monad (forM_)
-import Crypto.Random (getRandomBytes)
+import Crypto.Random.Entropy (getEntropy)
 import Crypto.System.CPU (ProcessorOption (RDRAND), processorOptions)
 import Data.Bits ((.&.))
 import Data.ByteString qualified as ByteString
@@ -46,15 +46,15 @@ createTests =
     testGroup
         "Collection creation"
         [ testCase "a new collection has its identity, schema, and one owner grant" . withDirectory $ \_ root -> do
-            bearer <- requireRight =<< createCollection getRandomBytes root
+            bearer <- requireRight =<< createCollection getEntropy root
             rows <- requireRight =<< withExistingCollection root (bearerCollection bearer) grantRows
             rows @?= ([[SQLBlob (bearerHash bearer), SQLNull, SQLNull, SQLNull, SQLInteger 0, SQLNull]], [Only 8])
         , testCase "the file is readable and writable by its owner only" . withDirectory $ \_ root -> do
-            bearer <- requireRight =<< createCollection getRandomBytes root
+            bearer <- requireRight =<< createCollection getEntropy root
             status <- getFileStatus (collectionPath root (bearerCollection bearer))
             fileMode status .&. 0o777 @?= 0o600
         , testCase "the database holds no copy of the secret" . withDirectory $ \_ root -> do
-            bearer <- requireRight =<< createCollection getRandomBytes root
+            bearer <- requireRight =<< createCollection getEntropy root
             let encoded = encodedSecret bearer
             secret <- requireRight (Base64.decodeUnpadded encoded)
             contents <- ByteString.readFile (collectionPath root (bearerCollection bearer))
@@ -63,12 +63,12 @@ createTests =
             assertBool "encoded secret stored" . not $ encoded `ByteString.isInfixOf` contents
             assertBool "hash missing" (bearerHash bearer `ByteString.isInfixOf` contents)
         , testCase "the owner bearer reads the new collection when it is presented" . withDirectory $ \_ root -> do
-            bearer <- requireRight =<< createCollection getRandomBytes root
-            listing <- withPresented (Holder (CollectionHost root (pure now) getRandomBytes 5000) (renderBearer bearer)) $ \presented -> listArticles (presentedReader presented) (View Everything 1) Nothing
+            bearer <- requireRight =<< createCollection getEntropy root
+            listing <- withPresented (Holder (CollectionHost root (pure now) getEntropy 5000) (renderBearer bearer)) $ \presented -> listArticles (presentedReader presented) (View Everything 1) Nothing
             assertSame (Right (Listing (View Everything 1) (Sizes 0 0) Nothing [] Nothing Nothing)) listing
         , testCase "two creations differ in identifiers and secrets" . withDirectory $ \directory root -> do
-            first' <- requireRight =<< createCollection getRandomBytes root
-            second' <- requireRight =<< createCollection getRandomBytes root
+            first' <- requireRight =<< createCollection getEntropy root
+            second' <- requireRight =<< createCollection getEntropy root
             assertBool "same collection" (bearerCollection first' /= bearerCollection second')
             assertBool "same hash" (bearerHash first' /= bearerHash second')
             assertBool "same secret" (encodedSecret first' /= encodedSecret second')
@@ -89,7 +89,7 @@ createTests =
             Base64.decodeUnpadded (encodedSecret bearer) @?= Right (ByteString.pack [0xe0 .. 0xff])
         , testCase "a generator that returns a wrong number of bytes creates no file" . withDirectory $ \directory root ->
             forM_ [min 15, min 31, (+ 1)] $ \wrong -> do
-                createCollection (getRandomBytes . wrong) root >>= assertLeft CreateFault
+                createCollection (getEntropy . wrong) root >>= assertLeft CreateFault
                 listDirectory directory >>= (@?= [])
         , testCase "an existing file or link at the path is left unchanged" . withDirectory $ \directory root -> do
             let path = collectionPath root collection
