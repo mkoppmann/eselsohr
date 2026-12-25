@@ -142,6 +142,11 @@ An operation ordered before revocation may finish; one whose protected authoriza
 Reload and check the grants for each operation, and do not change parent IDs automatically.
 Revocation cannot recall bytes already delivered.
 
+SQLite looks for the children of a deleted grant and for the grants scoped to a deleted article, and without an index on `parent_id` and `scope_article_id` it reads all grants for each of them.
+The slice that issues links adds both indexes first, because it is the first that lets the number of grants grow.
+The schema version stays 1, since nothing has been released.
+Collections from before work without the indexes, only slower, but `add-offline-maintenance` compares the whole schema, so it will be able to neither migrate nor restore them, and their owners have to create them again.
+
 ### D5: a collection without grants and articles is deleted
 
 An owner-only POST removes every article and every grant of the collection in one write transaction, and its receipt doesn’t depend on the owner URL, which is unknown from then on like any other bearer of the collection.
