@@ -106,6 +106,7 @@ Move the settled decision into the `design.md` of its change and delete the file
 - Read the error and fix its cause. Repeating the same command more than twice is not a fix.
 - Whatever fails for the second time, in any thread, gets its own pull request before the next task: a script, a cache, a clearer instruction, or a faster check.
 - Run long builds in the background with a log file and a timeout. While CI runs, work on something independent or end the turn, instead of polling.
+- After opening a pull request or pushing to it, schedule one check a few minutes later, since the event that CI has finished doesn’t always arrive.
 - Push unfinished work to its branch regularly, since a cloud sandbox can disappear between turns.
 - `scripts/cloud-setup.sh` prepares the cloud environment, and changes to it take effect when the environment’s cache is rebuilt. Domains and environment variables can only be changed by the author, so record them as a decision.
 
