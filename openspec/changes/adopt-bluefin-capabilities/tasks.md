@@ -68,11 +68,11 @@ Each one leaves a working application whose responses are unchanged, and gets it
   - Execution: owns the manifests.
 - [ ] 4.2 Add the lint restrictions.
   - Goal: a violation of the module rules fails `scripts/check.sh` where HLint can see it.
-  - Scope: `v2/.hlint.yaml` with the restrictions of `design.md`, each with a message that names the rule; the second run of `hlint` in `scripts/check.sh` and in the Quality line of `openspec/config.yaml`; `-Werror=orphans` for the libraries and the executable.
+  - Scope: `v2/.hlint.yaml` with the restrictions of `design.md`, each with a message that names the rule; the second run of `hlint` in `scripts/check.sh` and in the Quality line of `openspec/config.yaml`; `-Werror=orphans` and `NoForeignFunctionInterface` for the libraries and the executable.
   - Non-goals: disabling default hints, and rules for tests or legacy code.
   - Likely files: `v2/.hlint.yaml`, `v2/eselsohr-v2.cabal`, `scripts/check.sh`, `openspec/config.yaml`.
   - Dependencies: 4.1.
-  - Completion checks: `scripts/check.sh`; for each restriction, a throwaway violation that HLint rejects, also with a qualified import; a throwaway orphan instance that GHC rejects.
+  - Completion checks: `scripts/check.sh`; for each restriction, a throwaway violation that HLint rejects, also with a qualified import; a throwaway orphan instance and a throwaway foreign import that GHC rejects.
   - Security constraints: the configuration contains only restrictions and no `ignore`.
   - Execution: owns the manifests.
 
