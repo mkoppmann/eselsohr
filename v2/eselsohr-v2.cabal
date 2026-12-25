@@ -23,6 +23,7 @@ library
     exposed-modules:
         Eselsohr.Article
         Eselsohr.Authorization
+        Eselsohr.BookmarkFile
         Eselsohr.Capability
         Eselsohr.Fetch
         Eselsohr.Fetch.Addition
@@ -62,6 +63,7 @@ library sqlite-internal
         Eselsohr.Store.SQLite.Create
         Eselsohr.Store.SQLite.Delete
         Eselsohr.Store.SQLite.Descendants
+        Eselsohr.Store.SQLite.Export
         Eselsohr.Store.SQLite.Grants
         Eselsohr.Store.SQLite.Links
         Eselsohr.Store.SQLite.Lock
@@ -233,6 +235,7 @@ test-suite eselsohr-v2-test
         Articles
         Attenuation
         Authorization
+        BookmarkFiles
         Capabilities
         Chains
         FetchAddresses
@@ -257,6 +260,7 @@ test-suite eselsohr-v2-sqlite-test
         CollectionDeletionTests
         CreateTests
         DescendantTests
+        ExportTests
         FetchedAdditionTests
         GrantTests
         LinkTests

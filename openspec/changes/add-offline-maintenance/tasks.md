@@ -89,7 +89,7 @@ A migration has no task; see the open decision [first-migration](../../decisions
 
 ## 3. Article-only export
 
-- [ ] 3.1 Add the command for an export.
+- [x] 3.1 Add the command for an export.
   - Goal: someone who moves to another program can take the articles along, without anything about the links of the collection.
   - Scope: a pure module that writes articles as a file with bookmarks; a module that reads all articles from a checked copy, for which the module for backups passes on this copy before it is rebuilt; the command `export COLLECTION` with its messages; the README for the plain executable.
   - Non-goals: an import, another format, a choice of articles, an export for the holder of a link, and NixOS and the container, which are 3.2.
@@ -98,6 +98,10 @@ A migration has no task; see the open decision [first-migration](../../decisions
   - Completion checks: `scripts/check.sh` with tests that compare a whole file; that read generated files again, whose titles, tags, and URLs look like markup; that an export contains every article, the newest first, and leaves the files of the collection as they were; that nothing locks the collection afterward; that a blocked, a missing, and a deleted collection, and one with a malformed article among valid ones give a failing status and a message without output; and that an export beside a running server is exactly the expected file. An export with such texts, imported into Firefox, Chromium, and two bookmark managers by hand.
   - Security constraints: all texts are escaped; neither the output nor a message contains a grant, a bearer, or an identifier.
   - Execution: no change to the schema and no dependency; measure how long the collection stays locked against a query in the stored collection.
+  - Verified on x86-64 Linux and Apple Silicon macOS: `scripts/check.sh build` passed, and on Linux also the other checks.
+    At least one test failed for each of 18 deliberate mistakes, such as a text that isn’t escaped; for an order that ignores identifiers, the test had to be corrected first.
+    By hand on Linux, the four programs in `design.md` imported an export with such texts.
+    The second reviewer exported every character that a title or a tag may contain, and ran 284 exports beside writers or while the file was replaced or damaged, of which every successful one was complete.
 - [ ] 3.2 Let operators export on NixOS and in a container.
   - Goal: an export of a deployed Eselsohr takes one documented command.
   - Scope: the command `eselsohr-export` of the NixOS module, which runs like `eselsohr-backup`; an export in `nix/test-module.nix` and `nix/test-image.sh`; the README for both, beside the plain executable.

@@ -10,6 +10,7 @@ Cabal builds it for this suite and puts it into the search path, so the suite ha
 'serveTests' add articles to a created collection through the running server, also up to a configured quota, and without a title.
 Their only trusted authority is one of this module, so that the result doesn’t depend on the certificates of the system.
 'backupTests' back up a collection beside a running server, and try outputs and collections that make this fail.
+'exportTests' export the articles of a collection beside a running server, and try the same.
 'restoreTests' restore such a backup in the same and in another data directory, and try inputs that are no backup.
 'lockTests' try which commands go together, where this process takes the exclusive lock, because no command holds it for long.
 Every run ends after 'limit' at the latest.
@@ -33,7 +34,7 @@ import Eselsohr.Id (renderCollectionId)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, parseBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec (fromTimestamp)
 import Eselsohr.Store.SQLite.Lock (LockError (..), holdExclusiveLock)
-import Eselsohr.Store.SQLite.Open (mkCollectionDirectory)
+import Eselsohr.Store.SQLite.Open (Wait (..), mkCollectionDirectory, requestWait)
 import Eselsohr.Version (version)
 import Network.Socket (PortNumber, close)
 import Network.Wai.Handler.Warp (openFreePort)
@@ -56,7 +57,7 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 
 executableTests :: TestTree
-executableTests = testGroup "Executable" [commandTests, creationTests, serveTests, backupTests, restoreTests, lockTests]
+executableTests = testGroup "Executable" [commandTests, creationTests, serveTests, backupTests, exportTests, restoreTests, lockTests]
 
 ------------------------------------------------------------------------
 -- Commands and configuration
@@ -69,8 +70,8 @@ commandTests =
         [ testCase "--version prints the name and the version" $ do
             run [] ["--version"] >>= (@?= Finished ExitSuccess ("eselsohr-v2 " <> Char8.pack version <> "\n") "")
         , testCase "other arguments print the usage" $ do
-            let usage = "Usage: eselsohr-v2 serve | eselsohr-v2 create-collection | eselsohr-v2 backup COLLECTION | eselsohr-v2 restore [--replace COLLECTION] | eselsohr-v2 --version\n"
-            finished <- mapM (run []) [[], ["--help"], ["serve", "extra"], ["create-collection", "extra"], ["backup"], ["backup", someCollection, "extra"], ["restore", someCollection], ["restore", "--replace"], ["restore", "--replace", someCollection, "extra"], ["--version", "extra"]]
+            let usage = "Usage: eselsohr-v2 serve | eselsohr-v2 create-collection | eselsohr-v2 backup COLLECTION | eselsohr-v2 export COLLECTION | eselsohr-v2 restore [--replace COLLECTION] | eselsohr-v2 --version\n"
+            finished <- mapM (run []) [[], ["--help"], ["serve", "extra"], ["create-collection", "extra"], ["backup"], ["backup", someCollection, "extra"], ["export"], ["export", someCollection, "extra"], ["restore", someCollection], ["restore", "--replace"], ["restore", "--replace", someCollection, "extra"], ["--version", "extra"]]
             nub finished @?= [Finished (ExitFailure 1) "" usage]
         , testCase "an unusable configuration starts nothing and creates nothing" . withSystemTempDirectory "eselsohr-executable" $ \directory -> do
             let empty = directory </> "empty"
@@ -325,7 +326,7 @@ backupTests =
                 finished @?= Finished (ExitFailure 1) "" "A backup is not text. Redirect it to a file or a pipe.\n"
         , testCase "a malformed identifier is refused before anything else" $
             forM_ ["", "../" <> someCollection, someCollection <> ".sqlite", map toUpper someCollection] $ \identifier -> do
-                finished <- mapM (run []) [["backup", identifier], ["restore", "--replace", identifier]]
+                finished <- mapM (run []) [["backup", identifier], ["export", identifier], ["restore", "--replace", identifier]]
                 (identifier, nub finished) @?= (identifier, pure $ Finished (ExitFailure 1) "" "The collection has to be named by its identifier, which is the name of its file without .sqlite.\n")
         , testCase "a collection without a usable copy gives a message and no output" . withData $ \directory -> do
             let refuses identifier message = run [dataDirectory directory, publicOrigin] ["backup", identifier] >>= (@?= Finished (ExitFailure 1) "" ("No backup was written. " <> message <> "\n"))
@@ -380,6 +381,56 @@ waiting directory owner use = do
     within "the backup did not end in time" . withCreateProcess command{std_out = UseHandle output} $ \_ _ errors process -> case errors of
         Just errors' -> threadWaitRead readEnd >> use readEnd errors' process
         Nothing -> assertFailure "the backup has no pipe"
+
+------------------------------------------------------------------------
+-- Exporting the articles
+------------------------------------------------------------------------
+
+exportTests :: TestTree
+exportTests =
+    testGroup
+        "Exporting the articles"
+        [ testCase "an export beside a running server contains the articles and nothing else" . withData $ \directory -> do
+            owner <- createOwner directory
+            port <- freePort
+            exportOf directory owner >>= (@?= Finished ExitSuccess (document []) "")
+            (exported, _) <- serving [] directory port $ do
+                forM_ ["first", "%C3%BCber"] $ add port owner >=> (@?= 303) . rawStatus
+                exportOf directory owner
+
+            times <- SQL.withConnection (directory </> "collections" </> collectionFile owner) (`SQL.query_` "SELECT created_at / 1000000 FROM article ORDER BY created_at DESC") :: IO [SQL.Only Int]
+            let bookmark (name, title) (SQL.Only seconds) = "<DT><A HREF=\"https://example.com/" <> name <> "\" ADD_DATE=\"" <> Char8.pack (show seconds) <> "\" TOREAD=\"1\">" <> title <> "</A>"
+                bookmarks = zipWith bookmark [("%C3%BCber", encodeUtf8 "\252ber"), ("first", "first")] times
+            exported @?= Finished ExitSuccess (document (["<DT><H3>Unread</H3>", "<DL><p>"] <> bookmarks <> ["</DL><p>"])) ""
+        , testCase "an export waits longer than a request for a blocked collection" . withData $ \directory -> do
+            owner <- createOwner directory
+            SQL.withConnection (directory </> "collections" </> collectionFile owner) $ \connection -> do
+                SQL.execute_ connection "BEGIN EXCLUSIVE"
+                let release = threadDelay (ceiling (1.4 * waitSeconds requestWait * 1000000)) >> SQL.execute_ connection "ROLLBACK"
+                exported <- bracket (forkIO release) killThread (const (exportOf directory owner))
+                exported @?= Finished ExitSuccess (document []) ""
+        , testCase "an output that accepts nothing is an error" . withData $ \directory -> do
+            owner <- createOwner directory
+            forM_ brokenOutputs $ \(name, withOutput) -> do
+                finished <- withOutput $ \output -> runAs (\command -> command{std_out = UseHandle output}) [dataDirectory directory, publicOrigin] ["export", identifierOf owner]
+                (name, finished) @?= (name, Finished (ExitFailure 1) "" "The articles could not be written completely. Delete what was written.\n")
+        , testCase "a collection without a usable copy or with a malformed article gives a message and no output" . withData $ \directory -> do
+            let refuses identifier message = run [dataDirectory directory, publicOrigin] ["export", identifier] >>= (@?= Finished (ExitFailure 1) "" ("Nothing was exported. " <> message <> "\n"))
+            refuses someCollection "There is no collection with this identifier."
+            owner <- createOwner directory
+            SQL.withConnection (directory </> "collections" </> collectionFile owner) $ \connection -> do
+                SQL.execute_ connection "INSERT INTO article (id, title, title_folded, url, state, created_at) VALUES (zeroblob(16), 'title', 'title', 'https://example.com/', 'unread', 0)"
+                refuses (identifierOf owner) "The collection is damaged."
+                mapM_ (SQL.execute_ connection) ["DELETE FROM article", "DELETE FROM capability_permission", "DELETE FROM capability"]
+            refuses (identifierOf owner) "The collection has no owner link, because its owner deleted it or because it is damaged."
+        ]
+  where
+    exportOf directory owner = run [dataDirectory directory, publicOrigin] ["export", identifierOf owner]
+    document entries =
+        Char8.unlines $
+            ["<!DOCTYPE NETSCAPE-Bookmark-file-1>", "<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">", "<TITLE>Bookmarks</TITLE>", "<H1>Bookmarks</H1>", "<DL><p>"]
+                <> entries
+                <> ["</DL><p>"]
 
 ------------------------------------------------------------------------
 -- Restoring a collection
@@ -627,7 +678,7 @@ collectionFile owner = identifierOf owner <> ".sqlite"
 
 -- | The arguments of every command that opens collections.
 collectionCommands :: [[String]]
-collectionCommands = [["serve"], ["create-collection"], ["backup", someCollection], ["restore"]]
+collectionCommands = [["serve"], ["create-collection"], ["backup", someCollection], ["export", someCollection], ["restore"]]
 
 -- | An identifier that no test stores.
 someCollection :: String

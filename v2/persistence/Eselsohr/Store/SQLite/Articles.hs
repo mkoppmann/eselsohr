@@ -43,6 +43,7 @@ module Eselsohr.Store.SQLite.Articles
     , runReadTransaction
     , checkRead
     , selectArticle
+    , articleColumns
 
       -- * Listing articles
     , listArticles

@@ -1,22 +1,24 @@
 {- |
 Module      : Eselsohr.Store.SQLite.Backup
-Description : Copying a stored collection for a backup
+Description : Copying a stored collection for a backup or an export
 
-'withBackup' copies a collection, which the application may use at the same time, and passes the finished copy to its callback:
+'withCheckedCopy' copies a collection, which the application may use at the same time, and passes a connection to the copy to its callback:
 
 1. It creates an empty file in the collections directory, opens it, and removes its name, so that nothing remains of the copy when the process ends for any reason.
 2. It locks the stored collection for reading, checks its identity, version, and length, copies it, and closes it.
-3. It checks the copy with 'checkCopy', rebuilds it, and checks the result.
+3. It checks the copy with 'checkCopy'.
 
-The callback therefore only gets a file that a restore accepts, and can take its time to write it somewhere, because nothing blocks the application anymore.
+'withBackup' also rebuilds this copy, checks the result, and passes the file to its callback, which therefore only gets a file that a restore accepts.
 The rebuild leaves behind everything that belongs to no row.
 It comes after a first check, because SQLite would run the definitions of a foreign schema and could repair some damage without a word.
 
+Both callbacks can take their time, because nothing blocks the application anymore.
 The temporary file needs as much space as the collection, and the rebuild as much memory.
 -}
 module Eselsohr.Store.SQLite.Backup
     ( BackupError (..)
     , withBackup
+    , withCheckedCopy
     ) where
 
 import Control.Exception (IOException, bracket, handle, mask_, try)
@@ -43,30 +45,48 @@ data BackupError
       Refused CopyError
     deriving stock (Eq, Show)
 
-{- | Copy a collection and pass a handle at the start of the copy to the callback, which must not keep it.
+-- | Pass a handle at the start of a rebuilt copy to the callback, which must not keep it. The time is the one of 'withCheckedCopy'.
+withBackup :: Double -> CollectionDirectory -> CollectionId -> (Handle -> IO a) -> IO (Either BackupError a)
+withBackup seconds directory collection use = withEmptyFile directory $ \path file -> do
+    made <- copyInto path file seconds directory collection $ \copy -> inOrder [rebuild copy, check file copy]
+    case made of
+        Left err -> pure (Left err)
+        Right () -> hSeek file AbsoluteSeek 0 >> Right <$> use file
+
+{- | Copy a collection and pass a connection to the copy to the callback, which must not keep it.
 If another connection blocks the collection, repeat opening and copying it for about this many seconds, without a lock in between.
 The pauses stay short, because additions that follow each other closely leave the collection free only for a few milliseconds.
 -}
-withBackup :: Double -> CollectionDirectory -> CollectionId -> (Handle -> IO a) -> IO (Either BackupError a)
-withBackup seconds directory collection use = bracket create (mapM_ (hClose . snd)) $ \case
+withCheckedCopy :: Double -> CollectionDirectory -> CollectionId -> (Connection -> IO (Either BackupError a)) -> IO (Either BackupError a)
+withCheckedCopy seconds directory collection use = withEmptyFile directory $ \path file -> copyInto path file seconds directory collection use
+
+-- | Create an empty file with a new name for the callback, and close it afterward.
+withEmptyFile :: CollectionDirectory -> (FilePath -> Handle -> IO (Either BackupError a)) -> IO (Either BackupError a)
+withEmptyFile directory use = bracket create (mapM_ (hClose . snd)) $ \case
     Left _ -> pure (Left NotCopied)
-    Right (path, file) -> do
-        made <- withExistingFile path $ \copy ->
+    Right (path, file) -> use path file
+  where
+    create = try @IOException (openBinaryTempFile (directoryPath directory) "backup.tmp")
+
+-- | Copy a collection into the empty file with this path and handle, whose name it removes, and use the copy if it passes the check.
+copyInto :: FilePath -> Handle -> Double -> CollectionDirectory -> CollectionId -> (Connection -> IO (Either BackupError a)) -> IO (Either BackupError a)
+copyInto path file seconds directory collection use = do
+    used <- withExistingFile path $ \copy -> do
+        made <-
             inOrder
-                [ first (const NotCopied) <$> removeName path
+                [ first (const NotCopied) <$> removeName
                 , avoidJournal copy
                 , whileBlocked Wait{waitSeconds = seconds, longestPause = 1000} (== Left (NotOpened Busy)) (copyStored directory collection copy)
                 , check file copy
-                , rebuild copy
-                , check file copy
                 ]
         case made of
-            Left _ -> Left NotCopied <$ removeName path
-            Right (Left err) -> pure (Left err)
-            Right (Right ()) -> hSeek file AbsoluteSeek 0 >> Right <$> use file
+            Left err -> pure (Left err)
+            Right () -> use copy
+    case used of
+        Left _ -> Left NotCopied <$ removeName
+        Right result -> pure result
   where
-    create = try @IOException (openBinaryTempFile (directoryPath directory) "backup.tmp")
-    removeName = try @IOException . removeFile
+    removeName = try @IOException (removeFile path)
 
 -- | SQLite would look for a journal by the name that the file no longer has. Nobody needs an unfinished copy after a power loss.
 avoidJournal :: Connection -> IO (Either BackupError ())
