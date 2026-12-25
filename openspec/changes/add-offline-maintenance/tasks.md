@@ -1,6 +1,6 @@
 # Tasks
 
-Slices 1 and 2 are planned; slices 3 to 5 are outlined and need bounded tasks before `/opsx:apply`, for which `design.md` settles the exclusion and what an interruption leaves behind.
+Slices 1 to 3 are planned; slices 4 and 5 are outlined and need bounded tasks before `/opsx:apply`, for which `design.md` settles the exclusion and what an interruption leaves behind.
 One pull request each, in the order of the numbers.
 Each new module changes the manifest, so run `scripts/update-nix.sh` and `nix flake check` too.
 1.1 should be merged before Eselsohr 2 is deployed anywhere, since later versions rely on its lock.
@@ -89,7 +89,23 @@ A migration has no task; see the open decision [first-migration](../../decisions
 
 ## 3. Article-only export
 
-- [ ] 3.1 Add an article-only export without grant hashes or metadata; verified by tests that inspect the export contents, and by importing it into a browser. It relies on the open decision [export-format](../../decisions/export-format.md).
+- [ ] 3.1 Add the command for an export.
+  - Goal: someone who moves to another program can take the articles along, without anything about the links of the collection.
+  - Scope: a pure module that writes articles as a file with bookmarks; a module that reads all articles from a checked copy, for which the module for backups passes on this copy before it is rebuilt; the command `export COLLECTION` with its messages; the README for the plain executable.
+  - Non-goals: an import, another format, a choice of articles, an export for the holder of a link, and NixOS and the container, which are 3.2.
+  - Likely files: `v2/src/Eselsohr/BookmarkFile.hs` (new), `v2/persistence/Eselsohr/Store/SQLite/Export.hs` (new), `v2/persistence/Eselsohr/Store/SQLite/Backup.hs`, `v2/app/Main.hs`, `v2/test/`, `v2/test-sqlite/`, `v2/test-web/ExecutableTests.hs`, `README.md`.
+  - Dependencies: 1.3 and the tags of `add-tags-and-search`.
+  - Completion checks: `scripts/check.sh` with tests that compare a whole file; that read generated files again, whose titles, tags, and URLs look like markup; that an export contains every article, the newest first, and leaves the files of the collection as they were; that nothing locks the collection afterward; that a blocked, a missing, and a deleted collection, and one with a malformed article among valid ones give a failing status and a message without output; and that an export beside a running server is exactly the expected file. An export with such texts, imported into Firefox, Chromium, and two bookmark managers by hand.
+  - Security constraints: all texts are escaped; neither the output nor a message contains a grant, a bearer, or an identifier.
+  - Execution: no change to the schema and no dependency; measure how long the collection stays locked against a query in the stored collection.
+- [ ] 3.2 Let operators export on NixOS and in a container.
+  - Goal: an export of a deployed Eselsohr takes one documented command.
+  - Scope: the command `eselsohr-export` of the NixOS module, which runs like `eselsohr-backup`; an export in `nix/test-module.nix` and `nix/test-image.sh`; the README for both, beside the plain executable.
+  - Non-goals: an export of all collections at once, and other formats.
+  - Likely files: `nix/module.nix`, `nix/test-module.nix`, `nix/test-image.sh`, `README.md`.
+  - Dependencies: 3.1.
+  - Completion checks: `nix flake check` and `nix/test-image.sh`, where the output contains the title of the added article, and neither the journal nor the log of the container does; and the commands of the README, tried by hand.
+  - Security constraints: other users of the machine can’t run the command.
 
 ## 4. Root reset
 

@@ -214,6 +214,7 @@ A power loss is covered only as far as the file system keeps the order that sync
 | Command | State of the collection | Other files |
 | --- | --- | --- |
 | Backup | unchanged | an incomplete output, which no restore accepts, and at most an empty file in the collections directory |
+| Export | unchanged | an incomplete output, which a browser may still import, and at most an empty file in the collections directory |
 | Restore, before the rename | the recovered previous state, or no file if there was none | `restore.tmp` after a signal, until the next restore or cleanup |
 | Restore, after the rename | the complete backup, also if the command reports that it could not synchronize the directory | none |
 | Root reset | the previous owner URL works, or only the new one, never both; the new one may be stored although the command reports an error | none |
@@ -253,9 +254,42 @@ The operator makes a backup before the upgrade, because only this allows a retur
 
 ### Article-only export
 
-An export reads all articles in one transaction and writes them to standard output after this transaction ended, for the same reason as a backup.
-Eselsohr doesn’t read it back.
-Its format is the open decision [export-format](../../decisions/export-format.md).
+`eselsohr-v2 export COLLECTION` writes the articles of one collection to standard output, while the application may use it.
+An export is for someone who moves to another program, so Eselsohr doesn’t read it back.
+The author chose its format, the HTML file with bookmarks that browsers exchange:
+
+```html
+<DT><H3>Unread</H3>
+<DL><p>
+<DT><A HREF="https://example.org/fish" ADD_DATE="1766600000" TOREAD="1" TAGS="food,recipes">Fish &amp; Chips</A>
+</DL><p>
+```
+
+This format has no specification, so the importers of programs were tried on Linux with an export whose titles and tags contain markup:
+
+| Program | Read state | Tags |
+| --- | --- | --- |
+| Firefox 162 | as folders | kept |
+| Chromium 159 | as folders | lost |
+| linkding 1.47 | kept, from `TOREAD` | kept, with `-` for a space |
+| Shiori 1.8 | lost, or as tags on request, from the folders | kept |
+
+All of them kept the titles and the URLs, except that linkding refuses a URL with more than 2,048 characters.
+Safari wasn’t tried.
+
+| Choice | Alternatives | Reason and cost |
+| --- | --- | --- |
+| Format | bookmarks; JSON; no export, since a backup is an SQLite file that other programs can read too | Bookmarks, because browsers and bookmark managers import them. None of them would read Eselsohr’s own JSON without a conversion. |
+| Source | a checked copy, like a backup; a query in the stored collection | The copy. It reuses the lock, the wait, the checks, and the messages of a backup, so a damaged or deleted collection isn’t exported as one with fewer or no articles. The collection is also locked for a shorter time: with 50,000 articles for 0.02 instead of 0.2 seconds. The cost is the space for the copy. |
+| Read state | two folders and `TOREAD`; one of them | Both, because browsers ignore the attribute, and linkding ignores the folders. |
+| Malformed article | fail; leave it out with a message | Fail, like the pages and because an export for a move should be complete. |
+| Fields | title, URL, tags, read state, and time; also identifiers and revisions | No identifiers, since no other program has a use for them. The time loses its fraction of a second. |
+
+The copy isn’t rebuilt, because only the values of its rows reach the output.
+
+Everyone who may add articles can choose their titles, and a browser shows the file as a page if somebody opens it.
+All texts are therefore escaped, and a stored URL always starts with `http:` or `https:`, so such a page runs no script.
+An export may be written to a terminal, because titles, tags, and URLs contain no control characters.
 
 ### Root reset
 
@@ -320,4 +354,3 @@ Within one process, GHC itself refuses to open the lock file twice if one of the
 - Whether a command for migrations is needed before there is a second schema version: [first-migration](../../decisions/first-migration.md).
 - How long operators should keep backups: [backup-retention](../../decisions/backup-retention.md).
 - How an owner who lost the owner link gets access again: [owner-recovery](../../decisions/owner-recovery.md).
-- The format of the article-only export: [export-format](../../decisions/export-format.md).
