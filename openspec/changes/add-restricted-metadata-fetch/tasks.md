@@ -1,6 +1,6 @@
 # Tasks
 
-Slices 3 to 6 are outlined; before `/opsx:apply`, expand the next slice into bounded tasks as the project’s task rules require.
+Slices 4 to 6 are outlined; before `/opsx:apply`, expand the next slice into bounded tasks as the project’s task rules require.
 Automatic fetching stays off until 6.2, so no earlier task gives the web component of the running server the capability to fetch.
 
 ## 1. Address and redirect policy
@@ -86,8 +86,30 @@ Automatic fetching stays off until 6.2, so no earlier task gives the web compone
 
 ## 3. Bounded responses and parser
 
-- [ ] 3.1 Bound total time including DNS and body reading, encoded and decoded body size, and accept only successful responses with HTML or XHTML without fetching linked resources; limit the encoded bytes with the action that `withConnection` passes, since `http-client` doesn’t return everything that it receives, such as the trailers of a chunked body; verified by real connector tests for slow servers, oversized and compressed bodies, endless trailers, non-HTML responses, timeout cleanup, and cancellation.
-- [ ] 3.2 Extract the title as untrusted text, and add the capability `PublicWeb` that returns it; verified by tests of malformed and hostile pages, and of pages that reference images, scripts, and stylesheets, for which no request arrives.
+- [x] 3.1 Return the beginning of a page within the limits.
+  - Goal: a website can neither hold up a fetch nor fill the memory, and only pages are read; before the title, because the search for it relies on a limited input.
+  - Scope: the total time; the limit of the body, counted at the socket like the one before it; a limit for the memory of a fetch; the status and the types of a page; no compression; one function that runs a whole fetch and returns the bytes of the page or a failure.
+  - Non-goals: the title, the capability, and the number of fetches at once, which is part of 5.1.
+  - Likely files: `v2/fetch/Eselsohr/Fetch/Http.hs`, `v2/test-fetch/HttpTests.hs`.
+  - Dependencies: 2.3, and the open decision `fetch-limits`.
+  - Completion checks: `scripts/check.sh` with tests against local servers: a lookup, a connection, a handshake, headers, redirects, and a body that take too long, each with the time until the failure and the number of open descriptors afterward; a cancellation at each stage of a response; an endless body with and without a length, in chunks, and over TLS; endless trailers; a body and a certificate that need much memory within the other limits; an interrupted body of each kind; a compressed body; other statuses and types, and a missing type; `scripts/pull-request.sh macos`.
+  - Security constraints: no limit depends on how a library counts; the function doesn’t return the response, whose body would end with the connection.
+  - Execution: no change to the pins; a second reviewer tries to exceed the time and the memory of a fetch.
+  - Verified on x86-64 Linux: `scripts/check.sh` and HLS passed.
+    On macOS: `scripts/pull-request.sh macos` passed.
+    By hand, in the virtual machines of 2.2, the handler returned the pages of the website, and refused the same destinations as before.
+    A website that the reviewer wrote to use as much memory as possible made the fetch fail, and the process never held more than 41 MiB.
+  - Unverified: pages of real websites through the handler, since the sessions reach them only through a proxy.
+- [ ] 3.2 Find the title of a page.
+  - Goal: application code gets a title for a URL and nothing else.
+  - Scope: a pure search for the title in the bytes of a page; the capability `PublicWeb` with its only operation, and its handler.
+  - Non-goals: the pages of Eselsohr and the executable, and a title for a page that has none.
+  - Likely files: `v2/src/Eselsohr/Fetch/Title.hs` and `v2/test/FetchTitles.hs`, both new, `v2/src/Eselsohr/Fetch.hs`, also new, `v2/fetch/Eselsohr/Fetch/Http.hs`, `v2/test-fetch/`.
+  - Dependencies: 3.1.
+  - Completion checks: `scripts/check.sh` with tests of titles in comments, attributes, scripts, and images; of tags in any form that HTML allows; of unfinished pages; of references to characters, valid and invalid; of other encodings; of titles that the rules for articles refuse; of long pages made to slow the search down; and of a page that names images, scripts, and stylesheets, for which no request arrives.
+    By hand, a comparison with the title that Chromium shows for generated pages, with an explanation for each kind of difference, and the titles of some real pages.
+  - Security constraints: the search takes time and memory in proportion to the page; the capability returns no reason for a missing title.
+  - Execution: no new dependency; a second reviewer tries to slow the search down and to get a text past the rules for titles.
 
 ## 4. Preauthorization and final reauthorization
 
@@ -99,5 +121,5 @@ Automatic fetching stays off until 6.2, so no earlier task gives the web compone
 
 ## 6. Exit review
 
-- [ ] 6.1 Review the real forbidden-destination, redirect, rebinding, size and decompression, timeout, and cancellation tests before enabling automatic fetching, make the test of 2.2 in virtual machines a check of the flake, compare the blocks of 1.1 with the current registries, and keep manual bookmarking if any fails; verified by Build, Test, Quality, HLS, Specs, and Diff checks.
+- [ ] 6.1 Review the real forbidden-destination, redirect, rebinding, size, timeout, and cancellation tests before enabling automatic fetching, make the test of 2.2 in virtual machines a check of the flake, compare the blocks of 1.1 with the current registries, and keep manual bookmarking if any fails; verified by Build, Test, Quality, HLS, Specs, and Diff checks.
 - [ ] 6.2 Enable automatic fetching: the executable reads the certificates of the system, for example with `crypton-x509-system`, takes the host of Eselsohr from the public origin, and passes the capability to the web component; the container image of `add-nix-flake` contains the certificates of the trusted authorities; verified by a fetch under the NixOS module and one from a container; then sync the specs, archive the change, and update the status in `AGENTS.md`.

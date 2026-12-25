@@ -39,24 +39,27 @@ Application code receives its authority as Bluefin capabilities, and the [module
 Expose metadata retrieval through a capability like those of the Store, with one operation:
 
 ```haskell
-fetchMetadata :: (e <: es) => PublicWeb e -> WebUrl -> Eff es (Either FetchFailure Metadata)
+fetchTitle :: (e <: es) => PublicWeb e -> WebUrl -> Eff es (Maybe Title)
 ```
 
 Application code never receives a connection manager or arbitrary `IO`.
+It doesn’t learn either why there is no title, because it asks the holder for one in any case, and a reason would help a holder to explore the network of the operator.
+The response time can still tell something about it.
+The modules of the handler return a small ADT for the expected failures, on which its tests rely.
 
 | Module | Content |
 | --- | --- |
-| `Eselsohr.Fetch` | the capability, `Metadata`, and `FetchFailure` |
+| `Eselsohr.Fetch` | the capability |
 | `Eselsohr.Fetch.Address` and `Eselsohr.Fetch.Visit` | the pure policy of the next two sections, in the main library like the operation policy |
+| `Eselsohr.Fetch.Title` | the search for the title, also pure and in the main library |
 | `Eselsohr.Fetch.Network` | the three actions of the operating system that reach the network, in a private library of its own, which the web component doesn’t depend on |
 | `Eselsohr.Fetch.Connect` | connections to checked addresses, in the same library |
-| `Eselsohr.Fetch.Http` | requests and redirects, in the same library |
+| `Eselsohr.Fetch.Http` | a whole fetch with its redirects and limits, and the handler of the capability, in the same library |
 
 The modules of the private library are adapters in the sense of the module rules, so they have entries in `v2/.hlint.yaml`, which also restricts `Network.Socket` and the modules of the HTTP and TLS libraries to them.
 The executable constructs the handler and gives it the network, the clock, and the certificates of the trusted authorities, since reading these takes the environment and the file system.
 It also gives the web component the resulting capability, or none as long as automatic fetching is off.
 
-Use `Either` and a small ADT for expected fetch failures.
 Do not catch all exceptions as success or fallback, and do not dump raw HTTP exceptions containing URLs and parameters into logs.
 This replaces the legacy scraper’s broad network authority, classified REPLACE: a restricted PublicWeb handler with actual connector tests.
 
@@ -166,6 +169,32 @@ The handler writes the request itself, since it always consists of the same line
 The manager would resolve names, reuse connections, follow redirects, store cookies, and read proxies from the environment, and each of these would need a setting that turns it off.
 This function is in the internal module of the library, so an update can change it, which the compiler or the tests of the limits show.
 
+### Pages
+
+The last response contains a page if its status is 200 and its type HTML or XHTML.
+A page with an error has a title too, such as “Not Found”, which isn’t the one that the holder wants.
+
+| Choice | Alternatives | Reason and cost |
+| --- | --- | --- |
+| Compression | ask for none; decompress up to a limit | Ask for none, which removes a second limit and a decoder of untrusted input. A site that compresses regardless gets no title, because the handler takes the body as it is. None of 17 public sites did this in a trial, most of them about software. |
+| A body beyond the limit | take the title from its beginning; fail | Take it from the beginning, since the title is near the start of a page, and longer pages exist: the front page of bitbucket.org has 1.1 MiB, with the title in the first one. The same applies to a body whose connection fails, so that the limit and a failed connection are treated alike. Only a last chunk without its end is lost, since `http-client` doesn’t return it. |
+| The end of reading | read until the body ends; stop at the title | Read until it ends. Stopping would save time for long pages, but the search would have to start again with every chunk or remember its state. A site that sends its page slowly can exceed the time limit although its title has arrived. |
+
+The limit replaces the one before the body at the same place, below TLS and HTTP, since `http-client` reads the trailers of a body in one call, however many there are.
+
+### The title
+
+The title is the text of the first `title` element, which browsers show too.
+The legacy scraper uses the first `h1`, which a page can lack or use for the name of the site.
+
+| Choice | Alternatives | Reason and cost |
+| --- | --- | --- |
+| Finding the element | a search of our own; `tagsoup`; a complete HTML parser | A search of about 60 lines that knows tags, attributes, comments, and the elements whose content isn’t markup. A wrong title is the worst that a mistake in it can cause, since every title is untrusted text and has to pass `mkTitle`. A library would be another dependency that turns the page into tags or a tree, of which only one element matters. |
+| Encoding | UTF-8 only; the declared one | UTF-8 only, whatever the page declares. About [one percent of all sites](https://w3techs.com/technologies/overview/character_encoding) uses another encoding, and these only get a title if it consists of ASCII characters. Guessing would give unreadable titles, and the declared encodings need tables. |
+| Character references | numbers and common names; all names of HTML | Numbers, and the names for the characters of XML and Latin-1 and for the usual punctuation. Another name stays in the title as it was written. |
+
+The result is a `Title`, so the same rules apply as to one that a holder enters, and a page whose title breaks them has none.
+
 ### Random bytes
 
 `tls` needs `crypton`, which also supplies the secrets of all links.
@@ -182,13 +211,18 @@ On Linux, `strace -xx -s 64 -e trace=getrandom` shows the secret of a new owner 
 
 ### Limits
 
-The numbers are the open decision [fetch-limits](../../decisions/fetch-limits.md): five redirects, five seconds in total including DNS and body reading, 100 response headers of up to 16 KiB each, 64 KiB before the body, one MiB each for encoded and decoded response bodies, and eight fetches at once.
+The numbers are the open decision [fetch-limits](../../decisions/fetch-limits.md): five redirects, five seconds in total including DNS and body reading, 100 response headers of up to 16 KiB each, 64 KiB before the body, one MiB of the body, 32 MiB of memory, and eight fetches at once.
 The limit of 64 KiB belongs to the handler, because `http-client` counts neither interim responses nor lines that aren’t headers, and keeps the headers of any number of early hints.
 It counts the bytes at the socket instead of those that a library returns, because `tls` and `http-client` also receive bytes that they handle themselves, and a limit must not depend on how they do it.
+
+Bytes don’t limit memory, because a website also chooses how its response is split and what its certificates contain, and the libraries can need many times the size of a tiny chunk or name.
+The handler therefore uses the limit of GHC for what a thread allocates.
+It counts memory that is free again too, so it has to be higher than what a fetch needs at any moment, but it covers whatever the libraries do.
+A process of its own for each fetch could have an exact limit, but would need its own executable or arguments and a way to pass the certificates and the result.
+
 The status codes 301, 302, 303, 307, and 308 redirect if the response has a `Location` header.
 Accept HTML and XHTML for metadata, and fetch no images, scripts, or linked resources.
-Each request contains `Host`, `User-Agent` with the value `Eselsohr`, `Accept` for these two types, `Accept-Encoding`, and `Connection: close`, and nothing else.
-Until slice 3 decides about compression, `Accept-Encoding` is `identity`, and the handler doesn’t decompress.
+Each request contains `Host`, `User-Agent` with the value `Eselsohr`, `Accept` for these two types, `Accept-Encoding` with the value `identity`, and `Connection: close`, and nothing else.
 Do not forward cookies, authorization, referrers, or environment proxy settings.
 
 ### Authorization around the fetch
@@ -216,8 +250,8 @@ The security model trusts the operating system and the process’s trusted handl
 
 ### Real connector tests
 
-The production fetch handler needs actual resolver and connector tests for forbidden destinations, redirects, TLS hostnames, decompression limits, and timeout cleanup.
-Review real forbidden-destination, redirect, rebinding, size and decompression, timeout, and cancellation tests before enabling automatic fetching.
+The production fetch handler needs actual resolver and connector tests for forbidden destinations, redirects, TLS hostnames, the limits, and timeout cleanup.
+Review real forbidden-destination, redirect, rebinding, size, timeout, and cancellation tests before enabling automatic fetching.
 Integration tests need scoped lifetimes, ephemeral ports where a real listener is necessary, and the actual handlers.
 A policy-only fake is insufficient evidence.
 
@@ -238,7 +272,7 @@ This ran by hand for task 2.2, and the exit review makes it a part of the Nix ch
 - [The connector cannot demonstrate rejection of forbidden destinations] → Keep manual bookmarking and do not ship automatic fetching.
 - [The network of the operator uses public addresses, so an internal host looks like a website] → The handler refuses the addresses of the server and its IPv6 subnet, and only egress filtering covers the rest.
 - [A new special-purpose block is assigned] → The exit review compares the table with the registries. For IPv6, only a block inside `2000::/3` matters.
-- [A hostile site returns slow, large, or highly compressed responses] → Bound total time and encoded and decoded size, and treat metadata as untrusted text.
+- [A hostile site returns slow or large responses] → Bound the total time and the bytes that a connection receives, don’t decompress, and treat the title as untrusted text.
 - [Authority can change while the fetch runs outside the transaction] → Repeat Add permission and quota checks in the insertion transaction.
 - [The HTTP and TLS libraries bring about 20 packages that parse untrusted input] → The nightly comparison with advisories covers them, and the fetch-libraries decision names a smaller alternative.
 - [Application checks do not confine a compromised process] → Egress filtering adds an operational layer; neither replaces the other.
@@ -246,6 +280,4 @@ This ran by hand for task 2.2, and the exit review makes it a part of the Nix ch
 ## Open Questions
 
 - [fetch-libraries](../../decisions/fetch-libraries.md) and [fetch-limits](../../decisions/fetch-limits.md).
-- Slice 3: which library parses HTML, and which elements supply the title; the legacy scraper uses the first `h1`.
-- Slice 3: whether the handler decompresses at all. It could ask for an uncompressed response and reject any other, which removes the decoded limit and a decoder of untrusted input, at the cost of sites that compress regardless.
 - Slice 5: whether a fetch failure leads to manual entry, a hostname fallback, or a choice between them.

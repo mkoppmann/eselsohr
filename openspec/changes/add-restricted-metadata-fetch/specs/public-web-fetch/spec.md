@@ -1,17 +1,17 @@
 ## Purpose
 
-Defines how Eselsohr retrieves bounded metadata from public websites when adding an article, without giving application code arbitrary network access.
+Defines how Eselsohr retrieves the title of a public website when adding an article, without giving application code arbitrary network access.
 
 ## ADDED Requirements
 
 ### Requirement: Metadata-only network authority
-The `PublicWeb` interface SHALL grant only retrieval of bounded metadata from a public website, not arbitrary HTTP.
-Application code MUST NOT obtain a connection, a raw response, or other network access through it.
-Returned metadata is untrusted text from a possibly hostile website.
+The `PublicWeb` interface SHALL grant only retrieval of the title of a public website, not arbitrary HTTP.
+Application code MUST NOT obtain a connection, a raw response, the reason of a failure, or other network access through it.
+A returned title is untrusted text from a possibly hostile website, and meets the same rules as one that a holder enters.
 
-#### Scenario: Fetch returns metadata or a failure
-- **WHEN** application code requests metadata for a URL through `PublicWeb`
-- **THEN** it receives either extracted metadata or a fetch failure, and no connection or raw response
+#### Scenario: Fetch returns a title or none
+- **WHEN** application code requests the title for a URL through `PublicWeb`
+- **THEN** it receives either the title or the information that there is none, and no connection or raw response
 
 ### Requirement: Accepted URL forms
 The fetch handler SHALL request only absolute HTTP and HTTPS URLs without userinfo, on the default port of their scheme.
@@ -107,10 +107,12 @@ If the URL names an address instead, no SNI is sent, and the certificate MUST be
 - **WHEN** an HTTPS server at a validated address presents a certificate that does not match the requested hostname
 - **THEN** the fetch fails
 
-### Requirement: Bounded time and response size
+### Requirement: Bounded time, response size, and memory
 Each fetch SHALL have a total time budget that includes DNS resolution and body reading.
-It MUST limit what a server sends before the response body, and both the encoded and the decoded size of this body.
-Exceeding a bound, or cancelling the fetch, fails it and releases its connection.
+It MUST limit what it receives before the response body, how much it receives of this body, and the memory that it needs for them.
+Exceeding the time, the memory, or the limit before the body, or cancelling the fetch, fails it and releases its connection.
+Of a longer body, only the beginning is used.
+The handler MUST NOT decompress a body.
 
 #### Scenario: Slow server
 - **WHEN** a server sends its response more slowly than the time budget allows
@@ -120,20 +122,28 @@ Exceeding a bound, or cancelling the fetch, fails it and releases its connection
 - **WHEN** a server keeps sending headers or interim responses
 - **THEN** the fetch fails and releases its connection
 
-#### Scenario: Decompression beyond the limit
-- **WHEN** a compressed response body decodes to more than the decoded size limit
-- **THEN** the fetch fails without retaining the excess
+#### Scenario: Endless body
+- **WHEN** a server never ends the body of its response or the trailers after it
+- **THEN** the handler closes the connection at the limit and uses what it received before
+
+#### Scenario: Response that needs much memory
+- **WHEN** a response within the other limits needs more memory than a fetch may have, for example because it consists of tiny chunks
+- **THEN** the fetch fails and releases its connection
 
 #### Scenario: Cancelled fetch
 - **WHEN** the request that started a fetch is cancelled
 - **THEN** the fetch stops and releases its connection
 
 ### Requirement: HTML metadata only
-The fetch handler SHALL accept only HTML and XHTML responses for metadata extraction.
+The fetch handler SHALL look for a title only in a response with status 200 whose type is HTML or XHTML.
 It MUST NOT fetch images, scripts, or other linked resources.
 
 #### Scenario: Non-HTML response
 - **WHEN** a server responds with a content type other than HTML or XHTML
+- **THEN** the fetch fails
+
+#### Scenario: Error page
+- **WHEN** a server responds with an HTML page and a status that reports an error
 - **THEN** the fetch fails
 
 #### Scenario: Page with linked resources

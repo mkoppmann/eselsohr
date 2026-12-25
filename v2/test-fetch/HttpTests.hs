@@ -2,15 +2,16 @@
 Module      : HttpTests
 Description : Tests of requests and their redirects
 
-'httpTests' request pages with 'withPage' from websites of "Websites", which record the requests they receive.
+'httpTests' request pages with 'fetchPage' from websites of "Websites", which record the requests they receive.
 All of them run while the environment names proxies, which "Main" sets.
 -}
 module HttpTests (httpTests) where
 
 import Certificates
 import Control.Concurrent (threadDelay)
-import Control.Exception (ErrorCall (..), throwIO, try)
-import Control.Monad (forever, unless)
+import Control.Concurrent.Async (forConcurrently)
+import Control.Exception (evaluate)
+import Control.Monad (forever, replicateM_, unless)
 import Data.ByteString (ByteString)
 import Data.ByteString.Char8 qualified as Char8
 import Data.Foldable (for_, traverse_)
@@ -24,12 +25,12 @@ import Eselsohr.Fetch.Http
 import Eselsohr.Fetch.Network
 import Eselsohr.Fetch.Visit (VisitRefusal (..), parseOwnHost)
 import Eselsohr.WebUrl (parseWebUrl)
-import Network.HTTP.Client (BodyReader, Response, brConsume, responseBody, responseStatus)
-import Network.HTTP.Types.Status (statusCode)
+import GHC.Clock (getMonotonicTime)
+import Numeric (showHex)
 import System.Environment (lookupEnv)
 import System.Timeout (timeout)
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (Assertion, testCase, (@?=))
+import Test.Tasty.HUnit (Assertion, assertBool, testCase, (@?=))
 import Websites
 
 httpTests :: TestTree
@@ -42,30 +43,30 @@ httpTests =
                 withPages (const page) $ \port requests -> do
                     lookupEnv "http_proxy" >>= (@?= Just "http://9.9.9.10:3128")
                     fetched <- fetch (internet names port) "http://site.example/a/b?c=d&e#f"
-                    fetched @?= Right 200
+                    fetched @?= Right content
                     requests >>= (@?= [requestFor "site.example" "/a/b?c=d&e"])
             , testCase "a redirect adds neither a cookie nor the previous URL to the next request" $
                 withPages (pages [("/start", redirect 302 "Set-Cookie: secret=1\r\nLocation: http://other.example/"), ("/", page)]) $ \port requests -> do
                     fetched <- fetch (internet names port) "http://site.example/start"
-                    fetched @?= Right 200
+                    fetched @?= Right content
                     requests >>= (@?= [requestFor "site.example" "/start", requestFor "other.example" "/"])
             , testCase "a request over TLS has the same lines" $ do
                 withTlsPages (websiteCertificate [AltNameDNS "site.example"]) (const page) $ \port requests -> do
                     fetched <- fetch (internet names port) "https://site.example/"
-                    fetched @?= Right 200
+                    fetched @?= Right content
                     requests >>= (@?= [requestFor "site.example" "/"])
             ]
         , testGroup
             "Redirects"
             [ testCase "these statuses redirect if there is a location" $
-                for_ ([(status, 200) | status <- [301, 302, 303, 307, 308]] <> [(status, status) | status <- [200, 201, 300, 304, 305, 306, 404]]) $ \(status, expected) ->
-                    withPages (pages [("/start", redirect status "location: /"), ("/", page)]) $ \port _ -> do
+                for_ ([(status, Right content) | status <- [301, 302, 303, 307, 308]] <> [(200, Right "")] <> [(status, Left NoPage) | status <- [201, 300, 304, 305, 306, 404]]) $ \(status, expected) ->
+                    withPages (pages [("/start", redirect status "Content-Type: text/html\r\nlocation: /"), ("/", page)]) $ \port _ -> do
                         fetched <- fetch (internet names port) "http://site.example/start"
-                        (status, fetched) @?= (status, Right expected)
+                        (status, fetched) @?= (status, expected)
             , testCase "a redirect without a location is the last response" $
-                withPages (const (redirect 302 "Server: example")) $ \port _ -> do
+                withPages (const (redirect 302 "Content-Type: text/html")) $ \port _ -> do
                     fetched <- fetch (internet names port) "http://site.example/"
-                    fetched @?= Right 302
+                    fetched @?= Left NoPage
             , testCase "a relative location belongs to the URL that answered with it" $ do
                 let moves =
                         [ ("/start", redirect 302 "Location: http://other.example/a/b")
@@ -75,10 +76,10 @@ httpTests =
                         ]
                 withPages (pages moves) $ \port requests -> do
                     fetched <- fetch (internet names port) "http://site.example/start"
-                    fetched @?= Right 200
+                    fetched @?= Right content
                     requests >>= (@?= requestFor "site.example" "/start" : map (requestFor "other.example") ["/a/b", "/a/c?d", "/e"])
             , testCase "five redirects are followed, but not six" $
-                for_ [("http://site.example/5", Right 200), ("http://site.example/6", Left (NotVisited TooManyRedirects))] $ \(url, expected) -> do
+                for_ [("http://site.example/5", Right content), ("http://site.example/6", Left (NotVisited TooManyRedirects))] $ \(url, expected) -> do
                     let moves = [("/" <> number, redirect 302 ("Location: " <> next)) | (number, next) <- [("6", "5"), ("5", "4"), ("4", "3"), ("3", "2"), ("2", "1"), ("1", "0")]]
                     withPages (pages (("/0", page) : moves)) $ \port requests -> do
                         fetched <- fetch (internet names port) url
@@ -98,7 +99,7 @@ httpTests =
                             open address port = openConnection (if port == 443 then internet names securePort else network) address port
                         (recorder, attempts) <- recording network{openConnection = open}
                         fetched <- fetch recorder "https://site.example/start"
-                        fetched @?= Right 200
+                        fetched @?= Right content
                         attempts >>= (@?= [(website, 443), (website, 80), (website, 443)])
             ]
         , testGroup
@@ -130,56 +131,116 @@ httpTests =
         , testGroup
             "Limits before the body"
             [ testCase "100 headers are accepted, but not 101" $
-                for_ [(100, Right 200), (101, Left InvalidResponse)] $ \(number, expected) ->
+                for_ [(100, headersRead), (101, Left InvalidResponse)] $ \(number, expected) ->
                     answered expected ["HTTP/1.1 200 OK\r\n", Char8.concat (replicate number "A: b\r\n"), "\r\n"]
             , testCase "a header of 16 KiB is accepted, but not one that is more than a chunk longer" $
-                for_ [(16384, Right 200), (16384 + chunk + 1, Left InvalidResponse)] $ \(size, expected) ->
+                for_ [(16384, headersRead), (16384 + chunk + 1, Left InvalidResponse)] $ \(size, expected) ->
                     answered expected ["HTTP/1.1 200 OK\r\n", headerOf size, "\r\n"]
             , testCase "64 KiB before the body are accepted, but not a chunk more" $
-                for_ [(65536, Right 200), (65536 + chunk, Left InvalidResponse)] $ \(size, expected) -> do
+                for_ [(65536, headersRead), (65536 + chunk, Left InvalidResponse)] $ \(size, expected) -> do
                     -- The first and the last line have 19 bytes.
                     let (number, rest) = (size - 19) `divMod` 16000
                         response = ["HTTP/1.1 200 OK\r\n"] <> replicate number (headerOf 16000) <> [headerOf rest, "\r\n"]
                     sum (map Char8.length response) @?= size
                     answered expected response
             , testCase "the records of TLS count too" $
-                for_ [(pure, Right 200), (map Char8.singleton . Char8.unpack, Left InvalidResponse)] $ \(split, expected) ->
-                    withTlsPages (websiteCertificate [AltNameDNS "site.example"]) (const (split ("HTTP/1.1 200 OK\r\n" <> headerOf 8000 <> "\r\n"))) $ \port _ -> do
+                for_ [(1000, headersRead), (30, Left InvalidResponse)] $ \(size, expected) ->
+                    withTlsPages (websiteCertificate [AltNameDNS "site.example"]) (const (piecesOf size ("HTTP/1.1 200 OK\r\n" <> Char8.concat (replicate 3 (headerOf 16000)) <> "\r\n"))) $ \port _ -> do
                         fetched <- fetch (internet names port) "https://site.example/"
                         fetched @?= expected
-            , testCase "the body doesn’t count" $
-                withPages (const ["HTTP/1.1 200 OK\r\n\r\n", Char8.replicate 400000 'b']) $ \port _ -> do
-                    fetched <- fetchWith (fmap Char8.concat . brConsume . responseBody) (internet names port) "http://site.example/"
-                    Char8.length <$> fetched @?= Right 400000
-            , testCase "a body arrives as the website sent it, also if it is called compressed" $
-                withPages (const ["HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\n\r\n", "body"]) $ \port _ -> do
-                    fetched <- fetchWith (fmap Char8.concat . brConsume . responseBody) (internet names port) "http://site.example/"
-                    fetched @?= Right "body"
             , testCase "a website that never gets to its response is refused" $
                 for_ [("", "HTTP/1.1 100 Continue\r\n\r\n"), ("", "HTTP/1.1 103 Early Hints\r\nLink: </style.css>\r\n\r\n"), ("HTTP/1.1 200 OK\r\n", "not a header\r\n"), ("HTTP/1.1 200 OK\r\n", "x")] $ \(start, endless) ->
                     answered (Left InvalidResponse) (start : repeat (Char8.concat (replicate 100 endless)))
             , testCase "an early hint before the response is accepted" $
-                answered (Right 200) ["HTTP/1.1 103 Early Hints\r\nLink: </style.css>\r\n\r\n", "HTTP/1.1 200 OK\r\n\r\n"]
+                answered headersRead ["HTTP/1.1 103 Early Hints\r\nLink: </style.css>\r\n\r\n", "HTTP/1.1 200 OK\r\n\r\n"]
             ]
         , testGroup
-            "Failures"
+            "Pages"
             [ testCase "something else than a complete HTTP response is refused"
                 $ for_ [[], ["HTTP/1.1 200 OK\r\nA: b\r\n"], ["HTTP/1.1 200"], ["SSH-2.0-OpenSSH\r\n"], ["<html>\r\n\r\n"], ["HTTP/1.1 2oo OK\r\n\r\n"]]
                 $ answered (Left InvalidResponse)
-            , testCase "a website that doesn’t answer can be left, and all connections are closed" $ do
+            , testCase "only a response with status 200 contains a page" $
+                for_ [201, 202, 203, 204, 206, 226, 299, 400, 403, 404, 410, 500, 503, 999] $ \status ->
+                    answered (Left NoPage) ["HTTP/1.1 " <> Char8.pack (show @Int status) <> " Status\r\nContent-Type: text/html\r\n\r\n", content]
+            , testCase "HTML and XHTML are pages, with parameters and in any letter case" $
+                for_ ["text/html", "Text/HTML;charset=utf-8", "text/html ; charset=\"a;b\"", "application/xhtml+xml", "application/XHTML+xml; charset=utf-8"] $ \kind ->
+                    answered (Right content) (bodyOf ("Content-Type: " <> kind) [content])
+            , testCase "other types are no pages, and neither is a missing one" $
+                for_ (map ("Content-Type: " <>) ["", ";", "text/plain", "text/htmlx", "text/html, text/plain", "application/xml", "image/svg+xml", "application/json", "text/plain; text/html"] <> ["X-Content-Type: text/html"]) $ \header ->
+                    answered (Left NoPage) (bodyOf header [content])
+            , testCase "a body ends with its length, its last chunk, or its connection" $
+                for_ (framed content) $ \(headers, body) ->
+                    answered (Right content) (bodyOf (Char8.intercalate "\r\n" (html : headers)) [body])
+            , testCase "what arrived of an interrupted body is returned" $
+                for_ (framed (content <> "rest")) $ \(headers, body) ->
+                    answered (Right content) (bodyOf (Char8.intercalate "\r\n" (html : headers)) [fst (Char8.breakSubstring "rest" body)])
+            , testCase "a body arrives as the website sent it, also if it is compressed" $
+                answered (Right "\x1f\x8b\x08") (bodyOf (html <> "\r\nContent-Encoding: gzip") ["\x1f\x8b\x08"])
+            ]
+        , testGroup
+            "Limits of the body"
+            [ testCase "the first MiB of a body is returned, and at most two chunks more" $
+                for_ [([], Char8.replicate 65536 'b'), (["Content-Length: 1000000000"], Char8.replicate 65536 'b'), (["Transfer-Encoding: chunked"], "10000\r\n" <> Char8.replicate 65536 'b' <> "\r\n")] $ \(headers, endless) ->
+                    withPages (const (bodyOf (Char8.intercalate "\r\n" (html : headers)) (repeat endless))) $ \port _ -> do
+                        fetched <- fetch (internet names port) "http://site.example/"
+                        let size = either (const 0) Char8.length fetched
+                        assertBool (show (headers, size)) (size > 1048576 - 200 && size < 1048576 + 2 * chunk)
+            , testCase "the records of TLS count too" $
+                withTlsPages (websiteCertificate [AltNameDNS "site.example"]) (const (bodyOf html (repeat (Char8.replicate 1000 'b')))) $ \port _ -> do
+                    fetched <- fetch (internet names port) "https://site.example/"
+                    let size = either (const 0) Char8.length fetched
+                    assertBool (show size) (size > 1000000 && size < 1040000)
+            , testCase "a body with endless trailers is returned" $
+                answered (Right content) (bodyOf (html <> "\r\nTransfer-Encoding: chunked") ("4\r\npage\r\n0\r\n" : repeat (headerOf 100)))
+            ]
+        , testGroup
+            "Memory"
+            [ testCase "a fetch fails if it needs too much memory within the other limits" $ do
+                let encrypted' certified response = withTlsPages (websiteCertificate (AltNameDNS "site.example" : certified)) (const response) $ \port _ ->
+                        fetch (internet names port) "https://site.example/" >>= (@?= Left TooLarge)
+                answered (Left TooLarge) (bodyOf (html <> "\r\nTransfer-Encoding: chunked") (repeat (Char8.concat (replicate 1000 "1\r\nb\r\n"))))
+                encrypted' [] (bodyOf html (repeat "b"))
+                encrypted' (replicate 20000 (AltNameDNS "a")) page
+            , testCase "the memory that its caller needs doesn’t count" $
+                withPages (const page) $ \port _ ->
+                    replicateM_ 2 $ do
+                        _ <- evaluate (Char8.length (Char8.replicate 40000000 'b'))
+                        fetch (internet names port) "http://site.example/" >>= (@?= Right content)
+            ]
+        , testGroup
+            "Time"
+            [ testCase "a fetch ends after five seconds, whatever takes so long" $ do
                 before <- openDescriptors
-                withListener (const (forever (threadDelay 1000000))) $ \port -> do
-                    fetched <- timeout 100000 (fetch (internet names port) "http://site.example/")
-                    fetched @?= Nothing
-                withPages (pages [("/start", redirect 302 "Location: /"), ("/", page)]) $ \port _ -> do
-                    failed <- try (fetchWith (const (throwIO (ErrorCall "failed"))) (internet names port) "http://site.example/start")
-                    failed @?= (Left (ErrorCall "failed") :: Either ErrorCall (Either PageFailure ()))
+                let slowly parts receive send = receive >> traverse_ (\part -> send part >> threadDelay 400000) parts
+                    websites =
+                        [ ("lookup", "http://site.example/", unencrypted (slowly []), \network -> network{resolveHost = const lasting})
+                        , ("connection", "http://site.example/", unencrypted (slowly []), \network -> network{openConnection = \_ _ -> lasting})
+                        , ("handshake", "https://site.example/", const lasting, id)
+                        , ("headers", "http://site.example/", unencrypted (slowly ("HTTP/1.1 200 OK\r\n" : repeat "A: b\r\n")), id)
+                        , ("redirects", "http://site.example/", unencrypted (\receive send -> threadDelay 1000000 >> slowly (redirect 302 "Location: /") receive send), id)
+                        , ("body", "http://site.example/", unencrypted (slowly (bodyOf html (repeat "page"))), id)
+                        , ("encrypted body", "https://site.example/", encrypted (websiteCertificate [AltNameDNS "site.example"]) (const (pure ())) (slowly (bodyOf html (repeat "page"))), id)
+                        ]
+                results <- forConcurrently websites $ \(name, url, website', change) ->
+                    withListener website' $ \port -> do
+                        start <- getMonotonicTime
+                        fetched <- fetch (change (internet names port)) url
+                        end <- getMonotonicTime
+                        pure (name :: String, fetched, round (end - start) :: Int)
+                results @?= [(name, Left TooSlow, 5) | (name, _, _, _) <- websites]
+                openDescriptors >>= (@?= before)
+            , testCase "a fetch can be cancelled, and all connections are closed" $ do
+                before <- openDescriptors
+                for_ [[], ["HTTP/1.1 200 OK\r\n"], bodyOf html [content]] $ \parts ->
+                    withListener (unencrypted (\receive send -> receive >> traverse_ send parts >> lasting)) $ \port -> do
+                        fetched <- timeout 100000 (fetch (internet names port) "http://site.example/")
+                        (parts, fetched) @?= (parts, Nothing)
                 openDescriptors >>= (@?= before)
             ]
         ]
 
 -- | Check what happens to a fetch whose first response is this one.
-answered :: Either PageFailure Int -> [ByteString] -> Assertion
+answered :: Either PageFailure ByteString -> [ByteString] -> Assertion
 answered expected response =
     withPages (const response) $ \port _ -> do
         fetched <- fetch (internet names port) "http://site.example/"
@@ -194,15 +255,11 @@ redirected expected location =
         (location, fetched) @?= (location, Left expected)
         attempts >>= (@?= [(website, 80)])
 
--- | The status of the last response.
-fetch :: Network -> Text -> IO (Either PageFailure Int)
-fetch = fetchWith (pure . statusCode . responseStatus)
-
 -- | Fetch a page at a time when the certificates are valid.
-fetchWith :: (Response BodyReader -> IO a) -> Network -> Text -> IO (Either PageFailure a)
-fetchWith use network url = do
+fetch :: Network -> Text -> IO (Either PageFailure ByteString)
+fetch network url = do
     connector <- newConnector network authority (pure issued)
-    withPage connector (valid (parseOwnHost "eselsohr.example")) (valid (parseWebUrl url)) use
+    fetchPage connector (valid (parseOwnHost "eselsohr.example")) (valid (parseWebUrl url))
   where
     valid :: (Show err) => Either err a -> a
     valid = either (error . show) id
@@ -228,7 +285,35 @@ pages responses request = fromMaybe ["HTTP/1.1 404 Not Found\r\n\r\n"] $ do
     lookup target responses
 
 page :: [ByteString]
-page = ["HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"]
+page = bodyOf html [content]
+
+content :: ByteString
+content = "page"
+
+html :: ByteString
+html = "Content-Type: text/html"
+
+-- | A response with these header lines and this body.
+bodyOf :: ByteString -> [ByteString] -> [ByteString]
+bodyOf headers body = ("HTTP/1.1 200 OK\r\n" <> headers <> "\r\n\r\n") : body
+
+-- | The three ways to send a body, each with its header lines.
+framed :: ByteString -> [([ByteString], ByteString)]
+framed body =
+    [ (["Content-Length: " <> size], body)
+    , (["Transfer-Encoding: chunked"], Char8.pack (showHex (Char8.length body) "") <> "\r\n" <> body <> "\r\n0\r\n\r\n")
+    , ([], body)
+    ]
+  where
+    size = Char8.pack (show (Char8.length body))
+
+-- | The failure of a response without a type, whose headers were therefore read completely.
+headersRead :: Either PageFailure ByteString
+headersRead = Left NoPage
+
+-- | Wait until the thread is cancelled.
+lasting :: IO a
+lasting = forever (threadDelay 1000000)
 
 -- | A response with this status and these header lines.
 redirect :: Int -> ByteString -> [ByteString]
@@ -237,6 +322,11 @@ redirect status headers = ["HTTP/1.1 " <> Char8.pack (show status) <> " Moved\r\
 -- | A header line of this size.
 headerOf :: Int -> ByteString
 headerOf size = "A: " <> Char8.replicate (size - 5) 'b' <> "\r\n"
+
+piecesOf :: Int -> ByteString -> [ByteString]
+piecesOf size text
+    | Char8.null text = []
+    | otherwise = Char8.take size text : piecesOf size (Char8.drop size text)
 
 -- | The most bytes that the handler receives at once without TLS, by which a response can exceed a limit.
 chunk :: Int
