@@ -289,7 +289,7 @@ articleList presented rejected view = \case
     [] -> p_ "No articles yet."
     articles -> ul_ (zipWithM_ item [1 :: Int ..] articles)
   where
-    item number (places, listed) = articleItem presented places (rejectedTitle listed) view ("title-" <> Text.show number) listed
+    item number (places, listed) = articleItem presented places (rejectedTitle listed) view ("t" <> Text.show number) listed
     rejectedTitle listed = case rejected of
         Just (RejectedTitle input problem) | titleArticle input == articleId (revisedValue listed) -> Just (input, problem)
         _ -> Nothing
@@ -324,9 +324,9 @@ stateText = \case
 
 -- | The form that offers the opposite read state of a listed article.
 stateForm :: Text -> Text -> Text -> Revised Article -> Html ()
-stateForm presented place heading (Revised article stored) = editForm presented "state" place article stored $ do
-    input_ [type_ "hidden", name_ "state", value_ opposite]
-    button_ (describedBy [heading]) label
+stateForm presented place heading (Revised article stored) =
+    editForm presented "state" place article stored $
+        button_ ([name_ "state", value_ opposite] <> describedBy [heading]) label
   where
     (opposite, label) = case articleState article of
         Unread -> ("read", "Mark as read")

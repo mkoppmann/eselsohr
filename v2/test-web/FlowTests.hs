@@ -3,7 +3,7 @@ Module      : FlowTests
 Description : Whole flows through the forms that the pages offer
 
 Each flow starts at a bearer URL and takes every other request from the page it has received, like a browser without scripts.
-It fills in the visible fields of a form, submits them with the hidden ones to the action of the form, and follows the redirect, or it opens a link to another list or page.
+It fills in the visible fields of a form, submits them with the hidden ones and the button to the action of the form, and follows the redirect, or it opens a link to another list or page.
 Like a browser, it keeps the fragment of the action, which a redirect lacks, and continues at the article that this fragment names.
 The flows know no route, query, or hidden field, so they fail if a page and the route of its form or link disagree.
 -}
@@ -207,7 +207,7 @@ data Form = Form
 
 forms :: [Node] -> [Form]
 forms page =
-    [ Form (value "method" form) (value "action" form) [(encodeUtf8 name, value "value" input) | input <- elements ["input"] [form], Just name <- [attribute "name" input]] (Text.concat (map content (elements ["button"] [form])))
+    [ Form (value "method" form) (value "action" form) [(encodeUtf8 name, value "value" input) | input <- elements ["input", "button"] [form], Just name <- [attribute "name" input]] (Text.concat (map content (elements ["button"] [form])))
     | form <- elements ["form"] page
     ]
 
