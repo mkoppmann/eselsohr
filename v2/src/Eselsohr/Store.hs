@@ -13,7 +13,8 @@ Code that receives only an t'ArticleReader' and a t'GrantReader' cannot change a
 The type parameter is the scope of the computation that a capability was made for, which keeps cooperating code without unrestricted IO from returning or storing the capability beyond it.
 
 'listArticles' selects all articles or one article of the bound collection; an authorized selection of a missing article returns an empty list.
-'addArticle' adds a validated URL and title to the bound collection and returns nothing, so an add-only holder learns neither whether the URL was already stored nor anything else about the collection.
+'addArticle' adds a validated URL and title to the bound collection, unless it already stores the URL.
+Its t'AddResult' says so only to a grant with ReadArticles; an add-only holder receives the same result for a new and a stored URL, and learns nothing else about the collection.
 'changeTitle' and 'changeReadState' take the t'Revision' the caller last read and return the stored article with its resulting revision.
 'deleteArticle' takes no revision and returns the same result whether or not the article existed; it also removes the grants scoped to the article, so a bearer limited to it is denied from then on.
 Results pair each article with its stored revision as t'Revised', outside the article value.
@@ -54,6 +55,7 @@ module Eselsohr.Store
 
       -- * Writing articles
     , ArticleWriter (..)
+    , AddResult (..)
     , addArticle
     , changeTitle
     , changeReadState
@@ -157,7 +159,7 @@ listArticles = listArticlesImpl . mapHandle
 
 -- | The authority to change articles of the bound collection.
 data ArticleWriter e = ArticleWriter
-    { addArticleImpl :: WebUrl -> Title -> Eff e (Either EditFailure ())
+    { addArticleImpl :: WebUrl -> Title -> Eff e (Either EditFailure AddResult)
     , changeTitleImpl :: ArticleId -> Title -> Revision -> Eff e (Either EditFailure (Revised Article))
     , changeReadStateImpl :: ArticleId -> ArticleState -> Revision -> Eff e (Either EditFailure (Revised Article))
     , deleteArticleImpl :: ArticleId -> Eff e (Either EditFailure ())
@@ -168,8 +170,16 @@ data ArticleWriter e = ArticleWriter
 instance (e <: es) => OneWayCoercible (ArticleWriter e) (ArticleWriter es) where
     oneWayCoercibleImpl = gOneWayCoercible
 
+-- | What an addition tells its caller, which depends on whether the bound grant has ReadArticles.
+data AddResult
+    = -- | The article was added or, for a grant without ReadArticles, the collection may already have stored its URL.
+      Accepted
+    | -- | The collection already stored the URL, so nothing was added; only a grant with ReadArticles receives this.
+      AlreadyStored
+    deriving stock (Eq, Show)
+
 -- | Add an article with a URL and title, unless the collection already stores the URL.
-addArticle :: (e <: es) => ArticleWriter e -> WebUrl -> Title -> Eff es (Either EditFailure ())
+addArticle :: (e <: es) => ArticleWriter e -> WebUrl -> Title -> Eff es (Either EditFailure AddResult)
 addArticle = addArticleImpl . mapHandle
 
 -- | Change the title of an article read at the expected revision.

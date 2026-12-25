@@ -76,9 +76,9 @@ translationTests =
             describeResult (Right (Left err)) @?= Left readExpected
             assertLeft editExpected (editResult (Right (Left err)))
         , testCase "errors of additions and deletions become denials or faults" $ do
-            forM_ openingRows $ \(err, _, editExpected) -> unrevisedResult (Left err) @?= Left editExpected
-            forM_ unrevisedRows $ \(err, expected) -> unrevisedResult (Right (Left err)) @?= Left expected
-            unrevisedResult (Right (Right ())) @?= Right ()
+            forM_ openingRows $ \(err, _, editExpected) -> unrevisedResult @AddResult (Left err) @?= Left editExpected
+            forM_ unrevisedRows $ \(err, expected) -> unrevisedResult @AddResult (Right (Left err)) @?= Left expected
+            unrevisedResult (Right (Right AlreadyStored)) @?= Right AlreadyStored
         , testCase "a grant view passes through unchanged" $
             describeResult (Right (Right ownerView)) @?= Right ownerView
         , testCase "stored articles keep their revisions" $ do
@@ -150,7 +150,7 @@ operationTests =
             url <- requireRight (parseWebUrl "https://example.com/added")
             title <- requireRight (mkTitle "Added")
 
-            withPresented owner (\presented -> addArticle (presentedWriter presented) url title) >>= (@?= Right ())
+            withPresented owner (\presented -> addArticle (presentedWriter presented) url title) >>= (@?= Right Accepted)
             readWith owner (SingleArticle generated) >>= assertSame (Right [Revised (newArticle generated title url instant) (Revision 0)])
         , testCase "a deletion reaches only the collection of its bearer and can be repeated" . withCollections $ \directory root -> do
             createCollection (collectionFile directory otherCollection) otherCollection (ownerGrant otherCollection otherDigest) [articleFixture]
@@ -249,7 +249,7 @@ operationTests =
                     owner = Holder (CollectionHost root (instant <$ sample) (\count -> sample >> fixedBytes count)) goldenToken
                 readWith owner AllArticles >>= assertSame (Right [revised articleFixture])
                 changeWith owner articleIdentifier newTitle (Revision 0) >>= assertSame (Right (revised (retitled newTitle 1 articleFixture)))
-                withPresented owner (\presented -> addArticle (presentedWriter presented) url newTitle) >>= (@?= Right ())
+                withPresented owner (\presented -> addArticle (presentedWriter presented) url newTitle) >>= (@?= Right Accepted)
 
             observed <- readIORef samples
             length observed @?= 4
