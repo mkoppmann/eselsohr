@@ -34,47 +34,9 @@ jobs:
         run: scripts/check.sh specs
 
   build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Read the versions
-        id: versions
-        run: |
-          . scripts/versions.env
-          . /etc/os-release
-          echo "os=$ID-$VERSION_ID" >> "$GITHUB_OUTPUT"
-          echo "ghc=$GHC_VERSION" >> "$GITHUB_OUTPUT"
-          echo "cabal=$CABAL_VERSION" >> "$GITHUB_OUTPUT"
-
-      - uses: haskell-actions/setup@0512451d82f3ca8c147db62e30464e7c4ca63d30 # v2.9.1
-        id: haskell
-        with:
-          ghc-version: ${{ steps.versions.outputs.ghc }}
-          cabal-version: ${{ steps.versions.outputs.cabal }}
-
-      # No restore-keys, because a store built from other pins must not be reused.
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: store
-        with:
-          path: ${{ steps.haskell.outputs.cabal-store }}
-          key: store-${{ steps.versions.outputs.os }}-${{ runner.arch }}-ghc-${{ steps.versions.outputs.ghc }}-cabal-${{ steps.versions.outputs.cabal }}-${{ hashFiles('cabal-v2.project', 'cabal-v2.project.freeze') }}
-
-      - name: Build the dependencies
-        run: cabal build --project-file=cabal-v2.project --enable-tests --only-dependencies all
-
-      # Saved before the tests, so a failing test doesn’t cost the next run its cache.
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: steps.store.outputs.cache-hit != 'true'
-        with:
-          path: ${{ steps.haskell.outputs.cabal-store }}
-          key: ${{ steps.store.outputs.cache-primary-key }}
-
-      - name: Build and test
-        run: scripts/check.sh build
+    uses: ./.github/workflows/build.yml
+    with:
+      runner: ubuntu-24.04
 
   changes:
     runs-on: ubuntu-24.04
@@ -100,7 +62,8 @@ jobs:
           if git diff --quiet "$BASE" HEAD -- . \
             ':!v2' ':!cabal-v2.project' ':!cabal-v2.project.freeze' ':!hie.yaml' \
             ':!openspec' ':!scripts' ':!.agents' ':!.claude' ':!.gitignore' \
-            ':!AGENTS.md' ':!CLAUDE.md' ':!README.md'
+            ':!AGENTS.md' ':!CLAUDE.md' ':!README.md' \
+            ':!.github/workflows/build.yml'
           then legacy=false
           fi
           echo "legacy=$legacy" | tee -a "$GITHUB_OUTPUT"
