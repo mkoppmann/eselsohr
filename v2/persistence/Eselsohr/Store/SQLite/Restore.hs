@@ -23,21 +23,18 @@ module Eselsohr.Store.SQLite.Restore
     , replacementSteps
     ) where
 
-import Control.Exception (IOException, bracket, catch, finally, handle, throwIO, try)
+import Control.Exception (IOException, bracket, finally, handle, try)
 import Control.Monad (join, unless)
 import Data.Bifunctor (bimap, first)
 import Data.ByteString qualified as ByteString
 import Eselsohr.Id (CollectionId)
 import Eselsohr.Store.SQLite.Check (CopyError, checkCopy, inOrder)
+import Eselsohr.Store.SQLite.Internal.Files (createPrivate, exists, removeFiles, synchronize)
 import Eselsohr.Store.SQLite.Lock (ExclusiveLock, lockedDirectory)
 import Eselsohr.Store.SQLite.Open (OpenError (..), collectionPath, directoryPath, recoverCollection, storedIdentity, withExistingFile)
-import System.Directory (removeFile, renameFile)
+import System.Directory (renameFile)
 import System.FilePath ((</>))
 import System.IO (Handle, hClose, hFlush)
-import System.IO.Error (isDoesNotExistError)
-import System.Posix.Files (getSymbolicLinkStatus, ownerReadMode, ownerWriteMode, unionFileModes)
-import System.Posix.IO (OpenFileFlags (..), OpenMode (..), closeFd, defaultFileFlags, fdToHandle, openFd)
-import System.Posix.Unistd (fileSynchronise)
 
 -- | After every error except 'NotSynchronized', the collection has its previous contents, unless it was damaged.
 data RestoreError
@@ -86,10 +83,6 @@ permitReplacement :: Maybe CollectionId -> CollectionId -> Bool -> Either Restor
 permitReplacement (Just replaced) collection _ = unless (replaced == collection) (Left (OtherCollection collection))
 permitReplacement Nothing collection stored = if stored then Left (AlreadyStored collection) else Right ()
 
--- | Something is at the path, even if it is a link without a target. A path that can’t be examined counts too.
-exists :: FilePath -> IO Bool
-exists path = either (not . isDoesNotExistError) (const True) <$> try (getSymbolicLinkStatus path)
-
 copyPath :: ExclusiveLock -> FilePath
 copyPath lock = directoryPath (lockedDirectory lock) </> "restore.tmp"
 
@@ -102,7 +95,7 @@ copyBackup :: Handle -> FilePath -> IO (Either RestoreError CollectionId)
 copyBackup input path = handle (\(_ :: IOException) -> pure (Left NotWritten)) $ do
     -- An interrupted restore can leave a copy, and SQLite would apply a journal beside it to the new one.
     removeFiles (withJournals path)
-    checked <- bracket create hClose $ \file -> do
+    checked <- bracket (createPrivate path) hClose $ \file -> do
         written <- copyInput input file
         case written of
             Left err -> pure (Left err)
@@ -110,9 +103,6 @@ copyBackup input path = handle (\(_ :: IOException) -> pure (Left NotWritten)) $
     case checked of
         Left err -> pure (Left err)
         Right collection -> Right collection <$ synchronize path
-  where
-    create = openFd path ReadWrite flags >>= fdToHandle
-    flags = defaultFileFlags{exclusive = True, creat = Just (unionFileModes ownerReadMode ownerWriteMode)}
 
 -- | Only a failure to read is a result, because the caller handles those of the file.
 copyInput :: Handle -> Handle -> IO (Either RestoreError ())
@@ -169,14 +159,6 @@ withJournals path = path : journals path
 -- | The files in which SQLite looks for changes of a database: its journal, or a write-ahead log and the index of it.
 journals :: FilePath -> [FilePath]
 journals path = map (path <>) ["-journal", "-wal", "-shm"]
-
--- | Remove the files that exist.
-removeFiles :: [FilePath] -> IO ()
-removeFiles = mapM_ $ \path -> removeFile path `catch` \err -> unless (isDoesNotExistError err) (throwIO err)
-
--- | Wait until the contents of a file, or the names in a directory, are stored.
-synchronize :: FilePath -> IO ()
-synchronize path = bracket (openFd path ReadOnly defaultFileFlags) closeFd fileSynchronise
 
 attempt :: RestoreError -> IO () -> IO (Either RestoreError ())
 attempt err action = first (const err) <$> try @IOException action

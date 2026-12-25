@@ -177,11 +177,15 @@ It also deletes incomplete files of this age, and MUST NOT change any file whose
 ### Requirement: Old backups despite a wrong clock
 Each run of `backup-all` SHALL delete at most two backups of a collection, the oldest first, so that a run with a wrong clock can’t cost more.
 A lower number of days therefore takes effect over several runs.
-If a backup is from the future, the clock is or was wrong, so the command MUST delete no backup of this collection, report this, and fail.
+If a backup or the deletion of the collection is from the future, or a backup is newer than this deletion, the clock is or was wrong, so the command MUST delete no backup of this collection, report this, and fail.
 
 #### Scenario: Clock that jumps ahead
 - **WHEN** the clock is a year ahead during one run
-- **THEN** this run deletes the two oldest backups of each collection, and once the clock is right again, the next one deletes nothing and reports the backup from the future
+- **THEN** this run deletes the two oldest backups of each collection, and once the clock is right again, the next one deletes nothing and reports the wrong clock
+
+#### Scenario: Deletion while the clock was behind
+- **WHEN** the file of a deleted collection last changed before its newest backup
+- **THEN** all its backups stay, and the command reports the wrong clock
 
 ### Requirement: Scheduled backups of a deployed application
 The NixOS module SHALL offer an option that runs `backup-all` every day, and one for the number of days, with the user and the restrictions of the service.

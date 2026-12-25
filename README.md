@@ -246,6 +246,19 @@ If the container uses the directory `/srv/eselsohr` instead of a volume, the fil
 
 A backup that fails leaves the previous one in place, and the script ends with a failing status.
 This happens with a damaged collection, and also with one that its owner deleted, whose file no command removes yet.
+
+With the executable, schedule this command every day, as the user and with the variables of the server, who has to own the existing directory:
+
+```shell
+eselsohr-v2 backup-all /var/backups/eselsohr
+```
+
+It gives each backup a new name with its time, and deletes it once the next one of this collection is older than 30 days, or than another number of days after the option `--days`.
+Only two old backups of each collection are deleted in a run, because the clock could be wrong, so a lower number takes effect over several runs.
+A collection that has no new backup keeps the old ones, and the command names it and ends with a failing status.
+Once the owner deletes a collection, its last backup goes 30 days later, but if you remove or move a collection yourself, you also have to delete its backups.
+If the directory is on another disk, use one below its mount point, so that the command fails while the disk is missing.
+
 If you send a backup through a pipe, for example to encrypt it, use Bash with `set -o pipefail`, or the script takes a failed one for a success.
 For a moment, each backup needs as much memory, and as much space in the data directory, as the file of the collection.
 
@@ -253,7 +266,7 @@ Whoever can read a backup can read all articles in it, so only root has access t
 It doesn’t contain the links to the collection, only their hashes, names, and permissions.
 The script keeps the latest backup of each collection, and a backup program can save this directory to go back further.
 Deleted articles, deleted collections, and revoked links stay in earlier backups and come back when one is restored.
-So delete every backup after 30 days, also the last one of a deleted or moved collection.
+With the script, delete every backup after 30 days, also the last one of a deleted or moved collection.
 
 ### Restoring a backup
 

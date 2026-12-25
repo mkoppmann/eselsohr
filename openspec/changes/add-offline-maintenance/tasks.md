@@ -56,11 +56,12 @@ A migration has no task, because it waits for the second schema version.
     The test of the module takes the script from the README and runs it with two collections, of which one is damaged.
     A backup that systemd stops early was first reported as a success, which a reviewer noticed; the new test failed before the correction.
     By hand, the previous backups also survived a full disk and a stopped container.
-- [ ] 1.5 Store backups of all collections and delete old ones.
+- [x] 1.5 Store backups of all collections and delete old ones.
   - Goal: an operator schedules one command and needs no script.
   - Scope: `backup-all [--days DAYS] DIRECTORY`, pure functions for the names and the choice of old backups, and the README for the plain executable.
   - Completion checks: a test for each scenario of the four requirements about `backup-all`; by hand, the command killed at each of its system calls; `scripts/pull-request.sh macos`.
   - Security constraints: the new files have mode 0600, and only names that the command gives are deleted.
+  - Verified on x86-64 Linux and Apple Silicon macOS: `scripts/check.sh build` passed, and on Linux also the other checks and the one by hand.
 - [ ] 1.6 Run them daily on NixOS, and with the container.
   - Goal: a deployed Eselsohr keeps its backups without anything that the operator has to copy.
   - Scope: the options `services.eselsohr.backup.enable` and `days`, a unit with a timer and a limit for its duration, a directory that the running service can’t open, the commands for a second container, a test of both, and the README, where this replaces the script.
