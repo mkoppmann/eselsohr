@@ -10,6 +10,7 @@ Other arguments produce a usage message on standard error and a failing exit sta
 -}
 module Main (main) where
 
+import Bluefin.IO (effIO, runEff)
 import Control.Exception (IOException, try)
 import Crypto.Random (getRandomBytes)
 import Data.Text (Text)
@@ -23,6 +24,7 @@ import Eselsohr.Store.SQLite.Create (CreateError (..), createCollection)
 import Eselsohr.Store.SQLite.Open (mkCollectionDirectory)
 import Eselsohr.Version (version)
 import Eselsohr.Web.Server qualified as Server
+import System.Directory (doesDirectoryExist)
 import System.Environment (getArgs, lookupEnv)
 import System.Exit (exitFailure)
 import System.IO (hPutStrLn, stderr)
@@ -40,7 +42,7 @@ main = do
 
 withConfig :: (Config -> IO ()) -> IO ()
 withConfig run = do
-    loaded <- loadConfig lookupEnv
+    loaded <- runEff $ \io -> loadConfig (effIO io . lookupEnv) (effIO io . doesDirectoryExist)
     case loaded of
         Left err -> failWith (renderConfigError err)
         Right config -> run config

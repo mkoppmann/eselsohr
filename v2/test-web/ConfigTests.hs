@@ -3,18 +3,20 @@ Module      : ConfigTests
 Description : Tests for parsing configuration values
 
 The tests supply variable values through a lookup function and check required values, the listener default, listener and public origin formats, the loopback rule for plain HTTP, and the operator messages for each error.
-Loading tests use temporary directories to check that the data and collections directories must exist and are never created, and compare the real environment before and after loading.
+Loading tests check that the data and collections directories must exist, mostly with a function that names the existing ones.
+With @doesDirectoryExist@, which the executable passes, regular files in a temporary directory count as missing.
 -}
 module ConfigTests (configTests) where
 
+import Bluefin.Eff (runPureEff)
+import Bluefin.IO (effIO, runEff)
 import Data.Text qualified as Text
 import Eselsohr.Config
-import System.Directory (createDirectory, doesPathExist)
-import System.Environment (getEnvironment, lookupEnv)
+import System.Directory (doesDirectoryExist)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (Assertion, assertBool, testCase, (@?=))
+import Test.Tasty.HUnit (assertBool, testCase, (@?=))
 
 configTests :: TestTree
 configTests = testGroup "Configuration" [variableTests, listenerTests, originTests, loadingTests, messageTests]
@@ -133,43 +135,25 @@ loadingTests :: TestTree
 loadingTests =
     testGroup
         "Loading"
-        [ testCase "existing data and collections directories" . withTemporary $ \root -> do
-            createDirectory (root </> "collections")
-            result <- load root
-            fmap collectionsDirectory result @?= Right (root </> "collections")
-        , testCase "a missing data directory is not created" . withTemporary $ \root -> do
-            result <- load (root </> "data")
-            result @?= Left MissingDataDirectory
-            assertAbsent (root </> "data")
-        , testCase "a regular file as data directory" . withTemporary $ \root -> do
-            writeFile (root </> "data") "kept"
-            result <- load (root </> "data")
-            result @?= Left MissingDataDirectory
-            contents <- readFile (root </> "data")
-            contents @?= "kept"
-        , testCase "a missing collections directory is not created" . withTemporary $ \root -> do
-            result <- load root
-            result @?= Left MissingCollectionsDirectory
-            assertAbsent (root </> "collections")
-        , testCase "a regular file as collections directory" . withTemporary $ \root -> do
+        [ testCase "existing data and collections directories" $
+            fmap collectionsDirectory (load ["/srv/eselsohr", "/srv/eselsohr/collections"]) @?= Right "/srv/eselsohr/collections"
+        , testCase "a missing data directory" $
+            load [] @?= Left MissingDataDirectory
+        , testCase "a missing collections directory" $
+            load ["/srv/eselsohr"] @?= Left MissingCollectionsDirectory
+        , testCase "a malformed listener stops before the directory checks" $
+            runPureEff (loadConfig (pure . values (("ESELSOHR_LISTEN", "") : required "/srv/eselsohr")) (error "a directory was checked"))
+                @?= Left (MalformedValue ListenVariable)
+        , testCase "regular files are not directories" . withSystemTempDirectory "eselsohr-config" $ \root -> do
+            let loadExisting dataDirectory = runEff $ \io -> loadConfig (pure . values (required dataDirectory)) (effIO io . doesDirectoryExist)
             writeFile (root </> "collections") ""
-            result <- load root
-            result @?= Left MissingCollectionsDirectory
-        , testCase "a parse error stops before the directory checks" . withTemporary $ \root -> do
-            result <- loadConfig (pure . values [("ESELSOHR_DATA_DIR", root </> "data"), ("ESELSOHR_PUBLIC_ORIGIN", "http://example.org")])
-            result @?= Left InsecurePublicOrigin
-        , testCase "loading from the process environment changes no variable" $ do
-            before <- getEnvironment
-            _ <- loadConfig lookupEnv
-            after <- getEnvironment
-            after @?= before
+
+            loadExisting root >>= (@?= Left MissingCollectionsDirectory)
+            loadExisting (root </> "collections") >>= (@?= Left MissingDataDirectory)
         ]
   where
-    withTemporary = withSystemTempDirectory "eselsohr-config"
-    load dataDirectory = loadConfig (pure . values [("ESELSOHR_DATA_DIR", dataDirectory), ("ESELSOHR_PUBLIC_ORIGIN", "https://example.org")])
-
-assertAbsent :: FilePath -> Assertion
-assertAbsent path = doesPathExist path >>= assertBool ("unexpected " <> path) . not
+    load directories = runPureEff (loadConfig (pure . values (required "/srv/eselsohr")) (pure . (`elem` directories)))
+    required dataDirectory = [("ESELSOHR_DATA_DIR", dataDirectory), ("ESELSOHR_PUBLIC_ORIGIN", "https://example.org")]
 
 messageTests :: TestTree
 messageTests =

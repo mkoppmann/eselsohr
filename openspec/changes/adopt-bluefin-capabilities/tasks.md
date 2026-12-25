@@ -74,7 +74,7 @@ Each one leaves a working application whose responses are unchanged, and gets it
     No test covers the clock and the generator that `Main` passes; two collections created with the executable and two articles added through `serve` had different version 4 identifiers and the current date.
   - Build, Test, and Version passed on Apple Silicon macOS in [run 51719517421](https://github.com/mkoppmann/eselsohr/actions/runs/51719517421).
   - Unverified: HLS.
-- [ ] 3.2 Pass the directory check to `loadConfig`.
+- [x] 3.2 Pass the directory check to `loadConfig`.
   - Goal: configuration loading has no access to the host beyond its two arguments.
   - Scope: the signature of `design.md`, with both arguments supplied by `Main`; tests that need no real directories where a function suffices.
   - Non-goals: new variables or messages.
@@ -83,6 +83,11 @@ Each one leaves a working application whose responses are unchanged, and gets it
   - Completion checks: `scripts/check.sh`; the web library no longer depends on `directory`.
   - Security constraints: a missing directory still stops the command before it does anything else.
   - Execution: owns the manifests.
+  - Verified on x86-64 Linux with GHC 9.12.5 and Cabal 3.16.1.0: `scripts/check.sh` passed with 121, 139, and 242 tests, the web library no longer depends on `directory`, and the freeze file is unchanged.
+    The tests failed after nine deliberate errors in the checks, such as a skipped, a swapped, or an early one.
+    No test covers the two functions that `Main` passes; the executables before and after the change gave the same output and exit status for `serve` and `create-collection` in 15 configurations with missing directories, regular files, links, and malformed values.
+    The test that compared the environment before and after loading is gone, because loading can only look up variables now.
+  - Unverified: macOS and HLS.
 
 ## 4. Exports and lint restrictions
 
