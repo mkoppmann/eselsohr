@@ -146,7 +146,7 @@ pageTests =
             mapM_ (\html -> assertContains html "value=\"&quot;&gt;&lt;script&gt;\"" >> assertMissing html "no longer exists") [stale, invalid]
             assertContains missing "The article you edited no longer exists."
             assertMissing missing "script"
-        , testCase "a stale read-state edit appears at its article and leaves the title form alone" $ do
+        , testCase "a stale read-state edit appears in a message and leaves the title form alone" $ do
             let editor = GrantView (Set.fromList [ReadArticles, ChangeTitles, ChangeReadState]) whole Nothing
                 page articles = LazyByteString.toStrict (renderBearerPage "token" plainPage{extrasRejected = Just (StaleState article)} editor (Just articles))
                 stale = page [listed]

@@ -87,6 +87,7 @@ The add form is folded as soon as the page belongs to a reader whose collection 
 A fold with a message about a rejected submission is rendered with `open`.
 The message stands above its field, which refers to it and is marked as invalid.
 The field of a stale title only refers to the message, because the same title is accepted when the holder submits it again.
+The message about a stale read state stands at the top of the page, for the reason given under “Returning to the same place”.
 
 Deleting an article can’t be undone, and WCAG accepts a confirmation as protection against mistakes in this case (3.3.4).
 A required checkbox beside the button provides it without another page or a script, as in its technique [G155](https://www.w3.org/WAI/WCAG22/Techniques/general/G155).
@@ -145,6 +146,12 @@ A rejected edit answers with the page that lists its article, whatever the submi
 If the submitted list no longer contains the article because it has been read in the meantime, this is the list of all articles.
 If the article no longer exists, the page shows the submitted view, and a rejected addition shows the first page of the submitted filter.
 
+The fragment of a rejected title names the article with the message, but that of a read state can name the next article, whose place is often far from the message.
+The title of the page isn’t enough to notice this, because most browsers on phones don’t show it.
+The message about a read state therefore stands at the top of the page, with a link to its article, and the articles below it have no identifiers.
+Browsers stay at the top when a fragment has no target.
+The attribute `autofocus` can’t lead to a message at the article instead, because it has no effect when the fragment has a target.
+
 ### Accessibility
 
 WCAG 2.2 at level AA is the yardstick, but not a claim, because the checks cover only a part of it:
@@ -192,6 +199,5 @@ The sustainability guidelines ask for compression, but not at the expense of sec
 - [Safari computes the digest differently or ignores it] → The page stays usable without the stylesheet; the review asks for a check on a real phone.
 - [VoiceOver on iOS has had [errors](https://bugs.webkit.org/show_bug.cgi?id=108979) that hide whether a `details` element is open] → The forms inside are reached in the normal reading order after opening; `details` is still preferred to a script.
 - [Searching with the browser covers only one page of the list] → Accepted; a search over titles would be a change of its own.
-- [A stale read-state edit in the unread list lands below its message, since the fragment names the next article] → The title of the page says that nothing was saved.
 - [A copied address contains the filter, the page number, and the identifier of an article] → None of them grants anything or shows more than the bearer in the same address does.
 - [The list changes between two pages] → An article can be skipped or repeated once; nothing is lost.

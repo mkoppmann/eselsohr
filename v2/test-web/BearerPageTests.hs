@@ -406,8 +406,7 @@ stateFormTests =
             forM_ ["read", "unread"] $ \state -> do
                 stale <- submitState host (ownerToken owner) (mark target "0" state)
                 exchangeStatus stale @?= 409
-                assertMessage (exchangeBody stale) target "This article changed after you opened the page"
-                assertContains (exchangeBody stale) "It is now marked as unread."
+                assertContains (exchangeBody stale) "This article changed after you opened the page, so your last change was not saved. It is now marked as unread."
                 assertForm (exchangeBody stale) target "1" "Second"
                 assertContains (formOf "state" (exchangeBody stale) target) "name=\"revision\" value=\"1\""
                 assertState host owner target "1" "read" "Mark as read"

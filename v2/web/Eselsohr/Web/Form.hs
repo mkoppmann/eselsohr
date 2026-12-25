@@ -12,7 +12,7 @@ An t'AddInput' keeps the submitted text and its problems, which also include a U
 
 'decodeTitleForm' reads the @article@, @revision@, and @title@ fields of an edit, and 'decodeStateForm' reads @article@, @revision@, and @state@, which is @read@ or @unread@.
 The server renders all of them except the title into the form, so a body in which one of these is malformed is undecodable, whereas the title stays the text that the holder typed.
-A t'RejectedEdit' is an edit that was not applied, so that the forms of its article can show the reason and a submitted title again.
+A t'RejectedEdit' is an edit that was not applied, so that the page can show the reason, and the title form a submitted title again.
 
 'decodeDeleteForm' reads only the @article@ field, because a deletion applies to any revision.
 -}
