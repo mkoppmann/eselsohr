@@ -9,11 +9,12 @@ The caller supplies the clock: the runtime passes the host clock, and tests pass
 Each check produces a request that only this module can construct and that retains the exact checked inputs.
 Its transaction parameter prevents a request from being used in a different transaction.
 
-'listArticles' returns one page of the unread or of all articles with its surroundings, as "Eselsohr.Listing" describes them, and requires ReadArticles on the whole collection.
+'listArticles' returns one page of the unread or of all articles, or of those with a tag, with its surroundings, as "Eselsohr.Listing" describes them, and requires ReadArticles on the whole collection.
 The database selects and orders the articles, so no others are loaded.
 
-Both reads validate the stored values after their transaction has ended, because no other connection can commit a change before.
+Both reads validate the stored articles after their transaction has ended, because no other connection can commit a change before.
 One malformed article among those that they return fails the whole read.
+A malformed tag is missing from the tags in use, so it fails only the pages with its article, like any other malformed value.
 
 'addArticle' also takes the quota of articles for the collection and a generator of article identifiers, which it samples at most once inside its transaction; the runtime passes 'randomArticleId' with the random generator of the host, and tests pass fixed identifiers.
 It requires AddArticles on the whole collection and inserts a new unread article at revision zero, created at the instant of its authorization truncated to the whole microseconds that storage keeps.
@@ -76,12 +77,14 @@ import Data.ByteString (ByteString)
 import Data.Foldable (toList)
 import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty)
+import Data.Set (Set)
 import Data.Set qualified as Set
+import Data.Text.Encoding (decodeUtf8')
 import Data.Time (UTCTime)
 import Data.Traversable (for)
-import Database.SQLite.Simple (Connection, Only (..))
+import Database.SQLite.Simple (Connection, NamedParam (..), Only (..))
 import Database.SQLite.Simple qualified as SQL
-import Eselsohr.Article (Article (..), ArticleState, Change (..), Title, applyChange, newArticle, renderTag, setReadState, tagList)
+import Eselsohr.Article (Article (..), ArticleState, Change (..), Tag, Title, applyChange, newArticle, renderTag, setReadState, tagList)
 import Eselsohr.Authorization (Operation (..))
 import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId)
@@ -151,25 +154,46 @@ checkList view focus = do
 -- | Select the rows of the checked request's page, of the articles beside it, and of the article with its URL.
 selectListing :: ListRequest tx -> ReadTx tx (Listing ArticleRow)
 selectListing (ListRequest requested focus) = do
-    sizes <- countArticles
     (view, found) <- case focus of
         Nothing -> pure (requested, Nothing)
         Just (ShowArticle identifier) -> do
-            position <- decoded (toArticleBytes identifier) >>= locateArticle
-            pure (maybe requested (viewAt (viewFilter requested)) position, Nothing)
+            position <- decoded (toArticleBytes identifier) >>= locateArticle (viewTag requested)
+            pure (maybe requested (viewAt requested) position, Nothing)
         Just (FindUrl url) -> (,) requested <$> findArticle url
 
+    (sizes, total) <- countArticles (viewTag view)
+    tags <- selectTags
     let existing = existingView sizes view
     (before, articles, after) <- splitWindow (viewPage existing) <$> selectWindow sizes existing
-    pure (Listing existing sizes before articles after found)
+    pure (Listing existing sizes total tags before articles after found)
 
-countArticles :: ReadTx tx Sizes
-countArticles = do
+{- | The condition that the article in a table of this name has the tag in the parameter @:tag@, or that this parameter is NULL.
+SQLite looks up the articles with the tag once for each place of the condition in a statement, and not for each row.
+-}
+hasTag :: SQL.Query -> SQL.Query
+hasTag table = "(:tag IS NULL OR " <> table <> ".id IN (SELECT article_id FROM article_tag WHERE tag = :tag))"
+
+-- | The value of @:tag@ in a statement with 'hasTag'.
+tagParameter :: Maybe Tag -> NamedParam
+tagParameter tag = ":tag" := fmap renderTag tag
+
+-- | The sizes of both lists within the limit of a tag, and the number of all articles.
+countArticles :: Maybe Tag -> ReadTx tx (Sizes, Int)
+countArticles tag = do
     TxContext connection _ _ <- askContext
-    counts <- liftTxIO (SQL.query_ connection "SELECT count(*) FILTER (WHERE state = 'unread'), count(*) FROM article")
+    counts <- liftTxIO (SQL.queryNamed connection ("SELECT count(*) FILTER (WHERE state = 'unread'), count(*), (SELECT count(*) FROM article) FROM article WHERE " <> hasTag "article") [tagParameter tag])
     checked $ case counts of
-        [(unread, total)] -> Right (Sizes unread total)
+        [(unread, within, total)] -> Right (Sizes unread within, total)
         _ -> Left StoreCorrupt
+
+{- | The most used tags, without malformed ones, whose places among them stay empty.
+They are read as bytes that may be missing, because a damaged file can contain NULL or a text that is not UTF-8, either of which would fail the whole query.
+-}
+selectTags :: ReadTx tx (Set Tag)
+selectTags = do
+    TxContext connection _ _ <- askContext
+    rows <- liftTxIO (SQL.query_ connection "SELECT CAST(tag AS BLOB) FROM article_tag GROUP BY tag ORDER BY count(*) DESC, tag LIMIT 200")
+    pure (Set.fromList [tag | Only (Just bytes) <- rows, Right text <- [decodeUtf8' bytes], Right tag <- [fromTagText text]])
 
 -- | The article with a URL and its page among all articles.
 findArticle :: WebUrl -> ReadTx tx (Maybe (View, ArticleRow))
@@ -178,15 +202,17 @@ findArticle url = do
     rows <- liftTxIO (SQL.query connection (articleColumns <> " WHERE url = ? LIMIT 2") (Only (renderWebUrl url)))
     stored <- checked (atMostOne rows)
     for stored $ \row -> do
-        position <- locateArticle (rowArticleId row) >>= checked . maybe (Left StoreCorrupt) Right
-        pure (viewAt Everything position, row)
+        position <- locateArticle Nothing (rowArticleId row) >>= checked . maybe (Left StoreCorrupt) Right
+        pure (viewAt (unlimited Everything 1) position, row)
 
--- | Count the articles before the one with this identifier, in the order of 'selectWindow'.
-locateArticle :: ByteString -> ReadTx tx (Maybe Position)
-locateArticle identifier = do
+-- | Count the articles before the one with this identifier, in the order of 'selectWindow' and within the limit of a tag.
+locateArticle :: Maybe Tag -> ByteString -> ReadTx tx (Maybe Position)
+locateArticle tag identifier = do
     TxContext connection _ _ <- askContext
-    rows <- liftTxIO (SQL.query connection "SELECT CASE focus.state WHEN 'unread' THEN count(newer.rowid) FILTER (WHERE newer.state = 'unread') END, count(newer.rowid) FROM article AS focus LEFT JOIN article AS newer ON newer.created_at > focus.created_at OR (newer.created_at = focus.created_at AND newer.id < focus.id) WHERE focus.id = ? GROUP BY focus.rowid LIMIT 2" (Only identifier))
-    checked (fmap (uncurry Position) <$> atMostOne rows)
+    let within = hasTag "focus"
+        before = "count(newer.rowid) FILTER (WHERE " <> hasTag "newer"
+    rows <- liftTxIO (SQL.queryNamed connection ("SELECT CASE WHEN focus.state = 'unread' AND " <> within <> " THEN " <> before <> " AND newer.state = 'unread') END, CASE WHEN " <> within <> " THEN " <> before <> ") END, count(newer.rowid) FROM article AS focus LEFT JOIN article AS newer ON newer.created_at > focus.created_at OR (newer.created_at = focus.created_at AND newer.id < focus.id) WHERE focus.id = :id GROUP BY focus.rowid LIMIT 2") [tagParameter tag, ":id" := identifier])
+    checked (fmap (\(unread, listed, total) -> Position unread listed total) <$> atMostOne rows)
 
 -- | The only row of a query that can match one row, if there is one.
 atMostOne :: [row] -> Either StoreError (Maybe row)
@@ -203,7 +229,8 @@ selectWindow :: Sizes -> View -> ReadTx tx [ArticleRow]
 selectWindow sizes view = do
     TxContext connection _ _ <- askContext
     let (skipped, selected) = pageWindow sizes view
-    rows <- liftTxIO (SQL.query connection (articleColumns <> " WHERE rowid IN (SELECT rowid FROM article WHERE ? OR state = 'unread' ORDER BY created_at DESC, id LIMIT ? OFFSET ?) ORDER BY created_at DESC, id LIMIT ?") (viewFilter view == Everything, selected, skipped, selected + 1))
+        listed = "SELECT rowid FROM article WHERE (:all OR state = 'unread') AND " <> hasTag "article" <> " ORDER BY created_at DESC, id LIMIT :selected OFFSET :skipped"
+    rows <- liftTxIO (SQL.queryNamed connection (articleColumns <> " WHERE rowid IN (" <> listed <> ") ORDER BY created_at DESC, id LIMIT :selected + 1") [":all" := (viewFilter view == Everything), tagParameter (viewTag view), ":selected" := selected, ":skipped" := skipped])
     checked $ unless (length rows == selected) (Left StoreCorrupt)
     pure rows
 

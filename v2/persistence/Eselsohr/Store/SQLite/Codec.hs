@@ -28,6 +28,7 @@ module Eselsohr.Store.SQLite.Codec
     , toGrantRows
     , fromGrantRows
     , fromTitleText
+    , fromTagText
     , fromLinkNameText
     , foldText
 
@@ -164,6 +165,10 @@ fromArticleRow ArticleRow{..} = do
 -- | A stored title in the form that 'mkTitle' gives it.
 fromTitleText :: Text -> Either CodecError Title
 fromTitleText = normalized mkTitle renderTitle
+
+-- | A stored tag in the form that 'mkTag' gives it.
+fromTagText :: Text -> Either CodecError Tag
+fromTagText = normalized mkTag renderTag
 
 -- | The petname of a grant as the name of a link, in the form that 'mkLinkName' gives it.
 fromLinkNameText :: Text -> Either CodecError LinkName

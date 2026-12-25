@@ -8,7 +8,7 @@ It opens no file and authorizes nothing, so its result doesn’t reveal whether 
 
 > runEff $ \io -> withHost io host $ \collections ->
 >     forM (present collections "v2.Ej5FZ-ibQtOkVkJmFBdAAA.AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8") $ \presented ->
->         listArticles (presentedReader presented) (View OnlyUnread 1) Nothing
+>         listArticles (presentedReader presented) (unlimited OnlyUnread 1) Nothing
 
 t'Presented' holds the capabilities of "Eselsohr.Store" for one bearer, and 'presentedCollection' names its collection for operator messages.
 The bearer names the collection, so its capabilities reach no other collection’s file.

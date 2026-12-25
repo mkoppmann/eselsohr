@@ -202,6 +202,7 @@ library test-support
     ghc-options:      -Wall
     build-depends:
         base ^>=4.21.3.0,
+        containers ^>=0.7,
         eselsohr-v2,
         tasty ^>=1.5.4
 

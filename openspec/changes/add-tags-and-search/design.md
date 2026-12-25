@@ -69,7 +69,8 @@ The deletion of a collection names this table, like every other one, because row
 ### Filter by tag
 
 The view of a list gets an optional tag beside the choice between unread and all articles, so the numbers of both lists and the pages count only articles with this tag.
-The listing also contains the tags in use with the number of their articles, from the same transaction.
+The listing also contains the tags in use, from the same transaction.
+The form shows no numbers beside them, because they would count all articles while the list may show the unread ones.
 
 The page offers them in a `select` element inside a form with GET.
 A link for each tag was rejected, because each would repeat the bearer, and phones show a native control that also handles a long list.

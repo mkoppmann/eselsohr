@@ -5,7 +5,7 @@ Listing the bound collection SHALL return one page of at most 50 of its unread o
 The caller can limit both lists to the articles with a tag, to those that a search finds, or to both.
 Beside this page, it returns the articles directly before and after it, the number of pages, and the numbers of unread and of all articles within these limits.
 The number of all articles of the collection is returned too, whatever the limits are.
-It also returns the most used tags of the whole collection, at most 200, with the number of articles that have each of them.
+It also returns the most used tags of the whole collection, at most 200, but without malformed ones, which only fail the reads that return their articles.
 A page number after the last page SHALL give the last one, and an empty list has one empty page.
 The caller can name an article, whose page is then returned instead, from the first of these lists that contains it: the requested one, all articles within the limits, and all articles of the collection.
 Instead, it can ask for the article with a URL, which is then returned beside the page, with the page that lists it among all articles of the collection.

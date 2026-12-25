@@ -22,7 +22,7 @@ import Eselsohr.Article (Title, mkTitle)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId, parseArticleId, parseCollectionId, renderArticleId)
 import Eselsohr.Link (LinkScope (..))
-import Eselsohr.Listing (Filter (..), View (..))
+import Eselsohr.Listing (Filter (..), unlimited)
 import Eselsohr.Store (DescribedGrant (..), GrantView (..))
 import Eselsohr.Store.Runtime (CollectionHost)
 import Eselsohr.Web.Offer (mayShare, ownScope)
@@ -89,7 +89,7 @@ sharePageTests =
             let reader = viewAt 1 (Set.fromList [ReadArticles, Delegate]) whole Nothing
                 addresses shared grant = (mapMaybe (attribute "action") (elements ["form"] page), mapMaybe (attribute "href") (elements ["a"] page))
                   where
-                    page = parsePage (LazyByteString.toStrict (renderSharePage "token" (View Everything 2) (DescribedGrant (day 0) grant) shared))
+                    page = parsePage (LazyByteString.toStrict (renderSharePage "token" (unlimited Everything 2) (DescribedGrant (day 0) grant) shared))
                 place = renderArticleId article
             addresses SharedCollection reader{viewExpiresAt = Just (day 9)} @?= (["/b/token/link?all&page=2"], ["/b/token?all&page=2"])
             addresses (SharedArticle article (Just title)) reader @?= (["/b/token/link?all&page=2&article=" <> place], ["/b/token?all&page=2#" <> anchorOf article])
@@ -188,7 +188,7 @@ overEveryPage check =
     pages = [(whole, SharedCollection), (whole, SharedArticle article (Just title)), (one, SharedArticle article Nothing), (whole, SharedNothing)]
 
 render :: GrantView -> Shared -> [Node]
-render view = parsePage . LazyByteString.toStrict . renderSharePage "token" (View OnlyUnread 1) (DescribedGrant (day 0) view)
+render view = parsePage . LazyByteString.toStrict . renderSharePage "token" (unlimited OnlyUnread 1) (DescribedGrant (day 0) view)
 
 whole, one :: Scope
 whole = WholeCollection (valid (parseCollectionId "123e4567-e89b-42d3-a456-426614174000"))

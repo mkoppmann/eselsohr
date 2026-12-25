@@ -30,11 +30,11 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8')
 import Eselsohr.Id (ArticleId, parseArticleId, renderArticleId)
-import Eselsohr.Listing (Filter (..), View (..))
+import Eselsohr.Listing (Filter (..), View (..), unlimited)
 import Network.HTTP.Types (Query)
 
 parseView :: Query -> View
-parseView query = View chosen (maybe 1 parsePage (join (lookup "page" query)))
+parseView query = unlimited chosen (maybe 1 parsePage (join (lookup "page" query)))
   where
     chosen = if any ((== "all") . fst) query then Everything else OnlyUnread
 
@@ -49,7 +49,7 @@ renderView = renderQuery . viewParameters
 
 -- | The query of the first page of a list with the notice after an addition.
 renderAdded :: Filter -> Text
-renderAdded chosen = renderQuery (viewParameters (View chosen 1) <> ["added"])
+renderAdded chosen = renderQuery (viewParameters (unlimited chosen 1) <> ["added"])
 
 -- | The article in the query of the page with the forms for links, or 'Nothing' inside if the parameter contains no identifier.
 parseShared :: Query -> Maybe (Maybe ArticleId)
@@ -66,7 +66,7 @@ viewParameters = map (\(name, value) -> if Text.null value then name else name <
 
 -- | The names and values of a view for the hidden fields of a form that sends it as its query.
 viewFields :: View -> [(Text, Text)]
-viewFields (View chosen page) = [("all", "") | chosen == Everything] <> [("page", Text.show page) | page > 1]
+viewFields (View chosen _ page) = [("all", "") | chosen == Everything] <> [("page", Text.show page) | page > 1]
 
 renderQuery :: [Text] -> Text
 renderQuery = \case

@@ -13,7 +13,7 @@ Code that receives only an t'ArticleReader' and a t'GrantReader' can neither cha
 The type parameter is the scope of the computation that a capability was made for, which keeps cooperating code without unrestricted IO from returning or storing the capability beyond it.
 
 'readArticle' returns one article of the bound collection, or 'Nothing' if it doesn’t exist.
-'listArticles' returns one page of the unread or of all articles, which requires a grant for the whole collection.
+'listArticles' returns one page of the unread or of all articles, or of those with a tag, which requires a grant for the whole collection.
 "Eselsohr.Listing" describes this t'Listing', the t'View' that selects it, and the t'Focus' that makes it depend on an article.
 'addArticle' adds a validated URL and title to the bound collection, unless it is full or already stores the URL.
 Its t'AddResult' names a stored URL only to a grant with ReadArticles; an add-only holder receives the same result for a new and a stored URL, and one result tells it nothing else about the collection than whether it is full.

@@ -208,9 +208,9 @@ collectionList presented rejected view listing = do
     if null (listingArticles listing) && sizeAll sizes > 0
         then p_ "No unread articles."
         else articleList presented rejected view [(places listed neighbor, listed) | (listed, neighbor) <- withNeighbors listing]
-    pageLinks "Newer" "Older" (listAddress presented . View chosen) page (listingPages listing)
+    pageLinks "Newer" "Older" (\number -> listAddress presented shown{viewPage = number}) page (listingPages listing)
   where
-    shown@(View chosen page) = listingView listing
+    shown@(View chosen _ page) = listingView listing
     sizes = listingSizes listing
     isTarget = case rejected of
         Just (StaleState _) -> False
@@ -222,7 +222,7 @@ collectionList presented rejected view listing = do
         next = maybe (renderView shown) placeOf neighbor
     placeOf = articlePlace shown . articleId . revisedValue
     listLink list name size =
-        a_ (href_ (listAddress presented (View list 1)) : [makeAttribute "aria-current" "true" | list == chosen]) (name <> " (" <> toHtml (Text.show size) <> ")")
+        a_ (href_ (listAddress presented shown{viewFilter = list, viewPage = 1}) : [makeAttribute "aria-current" "true" | list == chosen]) (name <> " (" <> toHtml (Text.show size) <> ")")
 
 -- | The name of the selected list, and the page if it has more than one.
 listTitle :: Listing article -> Text
