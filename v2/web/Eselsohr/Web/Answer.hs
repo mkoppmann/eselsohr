@@ -4,7 +4,7 @@ Description : Answering a request with the capabilities of its bearer
 
 'answer' answers one request of the routes of "Eselsohr.Web.Route".
 It receives the collections of a host, a stream for operator messages, and the action that reads the next chunk of the request body, and performs no other IO.
-It serves the deletion notice, the page of each bearer, and the submissions of the add and title forms.
+It serves the deletion notice, the page of each bearer, and the submissions of the add, title, and read-state forms.
 Bearer routes pass the presented text to 'present', which rejects text that is not a well-formed bearer before any file is opened.
 
 A bearer page comes from 'showPage', which receives only the two readers of the presented bearer and so can’t write, and is rendered with "Eselsohr.Web.Page".
@@ -17,10 +17,11 @@ Invalid input gives 422 with the page, the submitted values, and a message for e
 
 A title edit runs 'submitTitle' and redirects with 303 to @/b/\<bearer\>@.
 An invalid title gives 422 and a stale edit 409, both with the page and the submitted title, or with a notice when the article no longer exists.
+A read-state edit runs 'submitState' and answers like a title edit that is applied or stale, but has no text to show again.
 
 A decodable submission that the grant doesn’t permit receives the invalid-link page, whether its values are valid or not.
 
-The other bearer actions are not served yet, so they answer like an invalid link, with the same page as a request that matches no route.
+Deletions are not served yet, so they answer like an invalid link, with the same page as a request that matches no route.
 
 A denial gives the invalid-link page; a busy collection gives 503 with @Retry-After: 1@; corrupt or unavailable storage gives the error page with 500 and an operator message naming the fault and the collection identifier, never the bearer.
 HEAD requests route like GET, and Warp sends their headers without a body.
@@ -41,6 +42,7 @@ module Eselsohr.Web.Answer
 
 import Bluefin.Capability.Yield (Yield, yield)
 import Bluefin.Eff (Eff, type (<:))
+import Control.Monad ((>=>))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
@@ -51,8 +53,8 @@ import Data.Word (Word64)
 import Eselsohr.Id (CollectionId, renderCollectionId)
 import Eselsohr.Store (StoreFault (..))
 import Eselsohr.Store.Runtime (Collections, Presented (..), present)
-import Eselsohr.Web.Form (RejectedTitle (..), TitleInput, TitleProblem (..), decodeAddForm, decodeTitleForm)
-import Eselsohr.Web.Handler (PageOutcome (..), SubmitOutcome (..), TitleOutcome (..), showPage, submitArticle, submitTitle)
+import Eselsohr.Web.Form (RejectedEdit (..), TitleProblem (..), decodeAddForm, decodeStateForm, decodeTitleForm)
+import Eselsohr.Web.Handler (ChangeOutcome (..), PageOutcome (..), SubmitOutcome (..), showPage, submitArticle, submitState, submitTitle)
 import Eselsohr.Web.Html (Page (..), renderPage)
 import Eselsohr.Web.Page (PageExtras (..), plainPage, renderBearerPage)
 import Eselsohr.Web.Route (Action (..), Route (..), route)
@@ -75,9 +77,12 @@ answer collections messages nextChunk request
             withForm size nextChunk decodeAddForm $ \(url, title) ->
                 submitArticle grants reader writer url title >>= respondWith messages . submitResult collection bearer
         Just (BearerAction bearer ChangeTitle) -> withPresented bearer $ \(Presented collection grants reader writer) ->
-            withForm size nextChunk decodeTitleForm $ \input ->
-                submitTitle grants reader writer input >>= respondWith messages . titleResult collection bearer input
-        Just (BearerAction _ _) -> pure invalidLink
+            withForm size nextChunk decodeTitleForm $
+                submitTitle grants reader writer >=> respondWith messages . changeResult collection bearer
+        Just (BearerAction bearer ChangeReadState) -> withPresented bearer $ \(Presented collection grants reader writer) ->
+            withForm size nextChunk decodeStateForm $
+                submitState grants reader writer >=> respondWith messages . changeResult collection bearer
+        Just (BearerAction _ DeleteArticle) -> pure invalidLink
         Nothing -> pure invalidLink
   where
     size = requestBodyLength request
@@ -142,19 +147,19 @@ submitResult collection bearer = \case
     SubmitFault fault -> faultResult collection fault
 
 -- | The redirect to the page, or the response to an edit that was not applied.
-titleResult :: CollectionId -> Text -> TitleInput -> TitleOutcome -> (Maybe Text, Response)
-titleResult collection bearer input = \case
-    TitleChanged -> (Nothing, redirect ("/b/" <> bearer))
-    TitleRejected problem (PageShown view articles) -> (Nothing, htmlResponse (problemStatus problem) (renderBearerPage bearer (extras problem) view articles))
-    TitleRejected _ outcome -> pageResult collection bearer plainPage outcome
-    TitleDenied -> (Nothing, invalidLink)
-    TitleMalformed -> (Nothing, badRequest)
-    TitleFault fault -> faultResult collection fault
+changeResult :: CollectionId -> Text -> ChangeOutcome -> (Maybe Text, Response)
+changeResult collection bearer = \case
+    Changed -> (Nothing, redirect ("/b/" <> bearer))
+    ChangeRejected rejected (PageShown view articles) -> (Nothing, htmlResponse (rejectedStatus rejected) (renderBearerPage bearer plainPage{extrasRejected = Just rejected} view articles))
+    ChangeRejected _ outcome -> pageResult collection bearer plainPage outcome
+    ChangeDenied -> (Nothing, invalidLink)
+    ChangeMalformed -> (Nothing, badRequest)
+    ChangeFault fault -> faultResult collection fault
   where
-    extras problem = plainPage{extrasTitle = Just (RejectedTitle input problem)}
-    problemStatus = \case
-        TitleInvalid -> status422
-        TitleStale -> status409
+    rejectedStatus = \case
+        RejectedTitle _ TitleInvalid -> status422
+        RejectedTitle _ TitleStale -> status409
+        StaleState _ -> status409
 
 faultResult :: CollectionId -> StoreFault -> (Maybe Text, Response)
 faultResult collection = \case

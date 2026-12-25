@@ -367,7 +367,7 @@ data Served = Served
     deriving stock (Show)
 
 {- | The requests of an owner to each served route of a bearer, one for each kind of reply.
-A request with the status 303 has to change what a reader sees.
+A request with the status 303 has to change what a reader sees, also after the ones before it, so each edit that succeeds has an article of its own.
 The tests of links send these requests, and one of them fails if a served action is missing here.
 -}
 servedRequests :: [Served]
@@ -380,6 +380,9 @@ servedRequests =
     , Served "POST" "/title" ("article=" <> encodeUtf8 storedArticle <> "&revision=0&title=") 422
     , Served "POST" "/title" ("article=" <> encodeUtf8 storedArticle <> "&revision=1&title=New") 409
     , Served "POST" "/title" ("article=" <> encodeUtf8 storedArticle <> "&revision=9223372036854775808&title=New") 400
+    , Served "POST" "/state" ("article=" <> encodeUtf8 otherStoredArticle <> "&revision=0&state=read") 303
+    , Served "POST" "/state" ("article=" <> encodeUtf8 otherStoredArticle <> "&revision=1&state=read") 409
+    , Served "POST" "/state" ("article=" <> encodeUtf8 otherStoredArticle <> "&revision=9223372036854775808&state=read") 400
     ]
 
 servedRequest :: ByteString -> [ByteString] -> Text -> Served -> ByteString
@@ -391,15 +394,17 @@ servedRequest host headers bearer served =
 bearerPath :: Text -> ByteString
 bearerPath bearer = "/b/" <> encodeUtf8 bearer
 
--- | A collection with one article, on a host with a fixed clock.
+-- | A collection with two articles, on a host with a fixed clock.
 withStored :: (CollectionHost -> Collection -> IO a) -> IO a
 withStored use = withCollections $ \_ host -> do
     owner <- newCollection host
     _ <- addArticle owner storedArticle "Stored" "https://example.com/stored" dayOne
+    _ <- addArticle owner otherStoredArticle "Other" "https://example.com/other" dayOne
     use host{hostClock = pure (UTCTime (fromGregorian 2026 1 2) 0)} owner
 
-storedArticle :: Text
+storedArticle, otherStoredArticle :: Text
 storedArticle = "123e4567-e89b-42d3-a456-426614174002"
+otherStoredArticle = "123e4567-e89b-42d3-a456-426614174003"
 
 {- | Send a request that presents the bearer, and check the status of the reply, if there is one, and all that reaches standard error.
 The secret of the bearer may appear in neither, and the reply may not name the origin of 'foreignOrigin'.

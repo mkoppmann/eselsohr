@@ -2,24 +2,24 @@
 Module      : PageTests
 Description : Tests of the pure bearer page
 
-The tests render the page for grant descriptions directly and check which sections appear: the add form only for whole-collection AddArticles, articles only with ReadArticles, title forms only with ReadArticles and ChangeTitles, a message for empty collections, the neutral text when nothing is permitted, and the deadline of an expiring grant.
-They also check the submission notice, the submitted values and messages of additions and title edits that were not applied, and the decoding and validation of the forms.
+The tests render the page for grant descriptions directly and check which sections appear: the add form only for whole-collection AddArticles, articles only with ReadArticles, title and read-state forms only with ReadArticles and their own permission, a message for empty collections, the neutral text when nothing is permitted, and the deadline of an expiring grant.
+They also check the submission notice, the submitted values and messages of additions and edits that were not applied, and the decoding and validation of the forms.
 -}
 module PageTests (pageTests) where
 
-import Control.Monad (void)
+import Control.Monad (forM_, void)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
 import Data.ByteString.Lazy qualified as LazyByteString
 import Data.Set qualified as Set
 import Data.Text qualified as Text
 import Data.Time (UTCTime (..), fromGregorian)
-import Eselsohr.Article (mkTitle, newArticle)
+import Eselsohr.Article (ArticleState (..), mkTitle, newArticle, setReadState)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId, CollectionId, parseArticleId, parseCollectionId)
 import Eselsohr.Store (GrantView (..), Revised (..), Revision (..))
-import Eselsohr.Web.Form (AddInput (..), FieldProblem (..), RejectedTitle (..), TitleInput (..), TitleProblem (..), decodeAddForm, decodeTitleForm, validateAdd)
-import Eselsohr.Web.Page (PageExtras (..), mayChangeTitle, plainPage, renderBearerPage)
+import Eselsohr.Web.Form (AddInput (..), FieldProblem (..), RejectedEdit (..), StateInput (..), TitleInput (..), TitleProblem (..), decodeAddForm, decodeStateForm, decodeTitleForm, validateAdd)
+import Eselsohr.Web.Page (PageExtras (..), mayChangeReadState, mayChangeTitle, plainPage, renderBearerPage)
 import Eselsohr.WebUrl (parseWebUrl)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, testCase, (@?=))
@@ -76,15 +76,28 @@ pageTests =
             assertContains html "name=\"title\""
             assertContains html "value=\"Listed\""
             assertMissing (render (GrantView (Set.singleton ReadArticles) whole Nothing) (Just [listed])) "<form"
-        , testCase "a title may change only with both permissions and within the scope" $ do
-            let editor = Set.fromList [ReadArticles, ChangeTitles]
-                may permissions scope = mayChangeTitle (GrantView permissions scope Nothing)
+        , testCase "ReadArticles and ChangeReadState show a form with the opposite state of each article" $ do
+            let page state = render (GrantView (Set.fromList [ReadArticles, ChangeReadState]) whole Nothing) (Just [listed{revisedValue = setReadState state (revisedValue listed)}])
+                unread = page Unread
+                read' = page Read
+            forM_ [unread, read'] $ \html -> do
+                assertContains html "action=\"/b/token/state\""
+                assertContains html "name=\"article\" value=\"123e4567-e89b-42d3-a456-426614174002\""
+                assertContains html "name=\"revision\" value=\"3\""
+                assertMissing html "/title\""
+            assertContains unread "name=\"state\" value=\"read\""
+            assertContains unread ">Mark as read</button>"
+            assertContains read' "name=\"state\" value=\"unread\""
+            assertContains read' ">Mark as unread</button>"
+        , testCase "an edit needs Read, its own permission, and the scope" . forM_ [(mayChangeTitle, ChangeTitles), (mayChangeReadState, ChangeReadState)] $ \(mayChange, own) -> do
+            let editor = Set.fromList [ReadArticles, own]
+                may permissions scope = mayChange (GrantView permissions scope Nothing)
             [may editor whole article, may editor oneArticle article] @?= [True, True]
             may editor oneArticle otherArticle @?= False
-            [may (Set.delete permission editor) whole article | permission <- [ReadArticles, ChangeTitles]] @?= [False, False]
+            [may (Set.delete permission (Set.fromList [minBound .. maxBound])) whole article | permission <- [ReadArticles, own]] @?= [False, False]
         , testCase "a rejected title edit appears in the form of its article, or as a notice without one" $ do
             let editor = GrantView (Set.fromList [ReadArticles, ChangeTitles]) whole Nothing
-                rejected problem = plainPage{extrasTitle = Just (RejectedTitle (TitleInput article (Revision 1) "\"><script>") problem)}
+                rejected problem = plainPage{extrasRejected = Just (RejectedTitle (TitleInput article (Revision 1) "\"><script>") problem)}
                 page problem articles = LazyByteString.toStrict (renderBearerPage "token" (rejected problem) editor (Just articles))
                 stale = page TitleStale [listed]
                 invalid = page TitleInvalid [listed]
@@ -96,6 +109,21 @@ pageTests =
             mapM_ (\html -> assertContains html "value=\"&quot;&gt;&lt;script&gt;\"" >> assertMissing html "no longer exists") [stale, invalid]
             assertContains missing "The article you edited no longer exists."
             assertMissing missing "script"
+        , testCase "a stale read-state edit appears at its article and leaves the title form alone" $ do
+            let editor = GrantView (Set.fromList [ReadArticles, ChangeTitles, ChangeReadState]) whole Nothing
+                page articles = LazyByteString.toStrict (renderBearerPage "token" plainPage{extrasRejected = Just (StaleState article)} editor (Just articles))
+                stale = page [listed]
+            assertContains stale "so your last change was not saved. It is now marked as unread."
+            assertMissing stale "its title was not replaced"
+            assertContains stale "value=\"Listed\""
+            assertContains (page []) "The article you edited no longer exists."
+        , testCase "read-state form decoding accepts only the two states" $ do
+            let decode state = decodeStateForm ("article=123e4567-e89b-42d3-a456-426614174002&revision=7&_method=DELETE&state=" <> state)
+            map decode ["read", "unread"] @?= map (Just . StateInput article (Revision 7)) [Read, Unread]
+            mapM_ (\state -> decode state @?= Nothing) ["", "Read", "read+", "%FF"]
+            decodeStateForm "article=123e4567-e89b-42d3-a456-426614174002&revision=7" @?= Nothing
+            decodeStateForm "article=123e4567-e89b-42d3-a456-426614174002&revision=-1&state=read" @?= Nothing
+            decodeStateForm "revision=7&state=read" @?= Nothing
         , testCase "title form decoding rejects malformed articles and revisions but keeps any title" $ do
             let decode fields = decodeTitleForm ("article=123e4567-e89b-42d3-a456-426614174002&" <> fields)
                 expected number = Just . TitleInput article (Revision number)

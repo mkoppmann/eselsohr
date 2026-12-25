@@ -1,32 +1,34 @@
 {- |
 Module      : BearerPageTests
-Description : Tests of the bearer page and its title forms through the whole application
+Description : Tests of the bearer page and its edit forms through the whole application
 
 Each test creates real collections in a temporary directory, adds grants and articles through SQLite, and requests pages from the application in process, so the bearer is parsed, bound, and checked by the protected operations as in production.
 One test serves the owner page over a real listener to check its headers and HEAD.
 'bearerPageTests' cover the owner, a single-article reader, an add-only contributor, a delete-only holder, two collections that share an article identifier, invalid locators, escaping, and the responses to a busy or corrupt collection.
 
-'titleFormTests' submit title edits and check the redirect, the page of a rejected edit, and the stored title and revision, which the owner’s page shows.
+'editFormTests' submit title and read-state edits and check the redirect, the page of a rejected edit, and the stored article with its revision, which the owner’s page shows.
+The rules that both forms share run once for each t'EditForm'.
 Every grant that may not edit the article must receive the invalid-link page for each decodable edit.
 -}
 module BearerPageTests
     ( bearerPageTests
-    , titleFormTests
+    , editFormTests
     ) where
 
 import Control.Monad (forM_)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
+import Data.IORef (atomicModifyIORef', newIORef)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (encodeUtf8)
+import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Data.Time (UTCTime (..), fromGregorian)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Config (Listener (..))
 import Eselsohr.Id (ArticleId, parseArticleId, renderArticleId, renderCollectionId)
-import Eselsohr.Store.Runtime (CollectionHost)
+import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Web.Server (application, securityHeaders, serverSettings)
 import Network.HTTP.Types (renderSimpleQuery)
 import Network.Wai.Handler.Warp (testWithApplicationSettings)
@@ -153,6 +155,9 @@ bearerPageTests =
   where
     unknownCollection = "v2.Ej5FZ-ibQtOkVkJmFBdAAA.AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
 
+editFormTests :: TestTree
+editFormTests = testGroup "Edit forms" (titleFormTests : stateFormTests : map sharedFormTests [titleForm, stateForm])
+
 titleFormTests :: TestTree
 titleFormTests =
     testGroup
@@ -187,7 +192,7 @@ titleFormTests =
 
             stale <- submitTitle host (ownerToken owner) (edit target "0" "<b>Third</b>")
             exchangeStatus stale @?= 409
-            assertMessage (exchangeBody stale) target "This article changed after you opened the page"
+            assertMessage "title" (exchangeBody stale) target "This article changed after you opened the page"
             assertContains (exchangeBody stale) ">Second</a>"
             assertForm (exchangeBody stale) target "1" "&lt;b&gt;Third&lt;/b&gt;"
             assertMissing (exchangeBody stale) "<b>"
@@ -216,89 +221,17 @@ titleFormTests =
             let tooLong = "\"><script>" <> Text.replicate 500 "a"
             rejected <- submitTitle host (ownerToken owner) (edit target "0" tooLong)
             exchangeStatus rejected @?= 422
-            assertMessage (exchangeBody rejected) target "The title must contain text"
+            assertMessage "title" (exchangeBody rejected) target "The title must contain text"
             assertForm (exchangeBody rejected) target "0" ("&quot;&gt;&lt;script&gt;" <> ByteString.replicate 500 0x61)
             assertForm (exchangeBody rejected) other "0" "Other"
             assertMissing (exchangeBody rejected) "<script"
 
             empty <- submitTitle host (ownerToken owner) [("article", renderArticleId target), ("revision", "1")]
             exchangeStatus empty @?= 422
-            assertMessage (exchangeBody empty) target "The title must contain text"
-            assertMissing (formOf (exchangeBody empty) target) "Second"
+            assertMessage "title" (exchangeBody empty) target "The title must contain text"
+            assertMissing (formOf "title" (exchangeBody empty) target) "Second"
             page <- ownerPage host owner
             assertForm page target "1" "Second"
-        , testCase "method override and redirect fields are ignored" . withCollections $ \_ host -> do
-            owner <- newCollection host
-            target <- addArticle owner articleA "First" "https://example.com/a" (day 1)
-
-            response <- submitTitle host (ownerToken owner) (edit target "0" "Second" <> [("_method", "DELETE"), ("goto", "https://evil.example/")])
-            exchangeStatus response @?= 303
-            lookup "Location" (exchangeHeaders response) @?= Just ("/b/" <> encodeUtf8 (ownerToken owner))
-            page <- ownerPage host owner
-            assertForm page target "1" "Second"
-        , testCase "a grant without Read or ChangeTitles gets the invalid-link page for every edit" . withCollections $ \_ host -> do
-            owner <- newCollection host
-            target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
-            let whole = WholeCollection (collectionIdentifier owner)
-                everything = Set.fromList [minBound .. maxBound]
-            blind <- addGrant owner 1 (Set.delete ReadArticles everything) whole later
-            reader <- addGrant owner 2 (Set.delete ChangeTitles everything) whole later
-
-            forM_ [blind, reader] $ \token -> do
-                page <- runApplication (application ignoreMessages host) (pageRequest token)
-                assertMissing (exchangeBody page) "/title\""
-                assertDenied host token (editsOf target)
-                assertDenied host token [edit missingArticle "0" "New"]
-            page <- ownerPage host owner
-            assertForm page target "0" "Target"
-        , testCase "a one-article holder edits its article and no other" . withCollections $ \_ host -> do
-            owner <- newCollection host
-            target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
-            other <- addArticle owner articleB "Other" "https://example.com/b" (day 2)
-            holder <- addGrant owner 1 (Set.fromList [ReadArticles, ChangeTitles]) (OneArticle (collectionIdentifier owner) target) later
-
-            assertDenied host holder (editsOf other)
-            assertDenied host holder [edit missingArticle "0" "New", edit missingArticle "0" ""]
-            stale <- submitTitle host holder (edit target "7" "New")
-            exchangeStatus stale @?= 409
-            assertMissing (exchangeBody stale) "Other"
-            response <- submitTitle host holder (edit target "0" "New")
-            exchangeStatus response @?= 303
-
-            page <- ownerPage host owner
-            assertForm page target "1" "New"
-            assertForm page other "0" "Other"
-        , testCase "an edit reaches only the collection of its bearer" . withCollections $ \_ host -> do
-            first' <- newCollection host
-            second' <- newCollection host
-            shared <- addArticle first' articleA "First collection" "https://example.com/a" (day 1)
-            _ <- addArticle second' articleA "Second collection" "https://example.com/a" (day 1)
-            foreign' <- addArticle second' articleB "Foreign" "https://example.com/b" (day 2)
-
-            response <- submitTitle host (ownerToken first') (edit shared "0" "Changed")
-            exchangeStatus response @?= 303
-            missing <- submitTitle host (ownerToken first') (edit foreign' "0" "Changed")
-            exchangeStatus missing @?= 409
-            assertContains (exchangeBody missing) "The article you edited no longer exists."
-            assertMissing (exchangeBody missing) "Foreign"
-
-            page <- ownerPage host second'
-            assertForm page shared "0" "Second collection"
-            assertForm page foreign' "0" "Foreign"
-        , testCase "malformed articles and revisions give 400" . withCollections $ \_ host -> do
-            owner <- newCollection host
-            target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
-            reader <- addGrant owner 1 (Set.singleton ReadArticles) (WholeCollection (collectionIdentifier owner)) later
-
-            forM_ ["", "-1", "1.0", "x", "9223372036854775808", "99999999999999999999"] $ \number -> do
-                response <- submitTitle host (ownerToken owner) (edit target number "New")
-                (number, exchangeStatus response) @?= (number, 400)
-            malformed <- submitTitle host (ownerToken owner) [("article", "not-an-article"), ("revision", "0"), ("title", "New")]
-            exchangeStatus malformed @?= 400
-            assertDenied host reader [edit target "9223372036854775808" "New"]
-
-            page <- ownerPage host owner
-            assertForm page target "0" "Target"
         , testCase "an invalid title gives 422 whatever its article and revision" . withCollections $ \_ host -> do
             owner <- newCollection host
             target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
@@ -308,18 +241,155 @@ titleFormTests =
             assertContains (exchangeBody missing) "The article you edited no longer exists."
             outOfRange <- submitTitle host (ownerToken owner) (edit target "9223372036854775808" "")
             exchangeStatus outOfRange @?= 422
+        ]
+
+stateFormTests :: TestTree
+stateFormTests =
+    testGroup
+        "Read-state form"
+        [ testCase "the owner marks an article read and unread with the listed form" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
+            other <- addArticle owner articleB "Other" "https://example.com/b" (day 2)
+            assertState host owner target "0" "read" "Mark as read"
+
+            response <- submitState host (ownerToken owner) (mark target "0" "read")
+            exchangeStatus response @?= 303
+            lookup "Location" (exchangeHeaders response) @?= Just ("/b/" <> encodeUtf8 (ownerToken owner))
+            assertState host owner target "1" "unread" "Mark as unread"
+            assertState host owner other "0" "read" "Mark as read"
+
+            again <- submitState host (ownerToken owner) (mark target "1" "unread")
+            exchangeStatus again @?= 303
+            assertState host owner target "2" "read" "Mark as read"
+        , testCase "a matching no-op succeeds and keeps the revision" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
+
+            response <- submitState host (ownerToken owner) (mark target "0" "unread")
+            exchangeStatus response @?= 303
+            assertState host owner target "0" "read" "Mark as read"
+        , testCase "a stale edit gives 409 with the stored state and title, also if it would change nothing" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            target <- addArticle owner articleA "First" "https://example.com/a" (day 1)
+            _ <- addArticle owner articleB "Other" "https://example.com/b" (day 2)
+            _ <- submitTitle host (ownerToken owner) (edit target "0" "Second")
+
+            forM_ ["read", "unread"] $ \state -> do
+                stale <- submitState host (ownerToken owner) (mark target "0" state)
+                exchangeStatus stale @?= 409
+                assertMessage "state" (exchangeBody stale) target "This article changed after you opened the page"
+                assertContains (exchangeBody stale) "It is now marked as unread."
+                assertForm (exchangeBody stale) target "1" "Second"
+                assertContains (formOf "state" (exchangeBody stale) target) "name=\"revision\" value=\"1\""
+                assertState host owner target "1" "read" "Mark as read"
+        , testCase "an unknown read state gives 400" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
+
+            forM_ ["", "Read", "done"] $ \state -> do
+                response <- submitState host (ownerToken owner) (mark target "0" state)
+                (state, exchangeStatus response) @?= (state, 400)
+            assertState host owner target "0" "read" "Mark as read"
+        ]
+
+-- | A form that edits a listed article, with what the tests of both forms need to know about it.
+data EditForm = EditForm
+    { formVerb :: Text
+    , formPermission :: Permission
+    , formEdit :: ArticleId -> Text -> [(ByteString, Text)]
+    -- ^ An edit that changes any article of the tests, at an expected revision.
+    , formEdited :: ByteString
+    -- ^ What the form of an article contains only after this edit.
+    , formOtherEdits :: ArticleId -> [[(ByteString, Text)]]
+    -- ^ Edits of an unread article at revision zero that would not be applied or change nothing.
+    }
+
+titleForm, stateForm :: EditForm
+titleForm = EditForm "title" ChangeTitles (\article expected -> edit article expected "New") "value=\"New\"" (\article -> [edit article "1" "New", edit article "0" ""])
+stateForm = EditForm "state" ChangeReadState (\article expected -> mark article expected "read") "value=\"unread\"" (\article -> [mark article "1" "read", mark article "0" "unread"])
+
+sharedFormTests :: EditForm -> TestTree
+sharedFormTests form =
+    testGroup
+        ("Rules of the " <> Text.unpack (formVerb form) <> " form")
+        [ testCase "method override and redirect fields are ignored" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
+
+            response <- submit host (ownerToken owner) (formEdit form target "0" <> [("_method", "DELETE"), ("goto", "https://evil.example/")])
+            exchangeStatus response @?= 303
+            lookup "Location" (exchangeHeaders response) @?= Just ("/b/" <> encodeUtf8 (ownerToken owner))
+            assertEdited host owner target
+        , testCase "a grant without Read or the permission gets the invalid-link page for every edit" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
+            let whole = WholeCollection (collectionIdentifier owner)
+                everything = Set.fromList [minBound .. maxBound]
+            blind <- addGrant owner 1 (Set.delete ReadArticles everything) whole later
+            reader <- addGrant owner 2 (Set.delete (formPermission form) everything) whole later
+
+            withUnchangedPage host owner . forM_ [blind, reader] $ \token -> do
+                page <- runApplication (application ignoreMessages host) (pageRequest token)
+                assertMissing (exchangeBody page) ("/" <> encodeUtf8 (formVerb form) <> "\"")
+                assertDenied form host token (editsOf target)
+                assertDenied form host token [formEdit form missingArticle "0"]
+        , testCase "a one-article holder edits its article and no other" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
+            other <- addArticle owner articleB "Other" "https://example.com/b" (day 2)
+            holder <- addGrant owner 1 (Set.fromList [ReadArticles, formPermission form]) (OneArticle (collectionIdentifier owner) target) later
+
+            withUnchangedPage host owner $ do
+                assertDenied form host holder (editsOf other)
+                assertDenied form host holder (editsOf missingArticle)
+                stale <- submit host holder (formEdit form target "7")
+                exchangeStatus stale @?= 409
+                assertMissing (exchangeBody stale) "Other"
+
+            before <- ownerPage host owner
+            response <- submit host holder (formEdit form target "0")
+            exchangeStatus response @?= 303
+            assertEdited host owner target
+            after <- ownerPage host owner
+            forM_ ["title", "state"] $ \verb -> formOf verb after other @?= formOf verb before other
+        , testCase "an edit reaches only the collection of its bearer" . withCollections $ \_ host -> do
+            first' <- newCollection host
+            second' <- newCollection host
+            shared <- addArticle first' articleA "First collection" "https://example.com/a" (day 1)
+            _ <- addArticle second' articleA "Second collection" "https://example.com/a" (day 1)
+            foreign' <- addArticle second' articleB "Foreign" "https://example.com/b" (day 2)
+
+            withUnchangedPage host second' $ do
+                response <- submit host (ownerToken first') (formEdit form shared "0")
+                exchangeStatus response @?= 303
+                assertEdited host first' shared
+                missing <- submit host (ownerToken first') (formEdit form foreign' "0")
+                exchangeStatus missing @?= 409
+                assertContains (exchangeBody missing) "The article you edited no longer exists."
+                assertMissing (exchangeBody missing) "Foreign"
+        , testCase "malformed articles and revisions give 400" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
+            reader <- addGrant owner 1 (Set.singleton ReadArticles) (WholeCollection (collectionIdentifier owner)) later
+
+            withUnchangedPage host owner $ do
+                forM_ ["", "-1", "1.0", "x", "9223372036854775808", "99999999999999999999"] $ \number -> do
+                    response <- submit host (ownerToken owner) (formEdit form target number)
+                    (number, exchangeStatus response) @?= (number, 400)
+                malformed <- submit host (ownerToken owner) (("article", "not-an-article") : formEdit form target "0")
+                exchangeStatus malformed @?= 400
+                assertDenied form host reader [formEdit form target "9223372036854775808"]
         , testCase "unknown, expired, and revoked bearers get the invalid-link page" . withCollections $ \_ host -> do
             owner <- newCollection host
             target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
-            let editor = Set.fromList [ReadArticles, ChangeTitles]
+            let editor = Set.fromList [ReadArticles, formPermission form]
             expired <- addGrant owner 1 editor (WholeCollection (collectionIdentifier owner)) (day 1)
             revoked <- addGrant owner 2 editor (WholeCollection (collectionIdentifier owner)) later
             removeGrant owner revoked
             unknown <- unknownBearer owner
 
-            forM_ [unknown, expired, revoked] $ \token -> assertDenied host token (editsOf target)
-            page <- ownerPage host owner
-            assertForm page target "0" "Target"
+            withUnchangedPage host owner . forM_ [unknown, expired, revoked] $ \token -> assertDenied form host token (editsOf target)
         , testCase "faults give 503 or 500 and never name the bearer" . withCollections $ \_ host -> do
             owner <- newCollection host
             target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
@@ -328,37 +398,56 @@ titleFormTests =
             broken <- newCollection host
             corruptArticle broken articleA (day 1)
             (logMessage, logged) <- capturingMessages
-            let submit = submitTitleLogging logMessage host . ownerToken
+            let submitLogging = submitForm (formVerb form) logMessage host . ownerToken
 
-            busy <- holdExclusive owner (submit owner (edit target "0" "New"))
+            busy <- holdExclusive owner (submitLogging owner (formEdit form target "0"))
             (exchangeStatus busy, lookup "Retry-After" (exchangeHeaders busy)) @?= (503, Just "1")
-            writing <- holdWriteLock owner (submit owner (edit target "0" "New"))
+            writing <- holdWriteLock owner (submitLogging owner (formEdit form target "0"))
             exchangeStatus writing @?= 503
             logged >>= (@?= [])
 
-            corrupt <- submit broken (edit target "0" "New")
-            exchangeStatus corrupt @?= 500
-            corruptPage <- submit broken (edit target "0" "")
-            exchangeStatus corruptPage @?= 500
-            atLimit <- submit owner (edit exhausted "9223372036854775807" "New")
+            forM_ (editsOf target) $ \fields -> do
+                corrupt <- submitLogging broken fields
+                exchangeStatus corrupt @?= 500
+            atLimit <- submitLogging owner (formEdit form exhausted "9223372036854775807")
             exchangeStatus atLimit @?= 500
             let message collection problem = "Collection " <> renderCollectionId (collectionIdentifier collection) <> " " <> problem <> "."
-            logged >>= (@?= [message broken "has corrupt data", message broken "has corrupt data", message owner "is unavailable"])
+            logged >>= (@?= map (const (message broken "has corrupt data")) (editsOf target) <> [message owner "is unavailable"])
         , testCase "a denied edit gets the same response beside a writer or a corrupt article" . withCollections $ \_ host -> do
             owner <- newCollection host
             target <- addArticle owner articleB "Target" "https://example.com/b" (day 1)
-            reader <- addGrant owner 1 (Set.singleton ReadArticles) (WholeCollection (collectionIdentifier owner)) later
-            revoked <- addGrant owner 2 (Set.fromList [ReadArticles, ChangeTitles]) (WholeCollection (collectionIdentifier owner)) later
+            other <- addArticle owner "123e4567-e89b-42d3-a456-426614174004" "Other" "https://example.com/c" (day 1)
+            let whole = WholeCollection (collectionIdentifier owner)
+                everything = Set.fromList [minBound .. maxBound]
+            blind <- addGrant owner 1 (Set.delete ReadArticles everything) whole later
+            reader <- addGrant owner 2 (Set.delete (formPermission form) everything) whole later
+            outside <- addGrant owner 3 everything (OneArticle (collectionIdentifier owner) other) later
+            revoked <- addGrant owner 4 everything whole later
             removeGrant owner revoked
 
-            holdWriteLock owner . forM_ [reader, revoked] $ \token -> assertDenied host token (editsOf target)
+            let allDenied = forM_ [blind, reader, outside, revoked] $ \token -> assertDenied form host token (editsOf target)
+            holdWriteLock owner allDenied
             corruptArticle owner articleA (day 2)
-            forM_ [reader, revoked] $ \token -> assertDenied host token (editsOf target)
+            allDenied
+        , testCase "a grant that expires during its edit gets the invalid-link page" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
+            holder <- addGrant owner 1 (Set.fromList [ReadArticles, formPermission form]) (WholeCollection (collectionIdentifier owner)) (day 3)
+
+            -- Each transaction samples the clock once: the description, the edit, and after a conflict both reads of the page.
+            withUnchangedPage host owner . forM_ [("0", 1), ("7", 1), ("7", 2), ("7", 3)] $ \(expected, valid) -> do
+                samples <- newIORef (0 :: Int)
+                let clock = atomicModifyIORef' samples (\n -> (n + 1, if n < valid then day 2 else day 3))
+                assertDenied form host{hostClock = clock} holder [formEdit form target expected]
         ]
   where
-    -- A valid, a stale, and an invalid edit of an article at revision zero.
-    editsOf article = [edit article "0" "New", edit article "1" "New", edit article "0" ""]
-    missingArticle = either (error . show) id (parseArticleId "123e4567-e89b-42d3-a456-426614174009")
+    submit = submitForm (formVerb form) ignoreMessages
+    editsOf article = formEdit form article "0" : formOtherEdits form article
+    -- The edit was applied once to an article at revision zero, which both of its forms show.
+    assertEdited host owner article = do
+        page <- ownerPage host owner
+        assertContains (formOf (encodeUtf8 (formVerb form)) page article) (formEdited form)
+        forM_ ["title", "state"] $ \verb -> assertContains (formOf verb page article) "name=\"revision\" value=\"1\""
 
 articleA, articleB :: Text
 articleA = "123e4567-e89b-42d3-a456-426614174002"
@@ -368,35 +457,59 @@ articleB = "123e4567-e89b-42d3-a456-426614174003"
 edit :: ArticleId -> Text -> Text -> [(ByteString, Text)]
 edit article expected title = [("article", renderArticleId article), ("revision", expected), ("title", title)]
 
-submitTitle :: CollectionHost -> Text -> [(ByteString, Text)] -> IO Exchange
-submitTitle = submitTitleLogging ignoreMessages
+-- | The fields of the read-state form for an article, an expected revision, and a new state.
+mark :: ArticleId -> Text -> Text -> [(ByteString, Text)]
+mark article expected state = [("article", renderArticleId article), ("revision", expected), ("state", state)]
 
-submitTitleLogging :: (Text -> IO ()) -> CollectionHost -> Text -> [(ByteString, Text)] -> IO Exchange
-submitTitleLogging logMessage host token fields = do
-    form <- formRequest token "title" (renderSimpleQuery False (map (fmap encodeUtf8) fields))
+missingArticle :: ArticleId
+missingArticle = either (error . show) id (parseArticleId "123e4567-e89b-42d3-a456-426614174009")
+
+submitTitle, submitState :: CollectionHost -> Text -> [(ByteString, Text)] -> IO Exchange
+submitTitle = submitForm "title" ignoreMessages
+submitState = submitForm "state" ignoreMessages
+
+submitForm :: Text -> (Text -> IO ()) -> CollectionHost -> Text -> [(ByteString, Text)] -> IO Exchange
+submitForm verb logMessage host token fields = do
+    form <- formRequest token verb (renderSimpleQuery False (map (fmap encodeUtf8) fields))
     runApplication (application logMessage host) form
 
 ownerPage :: CollectionHost -> Collection -> IO ByteString
 ownerPage host owner = exchangeBody <$> runApplication (application ignoreMessages host) (pageRequest (ownerToken owner))
 
 -- | Each edit receives the same response as a malformed link.
-assertDenied :: CollectionHost -> Text -> [[(ByteString, Text)]] -> Assertion
-assertDenied host token edits = do
+assertDenied :: EditForm -> CollectionHost -> Text -> [[(ByteString, Text)]] -> Assertion
+assertDenied form host token edits = do
     reference <- runApplication (application ignoreMessages host) (pageRequest "v2.malformed")
     forM_ edits $ \fields -> do
-        response <- submitTitle host token fields
+        response <- submitForm (formVerb form) ignoreMessages host token fields
         (exchangeStatus response, exchangeHeaders response, exchangeBody response)
             @?= (exchangeStatus reference, exchangeHeaders reference, exchangeBody reference)
+
+-- | The owner sees the same page before and after the action.
+withUnchangedPage :: CollectionHost -> Collection -> IO () -> Assertion
+withUnchangedPage host owner action = do
+    before <- ownerPage host owner
+    action
+    ownerPage host owner >>= (@?= before)
 
 -- | The page has a title form for the article with the revision and the escaped title.
 assertForm :: ByteString -> ArticleId -> ByteString -> ByteString -> Assertion
 assertForm html article expected title = do
-    assertContains (formOf html article) ("name=\"revision\" value=\"" <> expected <> "\"")
-    assertContains (formOf html article) ("value=\"" <> title <> "\"")
+    assertContains (formOf "title" html article) "method=\"post\""
+    assertContains (formOf "title" html article) ("name=\"revision\" value=\"" <> expected <> "\"")
+    assertContains (formOf "title" html article) ("value=\"" <> title <> "\"")
 
--- | The title form of an article, from its article field on.
-formOf :: ByteString -> ArticleId -> ByteString
-formOf html article = fst . ByteString.breakSubstring "</form>" . snd $ ByteString.breakSubstring (articleField article) html
+-- | The owner’s page has a read-state form for the article with the revision, the state it submits, and the text of its button.
+assertState :: CollectionHost -> Collection -> ArticleId -> ByteString -> ByteString -> ByteString -> Assertion
+assertState host owner article expected state label = do
+    form <- flip (formOf "state") article <$> ownerPage host owner
+    mapM_ (assertContains form) ["method=\"post\"", "name=\"revision\" value=\"" <> expected <> "\"", "name=\"state\" value=\"" <> state <> "\"", ">" <> label <> "<"]
+
+-- | The form that posts the article to an action, or nothing if the page has none.
+formOf :: ByteString -> ByteString -> ArticleId -> ByteString
+formOf verb html article = encodeUtf8 . Text.concat . take 1 . filter matches . map (fst . Text.breakOn "</form>") . drop 1 $ Text.splitOn "<form" (decodeUtf8 html)
+  where
+    matches form = all ((`Text.isInfixOf` form) . decodeUtf8) ["/" <> verb <> "\"", articleField article]
 
 articleField :: ArticleId -> ByteString
 articleField article = "name=\"article\" value=\"" <> encodeUtf8 (renderArticleId article) <> "\""
@@ -421,11 +534,11 @@ assertOrder html first' second' =
     assertBool "articles are not newest first" $
         ByteString.length (fst (ByteString.breakSubstring first' html)) < ByteString.length (fst (ByteString.breakSubstring second' html))
 
--- | The page shows the message once, directly before the title form of the article.
-assertMessage :: ByteString -> ArticleId -> ByteString -> Assertion
-assertMessage html article message = do
+-- | The page shows the message once, directly before the form that posts the article to an action.
+assertMessage :: ByteString -> ByteString -> ArticleId -> ByteString -> Assertion
+assertMessage verb html article message = do
     let (_, found) = ByteString.breakSubstring message html
-        (between, _) = ByteString.breakSubstring (articleField article) found
+        (_, next) = ByteString.breakSubstring "<form" found
     assertContains html message
     assertMissing (ByteString.drop 1 found) message
-    assertMissing between "name=\"article\""
+    assertContains (formOf verb (fst (ByteString.breakSubstring "</form>" next)) article) (articleField article)

@@ -209,7 +209,7 @@ Until task 3.2 connects the Store, every bearer route answers with the invalid-l
   - The HTTP tests live in `BearerPageTests` for now, because `add-native-ci` was changing the manifests at the same time.
   - Build, Test, and Version passed on Apple Silicon macOS afterward, in [run 51695075813](https://github.com/mkoppmann/eselsohr/actions/runs/51695075813).
   - Unverified: HLS, which the cloud environment doesn’t have; a revocation between the grant description, the edit, and reading the page again.
-- [ ] 4.2 Add the read-state edit.
+- [x] 4.2 Add the read-state edit.
   - Goal: a holder with ReadArticles and ChangeReadState marks an article read or unread through a protected operation and a form.
   - Scope: a named operation with a sealed request of article identifier, state, and expected revision; the matching function of `ArticleWriter` and its result translation; a form per listed article that offers the opposite state; `POST /b/<bearer>/state` with the redirect and the responses of `design.md`.
   - Non-goals: deletion.
@@ -217,6 +217,9 @@ Until task 3.2 connects the Store, every bearer route answers with the invalid-l
   - Dependencies: 4.1 and `adopt-bluefin-capabilities`.
   - Completion checks: `scripts/check.sh` with SQLite tests of Read plus ChangeReadState, revision comparison and increment, exhaustion, and rollback after an update, and the HTTP cases of 4.1.
   - Security constraints: the write takes its target, state, and revision only from the sealed request; the disclosure rule of 4.1 applies.
+  - Verified on x86-64 Linux with GHC 9.12.5 and Cabal 3.16.1.0: `scripts/check.sh` passed with 14 new SQLite tests and 17 new web tests, some of which now also cover a grant that expires during a title edit; Chromium with JavaScript disabled marked articles read and unread and received the conflict page for a stale form.
+  - The SQLite tests live in `TitleTests` and the HTTP tests in `BearerPageTests` for now, because the move to a newer GHC was changing the manifests at the same time.
+  - Unverified: macOS; HLS, which the cloud environment doesn’t have.
 
 ## 5. Article deletion
 

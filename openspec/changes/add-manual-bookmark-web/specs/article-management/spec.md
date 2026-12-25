@@ -94,7 +94,9 @@ A holder who may not change the article’s title MUST receive the same response
 
 ### Requirement: Read-state edit
 The page SHALL offer a read-state form for each listed article when the grant has ReadArticles and ChangeReadState.
+The form offers the opposite of the stored read state.
 A read-state change MUST be denied without ReadArticles, and a successful change redirects to the holder's page.
+A holder who may not change the article’s read state MUST receive the same response whatever the stored article and revision are, also while another connection writes to the collection.
 
 #### Scenario: Mark an article read
 - **WHEN** a holder with both permissions marks an unread article read with the current revision
@@ -104,12 +106,16 @@ A read-state change MUST be denied without ReadArticles, and a successful change
 - **WHEN** a holder with ChangeReadState but without ReadArticles submits a read-state change
 - **THEN** the request is denied and the article is unchanged
 
+#### Scenario: Read state of an article outside the scope
+- **WHEN** a holder with both permissions on one article submits a read-state change for another article
+- **THEN** the request is denied and the other article is unchanged
+
 ### Requirement: Stale edits rejected
 Title and read-state edits SHALL compare the submitted revision with storage after authorization and reject a mismatch, even when the edit would change nothing.
 A matching no-op MUST keep the revision unchanged.
 A stale edit SHALL receive 409 with the holder’s page, which shows the stored article with a message and offers the form again with the stored revision and any submitted title.
 An authorized and valid edit of an article that no longer exists SHALL receive 409 and the holder’s page with a notice.
-A malformed article identifier or revision, and an out-of-range revision of an authorized and valid edit, SHALL receive 400.
+A malformed article identifier, revision, or read state, and an out-of-range revision of an authorized and valid edit, SHALL receive 400.
 
 #### Scenario: Stale form
 - **WHEN** a holder submits an edit form whose revision is older than the stored revision
@@ -118,6 +124,10 @@ A malformed article identifier or revision, and an out-of-range revision of an a
 #### Scenario: Submit a stale title again
 - **WHEN** a holder submits the title form of the conflict response unchanged
 - **THEN** the submitted title replaces the title that the response showed
+
+#### Scenario: Stale read state
+- **WHEN** a holder marks an article read whose title has changed since the page was loaded
+- **THEN** the article stays unread, and the 409 response shows the new title and a message at the article
 
 #### Scenario: Edit a missing article
 - **WHEN** a holder with both permissions on the whole collection submits a title for an article that the collection does not contain
