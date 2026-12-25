@@ -140,7 +140,7 @@ structureTests =
             forM_ (zip articles items) $ \(article, item) ->
                 [control | control <- elements ["input", "button", "summary"] [item], isShown control, titleOf article `notElem` map content (described page control)] @?= []
         , testCase "the page of an article learns neither the address nor the window that opened it" . overEveryPage $ \articles page ->
-            externalLinks page @?= [(renderWebUrl (articleUrl article), Just "noreferrer noopener") | article <- articles]
+            externalLinks page @?= [(renderWebUrl (articleUrl article), Just "noreferrer") | article <- articles]
         , testCase "a title stays text, of unknown language and direction, and in a block of its own" . overEveryPage $ \articles page -> do
             let showing = [found | found@(element, _) <- withAncestors page, any ((`elem` ownText element) . titleOf) articles]
             assertBool "a title is missing" (length showing >= length articles)

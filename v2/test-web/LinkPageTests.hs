@@ -232,7 +232,7 @@ newLink presented response = do
     case [(address, content link) | link <- elements ["a"] page, Just address <- [attribute "href" link]] of
         [(address, shown), (back, _)] | Just bearer <- Text.stripPrefix origin address -> do
             (shown, Text.takeWhile (/= '#') back) @?= (address, "/b/" <> presented)
-            externalLinks page @?= [(address, Just "noreferrer noopener")]
+            externalLinks page @?= [(address, Just "noreferrer")]
             filter (ByteString.isInfixOf (encodeUtf8 (secretOf bearer)) . snd) (exchangeHeaders response) @?= []
             let bearers = Text.breakOnAll "/b/" (decodeUtf8 (exchangeBody response))
             [Text.take (Text.length bearer) (Text.drop 3 found) | (_, found) <- bearers] @?= [bearer, bearer, presented]
