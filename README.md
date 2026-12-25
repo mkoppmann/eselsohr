@@ -28,7 +28,9 @@ The first build takes some minutes, because Nix compiles most of the dependencie
 
 ## Deploy Eselsohr
 
-Eselsohr is distributed as a single binary and does not have any other dependencies.
+This part describes version 1, and the parts from [NixOS](#nixos) on the rewrite in `v2/`.
+
+Eselsohr is distributed as a single binary.
 It can be configured by using [env vars](https://en.wikipedia.org/wiki/Environment_variable) or by using a configuration file (`eselsohr --config-file /path/to/file`).
 The folder with the static resources is also required.
 By default it looks for an `.env` file and a `static/` directory in the current working directory.
@@ -136,12 +138,50 @@ The image isn’t in any registry, so an update, also of its C libraries and cer
 The collections stay in the volume `eselsohr`.
 To use the directory `/srv/eselsohr` instead, prepare it with `install -d -m 700 -o 65532 -g 65532 /srv/eselsohr /srv/eselsohr/collections`.
 
+### Executable
+
+Without NixOS and without a container, build the executable with GHC 9.12.5, Cabal, and the headers of GMP and zlib:
+
+```shell
+cabal update
+cabal install --project-file=cabal-v2.project --install-method=copy --overwrite-policy=always --installdir=. exe:eselsohr-v2
+```
+
+As root, install it, and prepare the data directory for the user of your service, here `eselsohr`:
+
+```shell
+install -m 755 eselsohr-v2 /usr/local/bin/
+install -d -m 700 -o eselsohr -g eselsohr /srv/eselsohr /srv/eselsohr/collections
+```
+
+As this user, create a collection, whose owner URL can’t be shown again, and start the server:
+
+```shell
+export ESELSOHR_DATA_DIR=/srv/eselsohr
+export ESELSOHR_PUBLIC_ORIGIN=https://bookmarks.example.org
+eselsohr-v2 create-collection
+eselsohr-v2 serve
+```
+
+These variables configure the server and all commands:
+
+* `ESELSOHR_DATA_DIR` (required): the data directory.
+* `ESELSOHR_PUBLIC_ORIGIN` (required): the origin of all links, with `https` unless its host is a loopback one.
+* `ESELSOHR_LISTEN`: the host and port of the server, `127.0.0.1:6979` by default.
+* `ESELSOHR_COLLECTION_QUOTA`: the number of articles at which a collection is full, `5000` by default.
+
+Any other variable that starts with `ESELSOHR_` is an error, because it is probably misspelled.
+
+On Linux, the executable needs GMP, zlib, and a glibc at least as new as the one it was built with.
+The reverse proxy needs the same settings as on NixOS.
+Run only one server for each data directory, and disable core dumps, because they contain the paths of pages.
+
 ### Titles of articles
 
 If an article is added without a title, the rewrite in `v2/` fetches its page and takes the title from there.
 If it finds none, the article gets the host of its URL, such as `example.org`.
 The server needs outgoing connections to the ports 80 and 443, DNS, and the certificates of trusted authorities, which the container image already contains.
-It reads those of the system at its start, or instead those in the file that `SSL_CERT_FILE` names.
+It reads those of the system at its start, or instead those that `SSL_CERT_FILE` or `SSL_CERT_DIR` names.
 Without any certificate, it says so, and every new article needs a title.
 
 The server also has to be able to resolve the host of its public origin.
