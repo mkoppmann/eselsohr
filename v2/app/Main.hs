@@ -27,13 +27,14 @@ import Control.Monad (void, when)
 import Crypto.Random.Entropy (getEntropy)
 import Data.Bits ((.&.))
 import Data.ByteString.Lazy qualified as Lazy
+import Data.List (isPrefixOf)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
 import Data.Time (getCurrentTime)
 import Data.X509.CertificateStore (isEmptyCertificateStore)
 import Eselsohr.BookmarkFile (renderBookmarkFile)
-import Eselsohr.Config (Config (..), PublicOrigin, bearerUrl, collectionsDirectory, loadConfig, publicHost, renderConfigError)
+import Eselsohr.Config (Config (..), PublicOrigin, bearerUrl, collectionsDirectory, loadConfig, publicHost, renderConfigError, variablePrefix)
 import Eselsohr.Fetch.Connect (Connector, newConnector)
 import Eselsohr.Fetch.Http (publicWeb)
 import Eselsohr.Fetch.Network (systemNetwork)
@@ -51,7 +52,7 @@ import Eselsohr.Version (version)
 import Eselsohr.Web.Server qualified as Server
 import GHC.IO.Encoding (setFileSystemEncoding)
 import System.Directory (doesDirectoryExist)
-import System.Environment (getArgs, lookupEnv)
+import System.Environment (getArgs, getEnvironment)
 import System.Exit (exitFailure)
 import System.IO (hClose, hFlush, hIsTerminalDevice, hPutStrLn, mkTextEncoding, stderr, stdin, stdout)
 import System.IO.Error (isFullError, isResourceVanishedError)
@@ -134,7 +135,8 @@ withLock held hold run = withConfig $ \config -> do
 
 withConfig :: (Config -> IO ()) -> IO ()
 withConfig run = do
-    loaded <- runEff $ \io -> loadConfig (effIO io . lookupEnv) (effIO io . doesDirectoryExist)
+    variables <- filter (isPrefixOf variablePrefix . fst) <$> getEnvironment
+    loaded <- runEff $ \io -> loadConfig variables (effIO io . doesDirectoryExist)
     case loaded of
         Left err -> failWith (renderConfigError err)
         Right config -> run config

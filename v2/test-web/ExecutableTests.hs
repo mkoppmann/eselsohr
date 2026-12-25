@@ -85,8 +85,10 @@ commandTests =
 
             let missing = "ESELSOHR_DATA_DIR must name an existing directory.\n"
                 incomplete = "ESELSOHR_DATA_DIR must contain an existing collections directory.\n"
+                unknown = "ESELSOHR_COLECTION_QUOTA is not a variable of Eselsohr. It reads only these: ESELSOHR_DATA_DIR, ESELSOHR_LISTEN, ESELSOHR_PUBLIC_ORIGIN, ESELSOHR_COLLECTION_QUOTA.\n"
                 rows =
                     [ ([], "ESELSOHR_DATA_DIR is not set.\n")
+                    , ([dataDirectory usable, publicOrigin, ("ESELSOHR_COLECTION_QUOTA", "20000")], unknown)
                     , ([dataDirectory (directory </> "absent"), publicOrigin], missing)
                     , ([dataDirectory file, publicOrigin], missing)
                     , ([dataDirectory empty, publicOrigin], incomplete)
@@ -99,6 +101,10 @@ commandTests =
                     ]
             forM_ rows $ \(environment, message) -> forM_ collectionCommands $ run environment >=> (@?= Finished (ExitFailure 1) "" message)
             contents directory >>= (@?= before)
+        , testCase "variables without the prefix have no influence" . withData $ \directory -> do
+            let others = [("ESELSOHR", "1"), ("OTHER_ESELSOHR_LISTEN", "1"), ("eselsohr_listen", "1")]
+            finished <- run (dataDirectory directory : publicOrigin : others) ["create-collection"]
+            (finishedStatus finished, finishedErrors finished) @?= (ExitSuccess, "")
         , testCase "a closed output stream stops every command" . withData $ \directory -> do
             let withoutInput process = process{std_in = NoStream}
                 withoutOutput process = process{std_out = NoStream}

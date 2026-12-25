@@ -9,10 +9,11 @@ A t'Config' holds the values that Eselsohr reads from environment variables:
 * @ESELSOHR_PUBLIC_ORIGIN@ names the origin that printed URLs start with and is required.
 * @ESELSOHR_COLLECTION_QUOTA@ is the number of articles at which a collection is full, and defaults to 5000.
 
-'parseConfig' validates the values supplied by a lookup function, so it reads no environment itself.
-A value that is set but malformed is an error, never a reason to use the default.
-'loadConfig' reads the variables, parses them, and then requires that the data directory and its @collections@ directory exist.
-Its caller supplies the lookup of a variable and the check of a directory, for which the executable passes 'System.Environment.lookupEnv' and @doesDirectoryExist@, so loading can do nothing else to the host.
+'parseConfig' validates the variables that it receives, so it reads no environment itself.
+Its caller passes every variable whose name starts with 'variablePrefix', because an unknown one is probably misspelled and therefore an error.
+A value that is set but malformed is an error too, never a reason to use the default.
+'loadConfig' parses the variables and then requires that the data directory and its @collections@ directory exist.
+Its caller supplies the check of a directory, for which the executable passes @doesDirectoryExist@, so loading can do nothing else to the host.
 
 A listener host is a name, a dotted IPv4 address, or an IPv6 address in brackets, and its port lies between 1 and 65535.
 Names are not resolved here.
@@ -25,9 +26,9 @@ The host also has to be one that the URL of an article could have, because 'publ
 A quota is a positive whole number of any size in decimal digits, without a sign, leading zeros, or separators.
 Zero is malformed, because it could mean no additions as well as no limit.
 
-> parseConfig (`lookup` [("ESELSOHR_DATA_DIR", "/srv/eselsohr"), ("ESELSOHR_PUBLIC_ORIGIN", "http://localhost:6979")])
+> parseConfig [("ESELSOHR_DATA_DIR", "/srv/eselsohr"), ("ESELSOHR_PUBLIC_ORIGIN", "http://localhost:6979")]
 
-'renderConfigError' names the variable and the expected form; errors carry no configured text.
+'renderConfigError' names the variable and the expected form; errors carry no configured value.
 -}
 module Eselsohr.Config
     ( -- * Configuration
@@ -54,6 +55,7 @@ module Eselsohr.Config
     , Variable (..)
     , ConfigError (..)
     , variableName
+    , variablePrefix
     , renderConfigError
     ) where
 
@@ -61,7 +63,9 @@ import Bluefin.Eff (Eff)
 import Control.Monad (guard, unless)
 import Data.Bifunctor (first)
 import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
-import Data.Maybe (catMaybes, fromMaybe, isJust)
+import Data.Foldable (traverse_)
+import Data.List (find)
+import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Eselsohr.Fetch.Visit (OwnHost, parseOwnHost)
@@ -82,16 +86,17 @@ data Config = Config
     }
     deriving stock (Eq, Show)
 
--- | Validate the values that the lookup function returns for the variables.
-parseConfig :: (String -> Maybe String) -> Either ConfigError Config
-parseConfig lookupVariable = do
+-- | Validate all variables with the prefix of Eselsohr, given by their names and values.
+parseConfig :: [(String, String)] -> Either ConfigError Config
+parseConfig variables = do
+    traverse_ (Left . UnknownVariable) (find (`notElem` knownNames) (map (Text.pack . fst) variables))
     dataDirectory <- required DataDirectoryVariable >>= parseDataDirectory
     listener <- maybe (Right defaultListener) (parseListener . Text.pack) (value ListenVariable)
     origin <- required PublicOriginVariable >>= parsePublicOrigin . Text.pack
     quota <- maybe (Right defaultQuota) (parseQuota . Text.pack) (value QuotaVariable)
     pure (Config dataDirectory listener origin quota)
   where
-    value = lookupVariable . Text.unpack . variableName
+    value variable = lookup (Text.unpack (variableName variable)) variables
     required variable = maybe (Left (MissingValue variable)) Right (value variable)
 
 parseDataDirectory :: String -> Either ConfigError FilePath
@@ -99,14 +104,11 @@ parseDataDirectory path
     | null path = Left (MalformedValue DataDirectoryVariable)
     | otherwise = Right path
 
--- | Read and parse the variables, then require the data and collections directories.
-loadConfig :: (String -> Eff es (Maybe String)) -> (FilePath -> Eff es Bool) -> Eff es (Either ConfigError Config)
-loadConfig lookupVariable directoryExists = do
-    let names = map (Text.unpack . variableName) [minBound .. maxBound]
-    found <- catMaybes <$> traverse (\name -> fmap (name,) <$> lookupVariable name) names
-    case parseConfig (`lookup` found) of
-        Left err -> pure (Left err)
-        Right config -> checkDirectories directoryExists config
+-- | Parse the variables, then require the data and collections directories.
+loadConfig :: [(String, String)] -> (FilePath -> Eff es Bool) -> Eff es (Either ConfigError Config)
+loadConfig variables directoryExists = case parseConfig variables of
+    Left err -> pure (Left err)
+    Right config -> checkDirectories directoryExists config
 
 checkDirectories :: (FilePath -> Eff es Bool) -> Config -> Eff es (Either ConfigError Config)
 checkDirectories directoryExists config = do
@@ -249,7 +251,8 @@ data Variable = DataDirectoryVariable | ListenVariable | PublicOriginVariable | 
     deriving stock (Bounded, Enum, Eq, Show)
 
 data ConfigError
-    = MissingValue Variable
+    = UnknownVariable Text
+    | MissingValue Variable
     | MalformedValue Variable
     | InsecurePublicOrigin
     | InvalidPublicHost
@@ -264,9 +267,17 @@ variableName = \case
     PublicOriginVariable -> "ESELSOHR_PUBLIC_ORIGIN"
     QuotaVariable -> "ESELSOHR_COLLECTION_QUOTA"
 
+-- | What the names of all variables of Eselsohr start with.
+variablePrefix :: String
+variablePrefix = "ESELSOHR_"
+
+knownNames :: [Text]
+knownNames = map variableName [minBound .. maxBound]
+
 -- | An operator message naming the variable and its expected form.
 renderConfigError :: ConfigError -> Text
 renderConfigError = \case
+    UnknownVariable name -> name <> " is not a variable of Eselsohr. It reads only these: " <> Text.intercalate ", " knownNames <> "."
     MissingValue variable -> variableName variable <> " is not set."
     MalformedValue DataDirectoryVariable -> "ESELSOHR_DATA_DIR must not be empty."
     MalformedValue ListenVariable -> "ESELSOHR_LISTEN must be host:port, such as 127.0.0.1:6979 or [::1]:6979."
