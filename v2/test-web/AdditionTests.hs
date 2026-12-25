@@ -9,7 +9,7 @@ For any other holder, receipts for new and stored URLs must be identical, and it
 -}
 module AdditionTests (additionTests) where
 
-import Control.Monad (forM_)
+import Control.Monad (forM_, (>=>))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
@@ -19,7 +19,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Config (Listener (..))
-import Eselsohr.Store.Runtime (CollectionHost)
+import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Web.Server (application, serverSettings)
 import Network.HTTP.Types (renderSimpleQuery)
 import Network.Wai (Request (..), RequestBodyLength (..))
@@ -102,10 +102,7 @@ additionTests =
             owner <- newCollection host
             target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Target" "https://example.com/target" (day 1)
             holder <- addGrant owner 3 (Set.fromList [ReadArticles, AddArticles]) (OneArticle (collectionIdentifier owner) target) later
-            assertDenied host holder
-
-            page <- ownerPage host owner
-            assertMissing page "https://example.com/new"
+            withUnchangedPage host owner $ assertDenied host holder [validAddition, invalidAddition]
         , testCase "a denied addition gets the same response beside a writer or a corrupt article" . withCollections $ \_ host -> do
             owner <- newCollection host
             let whole = WholeCollection (collectionIdentifier owner)
@@ -114,15 +111,29 @@ additionTests =
             revoked <- addGrant owner 3 (Set.singleton AddArticles) whole later
             removeGrant owner revoked
             unknown <- unknownBearer owner
-            let denied = forM_ [reader, expired, revoked, unknown] (assertDenied host)
+            let denied = forM_ [reader, expired, revoked, unknown] $ \token -> assertDenied host token [validAddition, invalidAddition]
 
             denied
             holdWriteLock owner denied
             corruptArticle owner "123e4567-e89b-42d3-a456-426614174002" (day 1)
             denied
+        , testCase "a grant that expires during its addition gets the invalid-link page" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Stored article" "https://example.com/stored" (day 1)
+            holder <- addGrant owner 1 (Set.fromList [ReadArticles, AddArticles]) (WholeCollection (collectionIdentifier owner)) (day 3)
+
+            -- Each transaction samples the clock once: the description, the addition of valid input, and after a rejection both reads of the page.
+            let storedAddition = [("url", "https://example.com/stored"), ("title", "Again")]
+            withUnchangedPage host owner . forM_ [(validAddition, 1), (storedAddition, 1), (storedAddition, 2), (storedAddition, 3), (invalidAddition, 1), (invalidAddition, 2)] $ \(addition, valid) -> do
+                clock <- clockWithSamples valid (day 2) (day 3)
+                assertDenied host{hostClock = clock} holder [addition]
+        , testCase "an invalid addition gives 503 if the page with it can’t be shown" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            busy <- holdAfterFirstTransaction owner host $ \held -> submit held (ownerToken owner) invalidAddition
+            (exchangeStatus busy, lookup "Retry-After" (exchangeHeaders busy)) @?= (503, Just "1")
         , testCase "a permitted addition beside a writer gives 503 and stores nothing" . withCollections $ \_ host -> do
             owner <- newCollection host
-            busy <- holdWriteLock owner (submit host (ownerToken owner) [("url", "https://example.com/new"), ("title", "New")])
+            busy <- holdWriteLock owner (submit host (ownerToken owner) validAddition)
             (exchangeStatus busy, lookup "Retry-After" (exchangeHeaders busy)) @?= (503, Just "1")
 
             page <- ownerPage host owner
@@ -170,12 +181,15 @@ submit host token fields = do
     form <- formRequest token "add" (renderSimpleQuery False fields)
     runApplication (application ignoreMessages host) form
 
--- | A valid and an invalid addition receive the same response as a malformed link.
-assertDenied :: CollectionHost -> Text -> Assertion
-assertDenied host token = do
+validAddition, invalidAddition :: [(ByteString, ByteString)]
+validAddition = [("url", "https://example.com/new"), ("title", "New")]
+invalidAddition = [("url", ""), ("title", "")]
+
+-- | Each addition receives the same response as a malformed link.
+assertDenied :: CollectionHost -> Text -> [[(ByteString, ByteString)]] -> Assertion
+assertDenied host token additions = do
     reference <- runApplication (application ignoreMessages host) (pageRequest "v2.malformed")
-    forM_ [[("url", "https://example.com/new"), ("title", "New")], [("url", ""), ("title", "")]] $ \fields ->
-        submit host token fields >>= assertSameResponse reference
+    forM_ additions $ submit host token >=> assertSameResponse reference
 
 -- | The page contains no bearer path other than the given bearer's own.
 assertSingleBearer :: ByteString -> Text -> Assertion

@@ -4,6 +4,7 @@ Description : Real collections, in-process requests, and assertions for web test
 
 'withCollections' supplies a host with a fresh temporary collections directory, the system clock, and the random generator of the operating system, and 'newCollection' creates a collection in it through the production creation code, returning its identifier, file, and owner bearer text.
 'addGrant', 'addArticle', 'removeGrant', 'corruptArticle', 'exhaustRevision', and 'damage' change a collection directly through SQLite, outside the protected operations, to set up delegated grants, articles, revocations, malformed rows, articles at the last revision, and collections that no request can use.
+'holdExclusive', 'holdWriteLock', and 'holdAfterFirstTransaction' lock a collection for an action, and 'clockWithSamples' is a clock that jumps between the transactions of one request.
 
 'runApplication' calls a WAI application in process and collects its status, headers, and body, so tests can exercise the whole application, including its middleware, without a listener.
 'capturingMessages' supplies a sink for operator messages, while 'capturingStandardError' returns whatever the process writes there, also past this sink.
@@ -24,10 +25,12 @@ module WebFixtures
     , damage
     , holdExclusive
     , holdWriteLock
+    , holdAfterFirstTransaction
 
       -- * Times
     , day
     , later
+    , clockWithSamples
 
       -- * Requests
     , Exchange (..)
@@ -47,6 +50,7 @@ module WebFixtures
     ) where
 
 import Control.Exception (bracket)
+import Control.Monad (when)
 import Crypto.Random (getRandomBytes)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
@@ -73,6 +77,7 @@ import GHC.IO.Handle (hDuplicate, hDuplicateTo)
 import Network.HTTP.Types (ResponseHeaders, statusCode)
 import Network.Wai (Application, Request, RequestBodyLength (..), defaultRequest, pathInfo, requestBodyLength, requestHeaders, requestMethod, responseHeaders, responseStatus, responseToStream, setRequestBodyChunks)
 import Network.Wai.Internal (ResponseReceived (..))
+import System.Directory (copyFile, doesFileExist, renameFile)
 import System.IO (BufferMode (..), SeekMode (..), hClose, hSeek, hSetBuffering, stderr)
 import System.IO.Temp (withSystemTempDirectory, withSystemTempFile)
 import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, (@?=))
@@ -164,6 +169,20 @@ holdExclusive = holdTransaction "BEGIN EXCLUSIVE"
 holdWriteLock :: Collection -> IO a -> IO a
 holdWriteLock = holdTransaction "BEGIN IMMEDIATE"
 
+{- | Run an action with a host whose collection becomes locked exclusively when the first transaction, which must be a read, samples the clock.
+The read lock of this transaction rules out an exclusive lock on the same file, so a locked copy replaces the file.
+-}
+holdAfterFirstTransaction :: Collection -> CollectionHost -> (CollectionHost -> IO a) -> IO a
+holdAfterFirstTransaction collection host action = do
+    copyFile path locked
+    SQL.withConnection locked $ \holder -> do
+        SQL.execute_ holder "BEGIN EXCLUSIVE"
+        action host{hostClock = replace >> hostClock host}
+  where
+    path = collectionPath (collectionDirectory collection) (collectionIdentifier collection)
+    locked = path <> ".locked"
+    replace = doesFileExist locked >>= flip when (renameFile locked path)
+
 holdTransaction :: SQL.Query -> Collection -> IO a -> IO a
 holdTransaction begin collection action =
     SQL.withConnection (collectionPath (collectionDirectory collection) (collectionIdentifier collection)) $ \holder -> do
@@ -197,6 +216,12 @@ day n = UTCTime (addDays n (fromGregorian 2026 1 1)) 0
 -- | A deadline that no clock of the tests reaches.
 later :: UTCTime
 later = UTCTime (fromGregorian 2100 1 1) 0
+
+-- | A clock that returns the first time for this many samples and the second time for all others.
+clockWithSamples :: Int -> UTCTime -> UTCTime -> IO (IO UTCTime)
+clockWithSamples count before after = do
+    samples <- newIORef 0
+    pure $ atomicModifyIORef' samples (\n -> (n + 1, if n < count then before else after))
 
 ------------------------------------------------------------------------
 -- Requests
