@@ -52,14 +52,19 @@
     message: Only the executable constructs a host.
 
 - functions:
-  # Application and Middleware are synonyms for functions in IO.
-  - name: [Application, IO, IOE, Middleware, MonadIO, liftIO, rethrowIO, runEff, runEff_]
+  # Application, Middleware, and StreamingBody are synonyms for functions in IO.
+  - name: [Application, IO, IOE, Middleware, MonadIO, StreamingBody, liftIO, rethrowIO, runEff, runEff_]
     within: *adapters
     message: Only the executable and the adapters may use unrestricted IO.
 
   - name: oneWayCoercibleTrustMe
     within: []
     message: No module may bypass the scope of a capability.
+
+  # They run the IO inside the TextEncoding that they take.
+  - name: [decodeWith, encodeWith]
+    within: []
+    message: Pure code must not hide effects.
 
   - name: [epochTime, getCurrentTime, getCurrentTimeZone, getPOSIXTime, getSystemTime, getTimeZone, getZonedTime, taiClock, utcToLocalZonedTime]
     within: Main
@@ -90,6 +95,10 @@
   - name: mkCollectionDirectory
     within: [Main, Eselsohr.Store.SQLite.Open]
     message: The executable chooses the directories.
+
+  - name: [die, interact, print, putChar, putStr, putStrLn, stdError, stdOutput, stderr, stdout]
+    within: Main
+    message: The executable chooses where operator messages go.
 
   - name: [responseFile, responseRaw, responseStream]
     within: []

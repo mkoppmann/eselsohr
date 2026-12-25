@@ -16,7 +16,7 @@ common language
 -- The module rules that GHC can check, for the libraries and the executable but not for the tests.
 common module-rules
     default-extensions: NoForeignFunctionInterface
-    ghc-options:        -Werror=orphans
+    ghc-options:        -Werror=missing-signatures -Werror=orphans -Werror=partial-type-signatures
 
 library
     import:            language, module-rules
