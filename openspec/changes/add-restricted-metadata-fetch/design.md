@@ -229,7 +229,7 @@ Do not forward cookies, authorization, referrers, or environment proxy settings.
 ### Authorization around the fetch
 
 Adding with metadata first asks the Store for a preview, which is what an addition of the URL would return, fetches through PublicWeb outside of any transaction, and then adds the article with the protected operation that also stores a title entered by hand.
-This operation checks everything again, so a revocation during the fetch prevents the insert.
+This operation checks everything again, so a revocation during the fetch prevents the insert, though not the requests for the remaining redirects.
 The preview keeps unauthorized requests away from the network, unlike the legacy order.
 Only an accepted addition leads to a fetch, and a fault doesn’t, because the Store can report a busy collection before it has checked the bearer.
 If there is no title, nothing is added, and the caller learns this without another check.

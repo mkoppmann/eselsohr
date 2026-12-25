@@ -131,7 +131,7 @@ Automatic fetching stays off until 6.2, so no earlier task gives the web compone
   - Verified on x86-64 Linux: `scripts/check.sh` passed.
     By hand, 1,500 previews each of a new and a stored URL took the same time without ReadArticles, in collections of 1,000 and of 5,000 articles.
     A loop of previews in eight threads delayed the additions of the owner about as much as one of grant descriptions, which need no permission.
-- [ ] 4.2 Add an article with the title of its page.
+- [x] 4.2 Add an article with the title of its page.
   - Goal: no unauthorized request reaches the network, and no authority that ended during a fetch stores an article.
   - Scope: one application function that previews the addition, fetches the title, and adds the article, with the capability to write articles and `PublicWeb` as its only authority.
   - Non-goals: the form, the title that a holder enters, and what follows if there is no title, which are part of 5.1.
@@ -144,6 +144,11 @@ Automatic fetching stays off until 6.2, so no earlier task gives the web compone
     - A page without a title, an exception, and a cancellation during the fetch, after which nothing is stored.
   - Security constraints: no transaction is open during the fetch, and the addition afterward checks everything again.
   - Execution: no new dependency; a second reviewer tries to get a request or an article without the permission.
+  - Verified on x86-64 Linux: `scripts/check.sh` passed.
+    By hand, 24 additions that had all received their title competed with the revocation of their link or of the one above it, 80 times, and none stored an article after it.
+    With the real handler and local websites, a cancellation during the TLS handshake, before the headers, and within the body stored nothing and left no descriptor open.
+    After the file of the collection had been removed, damaged, or locked during a fetch, the addition ended with a denial or a fault, and the next one caused no request.
+  - Unverified: a revocation by another process, and an almost full disk.
 
 ## 5. Failure and manual fallback integration
 

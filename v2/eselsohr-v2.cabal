@@ -25,6 +25,7 @@ library
         Eselsohr.Authorization
         Eselsohr.Capability
         Eselsohr.Fetch
+        Eselsohr.Fetch.Addition
         Eselsohr.Fetch.Address
         Eselsohr.Fetch.Title
         Eselsohr.Fetch.Visit
@@ -244,6 +245,7 @@ test-suite eselsohr-v2-sqlite-test
         CollectionDeletionTests
         CreateTests
         DescendantTests
+        FetchedAdditionTests
         GrantTests
         LinkTests
         LinkTree
