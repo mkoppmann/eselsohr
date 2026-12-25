@@ -60,7 +60,8 @@ createTests =
             assertBool "hash missing" (bearerHash bearer `ByteString.isInfixOf` contents)
         , testCase "the owner bearer reads the new collection when it is presented" . withDirectory $ \_ root -> do
             bearer <- requireRight =<< createCollection getEntropy root
-            listing <- withPresented (Holder (hostAt now root) (renderBearer bearer)) $ \presented -> listArticles (presentedReader presented) (unlimited Everything 1) Nothing
+            host <- hostAt now root
+            listing <- withPresented (Holder host (renderBearer bearer)) $ \presented -> listArticles (presentedReader presented) (unlimited Everything 1) Nothing
             assertSame (Right (Listing (unlimited Everything 1) (Sizes 0 0) 0 mempty Nothing [] Nothing Nothing)) listing
         , testCase "two creations differ in identifiers and secrets" . withDirectory $ \directory root -> do
             first' <- requireRight =<< createCollection getEntropy root

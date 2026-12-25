@@ -46,6 +46,7 @@ import Eselsohr.Fetch.Http (publicWeb)
 import Eselsohr.Fetch.Network (systemNetwork)
 import Eselsohr.Id (CollectionId, parseCollectionId, renderCollectionId)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
+import Eselsohr.Store.Runtime.Turns (newTurns)
 import Eselsohr.Store.SQLite.Backup (BackupError (..), withBackup)
 import Eselsohr.Store.SQLite.BackupDirectory (BackupProblem (..), backUpAll)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, renderBearer)
@@ -176,7 +177,9 @@ serve :: IO () -> Config -> (CollectionDirectory, IO Bool) -> IO ()
 serve awaitStop config (directory, inPlace) = do
     served <- try @IOException $ do
         connector <- openWeb
-        Server.serve config collections (fmap (\found io -> publicWeb io found own) connector) (Server.writeMessage stderr) awaitStop
+        -- The slowest page takes about 0.2 seconds, so 5 are enough for many requests with the same link.
+        turns <- newTurns 5000000
+        Server.serve config (collections turns) (fmap (\found io -> publicWeb io found own) connector) (Server.writeMessage stderr) awaitStop
     case served of
         Left err -> failWith ("The server stopped: " <> Text.pack (show err))
         Right () -> pure ()

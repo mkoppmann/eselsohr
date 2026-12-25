@@ -103,12 +103,14 @@ library store-runtime
         Eselsohr.Store.Runtime
         Eselsohr.Store.Runtime.Host
         Eselsohr.Store.Runtime.Result
+        Eselsohr.Store.Runtime.Turns
     hs-source-dirs:   runtime
     ghc-options:      -Wall
     build-depends:
         base ^>=4.21.3.0,
         bluefin ^>=0.10.1.0,
         bytestring ^>=0.12.2.0,
+        containers ^>=0.7,
         eselsohr-v2,
         eselsohr-v2:sqlite-internal,
         text ^>=2.1.4,
@@ -282,6 +284,7 @@ test-suite eselsohr-v2-sqlite-test
         SchemaTests
         SqliteFixtures
         TitleTests
+        TurnTests
     build-depends:
         base ^>=4.21.3.0,
         base64-bytestring ^>=1.2.1.0,

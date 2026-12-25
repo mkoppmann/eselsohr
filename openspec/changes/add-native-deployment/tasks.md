@@ -51,7 +51,7 @@ One pull request each, whose checks and reviews follow `AGENTS.md`.
   - Checks: tests with more connections than allowed, and of a shutdown while all places are taken; by hand with 1,024 descriptors while titles are fetched.
   - Security: every connection gives its place back, also after an exception.
   - Review: how long a page takes beside many idle and slow connections.
-- [ ] 3.2 Let the requests to one collection take turns.
+- [x] 3.2 Let the requests to one collection take turns.
   - Goal: many requests of one link don’t delay those of another one for long.
   - Scope: an order for each collection, which disappears once nobody waits; the places of each bearer, counted before its secret is checked; the busy response.
   - Settle first: the places and the longest wait, by measurements.

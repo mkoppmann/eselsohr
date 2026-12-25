@@ -94,6 +94,7 @@ import Eselsohr.Id (ArticleId, CapabilityId, CollectionId, parseArticleId, parse
 import Eselsohr.Listing (Focus (..), Limits (..), View, mkSearchText)
 import Eselsohr.Store (DescribedGrant (..), GrantView (..), Revised (..), grantView)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
+import Eselsohr.Store.Runtime.Turns (newTurns)
 import Eselsohr.Store.SQLite.Bearer (bearerCollection, bearerHash, newBearer, parseBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Create (createCollection)
@@ -126,7 +127,8 @@ data Collection = Collection
 withCollections :: (FilePath -> CollectionHost -> IO a) -> IO a
 withCollections use = withSystemTempDirectory "eselsohr-web" $ \path -> do
     directory <- mkCollectionDirectory path >>= requireRight
-    use path (CollectionHost directory (pure True) getCurrentTime getEntropy 5000)
+    turns <- newTurns 5000000
+    use path (CollectionHost directory (pure True) getCurrentTime getEntropy 5000 turns)
 
 newCollection :: CollectionHost -> IO Collection
 newCollection host = do

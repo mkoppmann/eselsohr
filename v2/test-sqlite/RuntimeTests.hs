@@ -8,6 +8,7 @@ Missing collections and denied bearers must become denials, and every other stor
 Operation tests present bearers for real collection files in a temporary directory to hosts with controlled clocks and random generators.
 They check that each operation acts only on the bearer's collection, reloads authority on every call, samples the clock inside its transaction, and opens the collection anew each time.
 An addition also draws its identifier there, and the tests compare its time and identifier with those that the host supplies.
+An operation waits for the turn of its collection.
 An issued link is presented like any other, and the tests fill a collection with links up to the limits of its holders.
 The owner finds an issued link in the list of links, while its holder sees nothing of the owner’s, and can revoke it.
 They also describe the presented grant and name its collection.
@@ -21,9 +22,9 @@ module RuntimeTests (runtimeTests) where
 import BearerTests (goldenDigest, goldenToken, otherDigest, otherToken, zeroDigest, zeroToken)
 import Bluefin.Eff (Eff, type (<:))
 import Bluefin.IO (runEff)
-import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar)
+import Control.Concurrent (forkFinally, forkIO, killThread, newEmptyMVar, putMVar, readMVar, takeMVar)
 import Control.Exception (AsyncException (..), bracket, bracket_, fromException, throwIO, try)
-import Control.Monad (forM_, (>=>))
+import Control.Monad (forM_, void, (>=>))
 import Crypto.Random.Entropy (getEntropy)
 import Data.Bifunctor (first)
 import Data.ByteString qualified as ByteString
@@ -47,6 +48,7 @@ import Eselsohr.Store
 import Eselsohr.Store.Runtime
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.Runtime.Result
+import Eselsohr.Store.Runtime.Turns (newTurns)
 import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer (renderBearer)
 import Eselsohr.Store.SQLite.Codec (StoredArticle (..), StoredGrant (..), fromTimestamp, toCapabilityBytes)
@@ -328,6 +330,19 @@ operationTests =
                 assertLeft (OperationFailed (Fault Busy)) result
                 SQL.execute_ holder "ROLLBACK"
             listWith owner >>= assertSame (Right [revised articleFixture])
+        , testCase "an operation waits for the one of another link, while a further one with the same link is busy after a limited time" . withCollections $ \directory host -> do
+            addDelegatedReader (collectionFile directory collection)
+            newTitle <- requireRight (mkTitle "Changed first")
+            turns <- newTurns 1
+            entered <- newEmptyMVar
+            release <- newEmptyMVar
+            let shared = host{hostTurns = turns}
+                slow = shared{hostClock = putMVar entered () >> readMVar release >> pure instant}
+
+            bracket (forkIO (void (changeWith (Holder slow goldenToken) articleIdentifier newTitle (Revision 0)))) killThread $ \_ -> do
+                await (takeMVar entered)
+                await (listWith (Holder shared goldenToken)) >>= assertLeft (Fault Busy)
+                blockedUntil (putMVar release ()) (listWith (Holder shared zeroToken)) >>= assertSame (Right [revised (retitled newTitle 1 articleFixture)])
         , testCase "each operation opens the current collection file" . withCollections $ \directory host -> do
             let owner = Holder host goldenToken
             replacementTitle <- requireRight (mkTitle "Replacement")
@@ -515,7 +530,7 @@ assertRevision expected result = fmap revision result @?= Right (Revision expect
 
 -- | An empty collections directory, and a host for it.
 withHostDirectory :: (FilePath -> CollectionHost -> IO a) -> IO a
-withHostDirectory use = withDirectory $ \directory root -> use directory (hostAt instant root)
+withHostDirectory use = withDirectory $ \directory root -> hostAt instant root >>= use directory
 
 -- | The same with collection A, its owner grant, and one article.
 withCollections :: (FilePath -> CollectionHost -> IO a) -> IO a
