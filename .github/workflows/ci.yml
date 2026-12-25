@@ -56,10 +56,9 @@ jobs:
           ghc-version: "9.8"
           cabal-version: "latest"
 
-      - name: Update Hackage snapshot
-        run: |
-          cabal update
-          cabal freeze $CONFIG
+      # The setup has already updated the package index.
+      - name: Pin the dependencies
+        run: cabal freeze $CONFIG
 
       - name: Cache dependencies
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae
