@@ -30,6 +30,7 @@ styleSource = "'sha256-" <> Base64.encode (SHA256.hash (encodeUtf8 stylesheet)) 
 -- A font can draw a title or a tag far outside its lines, for example one with many accents on a letter, and a browser can’t break one that counts as a single character, so the block around each cuts off what leaves it.
 -- A browser may break a line on either side of such a block, also between a tag and the comma behind it, unless the element around both forbids it.
 -- WebKit places the bottom of such a block, and not its text, on the baseline of the line, so the block aligns with the bottom of its line instead, where the comma behind a tag of several lines belongs too.
+-- WebKit adds the text that a select cuts off to the width of the page, unless the select contains what it paints.
 -- WebKit lets the Tab key stop at a hidden field if a rule gives it a box, so the rule for fields only covers those in a label.
 stylesheet :: Text
 stylesheet =
@@ -92,6 +93,7 @@ stylesheet =
       display: block; width: 100%; min-height: 2.75rem; padding: .5rem;
       border: 1px solid var(--line); background: var(--back); color: inherit; font: inherit;
     }
+    select { contain: paint; }
     .search { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin: .75rem 0; }
     .search label { flex: 1 1 16rem; min-width: 0; margin: 0; }
     .search label + label { flex-basis: 10rem; }

@@ -287,11 +287,19 @@ async function checkPainting(page) {
   for (const [index, below] of entries.slice(1).entries()) await checkUncovered(page, entries[index], below, `entry ${index + 2} covers the one above it`)
 }
 
-// Twice the size of the browser’s own text, on which the size of all text in the stylesheet depends.
-async function enlargeText(page) {
+// Twice the size of the browser’s own text, or another multiple of it, on which the size of all text in the stylesheet depends.
+async function enlargeText(page, factor = 2) {
   const session = await page.context().newCDPSession(page)
-  await session.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 32 } })
-  assert.equal(await page.evaluate(() => getComputedStyle(document.body).fontSize), '32px')
+  const size = 16 * factor
+  await session.send('Page.setFontSizes', { fontSizes: { standard: size, fixed: size } })
+  assert.equal(await page.evaluate(() => getComputedStyle(document.body).fontSize), `${size}px`)
+}
+
+async function checkBothSizes(page) {
+  await checkLayout(page)
+  await enlargeText(page)
+  await checkLayout(page)
+  await enlargeText(page, 1)
 }
 
 // The forms for links to the collection and to articles with a title that can’t be broken into lines and with the longest one.
@@ -385,13 +393,13 @@ async function checkExtremes(browser, owner) {
 
   for (const [, , [tag]] of extremes) {
     await chooseTag(page, tag)
-    await checkLayout(page)
+    await checkBothSizes(page)
   }
   // Together with the tag that was chosen last, whose article contains none of these texts except the first one.
   const texts = ['\u{1f468}\u200d', 'W'.repeat(100), `m${'\u0300'.repeat(24)}`.repeat(4), 'two \u2069\u202e reversed']
   for (const text of texts) {
     await searchFor(page, text)
-    await checkLayout(page)
+    await checkBothSizes(page)
   }
   // Going back must not show the last input beside a list with other limits.
   await page.goBack()
