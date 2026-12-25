@@ -147,7 +147,7 @@ insertGrant connection owner grant = insertGrants connection owner [grant]
 insertGrants :: Connection -> CollectionId -> [StoredGrant] -> IO ()
 insertGrants connection owner grants = do
     rows <- mapM (requireRight . toGrantRows owner) grants
-    SQL.withTransaction connection . forM_ rows $ \(row, permissions) -> do
+    SQL.withSavepoint connection . forM_ rows $ \(row, permissions) -> do
         SQL.execute connection "INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname) VALUES (?, ?, ?, ?, ?, ?, ?)" row
         SQL.executeMany connection "INSERT INTO capability_permission (capability_id, permission) VALUES (?, ?)" permissions
 
