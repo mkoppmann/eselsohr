@@ -104,7 +104,7 @@ readSelection host bearer selection = do
         SQLite.readArticles connection bearer (hostClock host) (selectionScope collection selection)
     pure (readResult result)
 
-addStored :: CollectionHost -> Bearer -> WebUrl -> Title -> IO (Either EditFailure ())
+addStored :: CollectionHost -> Bearer -> WebUrl -> Title -> IO (Either EditFailure AddResult)
 addStored host bearer url title = do
     result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
         SQLite.addArticle connection bearer (hostClock host) (SQLite.randomArticleId (hostRandomBytes host)) url title

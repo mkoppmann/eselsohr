@@ -38,11 +38,11 @@ readOutcome convert = \case
     Right (Right value) -> Right (convert value)
 
 -- | Translate an opening failure or the result of a protected addition or deletion, which take no revision.
-unrevisedResult :: Either OpenError (Either StoreError ()) -> Either EditFailure ()
+unrevisedResult :: Either OpenError (Either StoreError a) -> Either EditFailure a
 unrevisedResult = \case
     Left err -> Left (maybe EditDenied EditFault (openFault err))
     Right (Left err) -> Left (unrevisedFailure err)
-    Right (Right ()) -> Right ()
+    Right (Right value) -> Right value
 
 -- | Translate an opening failure or the result of a protected edit.
 editResult :: Either OpenError (Either StoreError StoredArticle) -> Either EditFailure (Revised Article)

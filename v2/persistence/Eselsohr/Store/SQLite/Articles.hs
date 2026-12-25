@@ -11,7 +11,8 @@ Its transaction parameter prevents a request from being used in a different tran
 
 'addArticle' also takes a generator of article identifiers, which it samples once inside its transaction; the runtime passes 'randomArticleId' with the random generator of the host, and tests pass fixed identifiers.
 It requires AddArticles on the whole collection and inserts a new unread article at revision zero, created at the instant of its authorization truncated to the whole microseconds that storage keeps.
-If the collection already stores the article's canonical URL, it inserts nothing and changes no value, and it returns the same empty result either way, so the result cannot tell an add-only holder whether the URL was new.
+If the collection already stores the article's canonical URL, it inserts nothing and changes no value.
+It returns 'AlreadyStored' in this case only if the grant that authorized it has ReadArticles, and 'Accepted' otherwise, so the result cannot tell an add-only holder whether the URL was new.
 It still writes the stored URL again, because a commit without a write is so much faster that its time would tell this.
 A generated identifier that already exists is a primary-key collision and fails the transaction.
 
@@ -62,8 +63,9 @@ import Database.SQLite.Simple (Connection, Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Article (Article, ArticleState, Title, articleId, newArticle, rename, setReadState)
 import Eselsohr.Authorization (Operation (..))
-import Eselsohr.Capability (Scope (..))
+import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId)
+import Eselsohr.Store (AddResult (..))
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Internal.Authority (authorize, authorizeAt)
@@ -109,26 +111,32 @@ decodeArticles rows = do
 ------------------------------------------------------------------------
 
 type role AddRequest nominal
-data AddRequest tx = AddRequest WebUrl Title UTCTime
+data AddRequest tx = AddRequest WebUrl Title UTCTime Disclosure
 
-addArticle :: Connection -> Bearer -> IO UTCTime -> IO ArticleId -> WebUrl -> Title -> IO (Either StoreError ())
+-- | Whether the result may say that the URL was already stored.
+data Disclosure = Disclosed | Withheld
+
+addArticle :: Connection -> Bearer -> IO UTCTime -> IO ArticleId -> WebUrl -> Title -> IO (Either StoreError AddResult)
 addArticle connection bearer clock generate url title =
     runWriteTransaction connection bearer clock $ checkAdd url title >>= writeArticle generate
 
 checkAdd :: WebUrl -> Title -> WriteTx tx (AddRequest tx)
 checkAdd url title = do
     TxContext _ bearer _ <- askContext
-    (_, instant) <- authorizeAt (AddArticle (bearerCollection bearer))
-    pure (AddRequest url title instant)
+    (acting, instant) <- authorizeAt (AddArticle (bearerCollection bearer))
+    pure . AddRequest url title instant $ if ReadArticles `Set.member` grantPermissions acting then Disclosed else Withheld
 
--- | URL, title, and creation instant come only from this transaction's checked request.
-writeArticle :: IO ArticleId -> AddRequest tx -> WriteTx tx ()
-writeArticle generate (AddRequest url title instant) = do
+-- | URL, title, creation instant, and disclosure come only from this transaction's checked request.
+writeArticle :: IO ArticleId -> AddRequest tx -> WriteTx tx AddResult
+writeArticle generate (AddRequest url title instant disclosure) = do
     TxContext connection _ _ <- askContext
     identifier <- liftTxIO generate
     row <- decoded . toArticleRow $ StoredArticle (newArticle identifier title url (wholeMicroseconds instant)) 0
     -- A stored URL is replaced by itself, because a commit that writes nothing is much faster and would reveal it.
-    liftTxIO (SQL.execute connection "INSERT INTO article (id, title, url, state, created_at, revision) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (url) DO UPDATE SET url = excluded.url" row)
+    stored <- liftTxIO (SQL.query connection "INSERT INTO article (id, title, url, state, created_at, revision) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (url) DO UPDATE SET url = excluded.url RETURNING id" row)
+    pure $ case disclosure of
+        Disclosed | stored /= [Only (rowArticleId row)] -> AlreadyStored
+        _ -> Accepted
 
 -- | Drop the fraction of a microsecond that storage cannot represent.
 wholeMicroseconds :: UTCTime -> UTCTime

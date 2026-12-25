@@ -2,7 +2,8 @@
 Module      : AddTests
 Description : Protected article addition and deletion tests
 
-'addTests' checks that adding requires AddArticles on the whole collection inside the write transaction, inserts an unread article at revision zero created at the authorization instant in whole microseconds, and stores at most one article per URL, with the same result and a write to the file for new and stored URLs.
+'addTests' checks that adding requires AddArticles on the whole collection inside the write transaction, inserts an unread article at revision zero created at the authorization instant in whole microseconds, and stores at most one article per URL.
+Only a grant with ReadArticles may learn that a URL was already stored; every other grant must receive the same result for a new and a stored URL, and both must be written to the file.
 Failure cases cover a one-article grant, a primary-key collision from a fixed generator, and rollback after an exception and after cancellation.
 
 'deletionTests' checks that deleting requires only DeleteArticles on the article, removes the grants scoped to it with their descendants and no others, and has the same result for a missing article.
@@ -13,7 +14,7 @@ module AddTests (addTests, deletionTests) where
 import BearerTests (goldenDigest, goldenToken, zeroDigest, zeroToken)
 import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (AsyncException (..), ErrorCall (..), bracket, fromException, throwIO, try)
-import Control.Monad (forM_, when, (>=>))
+import Control.Monad (filterM, forM_, when, (>=>))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
@@ -27,6 +28,7 @@ import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Article (Article (..), ArticleState (..), Title, mkTitle, setReadState)
 import Eselsohr.Capability
 import Eselsohr.Id (ArticleId, CapabilityId, parseArticleId, parseCapabilityId)
+import Eselsohr.Store (AddResult (..))
 import Eselsohr.Store.SQLite.Articles
 import Eselsohr.Store.SQLite.Bearer (Bearer, parseBearer)
 import Eselsohr.Store.SQLite.Codec
@@ -41,19 +43,19 @@ addTests =
     testGroup
         "Protected addition"
         [ testCase "the owner adds an unread article at revision zero" . withAddDatabase $ \connection owner -> do
-            addArticle connection owner (pure instant) (pure newIdentifier) newUrl newTitle >>= (@?= Right ())
+            addArticle connection owner (pure instant) (pure newIdentifier) newUrl newTitle >>= (@?= Right Accepted)
             stored <- storedArticles connection
             assertSame [StoredArticle (Article newIdentifier newTitle newUrl Unread instant) 0] stored
         , testCase "the creation time is the authorization instant in whole microseconds" . withAddDatabase $ \connection owner -> do
             let precise = UTCTime (utctDay instant) (picosecondsToDiffTime 1234567891)
-            addArticle connection owner (pure precise) (pure newIdentifier) newUrl newTitle >>= (@?= Right ())
+            addArticle connection owner (pure precise) (pure newIdentifier) newUrl newTitle >>= (@?= Right Accepted)
             stored <- storedArticles connection
             map (articleCreatedAt . storedArticle) stored @?= [UTCTime (utctDay instant) (picosecondsToDiffTime 1234000000)]
         , testCase "an add-only contributor may add, a one-article grant may not" . withAddDatabase $ \connection _ -> do
             insertArticle connection articleFixture
             insertGrant connection collection (contributor (WholeCollection collection))
             child <- bearerFor zeroToken
-            addArticle connection child (pure instant) (pure newIdentifier) newUrl newTitle >>= (@?= Right ())
+            addArticle connection child (pure instant) (pure newIdentifier) newUrl newTitle >>= (@?= Right Accepted)
 
             SQL.execute connection "DELETE FROM capability WHERE token_hash = ?" (Only zeroDigest)
             insertGrant connection collection (contributor (OneArticle collection articleIdentifier))
@@ -62,11 +64,34 @@ addTests =
             addArticle connection child (pure instant) (pure other) otherUrl newTitle >>= (@?= Left StoreDenied)
             identifiers <- map (articleId . storedArticle) <$> storedArticles connection
             identifiers @?= [articleIdentifier, newIdentifier]
-        , testCase "a stored URL with another title leaves one unchanged article and the same result" . withAddDatabase $ \connection owner -> do
+        , testCase "a stored URL with another title leaves one unchanged article" . withAddDatabase $ \connection owner -> do
             insertArticle connection articleFixture{storedArticle = setReadState Read (storedArticle articleFixture), storedRevision = 4}
             before <- storedArticles connection
-            addArticle connection owner (pure instant) (pure newIdentifier) storedUrl newTitle >>= (@?= Right ())
+            addArticle connection owner (pure instant) (pure newIdentifier) storedUrl newTitle >>= (@?= Right AlreadyStored)
             storedArticles connection >>= assertSame before
+            assertAutocommit connection
+        , testCase "only ReadArticles on the acting grant tells a stored URL from a new one" $
+            forM_ (map (AddArticles :) (filterM (const [False, True]) (filter (/= AddArticles) [minBound .. maxBound]))) $ \permissions ->
+                withAddDatabase $ \connection _ -> do
+                    insertArticle connection articleFixture
+                    holder <- installHolder connection permissions (WholeCollection collection)
+                    let add = addArticle connection holder (pure instant)
+
+                    fresh <- add (pure newIdentifier) newUrl newTitle
+                    repeated <- add (pure missingIdentifier) newUrl newTitle
+                    stored <- add (pure missingIdentifier) storedUrl newTitle
+
+                    let known = if ReadArticles `elem` permissions then AlreadyStored else Accepted
+                    (permissions, [fresh, repeated, stored]) @?= (permissions, map Right [Accepted, known, known])
+                    identifiers <- map (articleId . storedArticle) <$> storedArticles connection
+                    identifiers @?= [articleIdentifier, newIdentifier]
+        , testCase "a URL that is stored while the addition waits for the write lock counts as stored" . withDeletionDatabase $ \path connection owner -> do
+            SQL.execute_ connection "DELETE FROM article"
+            SQL.withConnection path $ \writer -> do
+                SQL.execute_ writer "BEGIN IMMEDIATE"
+                insertArticle writer otherArticle
+                blockedUntil (SQL.execute_ writer "COMMIT") (addArticle connection owner (pure instant) (pure missingIdentifier) newUrl newTitle) >>= (@?= Right AlreadyStored)
+            storedArticles connection >>= assertSame [otherArticle]
         , testCase "a stored URL is written to the file like a new one" . withDeletionDatabase $ \path connection _ -> do
             holder <- installHolder connection [AddArticles] (WholeCollection collection)
             freshUrl <- requireRight (parseWebUrl "https://example.com/fresh")
@@ -75,7 +100,7 @@ addTests =
                 let version = SQL.query_ observer "PRAGMA data_version" :: IO [Only Int64]
                 forM_ [storedUrl, freshUrl] $ \url -> do
                     before <- version
-                    addArticle connection holder (pure instant) (pure missingIdentifier) url newTitle >>= (@?= Right ())
+                    addArticle connection holder (pure instant) (pure missingIdentifier) url newTitle >>= (@?= Right Accepted)
                     after <- version
                     assertBool ("nothing was written for " <> show (renderWebUrl url)) (after /= before)
         , testCase "a primary-key collision is a fault and changes nothing" . withAddDatabase $ \connection owner -> do
@@ -91,7 +116,7 @@ addTests =
                     modifyIORef' samples ((label, autocommit) :)
                 clock = inside "clock" >> pure instant
                 generate = inside "generator" >> pure newIdentifier
-            addArticle connection owner clock generate newUrl newTitle >>= (@?= Right ())
+            addArticle connection owner clock generate newUrl newTitle >>= (@?= Right Accepted)
             readIORef samples >>= (@?= [("generator", False), ("clock", False)])
         , testCase "an exception from the generator rolls the addition back" . withAddDatabase $ \connection owner -> do
             result <- try @ErrorCall (addArticle connection owner (pure instant) (throwIO (ErrorCall "generator failed")) newUrl newTitle)
