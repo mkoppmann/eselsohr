@@ -45,6 +45,8 @@ styleTests =
         , testCase "a tag is an inline block, and a line of tags can end after a comma, but not before it" $ do
             lookup "bdi" rules @?= Just [("display", "inline-block"), ("max-width", "100%"), ("vertical-align", "bottom"), ("white-space", "normal")]
             [(selector, value) | (selector, declarations) <- rules, Just value <- [lookup "white-space" declarations]] @?= [("time", "nowrap"), (".tags span", "nowrap"), ("bdi", "normal")]
+        , testCase "the blocks around titles and tags cut off what leaves them" $
+            lookup "li, li a, .error, p[dir], bdi" rules @?= Just [("overflow", "clip")]
         , testCase "a select contains what it paints, so that a long tag stays within the page" $
             lookup "select" rules @?= Just [("contain", "paint")]
         , testCase "it names no other resource" $
