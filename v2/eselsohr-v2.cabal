@@ -112,7 +112,6 @@ library web
         bluefin ^>=0.10.1.0,
         bytestring ^>=0.12.2.0,
         containers ^>=0.7,
-        directory ^>=1.3.10.1,
         eselsohr-v2,
         eselsohr-v2:store-runtime,
         filepath ^>=1.5.5.0,
@@ -131,7 +130,9 @@ executable eselsohr-v2
     ghc-options:      -Wall -threaded
     build-depends:
         base ^>=4.21.3.0,
+        bluefin ^>=0.10.1.0,
         crypton ^>=1.1.5,
+        directory ^>=1.3.10.1,
         eselsohr-v2,
         eselsohr-v2:sqlite-internal,
         eselsohr-v2:store-runtime,

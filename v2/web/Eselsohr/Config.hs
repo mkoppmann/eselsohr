@@ -10,8 +10,8 @@ A t'Config' holds the data directory, the listener address, and the public origi
 
 'parseConfig' validates the values supplied by a lookup function, so it reads no environment itself.
 A value that is set but malformed is an error, never a reason to use the default.
-'loadConfig' reads the variables through an effectful lookup, such as 'System.Environment.lookupEnv', parses them, and then checks that the data directory and its @collections@ directory exist.
-It changes no environment variable and creates no directory.
+'loadConfig' reads the variables, parses them, and then requires that the data directory and its @collections@ directory exist.
+Its caller supplies the lookup of a variable and the check of a directory, for which the executable passes 'System.Environment.lookupEnv' and @doesDirectoryExist@, so loading can do nothing else to the host.
 
 A listener host is a name, a dotted IPv4 address, or an IPv6 address in brackets, and its port lies between 1 and 65535.
 Names are not resolved here.
@@ -47,13 +47,13 @@ module Eselsohr.Config
     , renderConfigError
     ) where
 
+import Bluefin.Eff (Eff)
 import Control.Monad (guard, unless)
 import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
 import Data.Maybe (catMaybes, fromMaybe, isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Network.URI (isIPv4address, isIPv6address)
-import System.Directory (doesDirectoryExist)
 import System.FilePath ((</>))
 import Text.Read (readMaybe)
 
@@ -85,18 +85,18 @@ parseDataDirectory path
     | otherwise = Right path
 
 -- | Read and parse the variables, then require the data and collections directories.
-loadConfig :: (String -> IO (Maybe String)) -> IO (Either ConfigError Config)
-loadConfig lookupVariable = do
+loadConfig :: (String -> Eff es (Maybe String)) -> (FilePath -> Eff es Bool) -> Eff es (Either ConfigError Config)
+loadConfig lookupVariable directoryExists = do
     let names = map (Text.unpack . variableName) [DataDirectoryVariable, ListenVariable, PublicOriginVariable]
     found <- catMaybes <$> traverse (\name -> fmap (name,) <$> lookupVariable name) names
     case parseConfig (`lookup` found) of
         Left err -> pure (Left err)
-        Right config -> checkDirectories config
+        Right config -> checkDirectories directoryExists config
 
-checkDirectories :: Config -> IO (Either ConfigError Config)
-checkDirectories config = do
-    dataDirectory <- doesDirectoryExist (configDataDirectory config)
-    collections <- doesDirectoryExist (collectionsDirectory config)
+checkDirectories :: (FilePath -> Eff es Bool) -> Config -> Eff es (Either ConfigError Config)
+checkDirectories directoryExists config = do
+    dataDirectory <- directoryExists (configDataDirectory config)
+    collections <- directoryExists (collectionsDirectory config)
     pure $ case (dataDirectory, collections) of
         (False, _) -> Left MissingDataDirectory
         (True, False) -> Left MissingCollectionsDirectory
