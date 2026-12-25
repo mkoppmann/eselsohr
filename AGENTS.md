@@ -178,17 +178,18 @@ cabal run --project-file=cabal-v2.project eselsohr-v2 -- --version
 The [development-workflow spec](openspec/specs/development-workflow/spec.md) and `openspec/config.yaml` list the offline, formatting, linting, and HLS checks, and the archived changes `add-local-quality-checks` and `add-native-ci` explain the macOS setup and the workflows.
 Dependency versions and the Hackage index state are pinned; machine-local overrides stay untracked.
 The contributor workflow should support Linux and macOS without requiring Nix or a particular developer's container setup.
-For those who have Nix, a flake with the same dependencies becomes the main way to run, develop, and deploy Eselsohr; so far it contains the package and a NixOS module, and the change `add-nix-flake` adds the development shell.
+For those who have Nix, a flake with the same dependencies becomes the main way to run, develop, and deploy Eselsohr; so far it contains the package, a NixOS module, and a container image, and the change `add-nix-flake` adds the development shell.
 After a change of `v2/eselsohr-v2.cabal`, `cabal-v2.project`, `cabal-v2.project.freeze`, or `flake.lock`, run `scripts/update-nix.sh` and then `nix flake check`, which builds and tests Eselsohr with Nix.
 On x86-64 Linux, this check also runs the NixOS module in a virtual machine, which takes about nine minutes without KVM, as in the cloud sessions.
-The workflow `nix` does the same on Linux and macOS for such a pull request, and `scripts/pull-request.sh merge` waits for it, although `gate` doesn’t include it.
+`nix/test-image.sh` builds the container image and runs it with Docker, which takes a few seconds.
+The workflow `nix` does all of this for such a pull request, except for the virtual machine on ARM Linux and macOS and the container on macOS, and `scripts/pull-request.sh merge` waits for it, although `gate` doesn’t include it.
 
 M1 to M6 and the design of the pages are implemented: CI on Linux for every pull request and on macOS every night, validated values, article transitions, grant validation, operation policy, a private SQLite adapter with protected operations, Bluefin capabilities, each bound to one presented bearer, to describe its grant, to read and write articles, and to issue, list, and revoke links, and a web interface without JavaScript, designed for phones, keyboards, and screen readers, where the holder of a link lists, adds, edits, deletes, and shares articles.
 An operator creates collections with the executable.
 A shared link never permits more than the presenting one, but no page lists or revokes the links below it yet.
 `add-nix-flake`, `add-link-sharing-and-owner-lifecycle`, and `add-restricted-metadata-fetch` are in progress.
 D1–D5 are approved.
-[Automatic merges](openspec/decisions/auto-merge.md), [macOS in the gate](openspec/decisions/macos-gate.md), [Nix in the gate](openspec/decisions/nix-gate.md), [a public cache for Nix](openspec/decisions/nix-cache.md), [`process` in the tests](openspec/decisions/process-in-tests.md), [the number of links](openspec/decisions/link-limit.md), [the version of SQLite](openspec/decisions/sqlite-version.md), [the libraries for fetching titles](openspec/decisions/fetch-libraries.md), and [the limits for fetching titles](openspec/decisions/fetch-limits.md) are open decisions with assumptions.
+[Automatic merges](openspec/decisions/auto-merge.md), [macOS in the gate](openspec/decisions/macos-gate.md), [Nix in the gate](openspec/decisions/nix-gate.md), [a public cache for Nix](openspec/decisions/nix-cache.md), [the container image in a registry](openspec/decisions/image-registry.md), [`process` in the tests](openspec/decisions/process-in-tests.md), [the number of links](openspec/decisions/link-limit.md), [the version of SQLite](openspec/decisions/sqlite-version.md), [the libraries for fetching titles](openspec/decisions/fetch-libraries.md), and [the limits for fetching titles](openspec/decisions/fetch-limits.md) are open decisions with assumptions.
 
 For documentation-only changes, run `openspec validate --all --strict`, inspect new files and relative links, run `git status --short` and `git diff --check`, and check untracked files explicitly.
 `git diff` does not show their contents.

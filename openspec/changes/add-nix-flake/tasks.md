@@ -52,7 +52,7 @@ Only one pull request at a time may change the pins, since each change also writ
   - Verified on x86-64 Linux: the test takes about half a minute on the runner of GitHub, and eight minutes without KVM.
     A program with the user and restrictions of the service, and of the command, found nothing outside of the data directory that it could write to, except for the files of its own process in `/proc`, which the test leaves out.
     `systemd-analyze security --offline=true` rates the exposure of the service with 1.3 of 10, mostly because it uses the network.
-- [ ] 3.2 Build a container image from the package.
+- [x] 3.2 Build a container image from the package.
   - Goal: a Linux server without NixOS runs the same package, without a Dockerfile that installs its own toolchain.
   - Scope: the package `image` for both Linux platforms; `nix/test-image.sh`, which runs it with Docker, also in `nix.yml`; the commands in the README; the open decision `image-registry`; the removal of the container from `add-native-deployment`; the certificates in the task of `add-restricted-metadata-fetch` that enables fetching.
   - Non-goals: a registry, Compose or Kubernetes, an image for macOS, and the removal of the legacy `Dockerfile`.
@@ -60,6 +60,12 @@ Only one pull request at a time may change the pins, since each change also writ
   - Completion checks: the test covers every scenario of the two requirements for the image and adds an article through HTTP; the commands of the README with Docker, and by hand with Podman; the size of the image.
   - Security constraints: the owner URL reaches no log; the documented command publishes the port on the loopback address only, and other containers can’t read the requests; no file of the image is writable or gives privileges.
   - Execution: a second reviewer tries to write outside of the volume, and to find the owner URL in what Docker stores.
+  - Verified: the test takes less than ten seconds on both Linux runners and in a cloud session.
+    It failed for an image without a stop signal, with a writable directory, without `collections`, with a loopback listener, with root as its user, and with the shell of busybox.
+    The image has 82 MB, and its archive 28 MB.
+    In the default network of Docker, another container could read a request through forged ARP replies; with the documented network, it could neither do this nor reach the port.
+    With Podman, the same image started, created a collection, stopped at once, and kept the owner URL out of its log.
+  - Unverified: that no core dump of a container is stored; only the limit of the process was checked.
 
 ## 4. Review
 
