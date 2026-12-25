@@ -114,7 +114,7 @@ The image therefore keeps SIGINT as its stop signal.
 A missing file means an invalid link, but a missing collections directory, for example after its volume was unmounted, is a fault that the operator has to know about.
 If the file of a collection is missing, the server therefore looks for the lock file of the directory, which it keeps open since its start.
 If the path no longer leads to this file, the storage is unavailable, with the response and the operator message that belong to it.
-This doesn’t tell anyone more about a collection, because it is the same for every identifier.
+Every identifier without a file gets the same response.
 The device and the inode of the directory itself wouldn’t be enough, because a new directory can get the numbers of a removed one.
 
 A server that can’t resolve its own public origin fetches no titles, so every article gets its URL as a title.

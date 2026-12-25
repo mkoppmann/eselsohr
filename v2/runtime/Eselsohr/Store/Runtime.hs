@@ -19,7 +19,8 @@ A capability holds the bearer but no checked authority: every operation reloads 
 The capabilities catch no exceptions; unexpected exceptions and cancellation propagate after the brackets roll back an open transaction and close the connection, so a cancelled change can already be stored.
 An addition draws the article’s identifier from the random generator of the host, whose quota limits the articles of each collection.
 Issuing a link draws its identifier and its secret there, while the limits on the number of links are fixed.
-A missing collection file and a denied bearer give the same denial, and "Eselsohr.Store.Runtime.Result" translates every other failure.
+A missing collection file and a denied bearer give the same denial, unless the whole directory is gone, which is a fault.
+"Eselsohr.Store.Runtime.Result" translates every other failure.
 -}
 module Eselsohr.Store.Runtime
     ( -- * Serving collections
@@ -50,6 +51,7 @@ import Eselsohr.Store.SQLite.Descendants qualified as Descendants
 import Eselsohr.Store.SQLite.Grants qualified as Grants
 import Eselsohr.Store.SQLite.Links qualified as Links
 import Eselsohr.Store.SQLite.Open (Connection, OpenError, withExistingCollection)
+import Eselsohr.Store.SQLite.Open qualified as Open
 
 ------------------------------------------------------------------------
 -- Serving collections
@@ -127,4 +129,9 @@ bound io host bearer =
     edit = fmap (fmap revised . editResult) . opened
 
     opened :: (Connection -> IO a) -> Eff es (Either OpenError a)
-    opened = effIO io . withExistingCollection (hostDirectory host) (bearerCollection bearer)
+    opened use = effIO io $ do
+        result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) use
+        case result of
+            -- In a directory that was removed or replaced since the start, every collection would seem to be missing.
+            Left Open.Missing -> hostInPlace host >>= \inPlace -> pure (if inPlace then result else Left Open.Unavailable)
+            _ -> pure result

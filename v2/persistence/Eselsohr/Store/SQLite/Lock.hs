@@ -9,6 +9,8 @@ Every command therefore locks the empty file @lock@ in the collections directory
 'holdExclusiveLock' is for commands that replace or remove files, and excludes every other command.
 It returns an t'ExclusiveLock', which nothing else can make, so a function that takes one, and gets the directory from it with 'lockedDirectory', can’t be called without the lock.
 
+'holdSharedLock' returns an action that tells whether the path of the directory still leads to the locked file, for a server that runs while the directory can be removed, replaced, or unmounted.
+
 Both hold the lock until the process ends and offer no earlier release.
 When a signal stops the server, it doesn’t wait for its last requests, which can still use a collection until then.
 
@@ -28,15 +30,14 @@ module Eselsohr.Store.SQLite.Lock
     , holdExclusiveLock
     ) where
 
-import Control.Exception (IOException, handle, onException)
-import Control.Monad (unless)
+import Control.Exception (IOException, handle, onException, try)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, directoryPath)
 import Foreign.StablePtr (newStablePtr)
 import GHC.IO.Handle (LockMode (..), hTryLock)
 import System.FilePath ((</>))
 import System.IO (Handle, hClose)
 import System.IO.Error (isAlreadyInUseError)
-import System.Posix.Files (fileOwner, getFdStatus, getFileStatus, isRegularFile, ownerReadMode, ownerWriteMode, unionFileModes)
+import System.Posix.Files (FileStatus, deviceID, fileID, fileOwner, getFdStatus, getFileStatus, getSymbolicLinkStatus, isRegularFile, ownerReadMode, ownerWriteMode, unionFileModes)
 import System.Posix.IO (OpenFileFlags (..), OpenMode (..), closeFd, defaultFileFlags, fdToHandle, openFd)
 import System.Posix.User (getEffectiveUserID)
 
@@ -44,8 +45,14 @@ import System.Posix.User (getEffectiveUserID)
 data LockError = ForeignDirectory | LockHeld | LockUnavailable
     deriving stock (Eq, Show)
 
-holdSharedLock :: CollectionDirectory -> IO (Either LockError ())
-holdSharedLock = hold SharedLock ReadOnly
+{- | The action returns 'False' if the path leads to another lock file or to none.
+The locked file stays open, so no other file can get its number in the meantime.
+-}
+holdSharedLock :: CollectionDirectory -> IO (Either LockError (IO Bool))
+holdSharedLock directory = fmap isInPlace <$> hold SharedLock ReadOnly directory
+  where
+    isInPlace locked = either (const False) (sameFile locked) <$> try @IOException (getSymbolicLinkStatus (lockPath directory))
+    sameFile one other = deviceID one == deviceID other && fileID one == fileID other
 
 -- | A collections directory that no other command uses.
 newtype ExclusiveLock = Locked CollectionDirectory
@@ -57,37 +64,40 @@ lockedDirectory (Locked directory) = directory
 holdExclusiveLock :: CollectionDirectory -> IO (Either LockError ExclusiveLock)
 holdExclusiveLock directory = fmap (Locked directory <$) (hold ExclusiveLock ReadWrite directory)
 
--- | Keep the handle reachable forever, because GHC closes a forgotten one, which would release the lock.
-hold :: LockMode -> OpenMode -> CollectionDirectory -> IO (Either LockError ())
+-- | Return the status of the locked file, and keep its handle reachable forever, because GHC closes a forgotten one, which would release the lock.
+hold :: LockMode -> OpenMode -> CollectionDirectory -> IO (Either LockError FileStatus)
 hold lockMode openMode directory = do
     acquired <- acquire lockMode openMode directory
     case acquired of
         Left err -> pure (Left err)
-        Right file -> Right () <$ newStablePtr file
+        Right (status, file) -> Right status <$ newStablePtr file
 
-acquire :: LockMode -> OpenMode -> CollectionDirectory -> IO (Either LockError Handle)
+acquire :: LockMode -> OpenMode -> CollectionDirectory -> IO (Either LockError (FileStatus, Handle))
 acquire lockMode openMode directory = handle (pure . Left . classify) $ do
     owner <- fileOwner <$> getFileStatus (directoryPath directory)
     user <- getEffectiveUserID
     if owner == user
-        then openLockFile openMode (directoryPath directory </> "lock") >>= tryLock
+        then openLockFile openMode (lockPath directory) >>= tryLock
         else pure (Left ForeignDirectory)
   where
-    tryLock file = do
+    tryLock opened@(_, file) = do
         locked <- hTryLock file lockMode `onException` hClose file
-        if locked then pure (Right file) else Left LockHeld <$ hClose file
+        if locked then pure (Right opened) else Left LockHeld <$ hClose file
 
     -- Within one process, GHC itself refuses to open a file that is already open if one of the two could write to it.
     classify :: IOException -> LockError
     classify exception = if isAlreadyInUseError exception then LockHeld else LockUnavailable
 
+lockPath :: CollectionDirectory -> FilePath
+lockPath directory = directoryPath directory </> "lock"
+
 -- | Open the lock file, or create it with mode 0600. Without 'nonBlock', a named pipe in its place would stop the command forever.
-openLockFile :: OpenMode -> FilePath -> IO Handle
+openLockFile :: OpenMode -> FilePath -> IO (FileStatus, Handle)
 openLockFile mode path = do
     descriptor <- openFd path mode flags
-    (requireRegular descriptor >> fdToHandle descriptor) `onException` closeFd descriptor
+    ((,) <$> regularStatus descriptor <*> fdToHandle descriptor) `onException` closeFd descriptor
   where
     flags = defaultFileFlags{creat = Just (unionFileModes ownerReadMode ownerWriteMode), nofollow = True, cloexec = True, nonBlock = True}
-    requireRegular descriptor = do
+    regularStatus descriptor = do
         status <- getFdStatus descriptor
-        unless (isRegularFile status) (ioError (userError "The lock is not a regular file."))
+        if isRegularFile status then pure status else ioError (userError "The lock is not a regular file.")

@@ -7,7 +7,7 @@ Cabal builds it for this suite and puts it into the search path, so the suite ha
 
 'commandTests' check what a run prints without a command that can start, and that it leaves the data directory as it was.
 'creationTests' do the same for @create-collection@, also when it fails or nobody can read its output.
-'serveTests' add articles to a created collection through the running server, also up to a configured quota, and without a title, and start it with ports and Unix sockets that are free, abandoned, or occupied.
+'serveTests' add articles to a created collection through the running server, also up to a configured quota, and without a title, take its collections directory away, and start it with ports and Unix sockets that are free, abandoned, or occupied.
 Their only trusted authority is one of this module, so that the result doesn’t depend on the certificates of the system.
 'backupTests' back up a collection beside a running server, and try outputs and collections that make this fail.
 'storedBackupTests' store backups of all collections beside a running server, and look at the messages about collections with a problem.
@@ -42,7 +42,7 @@ import Eselsohr.Version (version)
 import Network.Socket (PortNumber, close)
 import Network.Wai.Handler.Warp (openFreePort)
 import RawHttp (RawResponse, exchange, exchangeThrough, header, rawBody, rawStatus, request)
-import System.Directory (createDirectory, createDirectoryIfMissing, doesDirectoryExist, doesFileExist, findExecutable, listDirectory, removeFile)
+import System.Directory (createDirectory, createDirectoryIfMissing, doesDirectoryExist, doesFileExist, findExecutable, listDirectory, removeDirectory, removeFile, renameDirectory)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import System.IO (Handle, IOMode (..), hClose, hFlush, openFile)
@@ -238,6 +238,27 @@ serveTests =
                 rawStatus page @?= 200
                 assertBool (Char8.unpack (rawBody page)) ("Title (optional)" `ByteString.isInfixOf` rawBody page)
                 finished @?= ("", "")
+        , testCase "a collections directory that was removed or replaced is a fault that the operator learns about" . withData $ \directory -> do
+            owner <- createOwner directory
+            collection <- either (assertFailure . show) pure (parseCollectionId (Text.pack someCollection))
+            stranger <- either (assertFailure . show) pure (newBearer collection (ByteString.replicate 32 1))
+            port <- freePort
+            let collections = directory </> "collections"
+                elsewhere = directory </> "elsewhere"
+                visit = forM [owner, stranger] $ \bearer -> rawStatus <$> exchange port (request "GET" (ownerPage bearer) [] "")
+            (statuses, reported) <- serving [] directory port $ do
+                before <- visit
+                renameDirectory collections elsewhere
+                removed <- visit
+                createDirectory collections
+                replaced <- visit
+                removeDirectory collections
+                renameDirectory elsewhere collections
+                after <- visit
+                pure [before, removed, replaced, after]
+            statuses @?= [[200, 404], [500, 500], [500, 500], [200, 404]]
+            let unavailable bearer = "Collection " <> Char8.pack (identifierOf bearer) <> " is unavailable."
+            reported @?= ("", Char8.unlines (map unavailable [owner, stranger, owner, stranger]))
         , testCase "a second server leaves the socket to the first one" . withData $ \directory -> do
             owner <- createOwner directory
             let path = directory </> "socket"

@@ -74,7 +74,7 @@ main = do
     args <- getArgs
     case args of
         ["--version"] -> putStrLn ("eselsohr-v2 " ++ version)
-        ["serve"] -> withCollections serve
+        ["serve"] -> withSharedLock serve
         ["create-collection"] -> withCollections createOwnerUrl
         ["backup", identifier] -> withIdentifier identifier backup
         ["backup-all", directory] | not ("-" `isPrefixOf` directory) -> withCollections (const (backupAll 30 directory))
@@ -123,10 +123,14 @@ requireInput = do
 
 -- | Run a command with the configured collections directory, whose lock it shares until it ends.
 withCollections :: (Config -> CollectionDirectory -> IO ()) -> IO ()
-withCollections =
+withCollections run = withSharedLock (\config (directory, _) -> run config directory)
+
+-- | The same with an action that tells whether the directory is still in its place.
+withSharedLock :: (Config -> (CollectionDirectory, IO Bool) -> IO ()) -> IO ()
+withSharedLock =
     withLock
         "Another command of Eselsohr is replacing or removing collections. Try again when it has ended."
-        (\directory -> (directory <$) <$> holdSharedLock directory)
+        (\directory -> fmap (directory,) <$> holdSharedLock directory)
 
 -- | Run a command that nothing else of Eselsohr can run beside.
 withCollectionsAlone :: (Config -> ExclusiveLock -> IO ()) -> IO ()
@@ -152,8 +156,8 @@ withConfig run = do
         Left err -> failWith (renderConfigError err)
         Right config -> run config
 
-serve :: Config -> CollectionDirectory -> IO ()
-serve config directory = do
+serve :: Config -> (CollectionDirectory, IO Bool) -> IO ()
+serve config (directory, inPlace) = do
     served <- try @IOException $ do
         connector <- openWeb
         Server.serve config collections (fmap (\found io -> publicWeb io found own) connector) (Server.writeMessage stderr)
@@ -161,7 +165,7 @@ serve config directory = do
         Left err -> failWith ("The server stopped: " <> Text.pack (show err))
         Right () -> pure ()
   where
-    collections = CollectionHost directory getCurrentTime getEntropy (configQuota config)
+    collections = CollectionHost directory inPlace getCurrentTime getEntropy (configQuota config)
     own = publicHost (configPublicOrigin config)
 
 {- | The connector to public websites, or 'Nothing' without a certificate of an authority.
