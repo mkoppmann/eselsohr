@@ -800,22 +800,22 @@
         base16,
         bytestring,
         deepseq,
-        gauge,
+        hspec,
+        hspec-discover,
         integer-gmp,
         lib,
         primitive,
+        QuickCheck,
         ram,
         random,
-        tasty,
-        tasty-hunit,
-        tasty-kat,
-        tasty-quickcheck,
+        tasty-bench,
         text,
+        unix,
       }:
       mkDerivation {
         pname = "crypton";
-        version = "1.1.5";
-        sha256 = "bcff846a537429eaa3d64c1ea888c2dfb24805cb3ad9ce6c57b1ae0f39462394";
+        version = "2.3.6";
+        sha256 = "ff09f77a11f69c766be26c76d285f9ddd1069c3a899589e03a9fbc60497f551a";
         configureFlags = [
           "-f-check_alignment"
           "-finteger-gmp"
@@ -823,7 +823,7 @@
           "-fsupport_aesni"
           "-fsupport_deepseq"
           "-fsupport_pclmuldq"
-          "-f-support_rdrand"
+          "-fsupport_s2n_bignum"
           "-f-support_sse"
           "-fuse_target_attributes"
         ];
@@ -840,25 +840,25 @@
         testHaskellDepends = [
           base
           bytestring
+          hspec
+          QuickCheck
           ram
-          tasty
-          tasty-hunit
-          tasty-kat
-          tasty-quickcheck
+          unix
         ];
+        testToolDepends = [ hspec-discover ];
         benchmarkHaskellDepends = [
           base
           bytestring
           deepseq
-          gauge
           ram
           random
+          tasty-bench
         ];
         doHaddock = false;
         doCheck = false;
         homepage = "https://github.com/kazu-yamamoto/crypton";
-        description = "Cryptography Primitives sink";
-        license = lib.licenses.bsd3;
+        description = "Cryptography Primitives";
+        license = "BSD-3-Clause AND MIT AND ISC";
       };
     direct-sqlite =
       {

@@ -8,9 +8,6 @@ package direct-sqlite
 package cryptohash-sha256
     flags: +use-cbits
 
-package crypton
-    flags: -support_rdrand
-
 -- Warp would pass on the certificates of TLS clients, which never reach it behind a reverse proxy.
 package warp
     flags: -x509
