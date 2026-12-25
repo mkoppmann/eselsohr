@@ -137,7 +137,8 @@ A newer push to the same branch or pull request SHALL cancel the replacement wor
 - **THEN** the first run is cancelled and the second run proceeds
 
 ### Requirement: Cache keys reflect build inputs
-The replacement workflows SHALL key their cache of GHC by the operating system, architecture, and compiler version, and their cache of the dependencies also by the Cabal version and the dependency inputs, which are `cabal-v2.project` and `cabal-v2.project.freeze`.
+The replacement workflows SHALL key their cache of GHC and Cabal by the operating system, the architecture, and the versions of both, and their cache of the dependencies also by the dependency inputs, which are `cabal-v2.project` and `cabal-v2.project.freeze`.
+The first cache also contains the list from which GHCup installs these versions, so a run with this cache downloads neither the tools nor the list.
 They MUST use the committed dependency pins rather than updating or freezing dependencies before restoring a cache.
 A key MUST NOT name inputs, such as a compiler matrix, that the workflow does not have.
 Both keys leave out the C compiler and the system libraries of the runner, which GitHub updates under an unchanged name.
@@ -149,7 +150,7 @@ No run has used a cache from before such an update yet.
 
 #### Scenario: Warm run
 - **WHEN** a run follows another with unchanged inputs on the same platform
-- **THEN** it restores GHC and the dependencies and still builds and tests the current source
+- **THEN** it restores GHC, Cabal, and the dependencies and still builds and tests the current source
 
 ### Requirement: Scoped legacy jobs
 The legacy build and scanning workflows SHALL NOT rebuild the legacy application or its image for changes confined to the replacement.
