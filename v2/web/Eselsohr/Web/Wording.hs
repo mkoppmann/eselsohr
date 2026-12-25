@@ -10,6 +10,7 @@ They depend on what the link is about, the whole collection or one article.
 Its texts say what surprises readers of other applications: a link to the collection also reaches the articles of the future, and the read state is the same for everyone.
 The three permissions about links share one text, because the last two only reach links that the holder of the link creates.
 Permissions that allow nothing, as 'effective' decides, have no text.
+The same function decides whether a holder may issue links at all, so a change of it also changes who is denied.
 Each text names what it is about, because any of them can be the first of a list.
 
 'expiration' follows the subject of a sentence and names the time left beside the deadline in UTC, which most holders would have to convert.

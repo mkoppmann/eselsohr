@@ -14,7 +14,7 @@ If the article of the new link no longer exists, or the collection has no place 
 - **THEN** the response shows the URL of the new link, its permissions, scope, and deadline, and this URL opens the page of the new grant
 
 #### Scenario: Link that permits nothing
-- **WHEN** a holder requests a link without permissions, or only with some that allow nothing together, such as adding to one article, changing titles without ReadArticles, or issuing further links that could do nothing either
+- **WHEN** a holder requests a link without permissions, or only with some that allow nothing together, such as adding to one article, changing titles without ReadArticles, or managing further links
 - **THEN** the response says that whoever has the link can do nothing with it
 
 #### Scenario: Missing or repeated scope
@@ -22,7 +22,7 @@ If the article of the new link no longer exists, or the collection has no place 
 - **THEN** the response is 400, and no link is stored
 
 #### Scenario: Request beyond the presenting link
-- **WHEN** a holder requests a link with a permission that its own lacks
+- **WHEN** a holder requests a link with a permission that its own lacks, or below a link that can do nothing itself
 - **THEN** it receives the invalid-link response
 
 #### Scenario: Collection without a place for a link
@@ -35,6 +35,7 @@ If the article of the new link no longer exists, or the collection has no place 
 
 ### Requirement: Page with the forms for links
 A holder who can issue a link that allows something SHALL find a button on its page that opens the form for a link to its whole scope, and in the list of a collection a button at each article for a link to this article.
+The exception is a holder with DeleteArticles, but neither ReadArticles nor AddArticles, on the whole collection, because its page shows no article to share.
 The page with this form SHALL say that the link works for everyone who has it, and its heading whether it is about the collection or one article.
 It offers only permissions that a link of this scope could use, each in words that say what the holder of the new link can do, and lets the holder choose a lifetime and a name.
 If the holder’s own link expires, the page also says when, because the new link can’t outlive it.
@@ -58,7 +59,7 @@ The page leads back to the place in the list from which the holder came.
 - **THEN** the form offers no permission that needs reading too, such as changing titles
 
 #### Scenario: Holder who can’t issue links
-- **WHEN** a holder without Delegate, or with a link at the last depth, opens the address of the page with the forms
+- **WHEN** a holder without Delegate, or with a link at the last depth or one that can do nothing, opens the address of the page with the forms
 - **THEN** it receives its own page, which has no button for sharing
 
 #### Scenario: Article deleted in the meantime

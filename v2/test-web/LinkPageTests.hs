@@ -4,7 +4,7 @@ Description : Tests of requests for links through the whole application
 
 Each test sends requests for links to the application in process, with real collections in a temporary directory, and opens the new links that the responses show.
 The page with a new link must contain exactly two bearers, the new one with the public origin and the one that was presented, and the page of the presented one may not contain the new one afterward.
-A request beyond the presenting link must receive the same response as an unknown bearer and store no grant, also while another connection writes.
+A request beyond the presenting link, or below one that can do nothing, must receive the same response as an unknown bearer and store no grant, also while another connection writes.
 A request without exactly one valid scope and lifetime, with an unknown permission, or with a malformed or repeated name must be rejected, instead of being completed with a default.
 -}
 module LinkPageTests (linkPageTests) where
@@ -140,9 +140,22 @@ linkPageTests =
                 askForLink host bearer collectionRequest >>= assertSameResponse unknown
             storedGrants owner >>= (@?= before)
             askForLink host limited (scopedTo target) >>= (@?= 200) . exchangeStatus
+        , testCase "a link that can do nothing issues none, so it can’t use up the places for links" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Target" "https://example.com/target" (day 0)
+            unknown <- unknownPage host owner
+            let article = encodeUtf8 (renderArticleId target)
+            forM_ [("delegate inspect revoke", "collection"), ("title state delegate", "collection"), ("add title state delegate", article)] $ \(permissions, scope) -> do
+                useless <- askForLink host (ownerToken owner) [("permission", permissions), ("scope", scope), ("days", "7")]
+                assertContains (exchangeBody useless) "Whoever has the link can do nothing with it."
+                bearer <- newLink (ownerToken owner) useless
+                before <- storedGrants owner
+                forM_ [(chosen, reached) | chosen <- ["", "delegate"], reached <- ["collection", article]] $ \(chosen, reached) ->
+                    askForLink host bearer ([("permission", chosen) | chosen /= ""] <> [("scope", reached), ("days", "7")]) >>= assertSameResponse unknown
+                storedGrants owner >>= (@?= before)
         , testCase "a link at the last depth issues nothing" . withCollections $ \_ host -> do
             owner <- newCollection host
-            let ask bearer = askForLink host bearer [("permission", "delegate"), ("scope", "collection"), ("days", "7")]
+            let ask bearer = askForLink host bearer [("permission", "read delegate"), ("scope", "collection"), ("days", "7")]
                 descend bearer = ask bearer >>= newLink bearer
             fourth <- descend (ownerToken owner) >>= descend >>= descend >>= descend
             before <- storedGrants owner
@@ -167,7 +180,7 @@ linkPageTests =
         , testCase "a link to a missing article gives 409 with the page of the holder" . withCollections $ \_ host -> do
             owner <- newCollection host
             _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Remaining" "https://example.com/remaining" (day 0)
-            issuer <- addGrant owner 1 (Set.singleton Delegate) (WholeCollection (collectionIdentifier owner)) later
+            issuer <- addGrant owner 1 (Set.fromList [AddArticles, Delegate]) (WholeCollection (collectionIdentifier owner)) later
             before <- storedGrants owner
             forM_ [(ownerToken owner, assertContains), (issuer, assertMissing)] $ \(bearer, assertListed) -> do
                 response <- askForLink host bearer [("scope", "123e4567-e89b-42d3-a456-426614174009"), ("days", "7")]

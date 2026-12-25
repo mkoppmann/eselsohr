@@ -3,7 +3,7 @@ Module      : PageTests
 Description : Tests of the pure bearer page
 
 The tests render the page for grant descriptions directly and check which sections appear: the add form only for whole-collection AddArticles, articles only with ReadArticles, title and read-state forms only with ReadArticles and their own permission, a deletion form with DeleteArticles for each listed article or for the one article of a grant without ReadArticles, a message for empty collections, the neutral text when nothing is permitted, and the deadline of an expiring grant.
-For every set of permissions and both scopes, they compare the checks for these forms with the operation policy.
+For every set of permissions and both scopes, they compare the checks for these forms with the operation policy; issuing links also needs a permission about articles.
 They also check the submission notice, the submitted values and messages of additions and edits that were not applied, and the decoding and validation of the forms.
 -}
 module PageTests (pageTests) where
@@ -99,12 +99,17 @@ pageTests =
             assertContains unread ">Mark as read</button>"
             assertContains read' "name=\"state\" value=\"unread\""
             assertContains read' ">Mark as unread</button>"
-        , testCase "the checks for the forms agree with the operation policy for all permissions and scopes" $
+        , testCase "the checks for the forms agree with the operation policy, and only useful grants issue links, for all permissions and scopes" $
             forM_ ((,) <$> map Set.fromList (subsequences [minBound .. maxBound]) <*> [whole, oneArticle]) $ \(permissions, scope) -> do
                 let view = viewOf permissions scope Nothing
-                    offered = [mayAddArticles view, mayIssueLinks view, mayInspectLinks view, mayRevokeLinks view] <> [may view target | target <- [article, otherArticle], may <- [mayChangeTitle, mayChangeReadState, mayDeleteArticle]]
-                    operations = [AddArticle collection, IssueChild (linkBelow permissions scope), InspectDescendants, RevokeDescendants] <> [operation collection target | target <- [article, otherArticle], operation <- [RenameArticle, ChangeArticleReadState, DeleteArticle]]
-                (permissions, scope, offered) @?= (permissions, scope, map (permittedBy permissions scope) operations)
+                    offered = [mayAddArticles view, mayInspectLinks view, mayRevokeLinks view] <> [may view target | target <- [article, otherArticle], may <- [mayChangeTitle, mayChangeReadState, mayDeleteArticle]]
+                    onArticles = [operation collection target | target <- [article, otherArticle], operation <- [RenameArticle, ChangeArticleReadState, DeleteArticle]]
+                    permitted = permittedBy permissions scope
+                (permissions, scope, offered) @?= (permissions, scope, map permitted ([AddArticle collection, InspectDescendants, RevokeDescendants] <> onArticles))
+
+                -- A grant that permits nothing about articles could only issue links that do nothing either.
+                let useful = any permitted (ReadArticlesIn scope : AddArticle collection : onArticles)
+                (permissions, scope, mayIssueLinks view) @?= (permissions, scope, permitted (IssueChild (linkBelow permissions scope)) && useful)
         , testCase "ReadArticles and DeleteArticles show a deletion form without a revision for each article" $ do
             let html = render (viewOf (Set.fromList [ReadArticles, DeleteArticles]) whole Nothing) [listed]
             assertContains html "action=\"/b/token/delete\""
