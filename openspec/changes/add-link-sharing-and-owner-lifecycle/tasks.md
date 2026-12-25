@@ -106,7 +106,7 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
 
 ## 5. Descendant metadata and revocation
 
-- [ ] 5.1 List the links below a grant in a protected operation.
+- [x] 5.1 List the links below a grant in a protected operation.
   - Goal: a holder with InspectLinks can get what the links below its own permit, before any page shows it.
   - Scope: a pure function that arranges the links as a tree and lets the policy decide about each of them; the query for the links below the presented grant, with their names, and with the titles of their articles only if this grant may read them; a Store capability of its own, whose result contains the time of its transaction; the deltas for `application-store`, `operation-policy`, `protected-article-operations`, and `link-sharing`.
   - Non-goals: a route or a page.
@@ -115,6 +115,7 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
   - Completion checks: `scripts/check.sh` with a property test that the arranged links are the subtree of the acting grant and that any other grant among them denies the whole result; SQLite tests that list one tree with the bearer of each of its grants, with expired links, each permission, and both scopes, that the title of an article appears only for a grant that may read it, that a grant that can’t inspect links and an expired or revoked one are denied before any link is loaded, that a malformed link fails every list that would contain it, also at a fifth level, and that a list with 999 links is complete.
   - Security constraints: a result contains no bearer, no hash, and nothing about the presented grant, its ancestors, or its siblings, not even an identifier.
   - Execution: no change to the manifests except for the new modules, and none to the schema.
+  - Verified on x86-64 Linux: `scripts/check.sh` passed.
 - [ ] 5.2 Revoke a link in a protected operation.
   - Goal: a holder with RevokeLinks can end a link below its own together with everything below that link.
   - Scope: the policy check with the stored path of the selected link, and the deletion in the same write transaction; the result for a link that no longer exists; a Store capability of its own; the deltas for `application-store` and `protected-article-operations`.

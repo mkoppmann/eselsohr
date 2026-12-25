@@ -7,6 +7,7 @@ Examples and generated grant trees cover child issuance, owner operations, desce
 Generated trees also check that every ancestor may perform the article, collection, and management operations allowed to its descendants.
 Requests for links are generated for them too, with the expected decision from the permissions, the scope, and the depth of the acting grant.
 A grant without its ineffective permissions must get the same decisions as the whole one, which shows that a description may leave them out.
+The links that 'inspectBelow' arranges must be the subtrees of the acting grant, and any other grant among them denies the whole result.
 -}
 module Authorization (authorizationTests) where
 
@@ -14,6 +15,7 @@ import Control.Exception (evaluate)
 import Control.Monad (forM, forM_)
 import Data.Bifunctor (first)
 import Data.Either (isLeft)
+import Data.Foldable (toList)
 import Data.List (subsequences, tails)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
@@ -83,6 +85,7 @@ cases f path =
             , article <- [articleA f, articleB f]
             ]
         ++ [ (IssueChild child, has Delegate)
+           , (InspectDescendants, has InspectLinks && has Delegate)
            , (InspectLink (grantId child) target, has InspectLinks && has Delegate)
            , (RevokeLink (grantId child) target, has RevokeLinks && has Delegate)
            , (InspectLink (grantId actor) grants, False)
@@ -214,6 +217,15 @@ examples f =
 
             let narrowed = actorPath f allPermissions articleScope
             policy now narrowed (IssueChild child) @?= Left (ChildChainRejected (InvalidEdge ScopeWidened))
+        , testCase "links in a cycle or with the identifier of the acting grant are denied" $ do
+            let looped = child{grantParentId = Just (grantId grandchild)}
+                imitation = childOf (grantId actor) allPermissions (at 50) actor
+            forM_ [[looped, grandchild], [grandchild], [imitation], [child{grantParentId = Just (grantId child)}]] $ \links ->
+                timeout 1000000 (evaluate (isLeft (inspected now full links))) >>= (@?= Just True)
+        , testCase "a link beyond its parent denies the whole list" $ do
+            fmap (map (fmap grantId)) (inspected now full [grandchild, child]) @?= Right [Node (grantId child) [Node (grantId grandchild) []]]
+            forM_ [child{grantExpiresAt = Just (at 101)}, child{grantDepth = 3}, child{grantScope = WholeCollection (collectionB f)}] $ \malformed ->
+                assertBool (show malformed) (isLeft (inspected now full [childOf (siblingId f) Set.empty (at 1) actor, malformed]))
         , testCase "depth four cannot issue another child even with Delegate" $ do
             let path = NonEmpty.reverse (leftPath (standardTree f))
                 next = childOf (otherRootId f) Set.empty (at 1) (NonEmpty.head path)
@@ -323,6 +335,18 @@ properties f =
                             | (operation, expected) <- [(InspectLink, mayInspect), (RevokeLink, mayRevoke)]
                             , target <- [targetGrants, expiredPath]
                             ]
+        , testProperty "the inspected links are the subtrees of the acting grant, and nothing else can be among them" $
+            forAll (genTree f) $ \(instant, tree) -> forAll (elements (zip (treePaths tree) (subtrees tree))) $ \(path, Node actor below) ->
+                let links = concatMap toList below
+                    result = inspected instant path
+                    others = filter ((`notElem` map grantId links) . grantId) (toList tree)
+                    allowed = Set.fromList [Delegate, InspectLinks] `Set.isSubsetOf` grantPermissions actor && grantDepth actor < 4
+                 in conjoin $
+                        [ either (const Nothing) Just (result links) === if allowed then Just below else Nothing
+                        , either (const Nothing) Just (result (reverse links)) === if allowed then Just (map mirrored (reverse below)) else Nothing
+                        ]
+                            <> [counterexample (show other) (isLeft (result (before <> (other : after)))) | other <- others, index <- [0 .. length links], let (before, after) = splitAt index links]
+                            <> [counterexample (show parent) (isLeft (result (filter (/= parent) links))) | parent <- links, any ((== Just (grantId parent)) . grantParentId) links]
         , testProperty "ancestors may perform every operation their descendants may" $
             forAll (genTree f) $ \(instant, tree) -> forAll (elements (treePaths tree)) $ \path ->
                 forAll (chooseInteger (0, 1000001)) $ \offset ->
@@ -408,11 +432,14 @@ checked instant path = first ActorChainRejected $ validateChain instant collecti
 policy :: UTCTime -> NonEmpty GrantSnapshot -> Operation -> Either PolicyError ()
 policy instant path operation = checked instant path >>= \chain -> decide instant chain operation
 
+inspected :: UTCTime -> NonEmpty GrantSnapshot -> [GrantSnapshot] -> Either PolicyError [Tree GrantSnapshot]
+inspected instant path links = checked instant path >>= \chain -> inspectBelow chain id links
+
 -- Article and collection operations on both fixture collections and articles.
 fixtureOperations :: Fixtures -> [Operation]
 fixtureOperations f =
     concat
-        [ [DescribeOwnGrant, ReadArticlesIn (WholeCollection collection), AddArticle collection, DeleteCollection collection]
+        [ [DescribeOwnGrant, InspectDescendants, ReadArticlesIn (WholeCollection collection), AddArticle collection, DeleteCollection collection]
             ++ concat
                 [ [ReadArticlesIn (OneArticle collection article), RenameArticle collection article, ChangeArticleReadState collection article, DeleteArticle collection article]
                 | article <- [articleA f, articleB f]
@@ -481,6 +508,14 @@ standardTree f = build Nothing 0 (identifiers f)
 
 treePaths :: Tree a -> [NonEmpty a]
 treePaths (Node value children) = (value :| []) : [path <> (value :| []) | child <- children, path <- treePaths child]
+
+-- | Every node with what is below it, in the order of 'treePaths'.
+subtrees :: Tree a -> [Tree a]
+subtrees tree = tree : concatMap subtrees (subForest tree)
+
+-- | A tree with all siblings in the opposite order.
+mirrored :: Tree a -> Tree a
+mirrored (Node value children) = Node value (map mirrored (reverse children))
 
 leftPath :: Tree a -> NonEmpty a
 leftPath (Node value []) = value :| []

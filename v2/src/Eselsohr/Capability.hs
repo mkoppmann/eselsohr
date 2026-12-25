@@ -12,7 +12,7 @@ Grants associate permission sets with a collection or article and, for delegated
 A grant can hold permissions that it can’t use: Delegate, InspectLinks, and RevokeLinks are about the links below a grant, and a grant without Delegate or at the last depth has none.
 'effectivePermissions' leaves them out, and 'issuablePermissions' are those that a child of a grant could hold, without the ones that it couldn’t use for this reason.
 Whether a child can use the others depends on its scope and on each other.
-Both functions serve to describe a grant to its holder; validation and the operation policy look at the held permissions.
+Both functions serve to describe a grant to its holder, and the operation policy uses the first one to decide whether the grant can inspect links at all; validation and the other decisions look at the held permissions.
 -}
 module Eselsohr.Capability
     ( -- * Permissions and scopes

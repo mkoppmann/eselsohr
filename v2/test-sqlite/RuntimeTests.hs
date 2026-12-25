@@ -9,6 +9,7 @@ Operation tests present bearers for real collection files in a temporary directo
 They check that each operation acts only on the bearer's collection, reloads authority on every call, samples the clock inside its transaction, and opens the collection anew each time.
 An addition also draws its identifier there, and the tests compare its time and identifier with those that the host supplies.
 An issued link is presented like any other, and the tests fill a collection with links up to the limits of its holders.
+The owner finds an issued link in the list of links, while its holder sees nothing of the owner’s.
 They also describe the presented grant and name its collection.
 Presented-bearer tests check that 'present' accepts a created owner bearer and rejects malformed and oversized text.
 'retitleArticle' is shaped like an application function: it receives only a reader and a writer, and the tests run it with the ones that the production code makes for a presented bearer.
@@ -27,6 +28,7 @@ import Crypto.Random.Entropy (getEntropy)
 import Data.Bifunctor (first)
 import Data.ByteString qualified as ByteString
 import Data.Either (isRight)
+import Data.Foldable (toList)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Maybe (isNothing)
 import Data.Set qualified as Set
@@ -38,7 +40,7 @@ import Database.SQLite3 qualified as SQLite
 import Eselsohr.Article (Article (..), ArticleState (..), Title, mkTitle, newArticle, rename, setReadState)
 import Eselsohr.Capability
 import Eselsohr.Id
-import Eselsohr.Link (LinkRequest (..), LinkScope (..), mkLifetime)
+import Eselsohr.Link (LinkRequest (..), LinkScope (..), mkLifetime, mkLinkName, renderLinkName)
 import Eselsohr.Listing (Filter (..), Listing (..), View (..))
 import Eselsohr.Store
 import Eselsohr.Store.Runtime
@@ -177,6 +179,19 @@ operationTests =
             addWith reader (articleUrl stored) (articleTitle stored) >>= (@?= Left Denied)
             issueWith reader request >>= assertLeft Denied
             readWith (Holder (CollectionHost root (pure (addUTCTime nominalDay instant)) fixedBytes 5000) text) articleIdentifier >>= assertLeft Denied
+        , testCase "an issued link is listed for the owner, and its holder sees no other link" . withCollections $ \_ root -> do
+            let owner = holderOf root goldenToken
+                permissions = Set.fromList [Delegate, InspectLinks]
+            request <- LinkRequest permissions LinkToCollection <$> requireRight (mkLifetime 1) <*> (Just <$> requireRight (mkLinkName "Phone"))
+            text <-
+                issueWith owner request >>= requireRight >>= \case
+                    Issued link -> pure (issuedBearer link)
+                    _ -> assertFailure "no link was issued"
+
+            listed <- inspectWith owner >>= requireRight
+            listedAt listed @?= instant
+            map (map (\link -> (renderLinkName <$> linkName link, linkPermissions link, linkTarget link, linkExpiresAt link)) . toList) (listedLinks listed) @?= [[(Just "Phone", permissions, EveryArticle, addUTCTime nominalDay instant)]]
+            inspectWith (holderOf root text) >>= (@?= Right (LinkList instant []))
         , testCase "a holder fills a collection up to 900 links, and its owner up to 1,000" . withCollections $ \directory root -> do
             let path = collectionFile directory collection
                 drawing byte = Holder (CollectionHost root (pure instant) (\count -> pure (ByteString.replicate count byte)) 5000)
@@ -220,6 +235,7 @@ operationTests =
             listWith other >>= assertLeft Denied
             addWith other (articleUrl stored) (articleTitle stored) >>= (@?= Left Denied)
             readRequest >>= issueWith other >>= assertLeft Denied
+            inspectWith other >>= assertLeft Denied
             changeWith other articleIdentifier (articleTitle stored) (Revision 0) >>= assertLeft (OperationFailed Denied)
             deleteWith other articleIdentifier >>= (@?= Left Denied)
             listDirectory directory >>= (@?= before)
@@ -231,7 +247,7 @@ operationTests =
             let owner = holderOf root goldenToken
 
             listWith owner >>= assertLeft (Fault Unavailable)
-        , testCase "a read-only bearer can neither add nor change nor delete an article nor issue a link" . withCollections $ \directory root -> do
+        , testCase "a read-only bearer can neither add nor change nor delete an article nor issue or list links" . withCollections $ \directory root -> do
             addDelegatedReader (collectionFile directory collection)
             let reader = holderOf root zeroToken
                 owner = holderOf root goldenToken
@@ -243,6 +259,7 @@ operationTests =
             markWith reader articleIdentifier Read (Revision 0) >>= assertLeft (OperationFailed Denied)
             deleteWith reader articleIdentifier >>= (@?= Left Denied)
             readRequest >>= issueWith reader >>= assertLeft Denied
+            inspectWith reader >>= assertLeft Denied
             listWith owner >>= assertSame (Right [revised articleFixture])
         , testCase "a read-state change is listed afterwards and conflicts when repeated" . withCollections $ \_ root -> do
             let owner = holderOf root goldenToken
@@ -303,9 +320,10 @@ operationTests =
                 changeWith owner articleIdentifier newTitle (Revision 0) >>= assertSame (Right (revised (retitled newTitle 1 articleFixture)))
                 addWith owner url newTitle >>= (@?= Right Accepted)
                 readRequest >>= issueWith owner >>= assertBool "issuing failed" . isRight
+                inspectWith owner >>= assertBool "listing failed" . isRight
 
             observed <- readIORef samples
-            length observed @?= 7
+            length observed @?= 8
             assertBool "a sample occurred outside a transaction" (and observed)
         ]
 
@@ -448,6 +466,9 @@ deleteWith holder identifier = withPresented holder $ \presented -> deleteArticl
 
 issueWith :: Holder -> LinkRequest -> IO (Either Failure IssueResult)
 issueWith holder request = withPresented holder $ \presented -> issueLink (presentedIssuer presented) request
+
+inspectWith :: Holder -> IO (Either Failure LinkList)
+inspectWith holder = withPresented holder $ \presented -> listLinks (presentedInspector presented)
 
 -- | A link that reads the collection for one day.
 readRequest :: IO LinkRequest

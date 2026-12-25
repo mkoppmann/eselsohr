@@ -2,10 +2,10 @@
 
 {- |
 Module      : Eselsohr.Store
-Description : Capabilities to read and change articles and to issue links for one presented bearer
+Description : Capabilities to read and change articles and to issue and list links for one presented bearer
 
-With an t'ArticleReader' application code reads articles, with an t'ArticleWriter' it changes them, with a t'GrantReader' it learns what the bound grant permits, and with a t'LinkIssuer' it issues links below this grant.
-All four are values bound to one presented bearer, and a function can use only those that its caller passes to it.
+With an t'ArticleReader' application code reads articles, with an t'ArticleWriter' it changes them, with a t'GrantReader' it learns what the bound grant permits, with a t'LinkIssuer' it issues links below this grant, and with a t'LinkInspector' it lists the links below it.
+All of them are values bound to one presented bearer, and a function can use only those that its caller passes to it.
 Each operation is one complete protected operation, which authenticates the bearer, checks current authority, and runs in one transaction.
 Application code names no collection, connection, path, or clock, and this module provides no way to bind a bearer.
 Holding a capability proves no current authority, because the bound bearer determines what each operation may do.
@@ -26,6 +26,9 @@ It requires no permission, only a valid grant, so a holder can learn which forms
 'issueLink' requires Delegate and stores a new link with the permissions, scope, lifetime, and name of a t'LinkRequest'.
 It denies permissions and a scope beyond the bound grant, while a lifetime beyond its deadline ends there.
 Only its t'IssuedLink' contains the new bearer, so a caller that loses it can’t get it again.
+'listLinks' requires InspectLinks and returns the links below the bound grant as trees, each link with those issued below it, and the time at which they were read.
+A t'ListedLink' contains the name of its link but no bearer, and nothing in a t'LinkList' describes the bound grant or any grant beside or above it.
+A link to one article is listed with the title of this article if the bound grant may read it, and never with the identifier of the article.
 A submitted revision is untrusted concurrency metadata: it is compared with storage only after authorization, and any mismatch is a conflict, even if the edit would change nothing.
 
 > retitle :: (e1 <: es, e2 <: es) => ArticleReader e1 -> ArticleWriter e2 -> ArticleId -> Title -> Eff es (Maybe (Either EditFailure (Revised Article)))
@@ -73,16 +76,24 @@ module Eselsohr.Store
     , IssueResult (..)
     , IssuedLink (..)
     , issueLink
+
+      -- * Listing links
+    , LinkInspector (..)
+    , LinkList (..)
+    , ListedLink (..)
+    , LinkTarget (..)
+    , listLinks
     ) where
 
 import Bluefin.Compound (Generic, Handle, OneWayCoercible (..), OneWayCoercibleHandle (..), gOneWayCoercible, mapHandle)
 import Bluefin.Eff (Eff, type (<:))
 import Data.Text (Text)
 import Data.Time (UTCTime)
+import Data.Tree (Tree)
 import Eselsohr.Article (Article, ArticleState, Title)
 import Eselsohr.Capability (GrantSnapshot (..), Permissions, Scope, effectivePermissions, issuablePermissions)
-import Eselsohr.Id (ArticleId)
-import Eselsohr.Link (LinkRequest)
+import Eselsohr.Id (ArticleId, CapabilityId)
+import Eselsohr.Link (LinkName, LinkRequest)
 import Eselsohr.Listing (Focus, Listing, View)
 import Eselsohr.WebUrl (WebUrl)
 
@@ -255,3 +266,46 @@ data IssuedLink = IssuedLink
 -- | Issue a link below the bound grant.
 issueLink :: (e <: es) => LinkIssuer e -> LinkRequest -> Eff es (Either Failure IssueResult)
 issueLink = issueLinkImpl . mapHandle
+
+------------------------------------------------------------------------
+-- Listing links
+------------------------------------------------------------------------
+
+-- | The authority to list the links below the bound grant.
+newtype LinkInspector e = LinkInspector
+    { listLinksImpl :: Eff e (Either Failure LinkList)
+    }
+    deriving stock (Generic)
+    deriving (Handle) via OneWayCoercibleHandle LinkInspector
+
+instance (e <: es) => OneWayCoercible (LinkInspector e) (LinkInspector es) where
+    oneWayCoercibleImpl = gOneWayCoercible
+
+data LinkList = LinkList
+    { listedAt :: UTCTime
+    -- ^ The time of the transaction, which decides which of the links have expired.
+    , listedLinks :: [Tree ListedLink]
+    -- ^ The links issued with the bound grant itself, each above those issued below it, and the newest first.
+    }
+    deriving stock (Eq, Show)
+
+-- | What a link permits, and the name that its issuer gave it.
+data ListedLink = ListedLink
+    { linkId :: CapabilityId
+    , linkName :: Maybe LinkName
+    , linkPermissions :: Permissions
+    , linkTarget :: LinkTarget
+    , linkExpiresAt :: UTCTime
+    }
+    deriving stock (Eq, Show)
+
+-- | The part of the collection that a link reaches.
+data LinkTarget
+    = EveryArticle
+    | -- | One article, with its title if the bound grant may read it.
+      SingleArticle (Maybe Title)
+    deriving stock (Eq, Show)
+
+-- | List the links below the bound grant, including expired ones.
+listLinks :: (e <: es) => LinkInspector e -> Eff es (Either Failure LinkList)
+listLinks = listLinksImpl . mapHandle

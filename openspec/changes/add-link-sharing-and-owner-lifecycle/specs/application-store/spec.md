@@ -18,13 +18,14 @@ A binding proves no current authority, because every operation authorizes its be
 - **THEN** the later call is denied
 
 ### Requirement: Separate read and write interfaces
-Describing the bound grant, reading articles, writing articles, and issuing links SHALL be separate capabilities, which a function can use only if its caller passes them.
-Code that receives only the read capabilities MUST NOT be able to call a write operation or issue a link, whatever the bound bearer permits.
+Describing the bound grant, reading articles, writing articles, issuing links, and listing links SHALL be separate capabilities, which a function can use only if its caller passes them.
+The first two are the read capabilities; listing links is not one of them, since most code that shows articles has no use for it.
+Code that receives only the read capabilities MUST NOT be able to call a write operation or to issue or list links, whatever the bound bearer permits.
 Type checking enforces this for cooperating code; the test suite checks that a read-only function compiles, but not that a writing one is rejected.
 
 #### Scenario: Read-only composition
 - **WHEN** an application function receives only the read capabilities
-- **THEN** it compiles only if it uses no write operation and issues no link
+- **THEN** it compiles only if it uses no write operation and neither issues nor lists links
 
 ### Requirement: Results of additions and deletions
 An addition SHALL tell every caller that may add whether the collection was full, and compare the URL with the stored ones only if it was not.
@@ -85,3 +86,18 @@ No other Store operation returns a bearer, and only this result contains the new
 #### Scenario: Issue a link through a read-only bearer
 - **WHEN** application code issues a link through a bearer without Delegate
 - **THEN** the operation is denied and nothing is stored
+
+### Requirement: Results of listing links
+Listing links SHALL return the links below the bound grant, including expired ones, as trees in which each link stands above those issued below it, and the time of its transaction.
+Links with the same parent are ordered from the newest to the oldest.
+Each entry has the identifier, the name, if any, the permissions, and the deadline of its link, and tells whether it reaches the whole collection or one article, whose title it contains only if the bound grant may read this article.
+The permissions are those that the description of the link names to its holder.
+The result MUST NOT contain a bearer, a hash, the identifier of an article, or anything about the bound grant, its ancestors, or its siblings.
+
+#### Scenario: Delegated holder lists links
+- **WHEN** application code lists links through the bearer of a link below which one other link was issued, while the owner has issued more
+- **THEN** it receives only this one link, without the identifier or the name of the bound grant
+
+#### Scenario: Titles for a holder without ReadArticles
+- **WHEN** application code lists links through a bearer with InspectLinks but without ReadArticles, and one of them reaches one article
+- **THEN** the entry says so without the title or the identifier of the article

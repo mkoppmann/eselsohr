@@ -24,6 +24,7 @@ import Data.Text.Encoding.Error (UnicodeException (..))
 import Database.SQLite.Simple (Connection (..), Only (..), SQLData (..), SQLError (..))
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite3 qualified as SQLite
+import DescendantTests (descendantTests)
 import Eselsohr.Id (CollectionId, parseCollectionId, renderCollectionId)
 import Eselsohr.Store.SQLite.Open hiding (collectionPath)
 import Eselsohr.Store.SQLite.Schema qualified as Schema
@@ -58,7 +59,7 @@ main = do
             [option | Only option <- options, any (`Text.isPrefixOf` option) ["ENABLE_", "USE_URI"]] @?= []
         report @?= Right ()
 
-    suiteMain . localOption (mkTimeout 5000000) $ testGroup "SQLite" [openingTests, metadataTests, lifetimeTests, schemaTests, codecTests, bearerTests, createTests, grantTests, readTests, listingTests, addTests, quotaTests, titleTests, stateTests, deletionTests, linkTests, runtimeTests]
+    suiteMain . localOption (mkTimeout 5000000) $ testGroup "SQLite" [openingTests, metadataTests, lifetimeTests, schemaTests, codecTests, bearerTests, createTests, grantTests, readTests, listingTests, addTests, quotaTests, titleTests, stateTests, deletionTests, linkTests, descendantTests, runtimeTests]
 
 ------------------------------------------------------------------------
 -- Restricted opening
