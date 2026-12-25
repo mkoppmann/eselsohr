@@ -63,7 +63,7 @@ Each one leaves a working application whose responses are unchanged, and gets it
   - Scope: `hostRandomBytes` in `CollectionHost`; the generator as an argument of `createCollection`, `randomArticleId`, and `Internal.Random`, with the signatures of `design.md`; `mkCollectionDirectory` in `Main` and removal of `resolveDirectory`.
   - Non-goals: moving the adapter into `Eff`, and the configuration.
   - Likely files: `v2/eselsohr-v2.cabal`, `v2/app/Main.hs`, `v2/runtime/Eselsohr/Store/`, `v2/persistence/Eselsohr/Store/SQLite/Articles.hs`, `Create.hs` and `Internal/Random.hs` beside it, `v2/test-sqlite/`, `v2/test-web/`.
-  - Dependencies: 2.1; the open decision [module-authority](../../decisions/module-authority.md) with its assumption.
+  - Dependencies: 2.1; the decision about the [reach of the rules](design.md#reach-of-the-rules).
   - Completion checks: `scripts/check.sh` with a test that adds an article with a fixed clock and generator and reads both values back; the test of two created collections runs with the generator of the operating system; a search shows `getCurrentTime` and `getRandomBytes` only in `Main` and the tests; the freeze file is unchanged.
   - Security constraints: the secret keeps its 256 bits from the operating system’s generator; an addition still samples the clock and the generator inside its transaction.
   - Execution: owns the manifests.
@@ -128,4 +128,4 @@ Each one leaves a working application whose responses are unchanged, and gets it
 ## 5. Review
 
 - [ ] 5.1 Compare the type and the exports of every v2 module with the module-authority spec, with fresh eyes; run `scripts/check.sh` and Offline; record macOS and HLS as unverified if they are.
-- [ ] 5.2 Sync the specs, apply the author’s answer to the open decision if there is one, archive the change, and correct the links to it in `AGENTS.md`, `openspec/decisions/module-authority.md`, and the design of `add-manual-bookmark-web`; in `AGENTS.md`, also update the status and remove the note about code that doesn’t follow the rules yet.
+- [ ] 5.2 Sync the specs, apply the author’s answer to the open decision if there is one, archive the change, and correct the links to it in `AGENTS.md` and the design of `add-manual-bookmark-web`; in `AGENTS.md`, also update the status and remove the note about code that doesn’t follow the rules yet.
