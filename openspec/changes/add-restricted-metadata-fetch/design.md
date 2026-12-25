@@ -43,7 +43,7 @@ fetchTitle :: (e <: es) => PublicWeb e -> WebUrl -> Eff es (Maybe Title)
 ```
 
 Application code never receives a connection manager or arbitrary `IO`.
-It doesn’t learn either why there is no title, because it asks the holder for one in any case, and a reason would help a holder to explore the network of the operator.
+It doesn’t learn either why there is no title, because it treats all reasons alike, and naming one would help a holder to explore the network of the operator.
 The response time can still tell something about it.
 The modules of the handler return a small ADT for the expected failures, on which its tests rely.
 
@@ -59,7 +59,7 @@ The modules of the handler return a small ADT for the expected failures, on whic
 
 The modules of the private library are adapters in the sense of the module rules, so they have entries in `v2/.hlint.yaml`, which also restricts `Network.Socket` and the modules of the HTTP and TLS libraries to them.
 The executable constructs the handler and gives it the network, the clock, and the certificates of the trusted authorities, since reading these takes the environment and the file system.
-It also gives the web component the resulting capability, or none as long as automatic fetching is off.
+It also gives the web component the handler, or none as long as automatic fetching is off, and the web component turns it into the capability of each request.
 
 Do not catch all exceptions as success or fallback, and do not dump raw HTTP exceptions containing URLs and parameters into logs.
 This replaces the legacy scraper’s broad network authority, classified REPLACE: a restricted PublicWeb handler with actual connector tests.
@@ -216,6 +216,9 @@ The numbers are the open decision [fetch-limits](../../decisions/fetch-limits.md
 The limit of 64 KiB belongs to the handler, because `http-client` counts neither interim responses nor lines that aren’t headers, and keeps the headers of any number of early hints.
 It counts the bytes at the socket instead of those that a library returns, because `tls` and `http-client` also receive bytes that they handle themselves, and a limit must not depend on how they do it.
 
+The connector counts the fetches, as it does with the lookups, so one connector for the whole process limits all of them together.
+A ninth fetch fails at once instead of waiting for a place, since the holder would wait for it on top of the fetch itself, and whoever fills the places can fill a queue too.
+
 Bytes don’t limit memory, because a website also chooses how its response is split and what its certificates contain, and the libraries can need many times the size of a tiny chunk or name.
 The handler therefore uses the limit of GHC for what a thread allocates.
 It counts memory that is free again too, so it has to be higher than what a fetch needs at any moment, but it covers whatever the libraries do.
@@ -232,7 +235,7 @@ Adding with metadata first asks the Store for a preview, which is what an additi
 This operation checks everything again, so a revocation during the fetch prevents the insert, though not the requests for the remaining redirects.
 The preview keeps unauthorized requests away from the network, unlike the legacy order.
 Only an accepted addition leads to a fetch, and a fault doesn’t, because the Store can report a busy collection before it has checked the bearer.
-If there is no title, nothing is added, and the caller learns this without another check.
+If there is no title, the article is added with another one, as the next section describes, so every fetch is followed by these checks.
 
 | Choice | Alternatives | Reason and cost |
 | --- | --- | --- |
@@ -240,10 +243,22 @@ If there is no title, nothing is added, and the caller learns this without anoth
 | Preview | a protected operation of its own; the description of the grant and a listing | An operation of its own, since only a holder with ReadArticles may list articles and see how many there are. It decides by the same policy as the addition and returns the same type, so there is no second set of rules. |
 | Stored URL | report it at once to a holder with ReadArticles; fetch in any case | Report it, because the addition would do the same after a fetch that is of no use. For every other holder it is fetched like a new one, since the site and the response time would otherwise show that it is stored. |
 
-### Manual fallback
+### Additions without a title
 
-Under D2, manual bookmarking remains the baseline.
-A supplied manual title avoids fetching; fetch failure should allow manual entry or a hostname fallback rather than preventing bookmarking.
+Under D2, manual bookmarking remains the baseline, and a title that the holder enters avoids the fetch.
+If Eselsohr can fetch titles, the add form doesn’t require one and says what happens without it; otherwise the form and its checks stay as they are.
+A title that shows nothing, such as a space, counts as none, like a name of a link that shows nothing.
+One that breaks another rule, such as the limit of its length, is still rejected, because the holder probably wanted it.
+
+If a page has no title, the article gets the host of its URL as one, which is the open decision [missing-title](../../decisions/missing-title.md).
+Every host is a valid title, since it has at most 255 visible ASCII characters.
+
+| Choice | Alternatives | Reason and cost |
+| --- | --- | --- |
+| Telling the holder that no title was found | say nothing; a notice after the redirect | Say nothing. The form names the host as the last resort, and a holder with ReadArticles sees the new article at the top of its list. A notice would need another flag in the address, and an add-only holder can’t correct the title anyway. |
+| Extent of the fallback title | the host; the host with the path; the URL | The host, which is short and is shown below the title too. The path can name the article, but also contain identifiers that nobody can read. |
+| Form that starts a fetch | the add form with an empty title; a second button | An empty title. A button would make the holder decide before each addition, and an empty field has no other meaning. |
+
 If tests cannot demonstrate that the connector rejects forbidden destinations, retain manual bookmarking and do not ship automatic fetching.
 
 ### Egress filtering
@@ -278,10 +293,10 @@ This ran by hand for task 2.2, and the exit review makes it a part of the Nix ch
 - [A new special-purpose block is assigned] → The exit review compares the table with the registries. For IPv6, only a block inside `2000::/3` matters.
 - [A hostile site returns slow or large responses] → Bound the total time and the bytes that a connection receives, don’t decompress, and treat the title as untrusted text.
 - [Authority can change while the fetch runs outside the transaction] → Repeat Add permission and quota checks in the insertion transaction.
+- [One link that may add can keep all eight places taken with a slow site, and all other additions without a title then get a host as one] → Nothing is lost, and the fetch-limits decision names a limit for each link as an alternative.
 - [The HTTP and TLS libraries bring about 20 packages that parse untrusted input] → The nightly comparison with advisories covers them, and the fetch-libraries decision names a smaller alternative.
 - [Application checks do not confine a compromised process] → Egress filtering adds an operational layer; neither replaces the other.
 
 ## Open Questions
 
-- [fetch-libraries](../../decisions/fetch-libraries.md) and [fetch-limits](../../decisions/fetch-limits.md).
-- Slice 5: whether a fetch failure leads to manual entry, a hostname fallback, or a choice between them.
+- [fetch-libraries](../../decisions/fetch-libraries.md), [fetch-limits](../../decisions/fetch-limits.md), and [missing-title](../../decisions/missing-title.md).
