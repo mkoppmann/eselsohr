@@ -16,7 +16,7 @@ The web component depends on this library, but not on the storage adapter, so it
 
 Each operation opens the collection the bearer names, runs one protected operation with the clock of the host, and closes the connection before returning, so no connection outlives an operation.
 A capability holds the bearer but no checked authority: every operation reloads the bearer’s grants in a fresh transaction, so revocation and expiry apply to the next call.
-The capabilities catch no exceptions; unexpected exceptions and cancellation propagate after the opening and transaction brackets roll back and close the connection.
+The capabilities catch no exceptions; unexpected exceptions and cancellation propagate after the brackets roll back an open transaction and close the connection, so a cancelled change can already be stored.
 An addition draws the article’s identifier from the random generator of the host.
 A missing collection file and a denied bearer give the same denial, and "Eselsohr.Store.Runtime.Result" translates every other failure.
 -}

@@ -68,7 +68,7 @@ Proxy access logs need the same redaction contract.
 
 ### Graceful shutdown
 
-Shutdown is bounded and lets asynchronous cancellation unwind bracketed resources, so transactions roll back and connections close.
+Shutdown is bounded and lets asynchronous cancellation unwind bracketed resources, so open transactions roll back and connections close.
 
 ### Optional container and Nix
 
