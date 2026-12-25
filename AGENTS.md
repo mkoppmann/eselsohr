@@ -63,7 +63,7 @@ The integration branch is `rewrite`, which is also the default branch for the ti
 3. Take the next open task from `openspec/changes/`, in this order: `add-native-ci`, `adopt-bluefin-capabilities`, `add-manual-bookmark-web`, `add-page-design`, `add-link-sharing-and-owner-lifecycle`, `add-restricted-metadata-fetch`, `add-offline-maintenance`, `add-native-deployment`, `cut-over-to-root-package`.
 4. Between two milestones, do a health pass: read the code, tests, specs, and docs of the finished milestone again with fresh eyes, then simplify, remove what is unused or outdated, and close gaps in the tests.
 
-At most two pull requests are in progress at once, and only one of them touches the manifests, the freeze file, or the schema.
+At most three pull requests are in progress at once, not counting blocked ones, and only one of them touches the manifests, the freeze file, or the schema.
 A blocked task never stops the work: record what is missing and take the next one.
 
 ### Pull requests
