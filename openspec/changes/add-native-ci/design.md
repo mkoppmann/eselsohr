@@ -86,9 +86,9 @@ A list per check would avoid the image build for a change of `fourmolu.yaml`, bu
 
 | Change | Quality and build | Legacy CI and image scan |
 | --- | --- | --- |
-| Only `v2/`, its project files, specs, scripts, or agent instructions | runs | skipped |
+| Only `v2/`, its project files, `build.yml`, `macos.yml`, specs, scripts, or agent instructions | runs | skipped |
 | Legacy sources, such as `src/` | runs | runs |
-| Shared configuration, such as `fourmolu.yaml`, or a workflow | runs | runs |
+| Shared configuration, such as `fourmolu.yaml`, or any other workflow | runs | runs |
 | Packaging, such as `Dockerfile` or `.dockerignore` | runs | runs |
 
 A pull request that is based on another one is compared with `rewrite` as well.
@@ -102,9 +102,15 @@ Both scanners report to the code scanning alerts and don’t fail on a finding, 
 
 ### macOS workflow
 
-Run Build, Test, and Version manually or on a schedule on an actual macOS runner with native GHCup tools and no Nix.
-The local setup notes from `add-local-quality-checks` describe the tool installation; the workflow must not depend on a particular developer's machine paths or container.
-Platform-specific path and library behavior stays an explicit test concern.
+`macos.yml` runs Build, Test, and Version on an Apple Silicon runner with GHCup and without Nix, every night and whenever it’s started for a branch.
+Both this workflow and `rewrite.yml` call `build.yml`, since a copy of its steps would sooner or later check something other than the Linux job.
+
+`gate` doesn’t wait for macOS.
+Its runner needs several minutes for the installation of GHC alone, which would delay every merge, and a nightly run narrows a failure down to the merges of one day.
+A weekly run would usually start without a cache, since GitHub deletes those that weren’t used for seven days.
+A change that depends on the platform is checked on its branch before the merge.
+
+The runner is named by its version, because `macos-latest` would move to another system without a commit, and the cache key would not show it.
 
 ## Risks / Trade-offs
 

@@ -28,7 +28,10 @@ These are outlined slices; before `/opsx:apply`, expand the next slice into boun
 
 ## 3. Native macOS workflow
 
-- [ ] 3.1 Add a manual or scheduled macOS workflow running Build, Test, and Version with native GHCup tools and no Nix; verified by an actual macOS runner result, not Linux emulation, and Diff checks, reporting the verification as pending if no runner is available.
+- [x] 3.1 Add a manual or scheduled macOS workflow running Build, Test, and Version with native GHCup tools and no Nix; verified by [run 51695075813](https://github.com/mkoppmann/eselsohr/actions/runs/51695075813) on the Apple Silicon image `macos-26`, in which the suites passed with 91, 139, and 217 tests and Version printed `eselsohr-v2 0.1.0.0`.
+  Its first attempt started without a cache and took 12.8 minutes, of which the installation of GHC and Cabal took 5.1 and the dependencies 6.4.
+  The second attempt restored the dependencies in a few seconds and took 6.8 minutes, of which the installation took 5.6, and it still built and tested the current source.
+  A temporary trigger for pushes started the run, because GitHub accepts a schedule or a manual start only for a workflow on the default branch; neither has been observed yet.
 
 ## 4. Cloud sessions
 
