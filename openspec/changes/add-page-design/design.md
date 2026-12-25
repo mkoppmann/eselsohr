@@ -55,7 +55,7 @@ Every color of text has a contrast of at least 7:1 to the background except the 
 | Digest | computed from the stylesheet at runtime; written into the source | Computed, so the two can’t differ. It needs `cryptohash-sha256` and `base64-bytestring`, which the storage adapter uses already. |
 
 The stylesheet is a constant of a new module `Eselsohr.Web.Style`, which also exports the source expression for the policy.
-Its colors are values in this module, so a test can compute their contrast.
+Its colors are custom properties, and a test reads them and the rules that use them from the stylesheet, so it computes the contrast of what browsers receive.
 Pages use no `style` attribute, because the digest doesn’t cover it.
 
 ### Markup of an article
@@ -145,7 +145,7 @@ WCAG 2.2 at level AA is the yardstick, but not a claim, because the checks cover
 | Property | Checked by |
 | --- | --- |
 | Language, titles, headings, labels, references between controls, titles, and messages | tests of the rendered HTML |
-| Contrast of the colors | a test over the values in `Eselsohr.Web.Style` |
+| Contrast of the colors | a test over the rules of the stylesheet |
 | Width of 320 pixels, size of controls, content security policy, and an empty console | Chromium, for every pull request that changes a page |
 | Focus order, forced colors, text enlarged to 200%, wider text spacing, and axe-core | Chromium, in the review at the end of this change |
 | Screen readers, and Safari | nothing yet |

@@ -3,7 +3,7 @@ Module      : RouteTests
 Description : Tests for the route table and the fixed pages
 
 The route tests check each entry of the table with its methods, exact path forms, and a generated property comparing 'route' with an independently written description of the table.
-The page tests check that every fixed page is a complete document without scripts or styles.
+The page tests check that every fixed page is a complete document without scripts, whose stylesheet "StyleTests" compares with the policy.
 -}
 module RouteTests (routeTests) where
 
@@ -87,14 +87,15 @@ requests = (,) <$> method <*> frequency [(3, shaped), (1, noise)]
 
 pageTests :: TestTree
 pageTests =
-    testCase "fixed pages are complete documents without scripts or styles" $
+    testCase "fixed pages are complete documents without scripts" $
         mapM_
             ( \page -> do
                 let html = LazyByteString.toStrict (renderPage page)
                 assertBool (show page <> " has a doctype") (Char8.pack "<!DOCTYPE HTML>" `ByteString.isPrefixOf` html)
+                assertBool (show page <> " declares its language") (contains "<html lang=\"en\">" html)
+                assertBool (show page <> " names the application") (contains "<header>Eselsohr</header>" html)
                 assertBool (show page <> " declares UTF-8") (contains "<meta charset=\"utf-8\">" html)
                 assertBool (show page <> " has no script") (not (contains "<script" html))
-                assertBool (show page <> " has no style") (not (contains "<style" html || contains "style=" html))
             )
             [minBound .. maxBound :: Page]
   where
