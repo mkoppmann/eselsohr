@@ -57,6 +57,7 @@ library sqlite-internal
     exposed-modules:
         Eselsohr.Store.SQLite.Articles
         Eselsohr.Store.SQLite.Backup
+        Eselsohr.Store.SQLite.BackupDirectory
         Eselsohr.Store.SQLite.Bearer
         Eselsohr.Store.SQLite.Check
         Eselsohr.Store.SQLite.Codec
@@ -73,6 +74,7 @@ library sqlite-internal
         Eselsohr.Store.SQLite.Schema
     other-modules:
         Eselsohr.Store.SQLite.Internal.Authority
+        Eselsohr.Store.SQLite.Internal.Files
         Eselsohr.Store.SQLite.Internal.GrantRows
         Eselsohr.Store.SQLite.Internal.Random
         Eselsohr.Store.SQLite.Internal.Transaction
@@ -257,6 +259,7 @@ test-suite eselsohr-v2-sqlite-test
     ghc-options:      -Wall -threaded
     other-modules:
         AddTests
+        BackupDirectoryTests
         BackupTests
         BearerTests
         CheckTests

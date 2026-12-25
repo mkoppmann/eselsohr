@@ -6,7 +6,7 @@ Description : Checking a copy of a collection
 
 A file from elsewhere can define views, triggers, and virtual tables, which SQLite would run with the queries of the application.
 The first checks therefore read only the header, the schema version, and the definitions, and nothing reads a table before these definitions turned out to be those of a new collection.
-The other checks look for damage, and for the owner’s grant, without which a collection counts as deleted.
+The other checks look for damage, and for the owner’s grant, without which nobody could open the collection.
 
 An accepted copy can still contain articles and grants that don’t decode, because every operation validates the rows that it reads.
 The checks don’t show who made the file either.
@@ -44,7 +44,9 @@ data CopyError
     | -- | The identity is missing, repeated, or malformed, or its page is damaged.
       InvalidIdentity
     | Damaged
-    | -- | The owner deleted the collection, or its grants lost their root.
+    | -- | The owner deleted the collection, so it contains neither grants nor articles.
+      Deleted
+    | -- | The collection contains something, but not exactly one owner grant.
       NoOwner
     | -- | The depth of a grant isn’t one more than the one of its parent.
       MisplacedGrant
@@ -140,7 +142,11 @@ checkIndexes connection = databaseCheck $ do
 checkOwner :: Connection -> IO (Either CopyError ())
 checkOwner connection = databaseCheck $ do
     roots <- SQL.query_ connection "SELECT count(*) FROM main.capability WHERE parent_id IS NULL"
-    pure (unless (roots == [[SQLInteger 1]]) (Left NoOwner))
+    contents <- SQL.query_ connection "SELECT (SELECT count(*) FROM main.capability) + (SELECT count(*) FROM main.article)"
+    pure $ case (roots, contents) of
+        ([[SQLInteger 1]], _) -> Right ()
+        (_, [[SQLInteger 0]]) -> Left Deleted
+        _ -> Left NoOwner
 
 {- | Check that each grant is one level below its parent.
 The schema limits the depth, so this also excludes grants below each other and longer chains, which SQLite could be unable to delete with their root.

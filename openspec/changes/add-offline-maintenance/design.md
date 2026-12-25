@@ -132,7 +132,8 @@ After the last backup of a deleted collection comes the deletion, so it goes thi
 | --- | --- |
 | New backups fail, and the last good one gets old | It deletes nothing of a collection without a new backup. This includes a collection whose file is missing, for example because a disk isn’t mounted. |
 | The clock is ahead, and every backup looks old | It deletes at most two backups of a collection in each run, the oldest first. One would not be enough to catch up after the number of days was lowered. |
-| The clock was ahead before, or is behind now | If a backup is from the future, it deletes nothing of this collection and reports it. |
+| The clock was wrong before, or is behind now | If a backup or the deletion is from the future, or a backup newer than the deletion, it deletes nothing of this collection and reports it. |
+| Another directory takes the place of this one during a run | It enters the directory first, and works in it until the end. |
 | The directory contains other files | It only deletes files whose name is exactly one that it gives. |
 
 The time of a backup comes from its name, because copying a file can change the time of the file.
@@ -387,6 +388,8 @@ Within one process, GHC itself refuses to open the lock file twice if one of the
 - [Another program replaces a collection, deletes the lock file, or swaps the collections directory while the application runs] → The lock doesn’t cover this. Operator guidance names the commands to use instead, and says to stop the application before anything else touches the directory.
 - [Deleting a collection does not erase backups] → Explain file removal and backup retention separately from logical deletion.
 - [The clock is ahead by more than the chosen number of days in a run soon after a deletion] → This run deletes the last two backups of the deleted collection. Accepted, because it needs two rare events, and backups would otherwise stay forever.
+- [The clock is behind while the last backup of a collection is made, and the owner then deletes the collection] → This backup looks like the oldest one and goes first. Accepted, because each run with this clock reports it.
+- [A run whose clock is ahead deletes the incomplete file that another one writes] → The other run fails.
 - [Backups contain article URLs and text that may themselves be sensitive] → Hash-only grant records do not disclose reusable bearer secrets, but backups still need the same protection as the data directory.
 - [Per-collection files need extra open, migration, and backup coordination] → Accepted for limiting each connection to one collection and allowing independent export; it is not operating-system isolation.
 - [A shared process and disk remain a cross-collection availability dependency] → Maintenance touches only the requested collection and leaves the others unchanged.

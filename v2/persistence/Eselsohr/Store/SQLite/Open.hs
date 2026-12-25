@@ -2,7 +2,7 @@
 Module      : Eselsohr.Store.SQLite.Open
 Description : Opening existing collection databases
 
-A t'CollectionDirectory' identifies an existing directory resolved by 'mkCollectionDirectory', whose path is 'directoryPath', and 'collectionPath' names the file of a collection inside it.
+A t'CollectionDirectory' identifies an existing directory resolved by 'mkCollectionDirectory', whose path is 'directoryPath', 'collectionPath' names the file of a collection inside it, and 'storedCollections' lists all collections that have one.
 'withExistingCollection' opens the file named by a collection identifier, configures its connection, and checks its stored identity and schema version before invoking the callback.
 'withPatience' does the same with another wait.
 'withLockedCollection' does the same under one read lock, which it keeps until the callback has ended.
@@ -23,6 +23,7 @@ module Eselsohr.Store.SQLite.Open
     , mkCollectionDirectory
     , directoryPath
     , collectionPath
+    , storedCollections
     , withExistingCollection
     , withPatience
     , withLockedCollection
@@ -45,15 +46,16 @@ import Control.Exception (IOException, SomeException, catch, mask, throwIO, try)
 import Control.Monad (join, unless)
 import Data.Bifunctor (first)
 import Data.IORef (newIORef)
+import Data.Maybe (mapMaybe)
 import Data.Text qualified as Text
 import Database.SQLite.Simple (Connection (..), SQLData (..))
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite3 qualified as SQLite
-import Eselsohr.Id (CollectionId, renderCollectionId)
+import Eselsohr.Id (CollectionId, parseCollectionId, renderCollectionId)
 import Eselsohr.Store.SQLite.Codec (catchConversionErrors, fromCollectionBytes)
 import Eselsohr.Store.SQLite.Schema qualified as Schema
 import GHC.Clock (getMonotonicTime)
-import System.Directory (canonicalizePath, makeAbsolute)
+import System.Directory (canonicalizePath, listDirectory, makeAbsolute)
 import System.FilePath (isAbsolute, (</>))
 import System.IO.Error (isDoesNotExistError)
 import System.Posix.Files (fileAccess, getSymbolicLinkStatus, isDirectory, isRegularFile)
@@ -83,6 +85,12 @@ directoryPath (CollectionDirectory root) = root
 -- | The absolute path @\<collection\>.sqlite@ inside the directory.
 collectionPath :: CollectionDirectory -> CollectionId -> FilePath
 collectionPath directory collection = directoryPath directory </> Text.unpack (renderCollectionId collection) <> ".sqlite"
+
+-- | The collections whose names are those of files in the directory. Nothing looks at these files, so they can be damaged or something else.
+storedCollections :: CollectionDirectory -> IO (Either OpenError [CollectionId])
+storedCollections directory = filesystemCheck (Right . mapMaybe collectionOf <$> listDirectory (directoryPath directory))
+  where
+    collectionOf name = Text.stripSuffix ".sqlite" (Text.pack name) >>= either (const Nothing) Just . parseCollectionId
 
 withExistingCollection :: CollectionDirectory -> CollectionId -> (Connection -> IO a) -> IO (Either OpenError a)
 withExistingCollection = withPatience requestWait

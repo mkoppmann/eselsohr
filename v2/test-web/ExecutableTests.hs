@@ -10,6 +10,7 @@ Cabal builds it for this suite and puts it into the search path, so the suite ha
 'serveTests' add articles to a created collection through the running server, also up to a configured quota, and without a title, and start it with ports and Unix sockets that are free, abandoned, or occupied.
 Their only trusted authority is one of this module, so that the result doesn’t depend on the certificates of the system.
 'backupTests' back up a collection beside a running server, and try outputs and collections that make this fail.
+'storedBackupTests' store backups of all collections beside a running server, and look at the messages about collections with a problem.
 'exportTests' export the articles of a collection beside a running server, and try the same.
 'resetTests' replace the owner link of a collection beside a running server, and try the same.
 'restoreTests' restore such a backup in the same and in another data directory, and try inputs that are no backup.
@@ -20,7 +21,7 @@ module ExecutableTests (executableTests) where
 
 import Control.Concurrent (forkIO, killThread, newEmptyMVar, takeMVar, threadDelay, threadWaitRead, tryPutMVar)
 import Control.Exception (bracket)
-import Control.Monad (forM, forM_, unless, void, (>=>))
+import Control.Monad (forM, forM_, replicateM, unless, void, (>=>))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Base64.URL qualified as Base64
@@ -29,9 +30,10 @@ import Data.Char (toUpper)
 import Data.List (delete, nub, sort)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
-import Data.Time (getCurrentTime)
+import Data.Time (addUTCTime, getCurrentTime, nominalDay)
 import Database.SQLite.Simple qualified as SQL
-import Eselsohr.Id (renderCollectionId)
+import Eselsohr.Id (parseCollectionId, renderCollectionId)
+import Eselsohr.Store.SQLite.BackupDirectory (BackupFile (..), Completeness (..), backupFileName, parseBackupFileName)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, newBearer, parseBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec (fromTimestamp)
 import Eselsohr.Store.SQLite.Lock (LockError (..), holdExclusiveLock)
@@ -58,7 +60,7 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 
 executableTests :: TestTree
-executableTests = testGroup "Executable" [commandTests, creationTests, serveTests, backupTests, exportTests, resetTests, restoreTests, lockTests]
+executableTests = testGroup "Executable" [commandTests, creationTests, serveTests, backupTests, storedBackupTests, exportTests, resetTests, restoreTests, lockTests]
 
 ------------------------------------------------------------------------
 -- Commands and configuration
@@ -71,8 +73,8 @@ commandTests =
         [ testCase "--version prints the name and the version" $ do
             run [] ["--version"] >>= (@?= Finished ExitSuccess ("eselsohr-v2 " <> Char8.pack version <> "\n") "")
         , testCase "other arguments print the usage" $ do
-            let usage = "Usage: eselsohr-v2 serve | eselsohr-v2 create-collection | eselsohr-v2 backup COLLECTION | eselsohr-v2 export COLLECTION | eselsohr-v2 reset-owner COLLECTION | eselsohr-v2 restore [--replace COLLECTION] | eselsohr-v2 --version\n"
-            finished <- mapM (run []) [[], ["--help"], ["serve", "extra"], ["create-collection", "extra"], ["backup"], ["backup", someCollection, "extra"], ["export"], ["export", someCollection, "extra"], ["reset-owner"], ["reset-owner", someCollection, "extra"], ["restore", someCollection], ["restore", "--replace"], ["restore", "--replace", someCollection, "extra"], ["--version", "extra"]]
+            let usage = "Usage: eselsohr-v2 serve | eselsohr-v2 create-collection | eselsohr-v2 backup COLLECTION | eselsohr-v2 backup-all [--days DAYS] DIRECTORY | eselsohr-v2 export COLLECTION | eselsohr-v2 reset-owner COLLECTION | eselsohr-v2 restore [--replace COLLECTION] | eselsohr-v2 --version\n"
+            finished <- mapM (run []) [[], ["--help"], ["serve", "extra"], ["create-collection", "extra"], ["backup"], ["backup", someCollection, "extra"], ["backup-all"], ["backup-all", "--days"], ["backup-all", "--days", "30"], ["backup-all", "directory", "extra"], ["backup-all", "--days", "30", "directory", "extra"], ["export"], ["export", someCollection, "extra"], ["reset-owner"], ["reset-owner", someCollection, "extra"], ["restore", someCollection], ["restore", "--replace"], ["restore", "--replace", someCollection, "extra"], ["--version", "extra"]]
             nub finished @?= [Finished (ExitFailure 1) "" usage]
         , testCase "an unusable configuration starts nothing and creates nothing" . withSystemTempDirectory "eselsohr-executable" $ \directory -> do
             let empty = directory </> "empty"
@@ -377,7 +379,7 @@ backupTests =
                 , (["UPDATE collection_meta SET collection_id = x'123e4567e89b42d3a456426614174000'"], "The file of the collection is damaged or contains another collection.")
                 , (["PRAGMA journal_mode = WAL"], "Another program has changed the collection to use a write-ahead log, which Eselsohr does not support.")
                 , (["DROP INDEX article_tag_tag"], "The tables of the collection differ from those that this version of Eselsohr creates.")
-                , (["DELETE FROM capability_permission", "DELETE FROM capability"], "The collection has no owner link, because its owner deleted it or because it is damaged.")
+                , (["DELETE FROM capability_permission", "DELETE FROM capability"], "The collection has no owner link, because its owner deleted it.")
                 , (["INSERT INTO article_tag VALUES (zeroblob(16), 'haskell')"], "The collection is damaged.")
                 ]
                 $ \(changes, message) -> do
@@ -389,7 +391,6 @@ backupTests =
   where
     incomplete = "The backup could not be written completely. Delete what was written.\n"
     encodedSecret = encodeUtf8 . Text.takeWhileEnd (/= '.') . renderBearer
-    titles file = SQL.withConnection file (`SQL.query_` "SELECT title FROM article") :: IO [SQL.Only Text.Text]
     hyphenated digits = Text.intercalate "-" [Text.take count (Text.drop start digits) | (start, count) <- [(0, 8), (8, 4), (12, 4), (16, 4), (20, 12)]]
 
     -- Send requests in another thread for as long as the action takes, which starts after the first success.
@@ -398,6 +399,9 @@ backupTests =
         bracket (forkIO (forM_ requests (\send -> send >>= void . tryPutMVar succeeded . rawStatus))) killThread $ \_ -> do
             takeMVar succeeded >>= (@?= 303)
             action
+
+titles :: FilePath -> IO [SQL.Only Text.Text]
+titles file = SQL.withConnection file (`SQL.query_` "SELECT title FROM article")
 
 -- | Back up a collection with the command.
 backUp :: FilePath -> Bearer -> IO ByteString
@@ -422,6 +426,72 @@ waiting directory owner use = do
     within "the backup did not end in time" . withCreateProcess command{std_out = UseHandle output} $ \_ _ errors process -> case errors of
         Just errors' -> threadWaitRead readEnd >> use readEnd errors' process
         Nothing -> assertFailure "the backup has no pipe"
+
+------------------------------------------------------------------------
+-- Storing backups of all collections
+------------------------------------------------------------------------
+
+storedBackupTests :: TestTree
+storedBackupTests =
+    testGroup
+        "Storing backups of all collections"
+        [ testCase "backups beside a server contain its articles and the current time" . withBackups $ \directory -> do
+            owners <- replicateM 2 (createOwner directory)
+            port <- freePort
+            before <- getCurrentTime
+            _ <- serving [] directory port $ do
+                forM_ owners $ \owner -> add port owner "stored" >>= (@?= 303) . rawStatus
+                backUpAll directory [] >>= (@?= Finished ExitSuccess "" "")
+            after <- getCurrentTime
+
+            files <- listDirectory (backups directory)
+            sort (map (backedUp . snd) (parsed files)) @?= sort (map bearerCollection owners)
+            forM_ (parsed files) $ \(path, file) -> do
+                titles (backups directory </> path) >>= (@?= [SQL.Only "stored"])
+                assertBool path (addUTCTime (-1) before < begun file && begun file <= after)
+        , testCase "backups are deleted after 30 days, or another number of days" . forM_ [([], [31, 29]), (["--days", "28"], [29])] $ \(arguments, left) -> withBackups $ \directory -> do
+            owner <- createOwner directory
+            time <- getCurrentTime
+            let old number = backupFileName (BackupFile (bearerCollection owner) (addUTCTime (negate (number * nominalDay)) time) Complete)
+            forM_ [32, 31, 29] $ \number -> writeFile (backups directory </> old number) ""
+            backUpAll directory arguments >>= (@?= Finished ExitSuccess "" "")
+            files <- listDirectory (backups directory)
+            (length files, all ((`elem` files) . old) left) @?= (length left + 1, True)
+        , testCase "a problem is an error that names the collection, and the others get a backup" . withBackups $ \directory -> do
+            [damaged, intact, ahead, stuck] <- replicateM 4 (createOwner directory)
+            time <- getCurrentTime
+            SQL.withConnection (directory </> "collections" </> collectionFile damaged) $ \connection -> SQL.execute_ connection "PRAGMA user_version = 2"
+            let file number owner = backups directory </> backupFileName (BackupFile (bearerCollection owner) (addUTCTime (number * nominalDay) time) Complete)
+                missing = backups directory </> someCollection <> ".2026-01-01T00-00-00Z.sqlite"
+            mapM_ (`writeFile` "") [missing, file 1 ahead]
+            createDirectory (file (-32) stuck)
+            writeFile (file (-31) stuck) ""
+
+            finished <- backUpAll directory []
+            (finishedStatus finished, finishedOutput finished) @?= (ExitFailure 1, "")
+            sort (Char8.lines (finishedErrors finished))
+                @?= sort
+                    [ "There is no new backup of collection " <> name damaged <> ". This version of Eselsohr does not support the schema version of the collection."
+                    , "There are backups of collection " <> Char8.pack someCollection <> ", but it has no file. If you removed it on purpose, move or delete its backups."
+                    , "The clock was wrong when collection " <> name ahead <> " was backed up or deleted, or is wrong now, so no old backup was deleted. If it is right now, move or delete the backups with a wrong time."
+                    , "The old backups of collection " <> name stuck <> " could not be deleted."
+                    ]
+            files <- listDirectory (backups directory)
+            sort (nub (map (backedUp . snd) (parsed files))) @?= sort (map bearerCollection [intact, ahead, stuck] <> either (const []) pure (parseCollectionId (Text.pack someCollection)))
+        , testCase "a directory that can’t hold the backups, and another number of days than a positive one" . withBackups $ \directory -> do
+            _ <- createOwner directory
+            let refuses arguments message = run [dataDirectory directory, publicOrigin] ("backup-all" : arguments) >>= (@?= Finished (ExitFailure 1) "" (message <> "\n"))
+            forM_ ["missing", "lock"] $ \name' ->
+                refuses [directory </> "collections" </> name'] "Nothing was backed up, because the directory for the backups or the one of the collections cannot be read."
+            forM_ ["0", "-1", "030", "1.5", "", "many"] $ \number ->
+                refuses ["--days", number, backups directory] "The number of days has to be a positive whole number, such as 30."
+        ]
+  where
+    backups directory = directory </> "backups"
+    withBackups use = withData $ \directory -> createDirectory (backups directory) >> use directory
+    backUpAll directory arguments = run [dataDirectory directory, publicOrigin] ("backup-all" : arguments <> [backups directory])
+    parsed files = [(name', file) | name' <- files, Just file <- [parseBackupFileName name']]
+    name = encodeUtf8 . renderCollectionId . bearerCollection
 
 ------------------------------------------------------------------------
 -- Exporting the articles
@@ -463,7 +533,7 @@ exportTests =
                 SQL.execute_ connection "INSERT INTO article (id, title, title_folded, url, state, created_at) VALUES (zeroblob(16), 'title', 'title', 'https://example.com/', 'unread', 0)"
                 refuses (identifierOf owner) "The collection is damaged."
                 mapM_ (SQL.execute_ connection) ["DELETE FROM article", "DELETE FROM capability_permission", "DELETE FROM capability"]
-            refuses (identifierOf owner) "The collection has no owner link, because its owner deleted it or because it is damaged."
+            refuses (identifierOf owner) "The collection has no owner link, because its owner deleted it."
         ]
   where
     exportOf directory owner = run [dataDirectory directory, publicOrigin] ["export", identifierOf owner]
@@ -822,7 +892,7 @@ collectionFile owner = identifierOf owner <> ".sqlite"
 
 -- | The arguments of every command that opens collections.
 collectionCommands :: [[String]]
-collectionCommands = [["serve"], ["create-collection"], ["backup", someCollection], ["export", someCollection], ["reset-owner", someCollection], ["restore"]]
+collectionCommands = [["serve"], ["create-collection"], ["backup", someCollection], ["backup-all", "."], ["export", someCollection], ["reset-owner", someCollection], ["restore"]]
 
 -- | An identifier that no test stores.
 someCollection :: String

@@ -145,7 +145,7 @@ refusalTests =
         , refused "a newer schema version" (NotOpened UnsupportedSchema) (changing "PRAGMA user_version = 2")
         , refused "a write-ahead log" (Refused UnsupportedJournal) (changing "PRAGMA journal_mode = WAL")
         , refused "other definitions" (Refused ForeignSchema) (changing "CREATE VIEW additional AS SELECT * FROM article")
-        , refused "a deleted collection" (Refused NoOwner) $ \root ->
+        , refused "a deleted collection" (Refused Deleted) $ \root ->
             forM_ ["DELETE FROM capability_permission", "DELETE FROM capability", "DELETE FROM article_tag", "DELETE FROM article"] (`changing` root)
         , refused "a violated constraint" (Refused Damaged) $ \root -> SQL.withConnection (pathIn root) $ \connection -> do
             SQL.execute_ connection "PRAGMA ignore_check_constraints = ON"

@@ -52,6 +52,9 @@ module Eselsohr.Config
       -- * Collection quota
     , parseQuota
 
+      -- * Numbers
+    , parsePositive
+
       -- * Errors
     , Variable (..)
     , ConfigError (..)

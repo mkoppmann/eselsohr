@@ -8,9 +8,11 @@ The server fetches titles through the network of the operating system, and trust
 If there are none, it reports this and runs without fetching titles.
 @create-collection@ loads the same configuration, locks the same directory, creates a collection in it with the same generator, and prints its identifier and its owner URL once on standard output, formed as the public origin, @/b/@, and the owner bearer.
 @backup@ takes the identifier of a collection, loads the same configuration, locks the same directory, and writes the database of 'withBackup' to standard output, unless this is a terminal.
+@backup-all@ takes a directory, loads the same configuration, locks the same directory as these commands, and lets 'backUpAll' store the backups of all collections and delete those that nobody needs to go back 30 days, or the number after @--days@.
+It prints nothing after a success, and a problem with one collection doesn’t stop it, but leads to a failing exit status.
 @export@ takes the identifier of a collection too, loads the same configuration, locks the same directory, and writes the articles to standard output, as a file of 'renderBookmarkFile'.
 @reset-owner@ starts in the same way, revokes every link to the collection with 'resetOwner', and prints its new owner URL like @create-collection@.
-These five share the lock of "Eselsohr.Store.SQLite.Lock", so they can run at the same time.
+These six share the lock of "Eselsohr.Store.SQLite.Lock", so they can run at the same time.
 @restore@ loads the same configuration, holds this lock alone, reads a backup from standard input, unless this is a terminal, stores it with 'restoreCollection', and prints the identifier of its collection.
 With @--replace@ and an identifier, it may replace this collection, and restores no other one.
 A configuration error, a collections directory that is unusable, belongs to another user, or is locked by a command that it can’t share the lock with, or a listener that cannot be resolved or bound is reported on standard error with a failing exit status before any request is served, collection created, changed, or replaced, or backup or export written.
@@ -35,13 +37,14 @@ import Data.Text.IO qualified as Text
 import Data.Time (getCurrentTime)
 import Data.X509.CertificateStore (isEmptyCertificateStore)
 import Eselsohr.BookmarkFile (renderBookmarkFile)
-import Eselsohr.Config (Config (..), PublicOrigin, bearerUrl, collectionsDirectory, loadConfig, publicHost, renderConfigError, variablePrefix)
+import Eselsohr.Config (Config (..), PublicOrigin, bearerUrl, collectionsDirectory, loadConfig, parsePositive, publicHost, renderConfigError, variablePrefix)
 import Eselsohr.Fetch.Connect (Connector, newConnector)
 import Eselsohr.Fetch.Http (publicWeb)
 import Eselsohr.Fetch.Network (systemNetwork)
 import Eselsohr.Id (CollectionId, parseCollectionId, renderCollectionId)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.SQLite.Backup (BackupError (..), withBackup)
+import Eselsohr.Store.SQLite.BackupDirectory (BackupProblem (..), backUpAll)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, renderBearer)
 import Eselsohr.Store.SQLite.Check (CopyError (..))
 import Eselsohr.Store.SQLite.Create (CreateError (..), createCollection)
@@ -53,7 +56,8 @@ import Eselsohr.Store.SQLite.Restore (RestoreError (..), restoreCollection)
 import Eselsohr.Version (version)
 import Eselsohr.Web.Server qualified as Server
 import GHC.IO.Encoding (setFileSystemEncoding)
-import System.Directory (doesDirectoryExist)
+import Numeric.Natural (Natural)
+import System.Directory (doesDirectoryExist, setCurrentDirectory)
 import System.Environment (getArgs, getEnvironment)
 import System.Exit (exitFailure)
 import System.IO (hClose, hFlush, hIsTerminalDevice, hPutStrLn, mkTextEncoding, stderr, stdin, stdout)
@@ -73,12 +77,16 @@ main = do
         ["serve"] -> withCollections serve
         ["create-collection"] -> withCollections createOwnerUrl
         ["backup", identifier] -> withIdentifier identifier backup
+        ["backup-all", directory] | not ("-" `isPrefixOf` directory) -> withCollections (const (backupAll 30 directory))
+        ["backup-all", "--days", days, directory] -> case parsePositive (Text.pack days) of
+            Nothing -> failWith "The number of days has to be a positive whole number, such as 30."
+            Just number -> withCollections (const (backupAll number directory))
         ["export", identifier] -> withIdentifier identifier (withCollections . const . writeExport)
         ["reset-owner", identifier] -> withIdentifier identifier (withCollections . resetOwnerUrl)
         ["restore"] -> restore Nothing
         ["restore", "--replace", identifier] -> withIdentifier identifier (restore . Just)
         _ -> do
-            hPutStrLn stderr "Usage: eselsohr-v2 serve | eselsohr-v2 create-collection | eselsohr-v2 backup COLLECTION | eselsohr-v2 export COLLECTION | eselsohr-v2 reset-owner COLLECTION | eselsohr-v2 restore [--replace COLLECTION] | eselsohr-v2 --version"
+            hPutStrLn stderr "Usage: eselsohr-v2 serve | eselsohr-v2 create-collection | eselsohr-v2 backup COLLECTION | eselsohr-v2 backup-all [--days DAYS] DIRECTORY | eselsohr-v2 export COLLECTION | eselsohr-v2 reset-owner COLLECTION | eselsohr-v2 restore [--replace COLLECTION] | eselsohr-v2 --version"
             exitFailure
 
 {- | Stop if standard output or standard error isn’t open for writing.
@@ -221,6 +229,16 @@ writeBackup collection directory = do
         Right (Left _) -> failWith "The backup could not be written completely. Delete what was written."
         Right (Right ()) -> pure ()
 
+backupAll :: Natural -> FilePath -> CollectionDirectory -> IO ()
+backupAll days target directory = do
+    -- Another directory that takes this place meanwhile could lack the new backups, and would then lose old ones.
+    entered <- try @IOException (setCurrentDirectory target)
+    finished <- either (const (pure Nothing)) (const (backUpAll getCurrentTime patience days directory ".")) entered
+    case finished of
+        Nothing -> failWith "Nothing was backed up, because the directory for the backups or the one of the collections cannot be read."
+        Just [] -> pure ()
+        Just problems -> mapM_ (Server.writeMessage stderr . uncurry storingFailure) problems >> exitFailure
+
 writeExport :: CollectionId -> CollectionDirectory -> IO ()
 writeExport collection directory = do
     exported <- allArticles patience directory collection
@@ -272,8 +290,19 @@ backupFailure = \case
     Refused UnsupportedJournal -> "Another program has changed the collection to use a write-ahead log, which Eselsohr does not support."
     Refused UnsupportedVersion -> openFailure UnsupportedSchema
     Refused ForeignSchema -> "The tables of the collection differ from those that this version of Eselsohr creates."
-    Refused NoOwner -> ownerless
+    Refused Deleted -> "The collection has no owner link, because its owner deleted it."
     Refused _ -> damaged
+
+storingFailure :: CollectionId -> BackupProblem -> Text
+storingFailure collection = \case
+    NotBackedUp (NotOpened Missing) -> "There are backups of collection " <> name <> ", but it has no file. If you removed it on purpose, move or delete its backups."
+    NotBackedUp err -> missing (backupFailure err)
+    FileNotWritten -> missing "It could not be written to the directory for the backups."
+    WrongClock -> "The clock was wrong when collection " <> name <> " was backed up or deleted, or is wrong now, so no old backup was deleted. If it is right now, move or delete the backups with a wrong time."
+    NotDeleted -> "The old backups of collection " <> name <> " could not be deleted."
+  where
+    name = renderCollectionId collection
+    missing reason = "There is no new backup of collection " <> name <> ". " <> reason
 
 exportFailure :: ExportError -> Text
 exportFailure = \case
@@ -310,7 +339,7 @@ restoreFailure = \case
     InvalidBackup UnsupportedVersion -> unchanged "This version of Eselsohr does not support the schema version of the backup."
     InvalidBackup UnsupportedJournal -> unchanged foreignBackup
     InvalidBackup ForeignSchema -> unchanged foreignBackup
-    InvalidBackup NoOwner -> unchanged "The backup contains no owner link, so nobody could open the collection."
+    InvalidBackup err | err `elem` [Deleted, NoOwner] -> unchanged "The backup contains no owner link, so nobody could open the collection."
     InvalidBackup _ -> unchanged "The backup is damaged."
     AlreadyStored collection -> unchanged ("There is already a collection " <> renderCollectionId collection <> ". To replace it and lose its changes since the backup, add --replace " <> renderCollectionId collection <> ".")
     OtherCollection collection -> unchanged ("The backup contains another collection, " <> renderCollectionId collection <> ".")
