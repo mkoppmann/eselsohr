@@ -16,6 +16,7 @@ import Data.Time (UTCTime (..), fromGregorian)
 import Eselsohr.Article (Article (..), Title, mkTitle, newArticle)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (parseArticleId)
+import Eselsohr.Listing (Filter (..), Listing (..), View (..))
 import Eselsohr.Store
 import Eselsohr.WebUrl (parseWebUrl)
 import Test.Tasty (TestTree, testGroup)
@@ -46,9 +47,9 @@ _mayAdd grants = fmap allowed <$> describeGrant grants
         WholeCollection _ -> True
         OneArticle _ _ -> False
 
--- | Titles of the bound collection, using only the capability to read.
+-- | Titles on the first page of the bound collection, using only the capability to read.
 _titlesOf :: (e <: es) => ArticleReader e -> Eff es (Either Failure [Title])
-_titlesOf reader = fmap (map (articleTitle . revisedValue)) <$> listArticles reader AllArticles
+_titlesOf reader = fmap (map (articleTitle . revisedValue) . listingArticles) <$> listArticles reader (View Everything 1) Nothing
 
 sampleArticle :: IO Article
 sampleArticle = either assertFailure pure $ do

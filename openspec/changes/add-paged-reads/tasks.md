@@ -22,7 +22,7 @@ One pull request each, in this order, before the first task of `add-link-sharing
   - Security constraints: the filter, the page number, and the focus only reach SQLite as parameters, and a denied listing runs no query on the articles.
   - Execution: owns the manifests.
   - Verified on x86-64 Linux: `scripts/check.sh` passed.
-- [ ] 1.3 Use this read for the pages.
+- [x] 1.3 Use this read for the pages.
   - Goal: the work for a page depends on its own articles.
   - Scope: `readArticle` and `listArticles` in the Store and the runtime, instead of the read of a whole collection; `showPage`, the page function, and what remains of `Eselsohr.Web.View`; the designs of `add-page-design` and `add-link-sharing-and-owner-lifecycle`.
   - Non-goals: any visible change.
@@ -30,6 +30,7 @@ One pull request each, in this order, before the first task of `add-link-sharing
   - Dependencies: 1.2, and 2.2 of `add-page-design`.
   - Completion checks: `scripts/check.sh` and `scripts/screenshots.js`; the responses to the same requests before and after the change are identical, for an owner, a reader, an add-only holder, and a holder of one article.
   - Security constraints: a page without ReadArticles still reads no article.
+  - Verified on x86-64 Linux: `scripts/check.sh` and `scripts/screenshots.js` passed, and random requests from holders of these and other grants to collections of up to 151 articles received identical responses before and after the change.
 
 ## 2. Review
 

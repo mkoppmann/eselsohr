@@ -36,9 +36,10 @@ import Eselsohr.Article (Article (..), ArticleState (..), setReadState)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Config (Listener (..))
 import Eselsohr.Id (ArticleId, parseArticleId, renderArticleId, renderCollectionId)
+import Eselsohr.Listing (View (..))
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Web.Server (application, securityHeaders, serverSettings)
-import Eselsohr.Web.View (View (..), parseView)
+import Eselsohr.Web.View (parseView)
 import Markup
 import Network.HTTP.Types (Query, parseQuery, renderSimpleQuery)
 import Network.Wai (defaultRequest, pathInfo, queryString)
@@ -209,11 +210,12 @@ listTests =
             owner <- newCollection host
             addArticles owner [setReadState (if number == 1 then Read else Unread) (numberedArticle number) | number <- [1 .. 60]]
 
-            forM_ [1, 2, 60] $ \number -> do
+            forM_ [(1, "All articles, page 2 of 2"), (2, "Unread articles, page 2 of 2"), (60, "Unread articles, page 1 of 2")] $ \(number, title) -> do
                 let target = articleId (numberedArticle number)
                 stale <- submitTitle host (ownerToken owner) (edit target "7" "Submitted")
                 exchangeStatus stale @?= 409
                 assertForm (exchangeBody stale) target "0" "Submitted"
+                pageTitle stale @?= "Not saved: " <> title <> " - Eselsohr"
                 invalid <- submitTitle host (ownerToken owner) (edit target "0" "")
                 exchangeStatus invalid @?= 422
                 assertMessage (exchangeBody invalid) target "The title must contain text"
@@ -224,8 +226,9 @@ listTests =
             forM_ [("?page=2", "Unread articles"), ("?all&page=2", "All articles")] $ \(query, list) -> do
                 addition <- submitWith (parseQuery query) "add" ignoreMessages host (ownerToken owner) [("url", ""), ("title", "")]
                 (exchangeStatus addition, pageTitle addition) @?= (422, "Not saved: " <> list <> ", page 1 of 3 - Eselsohr")
-                missing <- submitWith (parseQuery query) "title" ignoreMessages host (ownerToken owner) (edit missingArticle "0" "New")
-                (exchangeStatus missing, pageTitle missing) @?= (409, "Not saved: " <> list <> ", page 2 of 3 - Eselsohr")
+                forM_ [("title", edit missingArticle "0" "New"), ("state", mark missingArticle "0" "read")] $ \(verb, fields) -> do
+                    missing <- submitWith (parseQuery query) verb ignoreMessages host (ownerToken owner) fields
+                    (exchangeStatus missing, pageTitle missing) @?= (409, "Not saved: " <> list <> ", page 2 of 3 - Eselsohr")
         , testProperty "a redirect contains the list and the page number of the query and nothing else" . forAll generatedQuery $ \query -> ioProperty . withCollections $ \_ host -> do
             owner <- newCollection host
             target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)

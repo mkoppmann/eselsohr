@@ -110,9 +110,9 @@ An empty list has one page, which says “No articles yet.” if the collection 
 | Place | query parameters; path segments | The query. It selects what a holder sees of the same page, while a path selects the operation, and unknown segments still receive the invalid-link page. |
 | Page size | 50; 100 as in Miniflux; a setting | 50, which makes about 95 KB of HTML with all forms if titles and URLs have 60 characters. A setting would need a place to store it. |
 | Pages | numbers; a position such as “older than this article” | Numbers. An article that moves to the next page while someone adds another is acceptable, and “Page 2 of 3” tells more than a position. |
-| Where the list is cut | in the page function; in SQL | In the page function. Reading and checking 5,000 articles takes about 100 ms on a cloud machine. SQL would move the order, the filter, and both counts into the protected read. Revisit this if collections grow beyond the default quota. |
+| Where the list is cut | in the page function; in SQL | In SQL, through the listing of `add-paged-reads`. The page function did it at first, which kept the order, the filter, and both counts in one place, but the work for every page grew with the whole collection. |
 
-Articles with the same creation time are ordered by their identifier, because the Store returns rows in no defined order and an article could otherwise appear on two pages or on none.
+Articles with the same creation time are ordered by their identifier, because one could otherwise appear on two pages or on none.
 The page shows the number of all and of unread articles, which a reader of the whole collection could count anyway.
 The title of the page names the list and, if it has several pages, the number of this one, because a screen reader announces it first after a link has been followed.
 Only the page of a whole-collection reader has a filter, pages, and counts.
@@ -120,9 +120,9 @@ On every other page, the view has no effect, and links and forms contain no quer
 
 A reader who adds a stored URL may not see the article on the page it returns to, so the message names this article and links to its entry in the list of all articles, which contains it whether it has been read or not.
 This title stands in a paragraph of its own below the text, inside the element that the URL field refers to.
-The page function finds it in the list that it already has.
+The Store returns it beside the page, since it can be on any other one.
 
-A new pure module `Eselsohr.Web.View` holds the view, its parser, its rendering, and the function that cuts the list.
+The pure module `Eselsohr.Web.View` parses and renders a view, and `Eselsohr.Listing` defines it together with the arithmetic of the pages.
 
 ### Returning to the same place
 
@@ -182,7 +182,6 @@ The design deviates from them in these points:
 | --- | --- |
 | 4.3 Compression | Pages aren’t compressed; see below. |
 | 4.2 Caching | The stylesheet is sent with every page instead of being cached; see “Stylesheet in the page”. The pages themselves must not stay readable after a grant has ended, which the guideline asks for as well. |
-| 3.16 Database queries | The list is filtered in the page function instead of the database; see “Filter and page in the query”. |
 | 3.2 Minified code | The stylesheet keeps its line breaks and spaces. Removing them saves about 400 bytes per page and needs a build step or makes the source hard to read. |
 | 2.13 Printed documents | There is no print stylesheet, because a list of links is of little use on paper. |
 

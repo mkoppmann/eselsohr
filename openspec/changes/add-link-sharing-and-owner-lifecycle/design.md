@@ -72,10 +72,9 @@ The owner can manage descendants and inspect its own root metadata; root revocat
 
 ### Collection quota
 
-An add-only link lets its holder add articles without seeing them, and without a limit it could fill the disk and slow down every page of the owner, for which the Store reads all articles.
+An add-only link lets its holder add articles without seeing them, and without a limit it could fill the disk and slow down every page of the owner, for which the database counts and orders all articles.
 A collection therefore holds at most 5,000 articles, unless the operator sets another quota in `ESELSOHR_COLLECTION_QUOTA`.
 Since titles and URLs have their own limits, this also bounds the space that articles take.
-The Store reads and checks 5,000 articles with ordinary URLs in about 100 ms on a cloud machine, and 10,000 would take longer on every page.
 A default of 1,000 would be too low, since a single owner seems likely to reach it over the years.
 
 | Choice | Alternatives | Reason and cost |

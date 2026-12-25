@@ -13,6 +13,8 @@ An empty list has one page without articles.
 A t'Focus' makes a listing depend on an article whose place its reader doesn’t know.
 'viewAt' computes the page of an article from its t'Position', which is the number of articles before it in each list.
 
+'withNeighbors' pairs each listed article with the one at which its holder continues after it has left the list.
+
 Storage selects the 'pageWindow' of a page, which contains the page and the articles beside it, and 'splitWindow' separates them again.
 
 > let sizes = Sizes{sizeUnread = 70, sizeAll = 120}
@@ -29,6 +31,7 @@ module Eselsohr.Listing
     , Listing (..)
     , Sizes (..)
     , listingPages
+    , withNeighbors
 
       -- * Pages
     , existingView
@@ -38,6 +41,7 @@ module Eselsohr.Listing
     , splitWindow
     ) where
 
+import Control.Applicative ((<|>))
 import Data.Maybe (listToMaybe)
 import Eselsohr.Id (ArticleId)
 import Eselsohr.WebUrl (WebUrl)
@@ -90,6 +94,14 @@ data Sizes = Sizes
 -- | The number of pages of the selected list, which is at least one.
 listingPages :: Listing article -> Int
 listingPages listing = pageCount (listingSizes listing) (viewFilter (listingView listing))
+
+-- | Each article of the page with the next one of the whole list, or the previous one for the last, unless it is the only one.
+withNeighbors :: Listing article -> [(article, Maybe article)]
+withNeighbors listing = zipWith3 (\article next previous -> (article, next <|> previous)) articles following preceding
+  where
+    articles = listingArticles listing
+    following = map Just (drop 1 articles) <> [listingAfter listing]
+    preceding = listingBefore listing : map Just articles
 
 pageCount :: Sizes -> Filter -> Int
 pageCount sizes chosen = max 1 ((listSize sizes chosen + pageSize - 1) `div` pageSize)

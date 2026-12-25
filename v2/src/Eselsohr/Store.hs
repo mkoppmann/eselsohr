@@ -12,7 +12,9 @@ Holding a capability proves no current authority, because the bound bearer deter
 Code that receives only an t'ArticleReader' and a t'GrantReader' cannot change articles, whatever their bearer permits.
 The type parameter is the scope of the computation that a capability was made for, which keeps cooperating code without unrestricted IO from returning or storing the capability beyond it.
 
-'listArticles' selects all articles or one article of the bound collection; an authorized selection of a missing article returns an empty list.
+'readArticle' returns one article of the bound collection, or 'Nothing' if it doesn’t exist.
+'listArticles' returns one page of the unread or of all articles, which requires a grant for the whole collection.
+"Eselsohr.Listing" describes this t'Listing', the t'View' that selects it, and the t'Focus' that makes it depend on an article.
 'addArticle' adds a validated URL and title to the bound collection, unless it is full or already stores the URL.
 Its t'AddResult' names a stored URL only to a grant with ReadArticles; an add-only holder receives the same result for a new and a stored URL, and one result tells it nothing else about the collection than whether it is full.
 Many additions can tell it more: how many places are free, roughly how many articles there are, and at the last free place which URLs are stored.
@@ -25,9 +27,9 @@ A submitted revision is untrusted concurrency metadata: it is compared with stor
 
 > retitle :: (e1 <: es, e2 <: es) => ArticleReader e1 -> ArticleWriter e2 -> ArticleId -> Title -> Eff es (Maybe (Either EditFailure (Revised Article)))
 > retitle reader writer identifier title = do
->     selected <- listArticles reader (SingleArticle identifier)
->     case selected of
->         Right [Revised _ current] -> Just <$> changeTitle writer identifier title current
+>     stored <- readArticle reader identifier
+>     case stored of
+>         Right (Just (Revised _ current)) -> Just <$> changeTitle writer identifier title current
 >         _ -> pure Nothing
 
 Every operation can fail with a t'Failure', either a denial or a t'StoreFault', which reports contention, corruption, or unavailable storage and is never a denial.
@@ -51,7 +53,7 @@ module Eselsohr.Store
 
       -- * Reading articles
     , ArticleReader (..)
-    , ArticleSelection (..)
+    , readArticle
     , listArticles
 
       -- * Writing articles
@@ -69,6 +71,7 @@ import Data.Time (UTCTime)
 import Eselsohr.Article (Article, ArticleState, Title)
 import Eselsohr.Capability (Permissions, Scope)
 import Eselsohr.Id (ArticleId)
+import Eselsohr.Listing (Focus, Listing, View)
 import Eselsohr.WebUrl (WebUrl)
 
 ------------------------------------------------------------------------
@@ -138,8 +141,9 @@ describeGrant = describeGrantImpl . mapHandle
 ------------------------------------------------------------------------
 
 -- | The authority to read articles of the bound collection.
-newtype ArticleReader e = ArticleReader
-    { listArticlesImpl :: ArticleSelection -> Eff e (Either Failure [Revised Article])
+data ArticleReader e = ArticleReader
+    { readArticleImpl :: ArticleId -> Eff e (Either Failure (Maybe (Revised Article)))
+    , listArticlesImpl :: View -> Maybe Focus -> Eff e (Either Failure (Listing (Revised Article)))
     }
     deriving stock (Generic)
     deriving (Handle) via OneWayCoercibleHandle ArticleReader
@@ -147,12 +151,12 @@ newtype ArticleReader e = ArticleReader
 instance (e <: es) => OneWayCoercible (ArticleReader e) (ArticleReader es) where
     oneWayCoercibleImpl = gOneWayCoercible
 
--- | All articles of the bound collection, or one article identifier in it.
-data ArticleSelection = AllArticles | SingleArticle ArticleId
-    deriving stock (Eq, Show)
+-- | Read an article with its stored revision, if it exists.
+readArticle :: (e <: es) => ArticleReader e -> ArticleId -> Eff es (Either Failure (Maybe (Revised Article)))
+readArticle = readArticleImpl . mapHandle
 
--- | Read the selected articles with their stored revisions.
-listArticles :: (e <: es) => ArticleReader e -> ArticleSelection -> Eff es (Either Failure [Revised Article])
+-- | List the page of a view, with the stored revision of each article.
+listArticles :: (e <: es) => ArticleReader e -> View -> Maybe Focus -> Eff es (Either Failure (Listing (Revised Article)))
 listArticles = listArticlesImpl . mapHandle
 
 ------------------------------------------------------------------------

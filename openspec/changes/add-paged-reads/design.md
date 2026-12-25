@@ -2,8 +2,8 @@
 
 ## Context
 
-`listArticles` returns all articles of the bound collection, and `Eselsohr.Web.View` filters, orders, counts, and cuts them.
-It also searches this list for the article of a rejected edit, whose page it shows, for the article that already stores a submitted URL, which it names with a link to its place among all articles, and for the neighbor at which a holder continues after an article has left the list.
+Before this change, `listArticles` returned all articles of the bound collection, and `Eselsohr.Web.View` filtered, ordered, counted, and cut them.
+It also searched this list for the article of a rejected edit, whose page it showed, for the article that already stored a submitted URL, which it named with a link to its place among all articles, and for the neighbor at which a holder continues after an article has left the list.
 
 ## Goals / Non-Goals
 
@@ -64,6 +64,7 @@ The number of rows is checked in the transaction: it has to be the one that the 
 A limit on the outer statement keeps the number small even if the table is damaged.
 
 A malformed article fails the pages that contain it or lie beside it, and the operator receives the message about a corrupt collection when someone opens one of them.
+Until then, nobody notices if a malformed URL has been added again in its valid form.
 
 ## Risks / Trade-offs
 

@@ -8,7 +8,7 @@ It opens no file and authorizes nothing, so its result doesn’t reveal whether 
 
 > runEff $ \io -> withHost io host $ \collections ->
 >     forM (present collections "v2.Ej5FZ-ibQtOkVkJmFBdAAA.AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8") $ \presented ->
->         listArticles (presentedReader presented) AllArticles
+>         listArticles (presentedReader presented) (View OnlyUnread 1) Nothing
 
 t'Presented' holds the capabilities of "Eselsohr.Store" for one bearer, and 'presentedCollection' names its collection for operator messages.
 The bearer names the collection, so its capabilities reach no other collection’s file.
@@ -36,8 +36,8 @@ import Bluefin.Eff (Eff, (:&), type (<:))
 import Bluefin.IO (IOE, effIO)
 import Data.Text (Text)
 import Eselsohr.Article (Article, ArticleState, Title)
-import Eselsohr.Capability (Scope (..))
 import Eselsohr.Id (ArticleId, CollectionId)
+import Eselsohr.Listing (Focus, Listing, View)
 import Eselsohr.Store
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.Runtime.Result (editResult, operationResult, revised)
@@ -81,7 +81,11 @@ bound io host bearer =
     Presented
         { presentedCollection = bearerCollection bearer
         , presentedGrant = GrantReader (effIO io (describeBound host bearer))
-        , presentedReader = ArticleReader (effIO io . readSelection host bearer)
+        , presentedReader =
+            ArticleReader
+                { readArticleImpl = effIO io . readStored host bearer
+                , listArticlesImpl = \view focus -> effIO io (listStored host bearer view focus)
+                }
         , presentedWriter =
             ArticleWriter
                 { addArticleImpl = \url title -> effIO io (addStored host bearer url title)
@@ -97,12 +101,17 @@ describeBound host bearer = do
         Grants.describeGrant connection bearer (hostClock host)
     pure (operationResult result)
 
-readSelection :: CollectionHost -> Bearer -> ArticleSelection -> IO (Either Failure [Revised Article])
-readSelection host bearer selection = do
-    let collection = bearerCollection bearer
-    result <- withExistingCollection (hostDirectory host) collection $ \connection ->
-        SQLite.readArticles connection bearer (hostClock host) (selectionScope collection selection)
-    pure (map revised <$> operationResult result)
+readStored :: CollectionHost -> Bearer -> ArticleId -> IO (Either Failure (Maybe (Revised Article)))
+readStored host bearer identifier = do
+    result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
+        SQLite.readArticle connection bearer (hostClock host) identifier
+    pure (fmap revised <$> operationResult result)
+
+listStored :: CollectionHost -> Bearer -> View -> Maybe Focus -> IO (Either Failure (Listing (Revised Article)))
+listStored host bearer view focus = do
+    result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
+        SQLite.listArticles connection bearer (hostClock host) view focus
+    pure (fmap revised <$> operationResult result)
 
 addStored :: CollectionHost -> Bearer -> WebUrl -> Title -> IO (Either Failure AddResult)
 addStored host bearer url title = do
@@ -127,9 +136,3 @@ deleteStored host bearer identifier = do
     result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
         SQLite.deleteArticle connection bearer (hostClock host) identifier
     pure (operationResult result)
-
--- | The scope of a selection within the bound collection.
-selectionScope :: CollectionId -> ArticleSelection -> Scope
-selectionScope collection = \case
-    AllArticles -> WholeCollection collection
-    SingleArticle identifier -> OneArticle collection identifier

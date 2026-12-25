@@ -10,6 +10,7 @@ Description : Real collections, in-process requests, and assertions for web test
 'runApplication' calls a WAI application in process and collects its status, headers, and body, so tests can exercise the whole application, including its middleware, without a listener.
 'capturingMessages' supplies a sink for operator messages, while 'capturingStandardError' returns whatever the process writes there, also past this sink.
 
+'renderedPage' renders a page without a Store, from the articles in the scope of its grant.
 'ownerPage' returns the page of the owner with all articles, 'withUnchangedPage' checks that an action doesn’t change it, and 'assertSameResponse', 'assertContains', and 'assertMissing' compare whole responses or search the HTML of a page.
 -}
 module WebFixtures
@@ -45,6 +46,7 @@ module WebFixtures
     , capturingStandardError
 
       -- * Pages
+    , renderedPage
     , ownerPage
     , withUnchangedPage
     , assertSameResponse
@@ -64,23 +66,30 @@ import Data.ByteString.Builder (toLazyByteString)
 import Data.ByteString.Char8 qualified as Char8
 import Data.ByteString.Lazy qualified as LazyByteString
 import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
+import Data.List (find)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime (..), addDays, fromGregorian, getCurrentTime)
 import Data.Word (Word8)
 import Database.SQLite.Simple (Connection, Only (..))
 import Database.SQLite.Simple qualified as SQL
-import Eselsohr.Article (Article, mkTitle, newArticle)
-import Eselsohr.Capability (GrantSnapshot (..), Permissions, Scope)
+import Eselsohr.Article (Article (..), mkTitle, newArticle)
+import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Permissions, Scope (..))
 import Eselsohr.Id (ArticleId, CollectionId, parseArticleId)
+import Eselsohr.Listing (Focus (..), View)
+import Eselsohr.Store (GrantView (..), Revised (..))
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.SQLite.Bearer (bearerCollection, bearerHash, newBearer, parseBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Create (createCollection)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, collectionPath, mkCollectionDirectory, withExistingCollection)
+import Eselsohr.Web.Form (AddInput (..), AddProblem (..), rejectedArticle)
+import Eselsohr.Web.Page (PageExtras (..), Readable (..), renderBearerPage)
 import Eselsohr.Web.Server (application)
 import Eselsohr.WebUrl (parseWebUrl)
 import GHC.IO.Handle (hDuplicate, hDuplicateTo)
+import ListingModel (listingOf)
 import Network.HTTP.Types (ResponseHeaders, statusCode)
 import Network.Wai (Application, Request, RequestBodyLength (..), defaultRequest, pathInfo, queryString, requestBodyLength, requestHeaders, requestMethod, responseHeaders, responseStatus, responseToStream, setRequestBodyChunks)
 import Network.Wai.Internal (ResponseReceived (..))
@@ -310,6 +319,22 @@ capturingStandardError action = withSystemTempFile "eselsohr-stderr" $ \_ file -
 ------------------------------------------------------------------------
 -- Pages
 ------------------------------------------------------------------------
+
+{- | The page of the bearer @token@ with this grant, whose scope contains the articles.
+Like the handler, it lists the page of a rejected edit’s article instead of the view, and names the article of a stored URL.
+-}
+renderedPage :: PageExtras -> View -> GrantView -> [Revised Article] -> ByteString
+renderedPage extras view grant articles = LazyByteString.toStrict (renderBearerPage "token" extras grant readable)
+  where
+    readable
+        | ReadArticles `Set.notMember` viewPermissions grant = NothingReadable
+        | otherwise = case viewScope grant of
+            WholeCollection _ -> ReadableCollection (listingOf revisedValue articles view focus)
+            OneArticle _ identifier -> ReadableArticle (find ((== identifier) . articleId . revisedValue) articles)
+    focus
+        | Just rejected <- extrasRejected extras = Just (ShowArticle (rejectedArticle rejected))
+        | StoredUrl `elem` inputProblems (extrasInput extras) = Just (FindUrl (valid (parseWebUrl (Text.strip (inputUrl (extrasInput extras))))))
+        | otherwise = Nothing
 
 -- | The first page of all articles of the owner.
 ownerPage :: CollectionHost -> Collection -> IO ByteString
