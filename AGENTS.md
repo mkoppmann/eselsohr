@@ -114,6 +114,7 @@ Move the settled decision into the `design.md` of its change and delete the file
 
 - Never push to `main` or `openspec-migration`, and don’t change repository settings, rulesets, or these limits.
 - No tags, releases, packages, images, or deployments.
+- Don’t communicate with people or projects outside this one: no issues, comments, emails, or reports. Draft them for the author, who sends them.
 - Never skip, weaken, or delete a test, lint, or requirement to get a green run. If one is wrong, its correction is a separate pull request with the label `review-first`.
 - A new dependency needs a decision file and pinned versions.
 - `cut-over-to-root-package` ends as an open pull request, which the author merges.
