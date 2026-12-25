@@ -7,11 +7,16 @@ Defines the browser boundary of Eselsohr: capability navigation with one page pe
 
 ### Requirement: Escaped server-rendered HTML without scripts
 The web interface SHALL render HTML on the server, escaping all article, title, URL, and other stored or submitted text.
+The characters of a title MUST NOT change how the text around it is shown.
 Pages MUST work with plain HTML forms and MUST NOT include JavaScript, including third-party scripts.
 
 #### Scenario: Title containing markup
 - **WHEN** an article whose title contains `<script>` and quote characters is listed
 - **THEN** the page shows the title as text and contains no script element
+
+#### Scenario: Title that reverses the text direction
+- **WHEN** an article whose title contains U+202E, alone or after U+2069, is listed
+- **THEN** its read state and date are shown from left to right
 
 #### Scenario: Use without scripting
 - **WHEN** a holder lists, adds, and edits articles in a browser with JavaScript disabled

@@ -7,6 +7,7 @@ It is a pure function: the page shows only what the grant permits, and every lin
 Its heading names the grant's scope, a collection or an article.
 
 A grant with ReadArticles sees its articles newest first, each title linking to its URL with its read state and the day it was added; titles and URLs are escaped text.
+A title has a direction and a block of its own, because the effect of characters that reverse the direction ends only with a block; one title could otherwise reverse the text after it.
 A grant with AddArticles on the whole collection, as 'mayAddArticles' decides, sees the add form, which posts to @/b/\<bearer\>/add@.
 A grant that may change the title of a listed article, as 'mayChangeTitle' decides, sees a title form beside it, which posts the article’s identifier, its stored revision, and the new title to @/b/\<bearer\>/title@.
 A grant that may change the read state of a listed article, as 'mayChangeReadState' decides, sees a button beside it for the opposite state, which posts the identifier, the stored revision, and this state to @/b/\<bearer\>/state@.
@@ -124,7 +125,7 @@ addForm presented input = section_ $ do
             input_ [type_ "url", name_ "url", required_ "", maxlength_ "8192", value_ (inputUrl input)]
         p_ $ label_ $ do
             "Title "
-            input_ [type_ "text", name_ "title", required_ "", maxlength_ "4096", value_ (inputTitle input)]
+            input_ [type_ "text", name_ "title", dir_ "auto", required_ "", maxlength_ "4096", value_ (inputTitle input)]
         button_ [type_ "submit"] "Add"
 
 problemText :: FieldProblem -> Html ()
@@ -150,8 +151,8 @@ articleList presented rejected view articles = section_ $ do
 
 articleSummary :: Article -> Html ()
 articleSummary article = do
-    a_ [href_ (renderWebUrl (articleUrl article)), rel_ "noreferrer noopener"] (toHtml (renderTitle (articleTitle article)))
-    " (" <> stateText (articleState article) <> ", added " <> toHtml (day (articleCreatedAt article)) <> ")"
+    div_ $ a_ [href_ (renderWebUrl (articleUrl article)), rel_ "noreferrer noopener", dir_ "auto"] (toHtml (renderTitle (articleTitle article)))
+    "(" <> stateText (articleState article) <> ", added " <> toHtml (day (articleCreatedAt article)) <> ")"
   where
     day = Text.pack . formatTime defaultTimeLocale "%Y-%m-%d"
 
@@ -184,7 +185,7 @@ titleForm presented rejected (Revised article stored) = do
     editForm presented "title" article expected . p_ $ do
         label_ $ do
             "Title "
-            input_ [type_ "text", name_ "title", required_ "", maxlength_ "4096", value_ title]
+            input_ [type_ "text", name_ "title", dir_ "auto", required_ "", maxlength_ "4096", value_ title]
         " "
         button_ [type_ "submit"] "Change title"
   where

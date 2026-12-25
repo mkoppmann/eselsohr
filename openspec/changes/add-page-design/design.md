@@ -62,7 +62,7 @@ Pages use no `style` attribute, because the digest doesn’t cover it.
 
 ```html
 <li id="ARTICLE" class="unread">
-  <h2><a id="title-ARTICLE" lang="" href="URL" rel="noreferrer noopener">TITLE</a></h2>
+  <h2><a id="title-ARTICLE" lang="" dir="auto" href="URL" rel="noreferrer noopener">TITLE</a></h2>
   <p>Unread, HOST, added <time>2026-12-23</time></p>
   <form method="post" action="/b/BEARER/state?all&amp;page=2#ARTICLE">
     …<button aria-describedby="title-ARTICLE">Mark as read</button>
@@ -77,6 +77,8 @@ Pages use no `style` attribute, because the digest doesn’t cover it.
 
 Titles are headings, because screen readers can jump from one heading to the next.
 Nobody records the language of a title, so every element that shows a stored title has an empty `lang`, which declares its language as unknown instead of English.
+Its direction is unknown too, so these elements have `dir="auto"`, as the pages do already.
+A title also stays in a block of its own, the heading or a paragraph of a message, because a title with U+2069 and U+202E would otherwise reverse the text after it in spite of `dir`.
 Marking an article as read is the action that is used most, so it stays outside the fold.
 The fold is called “Edit” if the grant may change the title, “Delete” if it may only delete, and is missing if it may do neither.
 The add form is folded as soon as the page belongs to a reader whose collection has articles, so it is open for an add-only holder and in an empty collection.
