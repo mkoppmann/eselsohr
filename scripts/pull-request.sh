@@ -3,6 +3,7 @@
 #
 #   list                                  show the open pull requests, their gate, and failed nightly runs
 #   macos                                 push this branch and test it on macOS, or show the result
+#   images DIRECTORY                      push this branch and the PNG files for its description, and print their addresses
 #   open [--draft] TITLE FILE [LABEL...]  push this branch and open its pull request, or update it
 #   ready NUMBER                          end the draft state of a pull request
 #   merge NUMBER                          rebase-merge a pull request whose gate is green
@@ -80,7 +81,7 @@ topic_branch() {
 
 # GitHub deletes merged branches, and --force-with-lease fails on the leftover reference.
 # Fetching instead would accept commits that someone else pushed to this branch.
-push() { # BRANCH
+push() { # BRANCH or COMMIT:REF
     git remote prune origin >/dev/null
     git push --quiet --force-with-lease --set-upstream origin "$1"
 }
@@ -99,6 +100,29 @@ macos() {
     push "$branch"
     gh api "$workflow/dispatches" -f ref="$branch" --silent
     echo "The run takes about three minutes, or up to 15 after a change of the pins. Schedule a check that calls this command again."
+}
+
+# The images belong to a commit that the branch contains only for a moment, so that rewrite never contains them.
+# GitHub still serves such a commit, but doesn’t promise for how long.
+images() {
+    [ $# -eq 1 ] || usage
+    local branch commit file index files=("$1"/*.png)
+    [ -s "${files[0]}" ] || die "$1 contains no PNG files."
+    branch=$(topic_branch)
+
+    index=$(mktemp -d)
+    export GIT_INDEX_FILE=$index/index
+    git read-tree HEAD
+    for file in "${files[@]}"; do
+        git update-index --add --cacheinfo "100644,$(git hash-object -w "$file"),screenshots/${file##*/}"
+    done
+    commit=$(git commit-tree "$(git write-tree)" -p HEAD -m Screenshots)
+    unset GIT_INDEX_FILE
+    rm -r "$index"
+
+    push "$commit:refs/heads/$branch"
+    push "$branch" || die "$branch may still contain the images on GitHub. Call this command again before it is merged."
+    printf "https://raw.githubusercontent.com/$repo/$commit/screenshots/%s\n" "${files[@]##*/}"
 }
 
 remind() { # NUMBER
@@ -178,11 +202,11 @@ merge() {
 }
 
 usage() {
-    sed -n '4,8s/^# *//p' "$0" >&2
+    sed -n '4,9s/^# *//p' "$0" >&2
     exit 2
 }
 
 case ${1:-} in
-    list | macos | open | ready | merge) "$@" ;;
+    list | macos | images | open | ready | merge) "$@" ;;
     *) usage ;;
 esac
