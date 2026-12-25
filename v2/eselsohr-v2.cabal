@@ -1,4 +1,4 @@
-cabal-version:      3.0
+cabal-version:      3.12
 name:               eselsohr-v2
 version:            0.1.0.0
 synopsis:           Eselsohr 2 bookmark manager
@@ -28,8 +28,8 @@ library
         Eselsohr.Store
         Eselsohr.Version
         Eselsohr.WebUrl
-    other-modules:     Paths_eselsohr_v2
-    autogen-modules:   Paths_eselsohr_v2
+    other-modules:     PackageInfo_eselsohr_v2
+    autogen-modules:   PackageInfo_eselsohr_v2
     hs-source-dirs:    src
     ghc-options:       -Wall
     build-depends:

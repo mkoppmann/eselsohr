@@ -202,7 +202,7 @@ The nominal parameter of `ReadTx` and `WriteTx` rejects exactly that, so both st
 | Rule | Check |
 | --- | --- |
 | No IO outside `Main` and the adapters | types, for functions in `Eff es` without `IOE`; HLint restricts the names `IO`, `IOE`, `MonadIO`, `liftIO`, `Application`, `Middleware`, `runEff`, `runEff_`, and `rethrowIO`, and the modules `Bluefin.IO`, `Bluefin.CloneableHandle`, `Bluefin.System.IO`, and `Network.Wai.Handler.Warp`; review of functions without a signature |
-| Clock, generator, environment, and directories come from `Main` | HLint restricts the functions that read them; those that only measure a duration are left out, such as `getMonotonicTime`, with which the adapter limits its wait for a lock; review of SQL, whose functions also read the clock and random bytes |
+| Clock, generator, environment, and directories come from `Main` | HLint restricts the functions that read them and the module `Paths_eselsohr_v2`; those that only measure a duration are left out, such as `getMonotonicTime`, with which the adapter limits its wait for a lock; review of SQL, whose functions also read the clock and random bytes |
 | A capability ends with its request | types; code with `IOE` could still turn an operation into a plain `IO` action, so the bridge is reviewed |
 | No storage access from web code | `build-depends` of the components |
 | No bypass of Bluefin’s scopes | `bluefin-internal` is no direct dependency; HLint forbids `Unsafe.Coerce`, `Type.Reflection.Unsafe`, `oneWayCoercibleTrustMe`, and the modules `Bluefin.Capability.AskCapability`, `Bluefin.HandleReader`, and `Bluefin.GadtEffect`; the libraries and the executable are built with `-Werror=orphans`; review of `OneWayCoercible` and handwritten `Generic` instances |
@@ -219,6 +219,8 @@ The second run also reports what a comment in a module ignores, and it forbids t
 The modules with functions that take an `IOE` are restricted because not all of these evaluate it.
 `effIO` does, but `withEffToIO_` runs any IO when it is given `undefined`, and a handler that did this compiled and created a directory during a GET request.
 In `Bluefin.System.IO`, a file handle contains an `IOE`, and `unsafeWithHandle` runs any IO with it.
+
+The version comes from `PackageInfo_eselsohr_v2`, because Cabal’s older module `Paths_eselsohr_v2` also exports functions that read environment variables.
 
 The entries about Bluefin’s scopes come from attempts to use a reader after its scope, which compiled without unrestricted IO.
 `localCapability` and its older name `localHandle` can replace a capability of a longer scope with one of a shorter scope, and an orphan instance of `:>`, the class behind `<:`, turns the check off for every module that imports it.
