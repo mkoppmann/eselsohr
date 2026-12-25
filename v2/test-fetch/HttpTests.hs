@@ -336,7 +336,7 @@ fetchFrom :: Connector -> Text -> IO (Either PageFailure ByteString)
 fetchFrom connector = fetchPage connector eselsohr . valid . parseWebUrl
 
 connectorOf :: Network -> IO Connector
-connectorOf network = newConnector network authority (pure issued)
+connectorOf network = newConnector network authority (pure issued) (pure ())
 
 -- | The title that application code receives.
 titleOf :: Network -> Text -> IO (Maybe Text)

@@ -283,6 +283,20 @@ pkgs.testers.runNixOSTest {
         server.succeed(f"seq 8 | xargs -P 8 -I @ curl --silent --show-error --fail --retry 5 --max-time 25 {collection}/add --data url=http://silent.test/@ --data title=")
         t.assertEqual(fetched_title("http://site.test/shared"), "http://site.test/shared")
 
+    with subtest("A public origin that can’t be resolved is reported once"):
+        server.succeed(
+            "mkdir --parents /run/systemd/system/eselsohr.service.d",
+            "printf '[Service]\\nEnvironment=ESELSOHR_PUBLIC_ORIGIN=https://unknown.test\\n' > /run/systemd/system/eselsohr.service.d/origin.conf",
+            "systemctl daemon-reload",
+            "systemctl restart eselsohr.service",
+        )
+        server.wait_for_open_port(6979)
+        for url in ["http://site.test/first", "http://site.test/second"]:
+            t.assertEqual(fetched_title(url), url)
+        server.succeed("journalctl --sync")
+        [message] = re.findall(".*cannot be resolved.*", server.succeed("journalctl --unit=eselsohr --output=cat"))
+        t.assertIn("ESELSOHR_PUBLIC_ORIGIN", message)
+
     with subtest("Without the checks, each forbidden URL leads to a page"):
         redirects = [f"http://site.test/forbidden/{number}" for number in range(len(forbidden))]
         for url in [*forbidden, *redirects, "http://rebinding.test/"]:

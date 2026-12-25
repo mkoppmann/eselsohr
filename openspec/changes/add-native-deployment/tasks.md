@@ -36,9 +36,9 @@ One pull request each, whose checks and reviews follow `AGENTS.md`.
   - Non-goals: opening the new directory, and a check in intervals.
   - Checks: tests that remove and replace the directory while the server runs, and that a missing collection in an unchanged directory still gives the response of an invalid link.
   - Security: the response is the same for each identifier, and no message contains a bearer.
-- [ ] 2.3 Report an origin that doesn’t resolve.
+- [x] 2.3 Report an origin that doesn’t resolve.
   - Goal: the operator learns from the log why articles get no titles.
-  - Scope: the result with which the network handler tells this failure from others, and the message at its first occurrence.
+  - Scope: the message at the first failed lookup, also if its fetch has already ended.
   - Non-goals: a check at the start, and messages about other failed fetches.
   - Checks: `nix build .#checks.x86_64-linux.fetch` with several additions and one message.
   - Security: the message contains nothing from a request, and the holder learns nothing new.

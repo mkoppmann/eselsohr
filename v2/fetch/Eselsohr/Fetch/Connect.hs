@@ -27,7 +27,7 @@ It also counts the fetches of its user, which can consist of several connections
 A t'ConnectFailure' contains neither the URL nor an error message, because both could contain secrets.
 The function that uses the connection handles its own errors, which 'connectionError' recognizes.
 
-> connector <- newConnector systemNetwork authorities getCurrentTime
+> connector <- newConnector systemNetwork authorities getCurrentTime (pure ())
 > withConnection connector 65536 visit (\connection _ -> connectionRead connection)
 -}
 module Eselsohr.Fetch.Connect
@@ -46,7 +46,7 @@ module Eselsohr.Fetch.Connect
 import Control.Applicative ((<|>))
 import Control.Concurrent (forkIO, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (IOException, SomeException, bracket, evaluate, fromException, mask_, onException, throwIO, try, tryJust)
-import Control.Monad (join, void, when)
+import Control.Monad (join, unless, void, when)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
@@ -80,6 +80,8 @@ data Connector = Connector
     { network :: Network
     , authorities :: CertificateStore
     , clock :: IO UTCTime
+    , reportUnknownOrigin :: IO ()
+    -- ^ Only its first use has an effect.
     , runningLookups :: IORef Int
     , runningFetches :: IORef Int
     , originAddresses :: IORef [Address]
@@ -90,11 +92,16 @@ data Connector = Connector
 
 This evaluates the certificates of the authorities completely.
 @crypton-x509@ would otherwise do it during a handshake, and if this one is cancelled, it stores the cancellation in place of the certificates, so every later connection would fail.
+
+The last argument runs the first time that the host of Eselsohr can’t be resolved.
 -}
-newConnector :: Network -> CertificateStore -> IO UTCTime -> IO Connector
-newConnector access trusted now = do
+newConnector :: Network -> CertificateStore -> IO UTCTime -> IO () -> IO Connector
+newConnector access trusted now report = do
     void (evaluate (length (show (listCertificates trusted))))
-    Connector access trusted now <$> newIORef 0 <*> newIORef 0 <*> newIORef []
+    reported <- newIORef False
+    -- In a thread of its own, a report that fails or waits holds up neither the lookup nor the fetch.
+    let reportOnce = atomicModifyIORef' reported (True,) >>= (`unless` void (forkIO report))
+    Connector access trusted now reportOnce <$> newIORef 0 <*> newIORef 0 <*> newIORef []
 
 data ConnectFailure
     = -- | Eight lookups are already running.
@@ -144,7 +151,7 @@ withConnection connector allowed visit use = do
 -- | The addresses of the host if all of them may be used.
 locate :: Connector -> Visit -> IO (Either ConnectFailure (NonEmpty PublicAddress))
 locate connector visit = do
-    answer <- lookupHost connector (urlHost (visitUrl visit))
+    answer <- runLookup connector (resolveHost (network connector) (urlHost (visitUrl visit)))
     -- Most refused addresses are refused for every server, so the questions about this one can wait.
     case answer >>= \found -> found <$ (few found >> check (ServerAddresses [] []) found) of
         Left failure -> pure (Left failure)
@@ -157,7 +164,8 @@ locate connector visit = do
 
 serverAddresses :: Connector -> Visit -> [Address] -> IO (Either ConnectFailure ServerAddresses)
 serverAddresses connector visit destinations = do
-    origin <- lookupHost connector (visitOwnHost visit)
+    -- A resolver can take longer to fail than the fetch waits, so the lookup reports this itself.
+    origin <- runLookup connector (resolveHost (network connector) (visitOwnHost visit) `onException` reportUnknownOrigin connector)
     case origin of
         Left _ -> pure (Left UnknownServer)
         Right [] -> pure (Left UnknownServer)
@@ -168,19 +176,19 @@ serverAddresses connector visit destinations = do
                 Left _ -> Left UnknownServer
                 Right found -> Right (ServerAddresses (concat found) originFound)
 
-{- | Resolve a host in a thread of its own, unless too many of them are running.
+{- | Run a lookup in a thread of its own, unless too many of them are running.
 
 The number of running lookups only decreases when the resolver returns, not when the caller stops waiting.
 The mask keeps a cancellation from separating the number from its thread, and still lets it end the wait.
 -}
-lookupHost :: Connector -> Text -> IO (Either ConnectFailure [Address])
-lookupHost connector host = mask_ $ do
+runLookup :: Connector -> IO [Address] -> IO (Either ConnectFailure [Address])
+runLookup connector resolve = mask_ $ do
     free <- takePlace (runningLookups connector)
     if not free
         then pure (Left TooManyLookups)
         else do
             result <- newEmptyMVar
-            void (forkIO (try (resolveHost (network connector) host) <* finished >>= putMVar result)) `onException` finished
+            void (forkIO (try resolve <* finished >>= putMVar result)) `onException` finished
             answer <- takeMVar result
             case answer of
                 Right addresses -> pure (Right addresses)
