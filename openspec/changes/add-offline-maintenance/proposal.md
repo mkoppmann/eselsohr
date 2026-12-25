@@ -24,7 +24,7 @@ This change covers milestone M9: make persisted data maintainable without underm
 
 ### Modified Capabilities
 
-- `runtime-configuration`: every command reads the same variables, not only the server and the creation.
+- `runtime-configuration`: every command reads the same variables, not only the server and the creation, and paths as UTF-8 in every locale.
 
 ## Non-goals
 

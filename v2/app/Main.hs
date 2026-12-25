@@ -8,6 +8,7 @@ Description : Command entry point
 Both share the lock of "Eselsohr.Store.SQLite.Lock", so they can run at the same time.
 A configuration error, a collections directory that is unusable, belongs to another user, or is locked by a command that needs it alone, or a listener that cannot be resolved or bound is reported on standard error with a failing exit status before any request is served or collection created.
 If the owner URL cannot be printed, the command fails too and names the collection, because nobody can open it without this URL.
+Paths are read as UTF-8 in every locale.
 Every command stops at once if standard output or standard error isn’t open for writing.
 Other arguments produce a usage message on standard error and a failing exit status.
 -}
@@ -29,16 +30,19 @@ import Eselsohr.Store.SQLite.Lock (LockError (..), holdSharedLock)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, mkCollectionDirectory)
 import Eselsohr.Version (version)
 import Eselsohr.Web.Server qualified as Server
+import GHC.IO.Encoding (setFileSystemEncoding)
 import System.Directory (doesDirectoryExist)
 import System.Environment (getArgs, lookupEnv)
 import System.Exit (exitFailure)
-import System.IO (hFlush, hPutStrLn, stderr, stdout)
+import System.IO (hFlush, hPutStrLn, mkTextEncoding, stderr, stdout)
 import System.IO.Error (isFullError, isResourceVanishedError)
 import System.Posix.IO (fdWrite, stdError, stdOutput)
 
 main :: IO ()
 main = do
     requireOutputs
+    -- SQLite takes every path as UTF-8. With the encoding of the locale, the lock could be in another directory than the collections.
+    mkTextEncoding "UTF-8//ROUNDTRIP" >>= setFileSystemEncoding
     args <- getArgs
     case args of
         ["--version"] -> putStrLn ("eselsohr-v2 " ++ version)
