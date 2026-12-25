@@ -2,7 +2,7 @@
 Module      : DescendantTests
 Description : Protected listing and revocation tests of the links below a grant
 
-'descendantTests' stores one tree of grants with every kind of scope, with names, and with expired links, and lists it with the bearer of each of them.
+'descendantTests' lists the stored 'grantTree' with the bearer of each of its grants.
 Each list must be exactly the part of the tree below the presented grant, and contain nothing about any other grant.
 Titles of articles appear only for a presented grant that may read them.
 
@@ -17,34 +17,29 @@ module DescendantTests (descendantTests) where
 
 import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (AsyncException (..), bracket, fromException, throwIO, try)
-import Control.Monad (forM, forM_, void)
-import Data.ByteString qualified as ByteString
+import Control.Monad (forM_, void)
 import Data.Foldable (toList)
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.List qualified as List
 import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Data.Text qualified as Text
-import Data.Time (UTCTime, addUTCTime)
 import Data.Tree (Tree (..))
 import Database.SQLite.Simple (Connection (..), Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite.Simple.Function (createFunction)
 import Database.SQLite3.Direct qualified as Direct
-import Eselsohr.Article (Article (..), mkTitle)
+import Eselsohr.Article (Article (..))
 import Eselsohr.Capability
-import Eselsohr.Id (ArticleId, CapabilityId, parseArticleId, parseCapabilityId)
-import Eselsohr.Link (LinkName, LinkRequest (..), LinkScope (..), mkLinkName)
+import Eselsohr.Link (LinkName, mkLinkName)
 import Eselsohr.Store (IssueResult (..), LinkList (..), LinkTarget (..), ListedLink (..))
-import Eselsohr.Store.SQLite.Articles (StoreError (..), changeTitle, runWriteTransaction)
-import Eselsohr.Store.SQLite.Bearer (Bearer, bearerHash, newBearer)
+import Eselsohr.Store.SQLite.Articles (StoreError (..), runWriteTransaction)
+import Eselsohr.Store.SQLite.Bearer (bearerHash)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Descendants
-import Eselsohr.Store.SQLite.Links (LinkLimits (..), issueLink, linkLimits)
+import Eselsohr.Store.SQLite.Links (LinkLimits (..), issueLink)
 import Eselsohr.Store.SQLite.Open (withExistingFile)
-import Eselsohr.Store.SQLite.Schema (initializeSchema)
-import Eselsohr.WebUrl (parseWebUrl)
+import LinkTree
 import SqliteFixtures
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
@@ -294,25 +289,6 @@ raceTests =
                 blockedUntil release (revokeLink connection (bearerOf 8) (readIORef now) (identifierOf 9)) >>= (@?= Left StoreDenied)
         ]
 
--- | An edit, an issuance, and the revocation of a missing link, which all succeed for a valid link with every permission.
-writesOf :: Int -> [(String, Connection -> IO UTCTime -> IO (Either StoreError ()))]
-writesOf number =
-    [ ("edit", \connection clock -> void <$> changeTitle connection (bearerOf number) clock articleIdentifier (articleTitle (storedArticle articleFixture)) 0)
-    , ("issuance", \connection clock -> issueLink connection (bearerOf number) clock linkLimits fixedBytes readRequest{requestedScope = LinkToArticle articleIdentifier} >>= traverse (void . requireIssued . Right @StoreError))
-    , ("revocation", \connection clock -> revokeLink connection (bearerOf number) clock (identifierOf 8))
-    ]
-
--- | Hold the first operation at its clock, inside its transaction, until the second one waits for it.
-interleaved :: (IO UTCTime -> IO a) -> IO b -> IO (a, b)
-interleaved first second = do
-    entered <- newEmptyMVar
-    release <- newEmptyMVar
-    finished <- newEmptyMVar
-    bracket (forkFinally (first (instant <$ (putMVar entered () >> takeMVar release))) (putMVar finished)) killThread $ \_ -> do
-        await (takeMVar entered)
-        result <- blockedUntil (putMVar release ()) second
-        (,result) <$> (await (takeMVar finished) >>= either throwIO pure)
-
 ------------------------------------------------------------------------
 -- Rollback
 ------------------------------------------------------------------------
@@ -362,47 +338,6 @@ rollbackTests =
 withCollection :: (Connection -> IO a) -> IO a
 withCollection = withGrants [rootLabel grantTree] . const
 
-withTree :: (Connection -> IO a) -> IO a
-withTree = withTreeFile . const
-
-withTreeFile :: (FilePath -> Connection -> IO a) -> IO a
-withTreeFile = withGrants (toList grantTree)
-
-withGrants :: [StoredGrant] -> (FilePath -> Connection -> IO a) -> IO a
-withGrants grants use = withEmptyDatabase $ \path _ connection -> do
-    requireRight =<< initializeSchema connection collection
-    mapM_ (insertArticle connection) [articleFixture, otherArticle]
-    insertGrants connection collection grants
-    use path connection
-
--- | The stored grants, whose numbers follow the order of their insertion.
-grantTree :: Tree StoredGrant
-grantTree =
-    Node
-        rootFixture{storedGrant = (storedGrant rootFixture){grantId = identifierOf 1}, storedTokenHash = bearerHash (bearerOf 1)}
-        [ Node
-            (grantBelow 1 2 everyPermission whole 90 (Just "Tablet"))
-            [ Node (grantBelow 2 3 everyPermission article (-10) (Just "Tablet")) [Node (atDepth 3 (grantBelow 3 4 (Set.fromList [ReadArticles, Delegate, InspectLinks]) article (-20) Nothing)) []]
-            , Node (grantBelow 2 5 everyPermission whole 60 Nothing) []
-            ]
-        , Node (grantBelow 1 6 (Set.fromList [AddArticles, Delegate, InspectLinks]) whole 80 Nothing) [Node (grantBelow 6 7 (Set.singleton AddArticles) (OneArticle collection otherIdentifier) 70 (Just "Contributor")) []]
-        ]
-  where
-    whole = WholeCollection collection
-    article = OneArticle collection articleIdentifier
-
--- | A grant below another one, at depth one if this is the owner and otherwise at depth two.
-grantBelow :: Int -> Int -> Permissions -> Scope -> Integer -> Maybe Text -> StoredGrant
-grantBelow parent number permissions scope seconds =
-    StoredGrant (GrantSnapshot (identifierOf number) (Just (identifierOf parent)) scope permissions (Just (later seconds)) (if parent == 1 then 1 else 2)) (bearerHash (bearerOf number))
-
-atDepth :: Int -> StoredGrant -> StoredGrant
-atDepth depth stored = stored{storedGrant = (storedGrant stored){grantDepth = depth}}
-
--- | The identifiers of the numbers 1 to 9, in an order that differs from the one of the numbers.
-identifierOf :: Int -> CapabilityId
-identifierOf number = either (error . show) id (parseCapabilityId ("123e4567-e89b-42d3-a456-" <> Text.justifyRight 12 '0' (Text.show (number * 7 `mod` 10))))
-
 numberOf :: GrantSnapshot -> Int
 numberOf grant = fromMaybe (error "unknown grant") (lookup (grantId grant) [(identifierOf number, number) | number <- [1 .. 9]])
 
@@ -412,37 +347,11 @@ numberOfStored = numberOf . storedGrant
 subtree :: Int -> Tree StoredGrant
 subtree number = fromMaybe (error "unknown grant") (List.find ((== number) . numberOfStored . rootLabel) (subtrees grantTree))
 
--- | Every stored grant with its permissions, in the order of insertion.
-storedGrants :: Connection -> IO [StoredGrant]
-storedGrants connection = do
-    rows <- SQL.query_ connection "SELECT id, token_hash, parent_id, scope_article_id, expires_at, depth, petname FROM capability ORDER BY rowid"
-    forM rows $ \row -> do
-        permissions <- SQL.query connection "SELECT capability_id, permission FROM capability_permission WHERE capability_id = ?" (Only (rowGrantId row))
-        requireRight (fromGrantRows collection row permissions)
-
-bearerOf :: Int -> Bearer
-bearerOf number = either (error . show) id (newBearer collection (ByteString.replicate 32 (fromIntegral number)))
-
 subtrees :: Tree a -> [Tree a]
 subtrees tree = tree : concatMap subtrees (subForest tree)
 
 mirrored :: Tree a -> Tree a
 mirrored (Node value children) = Node value (reverse (map mirrored children))
-
-everyPermission :: Permissions
-everyPermission = Set.fromList [minBound .. maxBound]
-
-otherArticle :: StoredArticle
-otherArticle = articleFixture{storedArticle = (storedArticle articleFixture){articleId = otherIdentifier, articleTitle = either (error . show) id (mkTitle "Other article"), articleUrl = either (error . show) id (parseWebUrl "https://example.com/other")}}
-
-otherIdentifier :: ArticleId
-otherIdentifier = either (error . show) id (parseArticleId "123e4567-e89b-42d3-a456-426614174010")
-
-instant :: UTCTime
-instant = fromTimestamp 1800000000000000
-
-later :: Integer -> UTCTime
-later seconds = addUTCTime (fromInteger seconds) instant
 
 named :: Text -> LinkName
 named = either (error . show) id . mkLinkName
