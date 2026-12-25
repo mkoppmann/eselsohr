@@ -25,6 +25,7 @@ import ListingTests (listingTests)
 import LockTests (lockTests)
 import OpenTests (lifetimeTests, metadataTests, openingTests)
 import ReadTests (readTests)
+import RestoreTests (restoreTests)
 import RuntimeTests (runtimeTests)
 import SchemaTests (schemaTests)
 import SqliteFixtures (withDatabase)
@@ -45,4 +46,4 @@ main = do
         -- A build that ignores the flags of cabal-v2.project contains full-text search and other unused parts.
         [option | Only option <- options, any (`Text.isPrefixOf` option) ["ENABLE_", "USE_URI"]] @?= []
 
-    suiteMain . localOption (mkTimeout 5000000) $ testGroup "SQLite" [openingTests, metadataTests, lifetimeTests, lockTests, schemaTests, codecTests, bearerTests, createTests, grantTests, readTests, listingTests, addTests, quotaTests, previewTests, titleTests, stateTests, deletionTests, linkTests, descendantTests, collectionDeletionTests, checkTests, backupTests, runtimeTests, fetchedAdditionTests]
+    suiteMain . localOption (mkTimeout 5000000) $ testGroup "SQLite" [openingTests, metadataTests, lifetimeTests, lockTests, schemaTests, codecTests, bearerTests, createTests, grantTests, readTests, listingTests, addTests, quotaTests, previewTests, titleTests, stateTests, deletionTests, linkTests, descendantTests, collectionDeletionTests, checkTests, backupTests, restoreTests, runtimeTests, fetchedAdditionTests]

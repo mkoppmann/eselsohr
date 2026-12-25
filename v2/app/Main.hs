@@ -6,19 +6,23 @@ Description : Command entry point
 @serve@ loads the configuration from the environment, locks the collections directory, and runs the web server with the system clock and the random generator of the operating system until the process ends.
 @create-collection@ loads the same configuration, locks the same directory, creates a collection in it with the same generator, and prints its owner URL once on standard output, formed as the public origin, @/b/@, and the owner bearer.
 @backup@ takes the identifier of a collection, loads the same configuration, locks the same directory, and writes the database of 'withBackup' to standard output, unless this is a terminal.
-All three share the lock of "Eselsohr.Store.SQLite.Lock", so they can run at the same time.
-A configuration error, a collections directory that is unusable, belongs to another user, or is locked by a command that needs it alone, or a listener that cannot be resolved or bound is reported on standard error with a failing exit status before any request is served, collection created, or backup written.
+These three share the lock of "Eselsohr.Store.SQLite.Lock", so they can run at the same time.
+@restore@ loads the same configuration, holds this lock alone, reads a backup from standard input, unless this is a terminal, stores it with 'restoreCollection', and prints the identifier of its collection.
+With @--replace@ and an identifier, it may replace this collection, and restores no other one.
+A configuration error, a collections directory that is unusable, belongs to another user, or is locked by a command that it can’t share the lock with, or a listener that cannot be resolved or bound is reported on standard error with a failing exit status before any request is served, collection created or replaced, or backup written.
 If the owner URL cannot be printed, the command fails too and names the collection, because nobody can open it without this URL.
 A backup that cannot be written completely is a failure as well, but what arrived of it remains where it was written.
 Paths are read as UTF-8 in every locale.
-Every command stops at once if standard output or standard error isn’t open for writing.
+Every command stops at once if standard output or standard error isn’t open for writing, and @restore@ also if standard input isn’t open.
 Other arguments produce a usage message on standard error and a failing exit status.
 -}
 module Main (main) where
 
 import Bluefin.IO (effIO, runEff)
 import Control.Exception (IOException, try)
+import Control.Monad (void, when)
 import Crypto.Random.Entropy (getEntropy)
+import Data.Bits ((.&.))
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -31,17 +35,19 @@ import Eselsohr.Store.SQLite.Backup (BackupError (..), withBackup)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, renderBearer)
 import Eselsohr.Store.SQLite.Check (CopyError (..))
 import Eselsohr.Store.SQLite.Create (CreateError (..), createCollection)
-import Eselsohr.Store.SQLite.Lock (LockError (..), holdSharedLock)
+import Eselsohr.Store.SQLite.Lock (ExclusiveLock, LockError (..), holdExclusiveLock, holdSharedLock)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..), mkCollectionDirectory)
+import Eselsohr.Store.SQLite.Restore (RestoreError (..), restoreCollection)
 import Eselsohr.Version (version)
 import Eselsohr.Web.Server qualified as Server
 import GHC.IO.Encoding (setFileSystemEncoding)
 import System.Directory (doesDirectoryExist)
 import System.Environment (getArgs, lookupEnv)
 import System.Exit (exitFailure)
-import System.IO (hClose, hFlush, hIsTerminalDevice, hPutStrLn, mkTextEncoding, stderr, stdout)
+import System.IO (hClose, hFlush, hIsTerminalDevice, hPutStrLn, mkTextEncoding, stderr, stdin, stdout)
 import System.IO.Error (isFullError, isResourceVanishedError)
-import System.Posix.IO (fdWrite, stdError, stdOutput)
+import System.Posix.Files (fileMode, fileTypeModes, getFdStatus)
+import System.Posix.IO (fdWrite, stdError, stdInput, stdOutput)
 
 main :: IO ()
 main = do
@@ -53,9 +59,11 @@ main = do
         ["--version"] -> putStrLn ("eselsohr-v2 " ++ version)
         ["serve"] -> withCollections serve
         ["create-collection"] -> withCollections createOwnerUrl
-        ["backup", identifier] -> backup (Text.pack identifier)
+        ["backup", identifier] -> withIdentifier identifier backup
+        ["restore"] -> restore Nothing
+        ["restore", "--replace", identifier] -> withIdentifier identifier (restore . Just)
         _ -> do
-            hPutStrLn stderr "Usage: eselsohr-v2 serve | eselsohr-v2 create-collection | eselsohr-v2 backup COLLECTION | eselsohr-v2 --version"
+            hPutStrLn stderr "Usage: eselsohr-v2 serve | eselsohr-v2 create-collection | eselsohr-v2 backup COLLECTION | eselsohr-v2 restore [--replace COLLECTION] | eselsohr-v2 --version"
             exitFailure
 
 {- | Stop if standard output or standard error isn’t open for writing.
@@ -78,17 +86,40 @@ requireOutputs = do
             Left err | not (isFullError err || isResourceVanishedError err) -> stop
             _ -> pure ()
 
+{- | Stop if standard input is closed.
+The runtime then uses its descriptor as well, and on Linux, a restore would wait there for a backup, or read the ticks of a timer.
+The descriptors that Linux creates for a runtime are no files of any type.
+The one of macOS looks like a pipe and passes, but the first attempt to read from it fails.
+-}
+requireInput :: IO ()
+requireInput = do
+    status <- try @IOException (getFdStatus stdInput)
+    case status of
+        Right file | fileMode file .&. fileTypeModes /= 0 -> pure ()
+        _ -> failWith "Standard input is closed, so nothing was done."
+
 -- | Run a command with the configured collections directory, whose lock it shares until it ends.
 withCollections :: (Config -> CollectionDirectory -> IO ()) -> IO ()
-withCollections run = withConfig $ \config -> do
+withCollections =
+    withLock
+        "Another command of Eselsohr is replacing or removing collections. Try again when it has ended."
+        (\directory -> (directory <$) <$> holdSharedLock directory)
+
+-- | Run a command that nothing else of Eselsohr can run beside.
+withCollectionsAlone :: (Config -> ExclusiveLock -> IO ()) -> IO ()
+withCollectionsAlone = withLock "Eselsohr or one of its commands is using the collections. Stop it and try again." holdExclusiveLock
+
+-- | Take a lock of the configured collections directory for the command, or fail with the message if another command prevents it.
+withLock :: Text -> (CollectionDirectory -> IO (Either LockError lock)) -> (Config -> lock -> IO ()) -> IO ()
+withLock held hold run = withConfig $ \config -> do
     opened <- mkCollectionDirectory (collectionsDirectory config)
     case opened of
         Left _ -> failWith "The collections directory cannot be opened."
         Right directory -> do
-            locked <- holdSharedLock directory
+            locked <- hold directory
             case locked of
-                Left err -> failWith (lockFailure err)
-                Right () -> run config directory
+                Left err -> failWith (lockFailure held err)
+                Right lock -> run config lock
 
 withConfig :: (Config -> IO ()) -> IO ()
 withConfig run = do
@@ -127,14 +158,16 @@ ownerMessage origin bearer =
         , bearerUrl origin (renderBearer bearer)
         ]
 
-backup :: Text -> IO ()
-backup identifier = case parseCollectionId identifier of
+withIdentifier :: String -> (CollectionId -> IO ()) -> IO ()
+withIdentifier argument run = case parseCollectionId (Text.pack argument) of
     Left _ -> failWith "The collection has to be named by its identifier, which is the name of its file without .sqlite."
-    Right collection -> do
-        terminal <- hIsTerminalDevice stdout
-        if terminal
-            then failWith "A backup is not text. Redirect it to a file or a pipe."
-            else withCollections (const (writeBackup collection))
+    Right collection -> run collection
+
+backup :: CollectionId -> IO ()
+backup collection = do
+    terminal <- hIsTerminalDevice stdout
+    when terminal (failWith "A backup is not text. Redirect it to a file or a pipe.")
+    withCollections (const (writeBackup collection))
 
 {- | Write the backup and close standard output, because some file systems report only then that something is missing, and GHC would ignore it at the end of the process.
 
@@ -149,10 +182,23 @@ writeBackup collection directory = do
         Right (Left _) -> failWith "The backup could not be written completely. Delete what was written."
         Right (Right ()) -> pure ()
 
-lockFailure :: LockError -> Text
-lockFailure = \case
+restore :: Maybe CollectionId -> IO ()
+restore replaced = do
+    requireInput
+    terminal <- hIsTerminalDevice stdin
+    when terminal (failWith "A backup is not text. Redirect it from a file or a pipe.")
+    withCollectionsAlone $ \_ lock -> do
+        restored <- restoreCollection lock replaced stdin
+        case restored of
+            Left err -> failWith (restoreFailure err)
+            Right collection -> do
+                -- The restore succeeded, even if nobody can read this.
+                void . try @IOException $ Server.writeMessage stdout ("Restored collection " <> renderCollectionId collection <> ".") >> hFlush stdout
+
+lockFailure :: Text -> LockError -> Text
+lockFailure held = \case
     ForeignDirectory -> "The collections directory belongs to another user, and only this user can run the command."
-    LockHeld -> "Another command of Eselsohr is replacing or removing collections. Try again when it has ended."
+    LockHeld -> held
     LockUnavailable -> "The file collections/lock in the data directory cannot be opened or locked."
 
 creationFailure :: CreateError -> Text
@@ -176,6 +222,28 @@ backupFailure = \case
     Refused _ -> "The collection is damaged."
   where
     unsupportedVersion = "This version of Eselsohr does not support the schema version of the collection."
+
+restoreFailure :: RestoreError -> Text
+restoreFailure = \case
+    NotRead -> unchanged "The input could not be read to its end."
+    NotWritten -> unchanged "The backup could not be copied. The command needs write access to the collections directory and space for the backup there."
+    InvalidBackup NotDatabase -> unchanged "The input is not a backup."
+    InvalidBackup WrongLength -> unchanged "The backup is incomplete or damaged."
+    InvalidBackup UnsupportedVersion -> unchanged "This version of Eselsohr does not support the schema version of the backup."
+    InvalidBackup UnsupportedJournal -> unchanged foreignBackup
+    InvalidBackup ForeignSchema -> unchanged foreignBackup
+    InvalidBackup NoOwner -> unchanged "The backup contains no owner link, so nobody could open the collection."
+    InvalidBackup _ -> unchanged "The backup is damaged."
+    AlreadyStored collection -> unchanged ("There is already a collection " <> renderCollectionId collection <> ". To replace it and lose its changes since the backup, add --replace " <> renderCollectionId collection <> ".")
+    OtherCollection collection -> unchanged ("The backup contains another collection, " <> renderCollectionId collection <> ".")
+    NotRecovered Busy -> unchanged "Another program is using the collection. Stop it and try again."
+    NotRecovered _ -> unchanged "The present file of the collection cannot be opened, read, or written. If it is damaged, move it away together with its journal and try again."
+    OtherStored collection -> unchanged ("The present file of the collection contains another one, " <> renderCollectionId collection <> ". Move it away and try again.")
+    NotReplaced -> unchanged "The backup could not be put in the place of the collection. The command has to be able to remove, rename, and synchronize files in the collections directory."
+    NotSynchronized collection -> "Restored collection " <> renderCollectionId collection <> ", but a power loss could undo this, because the file system did not confirm it."
+  where
+    unchanged reason = "Nothing was restored. " <> reason
+    foreignBackup = "The input differs from the backups of this version of Eselsohr."
 
 failWith :: Text -> IO ()
 failWith message = Server.writeMessage stderr message >> exitFailure

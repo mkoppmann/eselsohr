@@ -5,7 +5,13 @@ Description : Tests of copying a collection for a backup
 The tests compare the bytes that 'withBackup' passes on with the stored collection, and look at the collections directory while they do and afterward.
 How the command writes a backup, and what a server can do meanwhile, is tested with the executable, in @ExecutableTests@ of the web suite.
 -}
-module BackupTests (backupTests) where
+module BackupTests
+    ( backupTests
+    , withStored
+    , fill
+    , rows
+    , contents
+    ) where
 
 import CheckTests (filledCollection)
 import Control.Concurrent (threadDelay)
@@ -232,10 +238,10 @@ rows connection =
         ]
         (SQL.query_ connection)
 
--- | Every file in a directory with its bytes.
+-- | Every file in a directory with its bytes, except the lock, which GHC doesn’t open twice.
 contents :: FilePath -> IO [(FilePath, ByteString)]
 contents directory = do
-    names <- sort <$> listDirectory directory
+    names <- filter (/= "lock") . sort <$> listDirectory directory
     concat
         <$> forM
             names

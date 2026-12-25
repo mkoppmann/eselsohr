@@ -194,8 +194,18 @@ For a moment, each backup needs as much memory, and as much space in the data di
 Whoever can read a backup can read all articles in it, so only root has access to those of the script.
 It doesn’t contain the links to the collection, only their hashes, names, and permissions.
 The script keeps the latest backup of each collection, and a backup program can save this directory to go back further.
-Deleted articles, deleted collections, and revoked links stay in earlier backups and come back when one is restored, for which there is no command yet.
+Deleted articles, deleted collections, and revoked links stay in earlier backups and come back when one is restored.
 So delete every backup after 30 days, also the last one of a deleted collection.
+
+To restore a backup, stop Eselsohr first, and then run the executable as the user and with the variables of the server:
+
+```shell
+eselsohr-v2 restore < BACKUP
+```
+
+If the server still has the collection, add `--replace COLLECTION`, which discards everything that changed in it since the backup.
+The backup is checked before anything is replaced.
+There is no command for this on NixOS and no guidance for the container yet.
 
 ### Docker-based
 
