@@ -15,7 +15,8 @@ Each one leaves a working application whose responses are unchanged, and gets it
   - Security constraints: the protected operations, their sealed requests, and the result translation stay unchanged.
   - Execution: owns the manifests and the freeze file.
   - Verified on x86-64 Linux with GHC 9.10.3 and Cabal 3.16.1.0: `scripts/check.sh` and Offline passed with 88, 139, and 217 tests, the web suite without any change; the freeze diff is the expected one; a search of `v2/` and the pins found no `effectful-core`, `strict-mutable-base`, or `Effectful` module; GHC rejected throwaway modules that return a reader or an unfinished read from its scope, and one that changes a title with only the readers.
-  - Unverified: Apple Silicon macOS and HLS.
+  - Build, Test, and Version passed on Apple Silicon macOS afterward, in [run 51695075813](https://github.com/mkoppmann/eselsohr/actions/runs/51695075813).
+  - Unverified: HLS.
 
 ## 2. Requests without unrestricted IO
 
@@ -32,7 +33,8 @@ Each one leaves a working application whose responses are unchanged, and gets it
     The two tests of parallel requests were the only ones that failed after deliberate errors: one after requests shared the last presented bearer, the other after they shared the last one of their collection.
     GHC rejected throwaway modules that return the collections, the capabilities of a bearer, or an unfinished read from their scope, that construct a `CollectionHost` or read its clock with only `Eselsohr.Store.Runtime`, and that import the storage adapter with only the dependencies of the web library.
     No test covers the clock that `Main` passes; an article added through `serve` had the current date.
-  - Unverified: Apple Silicon macOS and HLS.
+  - Build, Test, and Version passed on Apple Silicon macOS afterward, in [run 51695075813](https://github.com/mkoppmann/eselsohr/actions/runs/51695075813).
+  - Unverified: HLS.
 
 - [ ] 2.2 Forbid the bypasses that no code uses.
   - Goal: a way around the module rules that a review has found fails `scripts/check.sh` from then on; this comes before more code moves, because the reviews of three changes came across such bypasses.
