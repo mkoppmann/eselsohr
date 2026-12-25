@@ -12,7 +12,7 @@ One pull request each, in this order, before the first task of `add-link-sharing
   - Completion checks: `scripts/check.sh` with a test in which a read finds a malformed article and its transaction has nevertheless been committed.
   - Security constraints: the authorization stays in the transaction of the queries, and a malformed article still fails the whole read.
   - Verified on x86-64 Linux: `scripts/check.sh` passed.
-- [ ] 1.2 Select one page in the database.
+- [x] 1.2 Select one page in the database.
   - Goal: a protected read that loads only the articles of a page; its callers follow separately, because task 2.2 of `add-page-design` changes the pages as well.
   - Scope: `Eselsohr.Listing` with the view, the focus, the listing, and the arithmetic of the pages; `listArticles` in the SQLite adapter, beside the read of a whole collection.
   - Non-goals: the interface of the Store, the runtime, and the web component.
@@ -21,6 +21,7 @@ One pull request each, in this order, before the first task of `add-link-sharing
   - Completion checks: `scripts/check.sh` with properties that compare every page of generated collections, also with equal times, and the page of an article with a filter and a sort in Haskell; tests of a focus that is not stored, of page numbers outside of the list, of malformed articles on and outside of the page, of grants without ReadArticles or for one article, of two requests that are checked before one of them runs, and of a change between two reads.
   - Security constraints: the filter, the page number, and the focus only reach SQLite as parameters, and a denied listing runs no query on the articles.
   - Execution: owns the manifests.
+  - Verified on x86-64 Linux: `scripts/check.sh` passed.
 - [ ] 1.3 Use this read for the pages.
   - Goal: the work for a page depends on its own articles.
   - Scope: `readArticle` and `listArticles` in the Store and the runtime, instead of the read of a whole collection; `showPage`, the page function, and what remains of `Eselsohr.Web.View`; the designs of `add-page-design` and `add-link-sharing-and-owner-lifecycle`.

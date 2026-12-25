@@ -33,7 +33,7 @@ A listing can be traversed over its articles, so the adapter selects a listing o
 
 The statement orders by the time of creation, newest first, and then by the identifier.
 The bytes of a stored identifier have the same order as its text, so articles of the same time keep their places.
-An inner query selects the `rowid` of each article on the page, and the outer one the complete rows, because the database would otherwise sort all titles and URLs as well.
+An inner query selects the `rowid` of each article on the page, and the outer one the complete rows, because the database would otherwise also read and sort the titles and URLs of other articles.
 
 ### Interface of the reads
 
@@ -59,11 +59,13 @@ The adapter counts the articles before the focus and leaves the rest to the pure
 
 The adapter validates the rows after the transaction has ended, and only those that it returns, because this needs nothing from the database.
 SQLite’s types and the encoding of a text are still checked while a row is loaded.
+The number of rows is checked in the transaction: it has to be the one that the sizes promise, and a focus must not be stored twice.
+A limit on the outer statement keeps the number small even if the table is damaged.
+
 A malformed article fails the pages that contain it or lie beside it, and the operator receives the message about a corrupt collection when someone opens one of them.
 
 ## Risks / Trade-offs
 
 - [A malformed article on the first page of the unread list still hides the links to the other pages] → Accepted, since until now it failed every page, and only damage or another program can store one.
 - [The order in SQL differs from the one that a test expects] → A property compares the pages of generated collections with a filter and a sort in Haskell.
-- [The page function and the statement disagree on the page size] → Both use the constant of `Eselsohr.Listing`.
 - [A position is outdated when the holder follows its link] → As before, since the list can change at any time.

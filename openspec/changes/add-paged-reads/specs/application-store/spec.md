@@ -5,7 +5,7 @@ Listing the bound collection SHALL return one page of at most 50 of its unread o
 Beside this page, it returns the articles directly before and after it, and the number of pages, of unread articles, and of all articles.
 A page number after the last page SHALL give the last one, and an empty list has one empty page.
 The caller can name an article, whose page is then returned instead, from the list of all articles if the requested one does not contain it.
-It can also name a URL, whose stored article is then returned beside the page, with the page that lists it among all articles.
+It can also ask for the article with a URL, which is then returned beside the page, with the page that lists it among all articles.
 Everything that one call returns MUST come from the same state of the collection.
 
 #### Scenario: Every article once
