@@ -8,7 +8,7 @@ With titles and URLs of about 60 characters, 5,000 articles make 3.2 MB of HTML 
 
 ### Legacy evidence
 
-The legacy [stylesheet](../../../static/style.css) shows articles as dotted boxes in one narrow column, with a line of small details and actions below each title.
+The legacy [stylesheet](../../../../static/style.css) shows articles as dotted boxes in one narrow column, with a line of small details and actions below each title.
 This follows [Miniflux](https://github.com/miniflux/v2), whose lists consist of text, borders, and little else.
 Its actions are icons without text, and its pages load the stylesheet from a static directory that has to be deployed with the executable.
 
