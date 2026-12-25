@@ -30,12 +30,16 @@ If the system replaces all colors with a palette of its own, boxes, form fields,
 - **THEN** the page uses this palette, and the box of each article has a complete border
 
 ### Requirement: Small screens
-Pages SHALL need no horizontal scrolling at a width of 320 CSS pixels, also with the longest title and URL that an article can have.
+Pages SHALL need no horizontal scrolling at a width of 320 CSS pixels, also with the longest title and URL that an article can have and with text enlarged to 200%.
 Links and controls MUST measure at least 24 by 24 CSS pixels.
 
 #### Scenario: Long title on a phone
 - **WHEN** a holder opens a page with a title of 500 characters without a space on a screen that is 320 CSS pixels wide
 - **THEN** the title wraps, and nothing extends beyond the screen
+
+#### Scenario: Enlarged text on a phone
+- **WHEN** a reader whose browser shows text at twice its size opens the second of three pages on a screen that is 320 CSS pixels wide
+- **THEN** the links to both other pages and the page number are visible without horizontal scrolling
 
 ### Requirement: Keyboard use
 Every link and control SHALL be reachable and usable with a keyboard, in the order in which the page shows them, and show when it has the focus.
