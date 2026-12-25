@@ -34,7 +34,7 @@ A creation that fails at any step MUST leave no collection file behind, and it M
 - **THEN** no file remains at the collection's path
 
 ### Requirement: Fresh owner secret
-The owner bearer's secret SHALL consist of 256 bits from the operating system's cryptographically secure random generator, generated in trusted creation code.
+The owner bearer's secret SHALL consist of 256 bits from the operating system's cryptographically secure random generator, which the command passes to the trusted creation code.
 The collection identifier SHALL come from the same generator.
 Parsing or round-trip tests cannot establish this entropy.
 
@@ -45,6 +45,7 @@ Parsing or round-trip tests cannot establish this entropy.
 ### Requirement: One-time owner URL
 The creation command SHALL show the owner URL once on standard output, formed as the configured public origin, `/b/`, and the owner bearer, with text saying that it grants full access and cannot be shown again.
 Storage MUST keep only the secret's hash, and no later command or page can recover the URL.
+If the URL can’t be written to standard output, the command SHALL fail and name the collection, but keep it, because a part of the output may have arrived.
 
 #### Scenario: Owner URL shown at creation
 - **WHEN** the operator creates a collection with the public origin `https://example.org`
@@ -53,6 +54,10 @@ Storage MUST keep only the secret's hash, and no later command or page can recov
 #### Scenario: Inspect stored data
 - **WHEN** the new collection's database is inspected
 - **THEN** it contains the bearer's hash and no reusable bearer secret
+
+#### Scenario: Standard output on a full disk
+- **WHEN** the operator redirects standard output to a file on a full disk
+- **THEN** the command fails with a message that names the new collection
 
 ### Requirement: Operator-only creation
 Collection creation SHALL be available only to the operator command.

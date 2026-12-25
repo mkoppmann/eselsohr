@@ -334,6 +334,9 @@ Any failure after the file exists deletes the file, so a failed creation leaves 
 The bearer module builds the owner bearer from the collection identifier and secret with the same hashing as `parseBearer`, and only the hash is stored.
 
 The command prints the owner URL, `<public origin>/b/<bearer>`, once on standard output, together with text saying that the URL grants full access and cannot be shown again.
+It flushes this output itself and fails if that isn’t possible, for example on a full disk, because GHC ignores such a failure at the end of the process and the URL would be lost with a successful exit status.
+The collection stays, so the message names it; deleting the file instead would also remove a collection whose URL did arrive.
+A process that is started without any standard output isn’t covered: GHC’s runtime takes the free descriptor for its timer, and the command waits forever.
 The owner link is long-lived and bookmarkable; later management can display metadata or issue replacements but cannot recover the original URL.
 
 ### Configuration
