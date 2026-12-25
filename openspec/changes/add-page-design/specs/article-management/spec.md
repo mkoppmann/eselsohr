@@ -22,6 +22,34 @@ A holder without ReadArticles MUST see no article title, URL, read state, or cou
 - **WHEN** a reader opens a list with articles added at different times
 - **THEN** the most recently added article appears first
 
+### Requirement: Stale edits rejected
+Title and read-state edits SHALL compare the submitted revision with storage after authorization and reject a mismatch, even when the edit would change nothing.
+A matching no-op MUST keep the revision unchanged.
+A stale edit SHALL receive 409 with the holder’s page, which shows the stored article and offers the form again with the stored revision and any submitted title.
+The message about a stale title stands at its form, and the message about a stale read state at the top of the page, with a link to the article if the page has a list.
+An authorized and valid edit of an article that no longer exists SHALL receive 409 and the holder’s page with a notice.
+A malformed article identifier, revision, or read state, and an out-of-range revision of an authorized and valid edit, SHALL receive 400.
+
+#### Scenario: Stale form
+- **WHEN** a holder submits an edit form whose revision is older than the stored revision
+- **THEN** the edit is rejected as a conflict and the article is unchanged
+
+#### Scenario: Submit a stale title again
+- **WHEN** a holder submits the title form of the conflict response unchanged
+- **THEN** the submitted title replaces the title that the response showed
+
+#### Scenario: Stale read state
+- **WHEN** a holder marks an article read whose title has changed since the page was loaded
+- **THEN** the article stays unread, and the 409 response shows the new title and a message at the top of the page
+
+#### Scenario: Edit a missing article
+- **WHEN** a holder with both permissions on the whole collection submits a title for an article that the collection does not contain
+- **THEN** nothing changes, and the 409 response says that the article no longer exists
+
+#### Scenario: Matching no-op
+- **WHEN** a holder submits the current title or read state with the current revision
+- **THEN** the article and its revision are unchanged
+
 ## ADDED Requirements
 
 ### Requirement: Pages of a long list
@@ -96,6 +124,7 @@ Both are chosen when the page with the form is rendered, so a reader starts at t
 After an addition, whether it was applied or not, the reader SHALL return to the first page of the same list.
 When an edit is not applied, the page MUST list the edited article with its form, also if the submitted list or page number would leave it out.
 If this article no longer exists, the page shows the submitted list and page number.
+A message about a read state or a missing article stands at the top of the page, where the reader then starts.
 
 #### Scenario: Read one article after the other
 - **WHEN** a holder marks the thirtieth article of the unread list as read

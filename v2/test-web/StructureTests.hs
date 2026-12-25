@@ -95,15 +95,25 @@ structureTests =
                     page = render [ReadArticles, AddArticles] whole plainPage{extrasInput = input} articles
                 [(attribute "href" link, content link) | (link, around) <- elementsIn ["a"] page, message@(Element "div" _ _) <- around, attribute "class" message == Just "error"]
                     @?= [(Just (address <> "#" <> renderArticleId (articleId stored)), titleOf stored)]
-        , testCase "a rejected edit appears on the page that lists its article" $
-            forM_ ((,) <$> [(Unread, 60, "Unread articles, page 1 of 2"), (Unread, 3, "Unread articles, page 2 of 2"), (Read, 3, "All articles, page 2 of 2")] <*> [False, True]) $ \((state, number, title), onlyState) -> do
+        , testCase "a rejected title appears at its article, and a rejected read state at the top with a link to it" $
+            forM_ ((,) <$> [(Unread, 60, "Unread articles, page 1 of 2", ""), (Unread, 3, "Unread articles, page 2 of 2", "?page=2"), (Read, 3, "All articles, page 2 of 2", "?all&page=2")] <*> [False, True]) $ \((state, number, title, query), onlyState) -> do
                 let edited = articleId (numberedArticle number)
                     articles = [if articleId article == edited then setReadState state article else article | article <- map numberedArticle [1 .. 60]]
                     rejected = if onlyState then StaleState edited else RejectedTitle (TitleInput edited (Revision 1) "Submitted") TitleStale
                     page = render [ReadArticles, ChangeTitles, ChangeReadState] whole plainPage{extrasRejected = Just rejected} articles
+                    messages = [(message, [attribute "id" item | item@(Element "li" _ _) <- around]) | (message, around) <- elementsIn ["p", "div"] page, attribute "class" message == Just "error"]
+                    targets = [identifier | item <- elements ["li"] page, Just identifier <- [attribute "id" item]]
                 map content (elements ["title"] page) @?= ["Not saved: " <> title <> " - Eselsohr"]
-                [attribute "id" item | (message, around) <- elementsIn ["p", "div"] page, attribute "class" message == Just "error", item@(Element "li" _ _) <- around] @?= [Just (renderArticleId edited)]
+                if onlyState
+                    then (map snd messages, [address | link <- elements ["a"] (map fst messages), Just address <- [attribute "href" link]], targets) @?= ([[]], ["/b/token" <> query <> "#" <> renderArticleId edited], [])
+                    else (map snd messages, length targets) @?= ([[Just (renderArticleId edited)]], length (elements ["li"] page))
                 [content message | message <- elements ["p"] page, "no longer exists" `Text.isInfixOf` content message] @?= []
+        , testCase "the message about a rejected read state is the first element after the heading, and has a link only on a page with lists" $
+            forM_ [(whole, first', "This article ch", ["/b/token#" <> renderArticleId (articleId first')]), (one, first', "This article ch", []), (whole, second', "The article you", [])] $ \(scope, edited, start, links) -> do
+                let page = render [ReadArticles, AddArticles, ChangeReadState] scope plainPage{extrasRejected = Just (StaleState (articleId edited))} [first']
+                    found = take 1 (drop 1 (dropWhile (`notElem` elements ["h1"] page) (allElements page)))
+                [(attribute "class" message, Text.take 15 (content message)) | message <- found] @?= [(Just "error", start)]
+                mapMaybe (attribute "href") (elements ["a"] found) @?= links
         , testCase "a page of 50 articles with titles and URLs of 60 characters stays small" $ do
             let url = Text.justifyLeft 60 'x' "https://magazine.example.org/"
                 articles = [article{articleTitle = valid (mkTitle (Text.replicate 11 "Word " <> "Words")), articleUrl = valid (parseWebUrl url)} | article <- map numberedArticle [1 .. 150]]

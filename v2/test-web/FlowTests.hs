@@ -106,6 +106,29 @@ flowTests =
             (again, accepted) <- listed "Article 21" rejected >>= submitAt host "Change title" []
             (again, shownPage accepted) @?= (Just "Submitted", ["Page 2 of 3"])
             length (links accepted) @?= 50
+        , testCase "a read state that is rejected names its article at the top, where a browser stays because the fragment has no target" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            addArticles owner (map numberedArticle [1 .. 120])
+            outdated <- open host ("/b/" <> ownerToken owner) >>= follow host "Older" >>= listed "Article 22"
+            _ <- submit host "Mark as read" [] outdated
+
+            (place, rejected) <- submitExpecting 409 host "Mark as read" [] outdated
+            (place, shownPage rejected) @?= (Nothing, ["Page 2 of 3"])
+            address <- case addresses [message | message <- elements ["div"] rejected, attribute "class" message == Just "error"] of
+                [(address, "Article 22")] -> pure address
+                found -> assertFailure ("the message has the links " <> show found)
+            opened <- open host address
+            map content (elements ["title"] opened) @?= ["All articles, page 2 of 3 - Eselsohr"]
+            targetOf address opened @?= Just "Article 22"
+        , testCase "a read state of a deleted article leads to the notice at the top" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            addArticles owner (map numberedArticle [1 .. 3])
+            outdated <- open host ("/b/" <> ownerToken owner) >>= listed "Article 2"
+            _ <- submit host "Delete" [] outdated
+
+            (place, rejected) <- submitExpecting 409 host "Mark as read" [] outdated
+            (place, map snd (links rejected)) @?= (Nothing, ["Article 3", "Article 1"])
+            [content message | message <- elements ["p"] rejected, attribute "class" message == Just "error"] @?= ["The article you edited no longer exists."]
         ]
 
 ------------------------------------------------------------------------
@@ -158,9 +181,13 @@ submitExpecting status host button typed page = do
     shown <- case lookup "Location" (exchangeHeaders response) of
         Just location -> open host (decodeUtf8 location)
         Nothing -> pure (parsePage (exchangeBody response))
-    let place = Text.drop 1 (Text.dropWhile (/= '#') (formAction form))
-        targets = [Text.concat (map content (elements ["h2"] [item])) | item <- elements ["li"] shown, attribute "id" item == Just place]
-    pure (listToMaybe targets, shown)
+    pure (targetOf (formAction form) shown, shown)
+
+-- | The title of the article that the fragment of an address names on a page.
+targetOf :: Text -> [Node] -> Maybe Text
+targetOf address page = listToMaybe [Text.concat (map content (elements ["h2"] [item])) | item <- elements ["li"] page, attribute "id" item == Just place]
+  where
+    place = Text.drop 1 (Text.dropWhile (/= '#') address)
 
 -- | Change the target of a request to an address, whose fragment a browser doesn’t send.
 requestFor :: Text -> Request -> Request
