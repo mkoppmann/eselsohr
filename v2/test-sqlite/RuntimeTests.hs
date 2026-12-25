@@ -230,6 +230,17 @@ operationTests =
             deleteWith owner articleIdentifier >>= (@?= Right ())
             listWith owner >>= assertSame (Right [])
             listWith other >>= assertSame (Right [revised articleFixture])
+        , testCase "the owner deletes the collection of its bearer and no other" . withCollections $ \directory root -> do
+            createCollection (collectionFile directory otherCollection) otherCollection (ownerGrant otherCollection otherDigest) [articleFixture]
+            other <- ByteString.readFile (collectionFile directory otherCollection)
+            files <- listDirectory directory
+            let owner = holderOf root goldenToken
+
+            deleteCollectionWith owner >>= (@?= Right ())
+            deleteCollectionWith owner >>= (@?= Left Denied)
+            listWith owner >>= assertLeft Denied
+            listDirectory directory >>= (@?= files)
+            ByteString.readFile (collectionFile directory otherCollection) >>= assertSame other
         , testCase "the presented grant is described and its collection named" . withCollections $ \_ root -> do
             let owner = holderOf root goldenToken
             withPresented owner (describeGrant . presentedGrant) >>= (@?= Right (DescribedGrant instant ownerView))
@@ -247,6 +258,7 @@ operationTests =
             revokeWith other childIdentifier >>= assertLeft Denied
             changeWith other articleIdentifier (articleTitle stored) (Revision 0) >>= assertLeft (OperationFailed Denied)
             deleteWith other articleIdentifier >>= (@?= Left Denied)
+            deleteCollectionWith other >>= (@?= Left Denied)
             listDirectory directory >>= (@?= before)
         , testCase "a symlinked collection file is a fault, not a denial" . withSystemTempDirectory "eselsohr-runtime" $ \directory -> do
             root <- requireRight =<< mkCollectionDirectory directory
@@ -256,7 +268,7 @@ operationTests =
             let owner = holderOf root goldenToken
 
             listWith owner >>= assertLeft (Fault Unavailable)
-        , testCase "a read-only bearer can neither add nor change nor delete an article nor issue, list, or revoke links" . withCollections $ \directory root -> do
+        , testCase "a read-only bearer can neither add nor change nor delete an article, nor issue, list, or revoke links, nor delete the collection" . withCollections $ \directory root -> do
             addDelegatedReader (collectionFile directory collection)
             let reader = holderOf root zeroToken
                 owner = holderOf root goldenToken
@@ -270,6 +282,7 @@ operationTests =
             issueWith reader readRequest >>= assertLeft Denied
             inspectWith reader >>= assertLeft Denied
             revokeWith reader childIdentifier >>= assertLeft Denied
+            deleteCollectionWith reader >>= (@?= Left Denied)
             listWith owner >>= assertSame (Right [revised articleFixture])
         , testCase "a read-state change is listed afterwards and conflicts when repeated" . withCollections $ \_ root -> do
             let owner = holderOf root goldenToken
@@ -332,9 +345,10 @@ operationTests =
                 issueWith owner readRequest >>= assertBool "issuing failed" . isRight
                 inspectWith owner >>= assertBool "listing failed" . isRight
                 revokeWith owner childIdentifier >>= (@?= Right ())
+                deleteCollectionWith owner >>= (@?= Right ())
 
             observed <- readIORef samples
-            length observed @?= 9
+            length observed @?= 10
             assertBool "a sample occurred outside a transaction" (and observed)
         ]
 
@@ -483,6 +497,9 @@ inspectWith holder = withPresented holder $ \presented -> listLinks (presentedIn
 
 revokeWith :: Holder -> CapabilityId -> IO (Either Failure ())
 revokeWith holder identifier = withPresented holder $ \presented -> revokeLink (presentedRevoker presented) identifier
+
+deleteCollectionWith :: Holder -> IO (Either Failure ())
+deleteCollectionWith holder = withPresented holder $ \presented -> deleteCollection (presentedDeleter presented)
 
 assertRevision :: Integer -> Either EditFailure (Revised Article) -> Assertion
 assertRevision expected result = fmap revision result @?= Right (Revision expected)

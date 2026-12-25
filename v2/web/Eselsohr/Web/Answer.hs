@@ -89,13 +89,13 @@ answer origin collections messages nextChunk request
     | tooLarge size = pure (pageResponse status413 BodyTooLargePage)
     | otherwise = case route (requestMethod request) (pathInfo request) of
         Just DeletionNotice -> pure (pageResponse status200 DeletionNoticePage)
-        Just (BearerPage bearer) -> withPresented bearer $ \(Presented collection grants reader _ _ _ _) ->
+        Just (BearerPage bearer) -> withPresented bearer $ \(Presented collection grants reader _ _ _ _ _) ->
             showPage grants reader view Nothing >>= respondWith messages collection (contentResponse status200 bearer plainPage{extrasSubmitted = added})
-        Just (SharePage bearer) -> withPresented bearer $ \(Presented collection grants reader _ _ _ _) ->
+        Just (SharePage bearer) -> withPresented bearer $ \(Presented collection grants reader _ _ _ _ _) ->
             showShared grants reader view (parseShared (queryString request)) >>= respondWith messages collection (sharedResult bearer view)
-        Just (LinksPage bearer) -> withPresented bearer $ \(Presented collection grants reader _ _ inspector _) ->
+        Just (LinksPage bearer) -> withPresented bearer $ \(Presented collection grants reader _ _ inspector _ _) ->
             showLinks grants reader inspector view >>= respondWith messages collection (linksResult bearer (viewPage view))
-        Just (BearerAction bearer action) -> withPresented bearer $ \(Presented collection grants reader writer issuer _ revoker) -> do
+        Just (BearerAction bearer action) -> withPresented bearer $ \(Presented collection grants reader writer issuer _ revoker _) -> do
             let submission :: (ByteString -> Maybe form) -> (form -> Eff es (Either Failure outcome)) -> (outcome -> Response) -> Eff es Response
                 submission decode submit result = withForm size nextChunk decode (submit >=> respondWith messages collection result)
             case action of

@@ -10,6 +10,7 @@ module Main (main) where
 import AddTests (addTests, deletionTests, quotaTests)
 import BearerTests (bearerTests)
 import CodecTests (codecTests)
+import CollectionDeletionTests (collectionDeletionTests)
 import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar, threadDelay)
 import Control.Exception (AsyncException (..), Exception, bracket, fromException, throwIO, try)
 import Control.Monad (forM_, (>=>))
@@ -59,7 +60,7 @@ main = do
             [option | Only option <- options, any (`Text.isPrefixOf` option) ["ENABLE_", "USE_URI"]] @?= []
         report @?= Right ()
 
-    suiteMain . localOption (mkTimeout 5000000) $ testGroup "SQLite" [openingTests, metadataTests, lifetimeTests, schemaTests, codecTests, bearerTests, createTests, grantTests, readTests, listingTests, addTests, quotaTests, titleTests, stateTests, deletionTests, linkTests, descendantTests, runtimeTests]
+    suiteMain . localOption (mkTimeout 5000000) $ testGroup "SQLite" [openingTests, metadataTests, lifetimeTests, schemaTests, codecTests, bearerTests, createTests, grantTests, readTests, listingTests, addTests, quotaTests, titleTests, stateTests, deletionTests, linkTests, descendantTests, collectionDeletionTests, runtimeTests]
 
 ------------------------------------------------------------------------
 -- Restricted opening
