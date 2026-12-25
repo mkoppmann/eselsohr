@@ -124,8 +124,8 @@ additionTests =
 
             -- Each transaction samples the clock once: the description, the addition of valid input, and after a rejection both reads of the page.
             let storedAddition = [("url", "https://example.com/stored"), ("title", "Again")]
-            withUnchangedPage host owner . forM_ [(validAddition, 1), (storedAddition, 1), (storedAddition, 2), (storedAddition, 3), (invalidAddition, 1), (invalidAddition, 2)] $ \(addition, valid) -> do
-                clock <- clockWithSamples valid (day 2) (day 3)
+            withUnchangedPage host owner . forM_ [(validAddition, 1), (storedAddition, 1), (storedAddition, 2), (storedAddition, 3), (invalidAddition, 1), (invalidAddition, 2)] $ \(addition, samples) -> do
+                clock <- clockWithSamples samples (day 2) (day 3)
                 assertDenied host{hostClock = clock} holder [addition]
         , testCase "an invalid addition gives 503 if the page with it can’t be shown" . withCollections $ \_ host -> do
             owner <- newCollection host

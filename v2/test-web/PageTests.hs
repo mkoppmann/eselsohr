@@ -23,6 +23,7 @@ import Eselsohr.Id (ArticleId, CollectionId, parseArticleId, parseCapabilityId, 
 import Eselsohr.Store (GrantView (..), Revised (..), Revision (..))
 import Eselsohr.Web.Form (AddInput (..), FieldProblem (..), RejectedEdit (..), StateInput (..), TitleInput (..), TitleProblem (..), decodeAddForm, decodeDeleteForm, decodeStateForm, decodeTitleForm, validateAdd)
 import Eselsohr.Web.Page (PageExtras (..), mayAddArticles, mayChangeReadState, mayChangeTitle, mayDeleteArticle, plainPage, renderBearerPage)
+import Eselsohr.Web.View (Filter (..), View (..))
 import Eselsohr.WebUrl (parseWebUrl)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
@@ -85,7 +86,7 @@ pageTests =
             assertContains html "value=\"Listed\""
             assertMissing (render (GrantView (Set.singleton ReadArticles) whole Nothing) (Just [listed])) "<form"
         , testCase "ReadArticles and ChangeReadState show a form with the opposite state of each article" $ do
-            let page state = render (GrantView (Set.fromList [ReadArticles, ChangeReadState]) whole Nothing) (Just [listed{revisedValue = setReadState state (revisedValue listed)}])
+            let page state = render (GrantView (Set.fromList [ReadArticles, ChangeReadState]) oneArticle Nothing) (Just [listed{revisedValue = setReadState state (revisedValue listed)}])
                 unread = page Unread
                 read' = page Read
             forM_ [unread, read'] $ \html -> do
@@ -115,7 +116,7 @@ pageTests =
                 rejected = RejectedTitle (TitleInput article (Revision 1) "Submitted") TitleStale
             forM_ ((,,) <$> [whole, oneArticle] <*> [Unread, Read] <*> [Nothing, Just rejected]) $ \(scope, state, rejection) -> do
                 let shown = listed{revisedValue = setReadState state (revisedValue listed)}
-                    html = renderBearerPage "token" plainPage{extrasRejected = rejection} (deleter scope Nothing) (Just [shown])
+                    html = renderBearerPage "token" plainPage{extrasView = View Everything 1, extrasRejected = rejection} (deleter scope Nothing) (Just [shown])
                 Text.count "/b/token/delete" (decodeUtf8 (LazyByteString.toStrict html)) @?= 1
         , testCase "DeleteArticles without Read shows a deletion form only for the article of its scope" $ do
             let blind = Set.delete ReadArticles (Set.fromList [minBound .. maxBound])
@@ -194,6 +195,3 @@ collection = valid (parseCollectionId "123e4567-e89b-42d3-a456-426614174000")
 article, otherArticle :: ArticleId
 article = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174002")
 otherArticle = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174003")
-
-valid :: (Show e) => Either e a -> a
-valid = either (error . show) id

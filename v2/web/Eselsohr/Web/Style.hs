@@ -49,17 +49,26 @@ stylesheet =
     }
     h1 { margin: 0; font-size: 1.5rem; line-height: 1.25; }
     h2 { margin: 1.5rem 0 .5rem; font-size: 1.125rem; line-height: 1.375; }
-    p { margin: .5rem 0; }
+    p, .error { margin: .5rem 0; }
     a { color: var(--link); }
     :focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
     header, .quiet { color: var(--quiet); font-size: .875rem; }
     .notice, .error { padding: .5rem .75rem; border: 1px solid; border-left-width: .375rem; }
     .error { color: var(--error); }
 
+    nav { display: flex; gap: 1.5rem; margin-bottom: .75rem; }
+    nav a { min-width: 2.75rem; padding: .625rem 0; }
+    [aria-current] { padding-bottom: .4375rem; border-bottom: .1875rem solid; color: inherit; font-weight: bold; text-decoration: none; }
+    .pages { display: grid; grid-template-columns: 1fr auto 1fr; }
+    .pages span { grid-column: 2; padding: .625rem 0; }
+    .pages [rel=next] { grid-column: 3; text-align: right; }
+
     ul { margin: 0; padding: 0; list-style: none; }
     li { margin-bottom: .75rem; padding: .5rem .75rem .375rem; border: 1px dotted var(--line); }
+    li:target { border: 1px solid var(--link); }
     li h2, li .quiet { margin: 0; }
-    li a { display: block; padding: .125rem 0; font-weight: normal; text-decoration: none; }
+    li a, .error a { display: block; padding: .125rem 0; }
+    li a { font-weight: normal; text-decoration: none; }
     li a:hover { text-decoration: underline; }
     .unread {
       background: linear-gradient(to bottom left, transparent 50%, var(--fold) 50%) top right / 1.5rem 1.5rem no-repeat;

@@ -106,6 +106,7 @@ library web
         Eselsohr.Web.Route
         Eselsohr.Web.Server
         Eselsohr.Web.Style
+        Eselsohr.Web.View
     other-modules:    Eselsohr.Web.Handler
     hs-source-dirs:   web
     ghc-options:      -Wall
@@ -241,6 +242,7 @@ test-suite eselsohr-v2-web-test
         ServerTests
         StructureTests
         StyleTests
+        ViewTests
         WebFixtures
     build-tool-depends: eselsohr-v2:eselsohr-v2
     build-depends:

@@ -3,8 +3,8 @@ Module      : FlowTests
 Description : Whole flows through the forms that the pages offer
 
 Each flow starts at a bearer URL and takes every other request from the page it has received, like a browser without scripts.
-It fills in the visible fields of a form, submits them with the hidden ones to the action of the form, and follows the redirect.
-The flows know no route and no hidden field, so they fail if a page and the route of its form disagree.
+It fills in the visible fields of a form, submits them with the hidden ones to the action of the form, and follows the redirect, or it opens a link to another list or page.
+The flows know no route, query, or hidden field, so they fail if a page and the route of its form or link disagree.
 -}
 module FlowTests (flowTests) where
 
@@ -14,6 +14,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
+import Eselsohr.Article (ArticleState (..), setReadState)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Store.Runtime (CollectionHost)
 import Eselsohr.Web.Server (application)
@@ -36,7 +37,8 @@ flowTests =
             renamed <- submit host "Change title" [("title", "Second")] added
             links renamed @?= [("https://example.com/a?b=1&c=2", "Second")]
             read' <- submit host "Mark as read" [] renamed
-            unread <- submit host "Mark as unread" [] read'
+            links read' @?= []
+            unread <- follow host "All (1)" read' >>= submit host "Mark as unread" []
             map formButton (forms unread) @?= map formButton (forms added)
 
             deleted <- submit host "Delete" [] unread
@@ -54,6 +56,18 @@ flowTests =
             assertBool "no deletion notice" (any (("The article was deleted." `Text.isInfixOf`) . content) notice)
             remaining <- open host ("/b/" <> ownerToken owner)
             links remaining @?= [("https://example.com/new", "New")]
+        , testCase "a reader goes through all pages of a collection and back" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            reader <- addGrant owner 1 (Set.singleton ReadArticles) (WholeCollection (collectionIdentifier owner)) later
+            addArticles owner [setReadState (if even number then Read else Unread) (numberedArticle number) | number <- [1 .. 120]]
+            let titles numbers = ["Article " <> Text.show number | number <- numbers :: [Int]]
+
+            unread <- open host ("/b/" <> reader) >>= pagesToward host "Older"
+            map (map snd . links) unread @?= [titles [119, 117 .. 21], titles [19, 17 .. 1]]
+            everything <- follow host "All (120)" (last unread) >>= pagesToward host "Older"
+            map (map snd . links) everything @?= [titles [120, 119 .. 71], titles [70, 69 .. 21], titles [20, 19 .. 1]]
+            back <- pagesToward host "Newer" (last everything)
+            back @?= reverse everything
         ]
 
 ------------------------------------------------------------------------
@@ -66,6 +80,21 @@ open host path = do
     page <- runApplication (application ignoreMessages host) (requestFor path defaultRequest)
     exchangeStatus page @?= 200
     pure (parsePage (exchangeBody page))
+
+-- | Open the link to another list or page that has this text.
+follow :: CollectionHost -> Text -> [Node] -> IO [Node]
+follow host text page = case [address | (address, shown) <- navigation page, shown == text] of
+    [address] -> open host address
+    found -> assertFailure ("found " <> show (length found) <> " links to " <> show text)
+
+-- | This page and all that follow when a holder opens the link with this text until a page has none, which may take ten steps.
+pagesToward :: CollectionHost -> Text -> [Node] -> IO [[Node]]
+pagesToward host text = go (10 :: Int)
+  where
+    go steps page
+        | text `notElem` map snd (navigation page) = pure [page]
+        | steps == 0 = assertFailure ("the link " <> show text <> " never ends")
+        | otherwise = (page :) <$> (follow host text page >>= go (steps - 1))
 
 -- | Fill in the only form of the page with this button, submit it, and open the page that the redirect names.
 submit :: CollectionHost -> Text -> [(ByteString, Text)] -> [Node] -> IO [Node]
@@ -104,9 +133,16 @@ forms page =
     | form <- elements ["form"] page
     ]
 
--- | The address and the text of each link.
+-- | The address and the text of the link to each article.
 links :: [Node] -> [(Text, Text)]
-links page = [(value "href" link, content link) | link <- elements ["a"] page]
+links = addresses . elements ["li"]
+
+-- | The address and the text of each link to another list or page.
+navigation :: [Node] -> [(Text, Text)]
+navigation = addresses . elements ["nav"]
+
+addresses :: [Node] -> [(Text, Text)]
+addresses nodes = [(value "href" link, content link) | link <- elements ["a"] nodes]
 
 -- | The value of an attribute, or empty text if it is missing.
 value :: Text -> Node -> Text

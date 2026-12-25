@@ -2,14 +2,14 @@
 Module      : Main
 Description : Web interface test suite entry point
 
-The Tasty suite checks configuration parsing and loading, the route table and fixed pages, the stylesheet and its place in the policy, the pure bearer page and its structure, the bearer page, the add form, the edit forms, and the deletion form through the whole application with real collections, flows that take each request from the page before, the application and Warp settings over real local connections, and the built executable.
+The Tasty suite checks configuration parsing and loading, the route table and fixed pages, the stylesheet and its place in the policy, the view of a list, the pure bearer page and its structure, the bearer page, both lists and their pages, the add form, the edit forms, and the deletion form through the whole application with real collections, flows that take each request from the page before, the application and Warp settings over real local connections, and the built executable.
 
 It runs one test at a time, whatever @-j@ says, because some tests redirect standard error of the whole process, which would also catch the output of tests that run at the same time.
 -}
 module Main (main) where
 
 import AdditionTests (additionTests)
-import BearerPageTests (bearerPageTests, deletionFormTests, editFormTests)
+import BearerPageTests (bearerPageTests, deletionFormTests, editFormTests, listTests)
 import ConfigTests (configTests)
 import ExecutableTests (executableTests)
 import FlowTests (flowTests)
@@ -21,6 +21,7 @@ import StyleTests (styleTests)
 import Suite (suiteMain)
 import Test.Tasty (localOption, testGroup)
 import Test.Tasty.Runners (NumThreads (..))
+import ViewTests (viewTests)
 
 main :: IO ()
-main = suiteMain . localOption (NumThreads 1) $ testGroup "Web" [configTests, routeTests, styleTests, pageTests, structureTests, bearerPageTests, additionTests, editFormTests, deletionFormTests, flowTests, serverTests, executableTests]
+main = suiteMain . localOption (NumThreads 1) $ testGroup "Web" [configTests, routeTests, styleTests, viewTests, pageTests, structureTests, bearerPageTests, listTests, additionTests, editFormTests, deletionFormTests, flowTests, serverTests, executableTests]

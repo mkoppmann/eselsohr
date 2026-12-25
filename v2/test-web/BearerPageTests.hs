@@ -6,6 +6,8 @@ Each test creates real collections in a temporary directory, adds grants and art
 One test serves the owner page over a real listener to check its headers and HEAD.
 'bearerPageTests' cover the owner, a single-article reader, an add-only contributor, a delete-only holder, two collections that share an article identifier, invalid locators, escaping, and the responses to a busy or corrupt collection.
 
+'listTests' request both lists and their pages, and check that the query changes nothing for a holder of one article or without ReadArticles.
+
 'editFormTests' submit title and read-state edits and check the redirect, the page of a rejected edit, and the stored article with its revision, which the owner’s page shows.
 The rules that both forms share run once for each t'EditForm'.
 Every grant that may not edit the article must receive the invalid-link page for each decodable edit.
@@ -14,6 +16,7 @@ Every grant that may not edit the article must receive the invalid-link page for
 -}
 module BearerPageTests
     ( bearerPageTests
+    , listTests
     , editFormTests
     , deletionFormTests
     ) where
@@ -25,13 +28,14 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
+import Eselsohr.Article (Article (..), ArticleState (..), setReadState)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Config (Listener (..))
 import Eselsohr.Id (ArticleId, parseArticleId, renderArticleId, renderCollectionId)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Web.Server (application, securityHeaders, serverSettings)
 import Markup
-import Network.HTTP.Types (renderSimpleQuery)
+import Network.HTTP.Types (parseQuery, renderSimpleQuery)
 import Network.Wai (defaultRequest, pathInfo, queryString)
 import Network.Wai.Handler.Warp (testWithApplicationSettings)
 import RawHttp (RawResponse (..), exchange, header, request)
@@ -171,6 +175,64 @@ bearerPageTests =
   where
     unknownCollection = "v2.Ej5FZ-ibQtOkVkJmFBdAAA.AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
 
+listTests :: TestTree
+listTests =
+    testGroup
+        "Lists and pages"
+        [ testCase "the query selects the unread or all articles and an existing page" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            addArticles owner [setReadState (if number <= 60 then Read else Unread) (numberedArticle number) | number <- [1 .. 120]]
+
+            forM_ [("", 120), ("?page=2", 70), ("?all", 120), ("?all&page=2", 70), ("?page=9&all=no", 20), ("?added&all&page=2", 70), ("?all&page=0", 120), ("?all&page=-1", 120), ("?all&page=x&page=2", 120), ("?page=99999999999999999999999&utm_source=all", 70)] $ \(query, newest) -> do
+                page <- pageWithQuery host (ownerToken owner) query
+                exchangeStatus page @?= 200
+                (query, take 1 (articleTitles page)) @?= (query, ["Article " <> Text.show (newest :: Int)])
+        , testCase "the message about a stored URL links to the page with its article" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            addArticles owner (map (setReadState Read . numberedArticle) [1 .. 120])
+
+            rejected <- submitForm "add" ignoreMessages host (ownerToken owner) [("url", "https://example.com/3"), ("title", "Submitted")]
+            exchangeStatus rejected @?= 409
+            let page = "/b/" <> ownerToken owner <> "?all&page=3"
+            [(attribute "href" link, content link) | (link, around) <- elementsIn ["a"] (parsePage (exchangeBody rejected)), Just "url-problem" `elem` map (attribute "id") around]
+                @?= [(Just (page <> "#" <> renderArticleId (articleId (numberedArticle 3))), "Article 3")]
+            opened <- pageWithQuery host (ownerToken owner) "?all&page=3"
+            articleTitles opened @?= ["Article " <> Text.show number | number <- [20, 19 .. 1 :: Int]]
+        , testCase "a rejected edit shows its form, also for an article that another page or list contains" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            addArticles owner [setReadState (if number == 1 then Read else Unread) (numberedArticle number) | number <- [1 .. 60]]
+
+            forM_ [1, 2, 60] $ \number -> do
+                let target = articleId (numberedArticle number)
+                stale <- submitTitle host (ownerToken owner) (edit target "7" "Submitted")
+                exchangeStatus stale @?= 409
+                assertForm (exchangeBody stale) target "0" "Submitted"
+                invalid <- submitTitle host (ownerToken owner) (edit target "0" "")
+                exchangeStatus invalid @?= 422
+                assertMessage (exchangeBody invalid) target "The title must contain text"
+        , testCase "a holder of one read article sees it without lists, pages, or counts, whatever the query is" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            addArticles owner (map (setReadState Read . numberedArticle) [1, 2])
+            holder <- addGrant owner 1 (Set.singleton ReadArticles) (OneArticle (collectionIdentifier owner) (articleId (numberedArticle 1))) later
+
+            page <- pageWithQuery host holder ""
+            articleTitles page @?= ["Article 1"]
+            mapM_ (assertMissing (exchangeBody page)) ["<nav", "Unread (", "All (", "Page 1"]
+            forM_ ["?all", "?page=2", "?all&page=2"] $ pageWithQuery host holder >=> assertSameResponse page
+        , testCase "a query reveals nothing to a holder without ReadArticles" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            let whole = WholeCollection (collectionIdentifier owner)
+            holders <- sequence [addGrant owner seed (Set.fromList permissions) whole later | (seed, permissions) <- [(1, [AddArticles]), (2, filter (/= ReadArticles) [minBound .. maxBound])]]
+            empty <- mapM (flip (pageWithQuery host) "") holders
+            addArticles owner (map numberedArticle [1 .. 60])
+
+            forM_ [(holder, page, query) | (holder, page) <- zip holders empty, query <- ["", "?all", "?all&page=2", "?page=2"]] $ \(holder, page, query) ->
+                pageWithQuery host holder query >>= assertSameResponse page
+        ]
+  where
+    pageWithQuery host token query = runApplication (application ignoreMessages host) (pageRequest token){queryString = parseQuery query}
+    articleTitles page = [content link | link <- elements ["a"] (elements ["li"] (parsePage (exchangeBody page)))]
+
 editFormTests :: TestTree
 editFormTests = testGroup "Edit forms" (titleFormTests : stateFormTests : map sharedFormTests [titleForm, stateForm])
 
@@ -263,8 +325,8 @@ titleFormTests =
             holder <- addGrant owner 1 (Set.fromList [ReadArticles, ChangeTitles]) (WholeCollection (collectionIdentifier owner)) (day 3)
 
             -- The description samples the clock first, and both reads of the page follow.
-            forM_ [1, 2] $ \valid -> do
-                clock <- clockWithSamples valid (day 2) (day 3)
+            forM_ [1, 2] $ \samples -> do
+                clock <- clockWithSamples samples (day 2) (day 3)
                 assertDenied titleForm host{hostClock = clock} holder [edit target "0" ""]
             busy <- holdAfterFirstTransaction owner host $ \held -> submitTitle held (ownerToken owner) (edit target "0" "")
             (exchangeStatus busy, lookup "Retry-After" (exchangeHeaders busy)) @?= (503, Just "1")
@@ -462,8 +524,8 @@ sharedFormTests form =
             holder <- addGrant owner 1 (Set.fromList [ReadArticles, formPermission form]) (WholeCollection (collectionIdentifier owner)) (day 3)
 
             -- Each transaction samples the clock once: the description, the edit, and after a conflict both reads of the page.
-            withUnchangedPage host owner . forM_ [("0", 1), ("7", 1), ("7", 2), ("7", 3)] $ \(expected, valid) -> do
-                clock <- clockWithSamples valid (day 2) (day 3)
+            withUnchangedPage host owner . forM_ [("0", 1), ("7", 1), ("7", 2), ("7", 3)] $ \(expected, samples) -> do
+                clock <- clockWithSamples samples (day 2) (day 3)
                 assertDenied form host{hostClock = clock} holder [formEdit form target expected]
         ]
   where
@@ -684,5 +746,5 @@ assertOrder html first' second' =
 -- | The page shows one message about a problem, at the article, and it starts with this text.
 assertMessage :: ByteString -> ArticleId -> Text -> Assertion
 assertMessage html article message =
-    [(attribute "id" item, Text.take (Text.length message) (content problem)) | (problem, around) <- elementsIn ["p"] (parsePage html), attribute "class" problem == Just "error", item <- take 1 (filter ((/= Nothing) . attribute "id") around)]
+    [(attribute "id" item, Text.take (Text.length message) (content problem)) | (problem, around) <- elementsIn ["p", "div"] (parsePage html), attribute "class" problem == Just "error", item <- take 1 (filter ((/= Nothing) . attribute "id") around)]
         @?= [(Just (renderArticleId article), message)]

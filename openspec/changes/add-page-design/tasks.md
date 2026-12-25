@@ -33,18 +33,21 @@ No task changes the Store, the runtime, the storage adapter, or the schema.
 
 ## 2. Long lists
 
-- [ ] 2.1 Split the list into pages and filter it.
+- [x] 2.1 Split the list into pages and filter it.
   - Goal: a page lists at most 50 articles, and a collection opens with the unread ones.
-  - Scope: `Eselsohr.Web.View` with the filter, the page number, their parser and rendering, and the function that orders and cuts the list; the links and counts on the page; the link to a stored article after a rejected addition; the texts for an empty list.
+  - Scope: `Eselsohr.Web.View` with the filter, the page number, their parser and rendering, and the function that orders and cuts the list; the links and counts on the page; the list and page number in its title; the link to a stored article after a rejected addition; the page that lists the article of a rejected edit, because the submitted title would otherwise be lost; the texts for an empty list.
   - Non-goals: forms and redirects, which still lead to the first page of the unread articles.
   - Likely files: `v2/web/Eselsohr/Web/View.hs`, `v2/web/Eselsohr/Web/Page.hs`, the module that builds the responses, `v2/eselsohr-v2.cabal`, `v2/test-web/`.
   - Dependencies: 1.2.
-  - Completion checks: `scripts/check.sh` with properties that the pages of a generated list contain every article once and in order, also with equal creation times, that parsing a rendered view returns it, that every query gives a page, and that a page of 50 articles with titles and URLs of 60 characters stays below 100 KB; HTTP tests of both filters, a page after the last one, a stored URL on another page, a one-article grant, and an add-only grant with `all` in its address.
+  - Completion checks: `scripts/check.sh` with properties that the pages of a generated list contain every article once and in order, also with equal creation times, that parsing a rendered view returns it, that every query gives a page, and that a page of 50 articles with titles and URLs of 60 characters stays below 92 KB, which leaves 8 KB of the limit to the form actions of 2.2; HTTP tests of both filters, a page after the last one, a stored URL on another page, a one-article grant, and an add-only grant with `all` in its address.
   - Security constraints: a query changes nothing on the page of a grant without ReadArticles, and links contain only the parsed filter and number.
   - Execution: owns the manifests.
+  - Verified on x86-64 Linux: `scripts/check.sh` and `scripts/screenshots.js` passed.
+    The script now also follows the link to a stored article on the second page at a width of 320 pixels, and Chromium scrolls to this article.
+  - Unverified: Safari, Firefox, and screen readers.
 - [ ] 2.2 Return to the same place after a submission.
   - Goal: a holder can work through a list without searching for its place again.
-  - Scope: the filter and page number in every form action, and the fragments of `design.md`; the redirects that contain them; the page that lists the article of a rejected edit.
+  - Scope: the filter and page number in every form action, and the fragments of `design.md`; the redirects that contain them; a rejected submission that shows the submitted list; the limit of 100 KB in the test of the size.
   - Non-goals: positions other than the page number.
   - Likely files: `v2/web/Eselsohr/Web/View.hs`, `v2/web/Eselsohr/Web/Page.hs`, the module that builds the responses, `v2/test-web/`.
   - Dependencies: 2.1.
