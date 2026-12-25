@@ -16,33 +16,41 @@ A t'Connector' remembers each address that the host of Eselsohr had, because the
 The server certificate has to belong to the host in the URL, be valid at the time of the given clock, and lead to one of the given authorities.
 A host that is an address, in whatever notation, needs a certificate for this address, and its connection sends no server name.
 
+A connection receives a limited number of bytes, which its user can change.
+They are counted at the socket, because the libraries also receive bytes that they don’t return, such as the headers of TLS records.
+
 Every wait can be cancelled, which is how a time limit ends it.
 A lookup is the exception, because it is a foreign call that nothing interrupts: it continues in a thread of its own, and only the wait for it ends.
 A t'Connector' counts these threads and starts at most eight, so unresponsive name servers can’t occupy more of them.
 
 A t'ConnectFailure' contains neither the URL nor an error message, because both could contain secrets.
-The function that uses the connection handles its own errors.
+The function that uses the connection handles its own errors, which 'connectionError' recognizes.
 
 > connector <- newConnector systemNetwork authorities getCurrentTime
-> withConnection connector visit connectionRead
+> withConnection connector 65536 visit (\connection _ -> connectionRead connection)
 -}
 module Eselsohr.Fetch.Connect
     ( Connector
     , newConnector
     , withConnection
     , ConnectFailure (..)
+
+      -- * For users of a connection
+    , connectionError
     ) where
 
+import Control.Applicative ((<|>))
 import Control.Concurrent (forkIO, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (IOException, SomeException, bracket, evaluate, fromException, mask_, onException, throwIO, try, tryJust)
-import Control.Monad (join, void)
+import Control.Monad (join, void, when)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
+import Data.ByteString qualified as ByteString
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Char (isDigit, isHexDigit)
 import Data.Foldable (traverse_)
 import Data.Hourglass (Elapsed (..), Seconds (..), timeFromElapsed)
-import Data.IORef (IORef, atomicModifyIORef', newIORef)
+import Data.IORef (IORef, atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
 import Data.List (intercalate, uncons, union)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Maybe (fromMaybe, isJust)
@@ -56,7 +64,7 @@ import Eselsohr.Fetch.Address (Address (..), AnswerRefusal, PublicAddress, Serve
 import Eselsohr.Fetch.Network (Network (..))
 import Eselsohr.Fetch.Visit (Visit, visitOwnHost, visitUrl)
 import Eselsohr.WebUrl (renderWebUrl, urlHost)
-import Network.HTTP.Client.Internal (Connection (..))
+import Network.HTTP.Client.Internal (Connection (..), unHttpExceptionContentWrapper)
 import Network.Socket (PortNumber, Socket, close)
 import Network.Socket.ByteString (recv, sendAll)
 import Network.TLS qualified as TLS
@@ -100,21 +108,25 @@ data ConnectFailure
       Untrusted
     deriving stock (Eq, Show)
 
-withConnection :: Connector -> Visit -> (Connection -> IO a) -> IO (Either ConnectFailure a)
-withConnection connector visit use = do
+{- | Pass a connection that receives at most this many bytes to a function, together with an action that replaces the number of bytes that are left.
+
+The chunk that reaches the limit can exceed it, and receiving another one fails.
+-}
+withConnection :: Connector -> Int -> Visit -> (Connection -> (Int -> IO ()) -> IO a) -> IO (Either ConnectFailure a)
+withConnection connector allowed visit use = do
     located <- locate connector visit
     case located of
         Left failure -> pure (Left failure)
         Right addresses ->
             bracket (openFirst (network connector) port addresses) (traverse_ (close . snd)) $ \case
                 Nothing -> pure (Left Unreachable)
-                Just (address, opened)
-                    | encrypted -> do
-                        secured <- startTls connector (peerName host address) opened
-                        case secured of
-                            Left failure -> pure (Left failure)
-                            Right connection -> Right <$> use connection
-                    | otherwise -> newConnection (recv opened 8192) (sendAll opened) >>= fmap Right . use
+                Just (address, opened) -> do
+                    left <- newIORef allowed
+                    connected <-
+                        if encrypted
+                            then startTls connector (peerName host address) left opened
+                            else Right <$> newConnection (counted left (recv opened) 8192) (sendAll opened)
+                    either (pure . Left) (\connection -> Right <$> use connection (writeIORef left)) connected
   where
     host = urlHost (visitUrl visit)
     encrypted = "https:" `Text.isPrefixOf` renderWebUrl (visitUrl visit)
@@ -186,6 +198,14 @@ openFirst access port (address :| others) = case nonEmpty others of
   where
     attempt = either (const Nothing) (Just . (address,)) <$> try @IOException (openConnection access address port)
 
+-- | Receive a chunk of this size unless no bytes are left.
+counted :: IORef Int -> (Int -> IO ByteString) -> Int -> IO ByteString
+counted left receive size = do
+    before <- readIORef left
+    when (before <= 0) (throwIO (userError "too many bytes"))
+    chunk <- receive size
+    chunk <$ modifyIORef' left (subtract (ByteString.length chunk))
+
 {- | A connection that receives and sends chunks with the given actions, and that 'withConnection' closes.
 
 The functions of @http-client@ for this add a finalizer, which can close the connection while its last chunk is still awaited.
@@ -221,19 +241,21 @@ peerName host address
     name = fromMaybe host (Text.stripSuffix "." host)
     end = snd (Text.breakOnEnd "." name)
 
-startTls :: Connector -> PeerName -> Socket -> IO (Either ConnectFailure Connection)
-startTls connector peer opened = do
-    context <- TLS.contextNew opened (tlsParameters connector peer)
+startTls :: Connector -> PeerName -> IORef Int -> Socket -> IO (Either ConnectFailure Connection)
+startTls connector peer left opened = do
+    let plain = TLS.getBackend opened
+    context <- TLS.contextNew plain{TLS.backendRecv = counted left (TLS.backendRecv plain)} (tlsParameters connector peer)
     shaken <- tryJust connectionError (TLS.handshake context)
     case shaken of
         Left () -> pure (Left Untrusted)
         Right () -> Right <$> newConnection (TLS.recvData context) (TLS.sendData context . Lazy.fromStrict)
 
--- | Recognize what the other side can cause.
+-- | Recognize the errors of a connection, which the other side can cause.
 connectionError :: SomeException -> Maybe ()
-connectionError err
-    | isJust (fromException @IOException err) || isJust (fromException @TLS.TLSException err) = Just ()
-    | otherwise = Nothing
+connectionError err =
+    void (fromException @IOException err)
+        <|> void (fromException @TLS.TLSException err)
+        <|> void (unHttpExceptionContentWrapper <$> fromException err)
 
 {- | The defaults of the library except for what it would take from the host itself.
 

@@ -132,6 +132,8 @@ urlTests =
             ]
         , testCase "the host is the normalized one without the rest of the URL" $
             mapM_ (\(input, host) -> (input, urlHost <$> parseWebUrl input) @?= (input, Right host)) urlHosts
+        , testCase "the target is the path and the query, and starts with a slash" $
+            mapM_ (\(input, target) -> (input, urlTarget <$> parseWebUrl input) @?= (input, Right target)) urlTargets
         , testCase "reject malformed URLs" $
             mapM_ (\input -> assertBool ("accepted " ++ show input) (isLeft (parseWebUrl input))) invalidUrls
         , testCase "reject literal whitespace and controls"
@@ -255,6 +257,17 @@ urlHosts =
     , ("https://bücher.example/ä", "xn--bcher-kva.example")
     , ("https://example.com./", "example.com.")
     , ("http://[2001:DB8::1]:80/a", "[2001:db8::1]")
+    ]
+
+urlTargets :: [(Text, Text)]
+urlTargets =
+    [ ("https://example.com", "/")
+    , ("https://example.com/", "/")
+    , ("https://example.com?q=/a", "/?q=/a")
+    , ("https://example.com#/a", "/")
+    , ("https://example.com/a/../b;c?x=1&y=%0A?/#part?z", "/a/../b;c?x=1&y=%0A?/")
+    , ("https://example.com//other.example/ä", "//other.example/%C3%A4")
+    , ("http://[2001:db8::1]:80/a", "/a")
     ]
 
 invalidUrls :: [Text]

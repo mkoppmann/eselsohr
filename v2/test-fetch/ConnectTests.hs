@@ -114,7 +114,7 @@ connectTests keyLog =
                         | otherwise = resolveHost (internet answers 1) host
                 connector <- newConnector (internet answers 1){resolveHost = partial} authority (pure issued)
                 for_ [("http://other.example/", Unreachable), ("http://site.example/", Refused NotPublic)] $ \(url, expected) -> do
-                    connected <- withConnection connector (visitTo url) connectionRead
+                    connected <- withConnection connector 65536 (visitTo url) (const . connectionRead)
                     (url, connected) @?= (url, Left expected)
             , testCase "nothing is connected if the addresses of the server are unknown" $ do
                 refused UnknownServer (internet [("site.example", [website])] 1)
@@ -192,7 +192,7 @@ connectTests keyLog =
                             uninterruptibleMask_ (readMVar answered)
                             resolveHost (internet names port) host
                     connector <- newConnector (internet names port){resolveHost = slow} authority (pure issued)
-                    let connecting = withConnection connector (visitTo "http://site.example/") connectionRead
+                    let connecting = withConnection connector 65536 (visitTo "http://site.example/") (const . connectionRead)
                     for_ [1 .. 8] $ \number ->
                         withAsync connecting (const (waitUntil ((== number) <$> readIORef asked)))
                     timeout 5000000 connecting >>= (@?= Just (Left TooManyLookups))
@@ -230,9 +230,9 @@ connectTests keyLog =
                 for_ ["http://site.example/", "https://site.example/"] $ \url ->
                     withTlsWebsite (websiteCertificate [AltNameDNS "site.example"]) $ \port _ -> do
                         connector <- newConnector (internet names port) authority (pure issued)
-                        failed <- try (withConnection connector (visitTo url) (const (throwIO (ErrorCall "failed"))))
+                        failed <- try (withConnection connector 65536 (visitTo url) (\_ _ -> throwIO (ErrorCall "failed")))
                         failed @?= (Left (ErrorCall "failed") :: Either ErrorCall (Either ConnectFailure ()))
-                        cancelled <- timeout 100000 (withConnection connector (visitTo url) (const (forever (threadDelay 1000000))))
+                        cancelled <- timeout 100000 (withConnection connector 65536 (visitTo url) (\_ _ -> forever (threadDelay 1000000)))
                         cancelled @?= (Nothing :: Maybe (Either ConnectFailure ()))
                 openDescriptors >>= (@?= before)
             ]
@@ -248,7 +248,7 @@ connect = connectAt issued
 connectAt :: UTCTime -> Network -> Visit -> IO (Either ConnectFailure ByteString)
 connectAt now network visit = do
     connector <- newConnector network authority (pure now)
-    withConnection connector visit connectionRead
+    withConnection connector 65536 visit (const . connectionRead)
 
 -- | Check that a visit of @https://site.example/@ fails without a connection, except for one that TLS ends.
 refused :: ConnectFailure -> Network -> Assertion

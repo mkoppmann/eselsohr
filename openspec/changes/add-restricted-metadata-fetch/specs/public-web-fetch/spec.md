@@ -109,12 +109,16 @@ If the URL names an address instead, no SNI is sent, and the certificate MUST be
 
 ### Requirement: Bounded time and response size
 Each fetch SHALL have a total time budget that includes DNS resolution and body reading.
-It MUST limit both the encoded and the decoded response body size.
+It MUST limit what a server sends before the response body, and both the encoded and the decoded size of this body.
 Exceeding a bound, or cancelling the fetch, fails it and releases its connection.
 
 #### Scenario: Slow server
 - **WHEN** a server sends its response more slowly than the time budget allows
 - **THEN** the fetch fails within the budget and releases its connection
+
+#### Scenario: Endless response before the body
+- **WHEN** a server keeps sending headers or interim responses
+- **THEN** the fetch fails and releases its connection
 
 #### Scenario: Decompression beyond the limit
 - **WHEN** a compressed response body decodes to more than the decoded size limit

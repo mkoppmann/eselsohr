@@ -6,7 +6,7 @@
 - modules:
   # Some of their functions run IO without evaluating the IOE that they take, and whoever holds a file handle of Bluefin.System.IO can run any IO with it.
   - name: [Bluefin.CloneableHandle, Bluefin.IO, Bluefin.System.IO]
-    within: &adapters [Main, Eselsohr.Fetch.Connect, Eselsohr.Fetch.Network, Eselsohr.Store.Runtime.**, Eselsohr.Store.SQLite.**, Eselsohr.Web.Server]
+    within: &adapters [Main, Eselsohr.Fetch.Connect, Eselsohr.Fetch.Http, Eselsohr.Fetch.Network, Eselsohr.Store.Runtime.**, Eselsohr.Store.SQLite.**, Eselsohr.Web.Server]
     message: Only the executable and the adapters may use unrestricted IO.
 
   # Warp’s settings contain hooks in IO.
@@ -14,7 +14,11 @@
     within: *adapters
     message: Only the executable and the adapters may use unrestricted IO.
 
-  - name: [Network.HTTP.Client, Network.HTTP.Client.Internal, Network.Socket, Network.Socket.Address, Network.Socket.ByteString, Network.Socket.ByteString.Lazy, Network.Socket.Internal, Network.TLS, Network.TLS.Extra, Network.TLS.Extra.Cipher, Network.TLS.Internal, Network.TLS.QUIC]
+  - name: [Network.HTTP.Client, Network.HTTP.Client.Internal]
+    within: [Eselsohr.Fetch.Connect, Eselsohr.Fetch.Http]
+    message: Only the network handler may use connections.
+
+  - name: [Network.Socket, Network.Socket.Address, Network.Socket.ByteString, Network.Socket.ByteString.Lazy, Network.Socket.Internal, Network.TLS, Network.TLS.Extra, Network.TLS.Extra.Cipher, Network.TLS.Internal, Network.TLS.QUIC]
     within: [Eselsohr.Fetch.Connect, Eselsohr.Fetch.Network]
     message: Only the network handler may use connections.
 
