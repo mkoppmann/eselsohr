@@ -1,7 +1,7 @@
 # module-authority Specification
 
 ## Purpose
-Defines how the modules of the libraries and the executable receive, pass on, and limit authority, and what the checks of these rules establish.
+How the modules of the libraries and the executable receive and limit authority, and what the checks of these rules establish.
 Test suites are not covered, since they choose their own clocks, files, and generators.
 
 ## Requirements
@@ -20,14 +20,13 @@ Unrestricted IO SHALL be limited to the executable and the adapters for storage,
 All other code, including the handling of a request, MUST receive narrower capabilities or be pure.
 
 #### Scenario: Handling a request
-- **WHEN** the functions that route a request, call the Store, and build the response are reviewed
+- **WHEN** someone reviews the functions that route a request, call the Store, and build the response
 - **THEN** none of them can run arbitrary IO
 
 ### Requirement: Host authority from the executable
-The executable SHALL choose the clock, the random generator, the network, the trusted certificates, the environment lookup, the directory paths, and the destination of operator messages, and pass them to the code that uses them.
-A library module MUST NOT choose any of them itself, even where it may use unrestricted IO.
-The executable SHALL also pass the operator’s quota of articles to the Store, so that no code that handles requests can choose another one.
-An adapter may still measure a duration, such as its wait for a lock, because this reads no date.
+The executable SHALL choose the clock, the random generator, the network, the trusted certificates, the environment lookup, the directory paths, and the operator log.
+A library module MUST NOT choose any of them itself, even in unrestricted IO.
+It may still measure a duration, such as the wait for a lock, because this reads no date.
 Whoever supplies the clock and the random generator is trusted, because expiration and the secrecy of new bearers depend on them.
 
 #### Scenario: Fixed clock and generator
@@ -39,7 +38,7 @@ A caller SHALL pass a function only the capabilities that the function uses.
 After routing, the code that answers a GET or HEAD request MUST NOT receive a capability that changes articles or grants.
 
 #### Scenario: Showing a bearer page
-- **WHEN** the function that builds a bearer page for a GET request is reviewed
+- **WHEN** someone reviews the function that builds a bearer page for a GET request
 - **THEN** it receives the capabilities to describe the grant and to read articles, but none to write
 
 ### Requirement: Narrow exports
@@ -55,13 +54,13 @@ The constructor that combines the host’s directory, clock, random generator, a
 Modules MUST NOT share mutable state through top-level variables, hide effects in pure code, or bypass the scope of a capability.
 
 #### Scenario: An effect in pure code
-- **WHEN** a module imports one of the modules named by the lint configuration, such as the one with `unsafePerformIO`
+- **WHEN** a module imports one that the lint configuration restricts, such as the one with `unsafePerformIO`
 - **THEN** the lint check fails
 
 ### Requirement: Limits of the module rules
 The rules SHALL be described as limiting mistakes of cooperating code, not as containing a compromised process.
-Types and component dependencies enforce a part of them, GHC rejects orphan instances, foreign imports, and top-level functions without a complete signature, and the lint check covers the modules and functions that its configuration names.
-Other ambient authority of a dependency is only found by review.
+Types and the dependencies between components enforce a part of them, GHC rejects orphan instances, foreign imports, and top-level functions without a complete signature, and the lint check covers the modules and functions that its configuration names.
+Any other authority that a dependency offers is only found by review.
 
 #### Scenario: An unlisted function
 - **WHEN** a module with unrestricted IO calls a function of a dependency that the lint configuration doesn’t name

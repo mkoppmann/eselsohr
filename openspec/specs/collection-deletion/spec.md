@@ -1,39 +1,38 @@
 # collection-deletion Specification
 
 ## Purpose
-Defines owner-only deletion of a whole collection through the web interface, what deletion stops, and what it does not erase.
+How the owner deletes a whole collection through the web interface, and what this doesn’t erase.
 
 ## Requirements
 
 ### Requirement: Owner-only collection deletion
-Deleting a whole collection SHALL require the collection's root bearer and an explicit POST request through the web interface.
-This authority MUST NOT be delegable: no child link, even with every permission, can delete the collection.
+Deleting a collection SHALL require its root bearer and an explicit POST request.
+This authority MUST NOT be delegable.
 
 #### Scenario: Owner deletes the collection
-- **WHEN** the owner submits the deletion form with the root bearer
-- **THEN** the collection is deleted and the response is a receipt that does not depend on the now-invalid owner URL
+- **WHEN** the owner submits the deletion form
+- **THEN** the collection is deleted, and the response redirects to a receipt whose address doesn’t contain the bearer
 
 #### Scenario: Delegated holder with every permission
-- **WHEN** a holder of a child link with every permission requests deletion
-- **THEN** the request is denied and the collection is unchanged
+- **WHEN** a holder of a child link with every permission requests the deletion
+- **THEN** it is denied, and the collection is unchanged
 
 ### Requirement: Page that deletes the collection
-The page of the owner SHALL link to a page with the deletion form, which says how many articles the collection contains, that they are deleted permanently, that every link to the collection stops working, and that backups can still contain it.
-The server MUST require the confirmation in this form, because not every browser does.
-Without it, a submission deletes nothing and receives 422 with the same page and a message at the confirmation, and a repeated or unknown one receives the response of an undecodable form.
-Any other holder receives its own page at this address, which has no link to it.
+The page of the owner SHALL link to a page with the deletion form, which says how many articles are deleted permanently, because this helps to recognize the collection, that every link to the collection stops working, and that backups can still contain it.
+At this address, any other holder receives its own page, which has no link to the form.
+
+#### Scenario: Collection without a name
+- **WHEN** the owner of a collection with 12 articles opens the deletion form
+- **THEN** the form says that the collection contains 12 articles
+
+### Requirement: Confirmation of the deletion
+The server MUST check the confirmation in the deletion form itself, because not every browser enforces it.
+Without it, a submission of the owner SHALL delete nothing and receive 422 with the same page and a message at the confirmation, while any other holder is denied as always.
+A repeated or unknown confirmation receives the response of an undecodable form.
 
 #### Scenario: Missing confirmation
 - **WHEN** the owner submits the form without the confirmation
 - **THEN** the collection is unchanged, and the page says that nothing was deleted and why
-
-#### Scenario: Holder with every permission
-- **WHEN** a holder of a child link with every permission opens the address of the deletion form
-- **THEN** it receives its own page, which has no link to this address
-
-#### Scenario: Collection without a name
-- **WHEN** an owner of several collections opens the deletion form of one
-- **THEN** the number of its articles helps to recognize it
 
 ### Requirement: Deletion removes articles and grants together
 Deletion SHALL remove every article and every grant of the collection in one transaction, with the write settings of the other protected operations, and keep its identity and schema version.
@@ -43,29 +42,25 @@ An intact collection that stores neither grants nor articles counts as deleted, 
 - **WHEN** a deletion fails or is cancelled before its transaction commits
 - **THEN** all articles and grants are still stored, and the owner URL still works
 
-#### Scenario: Neighboring collection
-- **WHEN** an owner deletes one collection
-- **THEN** the files of other collections are unchanged
-
 ### Requirement: Deleted collections stop authorizing requests
-Once deletion commits, every bearer for the collection, including the owner’s, MUST be denied like an unknown one.
+Once deletion commits, every bearer for the collection MUST be denied like an unknown one.
 The invalid-link response names a deletion among the possible reasons, with the same text for everyone.
 
 #### Scenario: Request after deletion
-- **WHEN** any link of a deleted collection is presented after deletion commits
+- **WHEN** any link of a deleted collection is presented
 - **THEN** the request is denied
 
 ### Requirement: Live databases are not unlinked
-Deletion MUST NOT unlink a collection's database file while other requests may still hold it.
+Deletion MUST NOT unlink the database file, because other requests may still use it.
 
 #### Scenario: Concurrent request during deletion
-- **WHEN** another request holds the collection's database while the owner deletes the collection
-- **THEN** that request's database file is not removed from under it
+- **WHEN** another request has the database open while the owner deletes the collection
+- **THEN** the file stays in place
 
 ### Requirement: Deletion does not erase backups
-Collection deletion SHALL NOT be described as erasing backups or copies.
-File removal and backup retention MUST be explained separately from logical deletion, and restoring an old backup can restore the collection and its links.
+The receipt and the guidance for operators MUST NOT claim that a deletion erases backups or copies.
+The guidance SHALL say that the file stays, how long to keep backups, and that restoring an old one can restore the collection and its links.
 
 #### Scenario: Deletion receipt
 - **WHEN** the owner deletes a collection
-- **THEN** the receipt and operator guidance make no claim that backups or copies were erased
+- **THEN** the receipt says that backups can still contain it
