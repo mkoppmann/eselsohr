@@ -140,6 +140,11 @@ Its schedule stops after 60 days without activity as well, which matters less, s
 
 The runner is named by its version, because `macos-latest` would move to another system without a commit, and the cache key would not show it.
 
+### Automatic merges
+
+`scripts/pull-request.sh open` asks GitHub to merge the pull request once `gate` is green, because the event that CI has finished doesn’t always arrive.
+GitHub knows neither the label `blocked` nor that some pull requests wait for the workflow `nix`, so the script doesn’t ask for these, and withdraws the request before each push.
+
 ## Risks / Trade-offs
 
 - [A local YAML review looks like a pass] → Count only the results of actual GitHub runs.

@@ -6,11 +6,14 @@
 #   images DIRECTORY                      push this branch and the PNG files for its description, and print their addresses
 #   open [--draft] TITLE FILE [LABEL...]  push this branch and open its pull request, or update it
 #   ready NUMBER                          end the draft state of a pull request
+#   block NUMBER                          keep a pull request from being merged
 #   merge NUMBER                          rebase-merge a pull request whose gate is green
 #
 # FILE contains the description. AGENTS.md limits its length and that of the commit messages.
-# An open pull request is ready to merge as soon as its gate is green,
-# unless it is a draft or has the label blocked. Those from forks are left alone.
+# After open and ready, GitHub merges the pull request once its gate is green, unless it is a draft or blocked.
+# GitHub neither waits for the workflow nix nor knows the label blocked, so call merge if a pull request starts this workflow,
+# and block instead of setting the label.
+# Pull requests from forks are left alone.
 set -euo pipefail
 
 repo=mkoppmann/eselsohr
@@ -68,14 +71,16 @@ nightly() {
 }
 
 list() {
-    local open number commit state title gate conflict
+    local open number commit state title gate notes
     nightly
     open=$(pulls)
     [ -n "$open" ] || return 0
     while IFS=$'\t' read -r number commit _ state title; do
         gate=$(gate "$commit")
-        conflict=$(gh api "repos/$repo/pulls/$number" --jq 'if .mergeable == false then ", in conflict" else "" end')
-        echo "#$number: $state, gate $gate$conflict: $title"
+        notes=$(gh api "repos/$repo/pulls/$number" --jq '
+            (if .auto_merge then ", merges automatically" else "" end)
+            + (if .mergeable == false then ", in conflict" else "" end)')
+        echo "#$number: $state, gate $gate$notes: $title"
     done <<<"$open"
 }
 
@@ -92,7 +97,13 @@ topic_branch() {
 
 # GitHub deletes merged branches, and --force-with-lease fails on the leftover reference.
 # Fetching instead would accept commits that someone else pushed to this branch.
+# Nothing new may be merged before open or ready has looked at it.
 push() { # BRANCH or COMMIT:REF
+    local numbers number
+    numbers=$(gh api "repos/$repo/pulls?state=open&head=${repo%/*}:${1#*:refs/heads/}" --jq '.[].number')
+    for number in $numbers; do
+        stop_merge "$number"
+    done
     git remote prune origin >/dev/null
     git push --quiet --force-with-lease --set-upstream origin "$1"
 }
@@ -158,8 +169,46 @@ check_lengths() { # DESCRIPTION
     [ -z "$long" ] || die "${long}Keep the reason and leave out the rest, see “Writing” in AGENTS.md."
 }
 
-remind() { # NUMBER
-    echo "The event that CI has finished may not arrive, so schedule a check in five minutes:"
+# Print the last commit of a pull request, and what keeps it from being merged besides its checks.
+inspect() { # NUMBER
+    gh api "repos/$repo/pulls/$1" --jq '[
+        .head.sha,
+        (if .state != "open" then "is \(if .merged then "merged" else "closed" end)"
+         elif .base.ref != "'"$base"'" then "targets \(.base.ref)"
+         elif .head.repo.full_name != "'"$repo"'" then "comes from a fork"
+         elif .draft then "is a draft"
+         elif any(.labels[]; .name == "blocked") then "is blocked"
+         elif .mergeable == false then "has conflicts"
+         else "" end)] | @tsv'
+}
+
+# Tell whether a commit changes a path that starts the workflow nix. An error counts as yes.
+starts_nix() { # COMMIT
+    git fetch --quiet origin "+$base:refs/remotes/origin/$base" "$1" || return 0
+    ! git show "origin/$base:.github/workflows/nix.yml" |
+        awk '/^  push:/ { ended = 1 } !ended && /^      - / { print ":(glob)" $2 }' |
+        xargs git diff --quiet "origin/$base...$1" --
+}
+
+# GitHub offers automatic merges and the end of a draft only through GraphQL, which cloud sessions replace with the paths below ccr.
+stop_merge() { # NUMBER
+    if [ "$(gh api "repos/$repo/pulls/$1" --jq '.auto_merge != null')" = true ]; then
+        gh api -X DELETE "repos/$repo/pulls/$1/ccr/auto_merge" --silent
+    fi
+}
+
+start_merge() { # NUMBER [COMMIT]
+    local commit problem
+    IFS=$'\t' read -r commit problem < <(inspect "$1")
+    if [ -n "$problem" ]; then
+        echo "Nobody merges #$1, because it $problem."
+        return
+    fi
+    if ! starts_nix "${2:-$commit}"; then
+        gh api -X PUT "repos/$repo/pulls/$1/ccr/auto_merge" -f merge_method=rebase --silent ||
+            echo "GitHub doesn’t merge #$1 automatically." >&2
+    fi
+    echo "Schedule a check in five minutes, which merges #$1 if GitHub hasn’t:"
     echo "scripts/pull-request.sh merge $1"
 }
 
@@ -214,28 +263,26 @@ open() {
         gh api "repos/$repo/issues/$number/labels" "${labels[@]/#/-flabels[]=}" --silent
     fi
     gh api "repos/$repo/issues/$number/assignees" -f 'assignees[]=mkoppmann' --silent
-    remind "$number"
+    # The answers of GitHub may not know the pushed commit yet.
+    [ "$draft" = true ] || start_merge "$number" "$(git rev-parse HEAD)"
 }
 
-# GitHub only offers this through GraphQL, which cloud sessions replace with this path.
 ready() {
     [ $# -eq 1 ] || usage
     gh api -X POST "repos/$repo/pulls/$1/ccr/ready_for_review" --silent
-    remind "$1"
+    start_merge "$1"
+}
+
+block() {
+    [ $# -eq 1 ] || usage
+    gh api "repos/$repo/issues/$1/labels" -f 'labels[]=blocked' --silent
+    stop_merge "$1"
 }
 
 merge() {
     [ $# -eq 1 ] || usage
     local number=$1 commit problem gate
-    IFS=$'\t' read -r commit problem < <(gh api "repos/$repo/pulls/$number" --jq '[
-        .head.sha,
-        (if .state != "open" then "is \(if .merged then "merged" else "closed" end)"
-         elif .base.ref != "'"$base"'" then "targets \(.base.ref)"
-         elif .head.repo.full_name != "'"$repo"'" then "comes from a fork"
-         elif .draft then "is a draft"
-         elif any(.labels[]; .name == "blocked") then "is blocked"
-         elif .mergeable == false then "has conflicts"
-         else "" end)] | @tsv')
+    IFS=$'\t' read -r commit problem < <(inspect "$number")
     [ -z "$problem" ] || die "#$number $problem."
     gate=$(gate "$commit")
     [ "$gate" = green ] || die "The gate of #$number is $gate on ${commit:0:7}."
@@ -243,11 +290,11 @@ merge() {
 }
 
 usage() {
-    sed -n '4,9s/^# *//p' "$0" >&2
+    sed -n '4,10s/^# *//p' "$0" >&2
     exit 2
 }
 
 case ${1:-} in
-    list | macos | images | open | ready | merge) "$@" ;;
+    list | macos | images | open | ready | block | merge) "$@" ;;
     *) usage ;;
 esac

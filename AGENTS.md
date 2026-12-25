@@ -56,10 +56,10 @@ Open such a change first and on its own, without files that most tasks edit, bec
 4. Fold each fix into the commit it belongs to, since the rebase merge keeps every commit.
 5. Run `scripts/pull-request.sh macos` if the change depends on the platform, for example on files, sockets, or native dependencies, or touches the pins, `scripts/versions.env`, `scripts/check.sh`, `build.yml`, or `macos.yml`. Repeat it after later changes of this kind, because `gate` doesn’t include it.
 6. Open the pull request with `scripts/pull-request.sh open` after the reviews, and use the same command for later pushes. Only if nothing but CI can test the change, open it as a draft before them.
-7. Merge it with `scripts/pull-request.sh merge` once `gate` is green, also if another thread opened it. A pull request that isn’t ready, or that only the author may merge, is a draft or has the label `blocked`.
+7. GitHub then merges it once `gate` is green. If it starts the workflow `nix`, call `scripts/pull-request.sh merge` once this one is green too, also if another thread opened it. A pull request that isn’t ready, or that only the author may merge, is a draft or blocked.
 
 If the merge is refused, don’t look for another way around it.
-Give the pull request the label `blocked`, and branch the next task from it, with the same label, if it depends on the change.
+Call `scripts/pull-request.sh block`, since GitHub ignores the label `blocked`, and branch the next task from this pull request if it depends on the change.
 
 The label `review-first` marks a change of authorization, grants, bearers, storage, fetching, dependencies, or these instructions, and one that relies on an open decision.
 
@@ -147,4 +147,4 @@ After a change of `v2/eselsohr-v2.cabal`, `cabal-v2.project`, `cabal-v2.project.
 After a change of the code that fetches titles, `nix build .#checks.x86_64-linux.fetch` runs only its test in virtual machines.
 Without KVM, as in the cloud sessions, the virtual machines take about nine minutes for the NixOS module and four for the titles.
 `nix/test-image.sh` builds the container image and tries it with Docker.
-The workflow `nix` runs all of this for such a pull request, and `scripts/pull-request.sh merge` waits for it.
+The workflow `nix` runs all of this for such a pull request.
