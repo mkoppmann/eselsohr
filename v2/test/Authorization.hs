@@ -6,6 +6,7 @@ Description : Operation permissions and target relationship tests
 Examples and generated grant trees cover child issuance, owner operations, descendant management, and expiration at the supplied decision time.
 Generated trees also check that every ancestor may perform the article, collection, and management operations allowed to its descendants.
 Requests for links are generated for them too, with the expected decision from the permissions, the scope, and the depth of the acting grant.
+A grant without its ineffective permissions must get the same decisions as the whole one, which shows that a description may leave them out.
 -}
 module Authorization (authorizationTests) where
 
@@ -117,6 +118,15 @@ examples f =
                 let actor' = NonEmpty.head path
                     proposed = proposeChild now actor' (otherRootId f) (LinkRequest allPermissions LinkToCollection lifetime)
                 (grantDepth actor', policy now path (IssueChild proposed) == Right ()) @?= (grantDepth actor', grantDepth actor' < 4)
+        , testCase "the permissions about links have an effect only with Delegate and above depth four, and for a child above depth three" $
+            forM_ (treePaths (standardTree f)) $ \path -> do
+                let actor' = NonEmpty.head path
+                    aboutLinks = Set.fromList [Delegate, InspectLinks, RevokeLinks]
+                    withoutDelegate = actor'{grantPermissions = Set.delete Delegate allPermissions}
+                    left depth = if grantDepth actor' < depth then allPermissions else Set.difference allPermissions aboutLinks
+                (grantDepth actor', effectivePermissions actor') @?= (grantDepth actor', left 4)
+                (grantDepth actor', issuablePermissions actor') @?= (grantDepth actor', if grantDepth actor' == 4 then Set.empty else left 3)
+                (effectivePermissions withoutDelegate, issuablePermissions withoutDelegate) @?= (Set.difference allPermissions aboutLinks, Set.empty)
         , testCase "a grant without permissions may describe itself until it expires" $ do
             let path = actorPath f Set.empty articleScope
             policy now path DescribeOwnGrant @?= Right ()
@@ -338,6 +348,34 @@ properties f =
                                     [ (policy instant path (IssueChild child) == Right ()) === covers actor request
                                     , grantExpiresAt child === Just (minimum deadlines)
                                     ]
+        , testProperty "a grant without its ineffective permissions gets the same decisions" $
+            forAll (genTree f) $ \(instant, tree) -> forAll (elements (treePaths tree)) $ \path ->
+                let actor = NonEmpty.head path
+                    reduced = actor{grantPermissions = effectivePermissions actor}
+                    reduce = fmap (\grant -> if grantId grant == grantId actor then reduced else grant)
+                 in forAll (genRequest f actor) $ \(_, request) ->
+                        let issuance = IssueChild (proposeChild instant actor (otherRootId f) request)
+                            operations grants = issuance : fixtureOperations f ++ concatMap (management . grants) (treePaths tree)
+                            allowed path' operation = policy instant path' operation == Right ()
+                         in conjoin
+                                [ counterexample (show whole) (allowed path whole === allowed (reduce path) part)
+                                | (whole, part) <- zip (operations id) (operations reduce)
+                                ]
+        , testProperty "a grant with Delegate among its effective permissions can issue the issuable ones, and a child has no other effective ones" $
+            forAll (genTree f) $ \(instant, tree) ->
+                conjoin
+                    [ counterexample (show actor) $
+                        conjoin
+                            [ (policy instant path (IssueChild (child issuable)) == Right ()) === mayIssue
+                            , issuable === if mayIssue then effectivePermissions (child (grantPermissions actor)) else Set.empty
+                            , effectivePermissions (child issuable) === issuable
+                            ]
+                    | path <- treePaths tree
+                    , let actor = NonEmpty.head path
+                          child rights = childOf (otherRootId f) rights (addUTCTime 0.5 instant) actor
+                          issuable = issuablePermissions actor
+                          mayIssue = Delegate `Set.member` effectivePermissions actor
+                    ]
         , testProperty "corrupting any generated target ancestor is rejected" $
             forAll (genTree f) $ \(instant, tree) ->
                 conjoin

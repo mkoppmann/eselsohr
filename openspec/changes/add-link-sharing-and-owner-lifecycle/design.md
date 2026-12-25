@@ -100,7 +100,7 @@ A request that creates no link, because the article is gone or the limit is reac
 ### Permissions without effect
 
 A grant without Delegate, or at depth four, can’t have links below it, so Delegate, InspectLinks, and RevokeLinks have no effect there.
-The description of a grant leaves them out, and it also names the permissions that a link below this grant could use, from which the forms take their choices.
+The description of a grant leaves them out, and it also names the permissions that a link below this grant could have, from which the forms take their choices.
 
 | Alternative | Reason against it |
 | --- | --- |
@@ -108,9 +108,12 @@ The description of a grant leaves them out, and it also names the permissions th
 | Reject such permissions during issuance | The policy would depend on more than the bounds of the parent, and a request for all permissions would fail only at the last depth. |
 | Offer them and explain that they have no effect | Every holder would have to read about a limit that hardly anyone reaches. |
 
-With this, a holder with Delegate can tell whether it is at depth four or three.
+With this, a holder who can issue links can tell whether its own is at depth three.
 This is accepted, because it could already find out its depth by issuing links below each other.
-Holders without Delegate learn nothing new.
+Nobody else learns anything, since the description of a grant at depth four is the same as without Delegate.
+
+The Store doesn’t judge the other permissions, whose use depends on the scope and on the page.
+The page leaves out those that need another permission or the whole collection.
 
 ### Names of links
 

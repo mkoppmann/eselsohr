@@ -21,7 +21,7 @@ Many additions can tell it more: how many places are free, roughly how many arti
 'changeTitle' and 'changeReadState' take the t'Revision' the caller last read and return the stored article with its resulting revision.
 'deleteArticle' takes no revision and returns the same result whether or not the article existed; it also removes the grants scoped to the article, so a bearer limited to it is denied from then on.
 Results pair each article with its stored revision as t'Revised', outside the article value.
-'describeGrant' returns a t'GrantView' of what the bound grant permits: its permissions, its scope, and its expiration, if any, and nothing about its identity, ancestors, or issuer.
+'describeGrant' returns a t'GrantView' of what the bound grant permits: its effective permissions, its scope, its expiration, if any, and the permissions that a link below it can have, and nothing about its identity, ancestors, or issuer, or its name.
 It requires no permission, only a valid grant, so a holder can learn which forms to offer before attempting an operation.
 'issueLink' requires Delegate and stores a new link with the permissions, scope, and lifetime of a t'LinkRequest'.
 It denies permissions and a scope beyond the bound grant, while a lifetime beyond its deadline ends there.
@@ -80,7 +80,7 @@ import Bluefin.Eff (Eff, type (<:))
 import Data.Text (Text)
 import Data.Time (UTCTime)
 import Eselsohr.Article (Article, ArticleState, Title)
-import Eselsohr.Capability (GrantSnapshot (..), Permissions, Scope)
+import Eselsohr.Capability (GrantSnapshot (..), Permissions, Scope, effectivePermissions, issuablePermissions)
 import Eselsohr.Id (ArticleId)
 import Eselsohr.Link (LinkRequest)
 import Eselsohr.Listing (Focus, Listing, View)
@@ -136,16 +136,20 @@ newtype GrantReader e = GrantReader
 instance (e <: es) => OneWayCoercible (GrantReader e) (GrantReader es) where
     oneWayCoercibleImpl = gOneWayCoercible
 
--- | What a presented grant permits, without its identifier, parent, depth, or petname.
+-- | What a grant permits, without its identifier, parent, depth, or petname.
 data GrantView = GrantView
     { viewPermissions :: Permissions
+    -- ^ Without the permissions about links if the grant can’t have any below it, so it contains Delegate exactly if it can issue one.
     , viewScope :: Scope
     , viewExpiresAt :: Maybe UTCTime
+    -- ^ Only the owner’s grant has none.
+    , viewIssuable :: Permissions
+    -- ^ The permissions that a link below this grant can have, without those about links if it can’t have any below it.
     }
     deriving stock (Eq, Show)
 
 grantView :: GrantSnapshot -> GrantView
-grantView grant = GrantView (grantPermissions grant) (grantScope grant) (grantExpiresAt grant)
+grantView grant = GrantView (effectivePermissions grant) (grantScope grant) (grantExpiresAt grant) (issuablePermissions grant)
 
 -- | Describe the bound grant.
 describeGrant :: (e <: es) => GrantReader e -> Eff es (Either Failure GrantView)

@@ -144,7 +144,7 @@ mayChangeReadState = mayEdit ChangeReadState
 mayDeleteArticle :: GrantView -> ArticleId -> Bool
 mayDeleteArticle = permitsOn [DeleteArticles]
 
--- | Whether the grant may issue links, which needs Delegate, although a grant at the last depth can’t use it.
+-- | Whether the grant may issue links, which needs Delegate; a description leaves it out for a grant at the last depth.
 mayIssueLinks :: GrantView -> Bool
 mayIssueLinks view = Delegate `Set.member` viewPermissions view
 

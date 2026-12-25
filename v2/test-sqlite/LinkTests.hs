@@ -57,14 +57,14 @@ storedTests =
         "Stored links"
         [ testCase "the child has the requested values, and the bearer its authority" . withLinkDatabase $ \_ connection owner -> do
             let requests =
-                    [ (LinkRequest (Set.fromList [ReadArticles, AddArticles]) LinkToCollection (days 7), WholeCollection collection)
-                    , (LinkRequest Set.empty LinkToCollection (days 7), WholeCollection collection)
-                    , (LinkRequest everyPermission (LinkToArticle articleIdentifier) (days 7), OneArticle collection articleIdentifier)
+                    [ (LinkRequest (Set.fromList [ReadArticles, AddArticles]) LinkToCollection (days 7), WholeCollection collection, Set.empty)
+                    , (LinkRequest Set.empty LinkToCollection (days 7), WholeCollection collection, Set.empty)
+                    , (LinkRequest everyPermission (LinkToArticle articleIdentifier) (days 7), OneArticle collection articleIdentifier, everyPermission)
                     ]
-            forM_ requests $ \(request, scope) -> do
+            forM_ requests $ \(request, scope, issuable) -> do
                 before <- storedGrants connection
                 IssuedLink text view <- issue connection owner request >>= requireIssued
-                view @?= GrantView (requestedPermissions request) scope (Just (daysAfter 7 instant))
+                view @?= GrantView (requestedPermissions request) scope (Just (daysAfter 7 instant)) issuable
 
                 issued <- requireRight (parseBearer text)
                 describeGrant connection issued (pure instant) >>= (@?= Right view)
@@ -150,6 +150,9 @@ boundTests =
             below fourth >>= assertLeft StoreDenied
             depths <- map (grantDepth . storedGrant) <$> storedGrants connection
             depths @?= [0, 1, 2, 3, 4]
+
+            described <- describeGrant connection fourth (pure instant) >>= requireRight
+            (viewPermissions described, viewIssuable described) @?= (Set.fromList [ReadArticles, AddArticles, ChangeTitles, ChangeReadState, DeleteArticles], Set.empty)
         , testCase "expired and revoked bearers issue nothing" . withLinkDatabase $ \_ connection _ -> do
             holder <- installHolder connection everyPermission (WholeCollection collection) parentDeadline
             issueLink connection holder (pure parentDeadline) linkLimits fixedBytes readRequest >>= assertLeft StoreDenied
@@ -205,7 +208,7 @@ orderTests =
                 _ <- checkIssuance randomBytes readRequest{requestedPermissions = everyPermission, requestedLifetime = days 100}
                 writeLink request
             IssuedLink text view <- requireIssued result
-            view @?= GrantView (Set.singleton ReadArticles) (WholeCollection collection) (Just (daysAfter 7 instant))
+            view @?= GrantView (Set.singleton ReadArticles) (WholeCollection collection) (Just (daysAfter 7 instant)) Set.empty
             issued <- requireRight (parseBearer text)
             describeGrant connection issued (pure instant) >>= (@?= Right view)
         ]

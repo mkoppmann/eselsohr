@@ -38,3 +38,16 @@ Its sealed request holds the validated URL and title, while the quota comes from
 #### Scenario: Two additions for the last free place
 - **WHEN** two connections add different URLs to a collection with one free place
 - **THEN** one of them succeeds, and the other waits for it and then finds the collection full, or is busy if the first one takes longer than the wait
+
+### Requirement: Describing the presented grant
+A grant description SHALL require only a valid chain for the presented bearer and return the permissions, scope, and expiration of its grant, and the permissions that a link below it could have.
+It leaves out the permissions about links where they have no effect, as the [application-store spec](../application-store/spec.md) defines.
+It MUST NOT return the grant’s petname or depth, its ancestors, or any other grant.
+
+#### Scenario: Describe an add-only grant
+- **WHEN** a valid grant with only AddArticles requests its description
+- **THEN** it receives AddArticles, whole-collection scope, and its expiration
+
+#### Scenario: Describe an expired grant
+- **WHEN** the deadline of the presented grant is at or before the time of the operation
+- **THEN** the operation is denied
