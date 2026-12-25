@@ -7,7 +7,7 @@ Cabal builds it for this suite and puts it into the search path, so the suite ha
 
 'commandTests' check what a run prints without a command that can start, and that it leaves the data directory as it was.
 'creationTests' do the same for @create-collection@, also when it fails or nobody can read its output.
-'serveTests' add articles to a created collection through the running server, also up to a configured quota, and without a title, take its collections directory away, and start it with ports and Unix sockets that are free, abandoned, or occupied.
+'serveTests' add articles to a created collection through the running server, also up to a configured quota, and without a title, take its collections directory away, start it with ports and Unix sockets that are free, abandoned, or occupied, and pass it sockets as systemd does.
 Their only trusted authority is one of this module, so that the result doesn’t depend on the certificates of the system.
 'stopTests' send signals to a running server while requests wait for their body, connections are idle, no descriptor is free, or nobody reads its messages.
 'backupTests' back up a collection beside a running server, and try outputs and collections that make this fail.
@@ -42,7 +42,7 @@ import Eselsohr.Store.SQLite.Codec (fromTimestamp)
 import Eselsohr.Store.SQLite.Lock (LockError (..), holdExclusiveLock)
 import Eselsohr.Store.SQLite.Open (Wait (..), mkCollectionDirectory, requestWait)
 import Eselsohr.Version (version)
-import Network.Socket (Family (..), PortNumber, SockAddr (..), SocketType (..), close, connect, defaultProtocol, socket, tupleToHostAddress)
+import Network.Socket (Family (..), PortNumber, SockAddr (..), SocketType (..), bind, close, connect, defaultProtocol, listen, socket, tupleToHostAddress, withFdSocket)
 import Network.Wai.Handler.Warp (openFreePort)
 import RawHttp (RawResponse, exchange, exchangeLate, exchangeThrough, header, rawBody, rawStatus, request)
 import System.Directory (copyFile, createDirectory, createDirectoryIfMissing, doesDirectoryExist, doesFileExist, findExecutable, listDirectory, removeDirectory, removeFile, renameDirectory, renameFile, setModificationTime)
@@ -54,11 +54,11 @@ import System.IO.Error (isDoesNotExistError, isFullError, isResourceVanishedErro
 import System.IO.Temp (withSystemTempDirectory)
 import System.Info (os)
 import System.Posix.Files (accessModes, createNamedPipe, createSymbolicLink, fileMode, getFileStatus, intersectFileModes, ownerExecuteMode, ownerModes, ownerReadMode, setFileMode, unionFileModes)
-import System.Posix.IO (FdOption (..), closeFd, defaultFileFlags, dup, fdToHandle, openFd, setFdOption)
+import System.Posix.IO (FdOption (..), closeFd, defaultFileFlags, dup, fdToHandle, openFd, queryFdOption, setFdOption)
 import System.Posix.IO qualified as Posix
 import System.Posix.Signals (Signal, sigINT, sigKILL, sigTERM, signalProcess)
 import System.Posix.Terminal (openPseudoTerminal)
-import System.Posix.Types (Fd)
+import System.Posix.Types (Fd (..))
 import System.Posix.User (getEffectiveUserID)
 import System.Process (CmdSpec (..), CreateProcess (..), ProcessHandle, StdStream (..), createPipe, getPid, getProcessExitCode, proc, terminateProcess, waitForProcess, withCreateProcess)
 import System.Timeout (timeout)
@@ -105,7 +105,7 @@ commandTests =
                     , ([dataDirectory usable], "ESELSOHR_PUBLIC_ORIGIN is not set.\n")
                     , ([dataDirectory usable, ("ESELSOHR_PUBLIC_ORIGIN", "https://example.org/")], "ESELSOHR_PUBLIC_ORIGIN must be a lowercase origin such as https://example.org, without a trailing slash, path, query, fragment, or user information.\n")
                     , ([dataDirectory usable, ("ESELSOHR_PUBLIC_ORIGIN", "https://ab--cd.example")], "ESELSOHR_PUBLIC_ORIGIN must have a host that IDNA 2008 allows, so its name contains neither emoji, for example, nor a part such as ab--cd.\n")
-                    , ([dataDirectory usable, publicOrigin, ("ESELSOHR_LISTEN", "127.0.0.1")], "ESELSOHR_LISTEN must be host:port, such as 127.0.0.1:6979 or [::1]:6979, or the absolute path of a Unix socket, with at most 103 visible ASCII characters.\n")
+                    , ([dataDirectory usable, publicOrigin, ("ESELSOHR_LISTEN", "127.0.0.1")], "ESELSOHR_LISTEN must be host:port, such as 127.0.0.1:6979 or [::1]:6979, the absolute path of a Unix socket with at most 103 visible ASCII characters, or systemd for a socket that systemd passes.\n")
                     , ([dataDirectory usable, publicOrigin, quota "0"], "ESELSOHR_COLLECTION_QUOTA must be a positive whole number of articles such as 5000, without a sign, leading zeros, or separators.\n")
                     ]
             forM_ rows $ \(environment, message) -> forM_ collectionCommands $ run environment >=> (@?= Finished (ExitFailure 1) "" message)
@@ -290,8 +290,31 @@ serveTests =
                 finishedStatus finished @?= ExitFailure 1
                 finishedOutput finished @?= ""
                 assertBool (show finished) ("The server stopped: " `ByteString.isPrefixOf` finishedErrors finished)
+        , testCase "the server answers through a Unix socket and a port that systemd passes" . withData $ \directory -> do
+            owner <- createOwner directory
+            let path = directory </> "socket"
+                page = request "GET" (ownerPage owner) [] ""
+                answers passed address use = do
+                    listen passed 1
+                    given <- withFdSocket passed (dup . Fd) >>= fdToHandle
+                    command <- passingSocket "1" <$> executable (listener "systemd" : usable directory) ["serve"]
+                    (answer, reported) <- servingWith command{std_in = UseHandle given} address [] stop $ do
+                        -- Otherwise, the wait for a connection could stop the whole server.
+                        withFdSocket passed ((`queryFdOption` NonBlockingRead) . Fd) >>= assertBool "the socket blocks"
+                        use
+                    (rawStatus answer, reported) @?= (200, ("", ""))
+            bracket (socket AF_UNIX Stream defaultProtocol) close $ \passed -> do
+                bind passed (SockAddrUnix path)
+                answers passed path (exchangeThrough path page)
+            bracket openFreePort (close . snd) $ \(port, passed) ->
+                answers passed (loopback (fromIntegral port)) (exchange (fromIntegral port) page)
+        , testCase "without exactly one socket for its process from systemd, the server stops" . withData $ \directory -> do
+            let start change variables = runAs change (listener "systemd" : variables <> usable directory) ["serve"]
+            finished <- sequence [start id [], start id [("LISTEN_PID", "1"), ("LISTEN_FDS", "1")], start (passingSocket "2") []]
+            finished @?= replicate 3 (Finished (ExitFailure 1) "" "The server stopped: listen: does not exist (systemd has to pass exactly one socket)\n")
         ]
   where
+    usable directory = [dataDirectory directory, publicOrigin, authority directory]
     occupied path reason = "The server stopped: " <> Char8.pack path <> ": listen: resource busy (" <> reason <> ")\n"
 
 ------------------------------------------------------------------------
@@ -433,6 +456,12 @@ servingWith command address reports end use =
             written <- (,) <$> ByteString.hGetContents output' <*> ByteString.hGetContents errors'
             pure (result, written)
         _ -> assertFailure "the server has no pipes"
+
+-- | Let the process receive its standard input as systemd passes a socket, together with this number of sockets.
+passingSocket :: String -> CreateProcess -> CreateProcess
+passingSocket number command = case cmdspec command of
+    RawCommand path arguments -> command{cmdspec = RawCommand "/bin/sh" (["-c", "export LISTEN_PID=$$ LISTEN_FDS=" <> number <> "; exec \"$0\" \"$@\" 3<&0 </dev/null", path] <> arguments)}
+    ShellCommand _ -> command
 
 -- | A port that was free a moment ago.
 freePort :: IO PortNumber

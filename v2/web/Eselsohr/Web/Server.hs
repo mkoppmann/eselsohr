@@ -14,7 +14,7 @@ A reverse proxy could otherwise send the requests of several holders over one co
 Warp then waits up to two seconds for the other side to close too, because closing while a rejected body still arrives resets the connection, and the response can get lost.
 
 'serve' runs 'application' with 'serverSettings' for a configuration, the collections of a host, and the same handler, and reports the listener and public origin to the operator once the server listens.
-The listener is a port, which Warp opens, or a socket of "Eselsohr.Web.UnixSocket".
+The listener is a port, which Warp opens, or a socket of "Eselsohr.Web.UnixSocket" or "Eselsohr.Web.SystemdSocket", which looks up environment variables with the given function.
 Once the given wait has ended, the server accepts no more connections and closes those without a running request.
 The other requests have six seconds to end and are then cancelled, and 'serve' returns once their transactions are rolled back and their databases closed.
 'serverSettings' configures Warp for an operator-message sink, but not the listener.
@@ -25,7 +25,7 @@ HTTP/2 is disabled, because the reverse proxy doesn’t need it, and its threads
 'writeMessage' turns a handle into an operator-message sink that keeps messages of parallel requests apart.
 It writes each message at once, while @Text.hPutStrLn@ can write the characters one by one to an unbuffered handle such as standard error.
 
-> serve config host Nothing (writeMessage stderr) (readMVar stopped)
+> serve lookupEnv config host Nothing (writeMessage stderr) (readMVar stopped)
 -}
 module Eselsohr.Web.Server
     ( -- * Application
@@ -58,6 +58,7 @@ import Eselsohr.Store.Runtime (CollectionHost, withHost)
 import Eselsohr.Web.Answer (answer, pageResponse)
 import Eselsohr.Web.Html (Page (..))
 import Eselsohr.Web.Style (styleSource)
+import Eselsohr.Web.SystemdSocket (systemdSocket)
 import Eselsohr.Web.UnixSocket (withUnixSocket)
 import GHC.Conc (atomically, retry)
 import Network.HTTP.Types
@@ -105,20 +106,22 @@ addSecurityHeaders = mapResponseHeaders $ \headers ->
 ------------------------------------------------------------------------
 
 -- | Serve until the wait ends and the requests have ended or were cancelled; failing to resolve or open the listener, or to accept connections, throws an 'IOError'.
-serve :: Config -> CollectionHost -> (forall e. Maybe (IOE e -> PublicWeb e)) -> (Text -> IO ()) -> IO () -> IO ()
-serve config host web logMessage awaitStop = do
+serve :: (String -> IO (Maybe String)) -> Config -> CollectionHost -> (forall e. Maybe (IOE e -> PublicWeb e)) -> (Text -> IO ()) -> IO () -> IO ()
+serve variable config host web logMessage awaitStop = do
     (state, settings) <- makeSettingsAndServerState
-    runUntil awaitStop state (setBeforeMainLoop (logMessage started) (serverSettings logMessage settings)) $ \settings' -> case configListener config of
-        PortListener name port -> runSettings (setHost (fromString (Text.unpack name)) (setPort port settings')) served
-        SocketListener path -> withUnixSocket path $ \listener -> runSettingsSocket settings' listener served
+    let listening address = runUntil awaitStop state (setBeforeMainLoop (logMessage (started address)) (serverSettings logMessage settings))
+    case configListener config of
+        PortListener name port -> listening (portAddress name port) $ \settings' -> runSettings (setHost (fromString (Text.unpack name)) (setPort port settings')) served
+        SocketListener path -> listening (Text.pack path) $ \settings' -> withUnixSocket path $ \listener -> runSettingsSocket settings' listener served
+        SystemdListener -> do
+            (address, listener) <- systemdSocket variable
+            listening (Text.pack (show address)) $ \settings' -> runSettingsSocket settings' listener served
   where
     served = application (configPublicOrigin config) logMessage web host
-    started = "Eselsohr listens on " <> address (configListener config) <> " for " <> renderPublicOrigin (configPublicOrigin config) <> "."
-    address = \case
-        PortListener name port
-            | Text.any (== ':') name -> "[" <> name <> "]:" <> Text.pack (show port)
-            | otherwise -> name <> ":" <> Text.pack (show port)
-        SocketListener path -> Text.pack path
+    started address = "Eselsohr listens on " <> address <> " for " <> renderPublicOrigin (configPublicOrigin config) <> "."
+    portAddress name port
+        | Text.any (== ':') name = "[" <> name <> "]:" <> Text.pack (show port)
+        | otherwise = name <> ":" <> Text.pack (show port)
 
 {- | Run Warp with these settings until the wait ends, and then until its connections have ended, which it cancels after six seconds.
 The limit of Warp alone isn’t enough, because Warp notices no stop while it waits for a free descriptor, and doesn’t wait for the requests that it cancels.

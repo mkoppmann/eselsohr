@@ -167,7 +167,7 @@ These variables configure the server and all commands:
 
 * `ESELSOHR_DATA_DIR` (required): the data directory.
 * `ESELSOHR_PUBLIC_ORIGIN` (required): the origin of all links, with `https` unless its host is a loopback one.
-* `ESELSOHR_LISTEN`: the host and port of the server, `127.0.0.1:6979` by default, or the absolute path of a Unix socket.
+* `ESELSOHR_LISTEN`: the host and port of the server, `127.0.0.1:6979` by default, the absolute path of a Unix socket, or `systemd` for the socket that a socket unit of systemd passes.
 * `ESELSOHR_COLLECTION_QUOTA`: the number of articles at which a collection is full, `5000` by default.
 
 Any other variable that starts with `ESELSOHR_` is an error, because it is probably misspelled.

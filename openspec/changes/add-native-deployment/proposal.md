@@ -10,12 +10,12 @@ This change covers milestone M11.
 ## What Changes
 
 - Reject unknown `ESELSOHR_` variables, and document the configuration of the executable and what it needs from the system.
-- Let the server listen on a Unix socket, whose access follows the permissions of files, and make it the default under systemd.
+- Let the server listen on a Unix socket, whose access follows the permissions of files, or on a socket that systemd opens, and make a Unix socket the default under systemd.
 - Stop within a fixed time after SIGTERM or SIGINT, let requests that end in this time succeed, and cancel the others.
 - Tell the operator if the collections directory is gone, or if no title can be fetched because the public origin doesn’t resolve.
 - Limit the number of connections, and let the requests to one collection take turns.
 - Configure nginx or Caddy through an option of the NixOS module, so that an operator only sets the domain, and document both for other servers: with TLS, without bearers in the logs, and without compressed pages.
-- Add a hardened service file for other Linux servers with systemd, from which the NixOS module takes its restrictions.
+- Add a hardened service file and a socket file for other Linux servers with systemd, and let the NixOS module take its restrictions from the first one.
 - Add a workflow that builds and tests a binary for a version tag, which the author publishes as a GitHub release.
 - Document updates, and rehearse the installation, an update, and a restore with the documented commands.
 
@@ -27,7 +27,7 @@ This change covers milestone M11.
 
 ### Modified Capabilities
 
-- `runtime-configuration`: unknown `ESELSOHR_` variables fail, the validation receives only variables with this prefix, and the listener can be a Unix socket.
+- `runtime-configuration`: unknown `ESELSOHR_` variables fail, the validation receives only variables with this prefix, and the listener can be a Unix socket or one that systemd opens.
 - `application-store`: a missing collections directory is a storage fault instead of a denial, and the bindings of a server share the order of its operations.
 
 ## Non-goals
@@ -52,5 +52,5 @@ No registry offers the image, so a server without Nix gets it as an archive.
 
 - `Eselsohr.Config`, `Eselsohr.Web.Server`, the runtime of the Store, and the executable.
 - `nix/module.nix`, `nix/image.nix`, and their tests.
-- A service file in `v2/contrib/`, which `cut-over-to-root-package` moves to `contrib/`, and a workflow for the binaries.
+- Files for systemd in `v2/contrib/`, which `cut-over-to-root-package` moves to `contrib/`, and a workflow for the binaries.
 - The README, whose section about deployment still describes the legacy package first until `cut-over-to-root-package`.
