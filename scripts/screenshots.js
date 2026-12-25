@@ -1,6 +1,7 @@
 // Screenshots of the pages of eselsohr-v2 with invented articles, for pull requests.
 // It also fails if a page with extreme articles doesn’t fit a narrow phone, if a link or control is covered or too small for a finger,
-// if a deletion needs no confirmation, or if Chromium reports a problem, such as a style that the policy forbids.
+// if the message about a stored URL doesn’t lead to its article, if a deletion needs no confirmation,
+// or if Chromium reports a problem, such as a style that the policy forbids.
 // Usage: node scripts/screenshots.js DIRECTORY
 // Needs Playwright with Chromium, which the cloud environment provides, and a build of the executable.
 const assert = require('node:assert/strict')
@@ -10,6 +11,9 @@ const net = require('node:net')
 const os = require('node:os')
 const path = require('node:path')
 const { chromium } = require('playwright')
+
+// Enough articles for a second page, older than the others.
+const letters = Array.from({ length: 54 }, (_, index) => [`https://letters.example.net/${index + 1}`, `Letters from a mountain hut, part ${index + 1}`])
 
 const articles = [
   ['https://example.org/bells', 'An interview with a bell founder'],
@@ -40,22 +44,28 @@ const views = {
 // What the owner does on the page before a screenshot, by the prefix of its name.
 const states = {
   '': async () => {},
+  'all-': async (page) => {
+    await page.getByRole('link', { name: 'All (62)' }).click()
+  },
+  'pages-': async (page) => {
+    await page.getByRole('link', { name: 'All (62)' }).click()
+    await page.getByRole('link', { name: 'Older' }).click()
+    await page.getByRole('link', { name: 'Newer' }).scrollIntoViewIfNeeded()
+  },
   'edit-': async (page) => {
     await article(page, 5).getByText('Edit').click()
   },
   'stored-url-': async (page) => {
-    await page.getByText('Add an article').click()
-    await page.getByLabel('URL').fill(articles[3][0])
-    await page.getByLabel('Title').first().fill('Lighthouse keepers and their bird diaries')
-    await page.getByRole('button', { name: 'Add', exact: true }).click()
-    await page.getByText('already contains').waitFor()
+    await addAgain(page, letters[3])
   },
   'stale-title-': async (page, owner) => {
     await article(page, 5).getByText('Edit').click()
     await article(page, 5).getByLabel('Title').fill('The night train, and why it is so slow')
     const other = await open(page.context().browser())
-    await other.goto(owner)
-    for (const state of ['read', 'unread']) await article(other, 5).getByRole('button', { name: `Mark as ${state}`, exact: true }).click()
+    for (const state of ['read', 'unread']) {
+      await other.goto(`${owner}?all`)
+      await article(other, 5).getByRole('button', { name: `Mark as ${state}`, exact: true }).click()
+    }
     await other.close()
     await article(page, 5).getByRole('button', { name: 'Change title' }).click()
     await page.getByText('This article changed').waitFor()
@@ -64,6 +74,16 @@ const states = {
 
 function article(page, index) {
   return page.getByRole('listitem').filter({ has: page.getByRole('link', { name: articles[index][1], exact: true }) })
+}
+
+// Submit the URL of a stored article, and return the link to this article in the message.
+async function addAgain(page, [url, title]) {
+  await page.getByText('Add an article').click()
+  await page.getByLabel('URL').fill(url)
+  await page.getByLabel('Title').first().fill('Another title')
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByText('already contains').waitFor()
+  return page.locator('#url-problem').getByRole('link', { name: title, exact: true })
 }
 
 // The page-design spec sets the width of the narrowest phone and the size of the smallest control.
@@ -107,6 +127,23 @@ async function checkExtremes(browser, owner) {
   await confirmation.check()
   await shortest.getByRole('button', { name: 'Delete' }).click()
   await shortest.waitFor({ state: 'detached' })
+  await addAgain(page, extremes[0])
+  await checkLayout(page)
+  await page.close()
+}
+
+async function checkPages(browser, owner) {
+  const page = await open(browser, { viewport: { width: 320, height: 640 } })
+  await page.goto(owner)
+  await checkLayout(page)
+  const [, title] = letters[3]
+  await (await addAgain(page, letters[3])).click()
+  await page.waitForURL(`${owner}?all&page=2#*`)
+  const target = page.locator('li:target')
+  assert.equal(await target.getByRole('heading').textContent(), title)
+  const { y, height } = await target.boundingBox()
+  assert.ok(y >= 0 && y + height <= 640, 'the browser didn’t scroll to the article of a stored URL')
+  await checkLayout(page)
   await page.close()
 }
 
@@ -140,18 +177,18 @@ async function main(target) {
       server.stderr.once('data', resolve)
       server.once('exit', () => reject(new Error('The server did not start.')))
     })
-    for (const [collection, url, title] of [...articles.map((added) => [owner, ...added]), ...extremes.map((added) => [extreme, ...added])]) {
+    for (const [collection, url, title] of [...[...letters, ...articles].map((added) => [owner, ...added]), ...extremes.map((added) => [extreme, ...added])]) {
       const response = await fetch(`${collection}/add`, { method: 'POST', body: new URLSearchParams({ url, title }), redirect: 'manual' })
       if (response.status !== 303) throw new Error(`Adding an article gave ${response.status}.`)
     }
 
     fs.mkdirSync(target, { recursive: true })
     browser = await chromium.launch()
-    await checkExtremes(browser, extreme)
+    await Promise.all([checkExtremes(browser, extreme), checkPages(browser, owner)])
     const reader = await open(browser)
     await reader.goto(owner)
     await reader.getByRole('button', { name: 'Mark as read', exact: true }).nth(1).click()
-    await reader.getByRole('button', { name: 'Mark as unread', exact: true }).waitFor()
+    await reader.getByText('Unread (61)').waitFor()
     await reader.close()
     for (const [prefix, prepare] of Object.entries(states)) {
       for (const [name, options] of Object.entries(views)) {
