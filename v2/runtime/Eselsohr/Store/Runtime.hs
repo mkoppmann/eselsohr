@@ -37,7 +37,7 @@ import Bluefin.Eff (Eff, (:&), type (<:))
 import Bluefin.IO (IOE, effIO)
 import Data.Text (Text)
 import Eselsohr.Article (Article, ArticleState, Title)
-import Eselsohr.Id (ArticleId, CollectionId)
+import Eselsohr.Id (ArticleId, CapabilityId, CollectionId)
 import Eselsohr.Link (LinkRequest)
 import Eselsohr.Listing (Focus, Listing, View)
 import Eselsohr.Store
@@ -76,6 +76,7 @@ data Presented e = Presented
     , presentedWriter :: ArticleWriter e
     , presentedIssuer :: LinkIssuer e
     , presentedInspector :: LinkInspector e
+    , presentedRevoker :: LinkRevoker e
     }
 
 -- | The capabilities of the presented text, or 'Nothing' if it is not a well-formed bearer.
@@ -101,6 +102,7 @@ bound io host bearer =
                 }
         , presentedIssuer = LinkIssuer (effIO io . issueStored host bearer)
         , presentedInspector = LinkInspector (effIO io (inspectStored host bearer))
+        , presentedRevoker = LinkRevoker (effIO io . revokeStored host bearer)
         }
 
 describeBound :: CollectionHost -> Bearer -> IO (Either Failure GrantView)
@@ -155,4 +157,10 @@ inspectStored :: CollectionHost -> Bearer -> IO (Either Failure LinkList)
 inspectStored host bearer = do
     result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
         Descendants.listLinks connection bearer (hostClock host)
+    pure (operationResult result)
+
+revokeStored :: CollectionHost -> Bearer -> CapabilityId -> IO (Either Failure ())
+revokeStored host bearer identifier = do
+    result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
+        Descendants.revokeLink connection bearer (hostClock host) identifier
     pure (operationResult result)

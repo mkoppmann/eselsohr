@@ -222,7 +222,7 @@ A link to one article is shown with the title of this article only if the presen
 
 The policy decides about every link that the query returns, so a link outside the subtree would fail the list instead of appearing in it.
 It doesn’t know the titles of articles, so only the query and its tests ensure that each one belongs to its link and that the presenting link may read it.
-Whether the presenting link can inspect links at all is a separate decision, which comes before the query, and which denies a link without Delegate or at depth four, in whose description InspectLinks doesn’t appear either.
+Whether the presenting link can inspect links at all, and whether it can revoke them, are separate decisions, which come before any link is loaded, and which deny a link without Delegate or at depth four, in whose description these permissions don’t appear either.
 
 ### Time left
 
@@ -241,6 +241,10 @@ Apply the strict deadline rule, `now < expiresAt`; equality is expired.
 An operation ordered before revocation may finish; one whose protected authorization occurs after revocation commits must fail.
 Reload and check the grants for each operation, and do not change parent IDs automatically.
 Revocation cannot recall bytes already delivered.
+
+Revoking a link that no longer exists succeeds like the deletion of a missing article, because a second click would otherwise tell the owner that their own link is invalid.
+A link that exists elsewhere in the collection is denied instead, so a holder could test whether an identifier exists.
+This is accepted, since identifiers are random and appear only in the lists of the holders above a link.
 
 SQLite looks for the children of a deleted grant and for the grants scoped to a deleted article, and without an index on `parent_id` and `scope_article_id` it reads all grants for each of them.
 The slice that issues links adds both indexes first, because it is the first that lets the number of grants grow.

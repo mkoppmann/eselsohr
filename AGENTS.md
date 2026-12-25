@@ -183,7 +183,7 @@ After a change of `v2/eselsohr-v2.cabal`, `cabal-v2.project`, `cabal-v2.project.
 On x86-64 Linux, this check also runs the NixOS module in a virtual machine, which takes about nine minutes without KVM, as in the cloud sessions.
 The workflow `nix` does the same on Linux and macOS for such a pull request, and `scripts/pull-request.sh merge` waits for it, although `gate` doesn’t include it.
 
-M1 to M6 and the design of the pages are implemented: CI on Linux for every pull request and on macOS every night, validated values, article transitions, grant validation, operation policy, a private SQLite adapter with protected operations, Bluefin capabilities, each bound to one presented bearer, to describe its grant, to read and write articles, and to issue and list links, and a web interface without JavaScript, designed for phones, keyboards, and screen readers, where the holder of a link lists, adds, edits, and deletes articles.
+M1 to M6 and the design of the pages are implemented: CI on Linux for every pull request and on macOS every night, validated values, article transitions, grant validation, operation policy, a private SQLite adapter with protected operations, Bluefin capabilities, each bound to one presented bearer, to describe its grant, to read and write articles, and to issue, list, and revoke links, and a web interface without JavaScript, designed for phones, keyboards, and screen readers, where the holder of a link lists, adds, edits, and deletes articles.
 An operator creates collections with the executable.
 A request can issue further links, which never permit more than the presenting one, but no page has a form for it yet.
 `add-nix-flake`, `add-link-sharing-and-owner-lifecycle`, and `add-restricted-metadata-fetch` are in progress.

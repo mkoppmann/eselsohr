@@ -86,6 +86,7 @@ cases f path =
             ]
         ++ [ (IssueChild child, has Delegate)
            , (InspectDescendants, has InspectLinks && has Delegate)
+           , (RevokeDescendants, has RevokeLinks && has Delegate)
            , (InspectLink (grantId child) target, has InspectLinks && has Delegate)
            , (RevokeLink (grantId child) target, has RevokeLinks && has Delegate)
            , (InspectLink (grantId actor) grants, False)
@@ -439,7 +440,7 @@ inspected instant path links = checked instant path >>= \chain -> inspectBelow c
 fixtureOperations :: Fixtures -> [Operation]
 fixtureOperations f =
     concat
-        [ [DescribeOwnGrant, InspectDescendants, ReadArticlesIn (WholeCollection collection), AddArticle collection, DeleteCollection collection]
+        [ [DescribeOwnGrant, InspectDescendants, RevokeDescendants, ReadArticlesIn (WholeCollection collection), AddArticle collection, DeleteCollection collection]
             ++ concat
                 [ [ReadArticlesIn (OneArticle collection article), RenameArticle collection article, ChangeArticleReadState collection article, DeleteArticle collection article]
                 | article <- [articleA f, articleB f]

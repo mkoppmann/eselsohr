@@ -2,14 +2,14 @@
 
 {- |
 Module      : Eselsohr.Store
-Description : Capabilities to read and change articles and to issue and list links for one presented bearer
+Description : Capabilities to read and change articles and to issue, list, and revoke links for one presented bearer
 
-With an t'ArticleReader' application code reads articles, with an t'ArticleWriter' it changes them, with a t'GrantReader' it learns what the bound grant permits, with a t'LinkIssuer' it issues links below this grant, and with a t'LinkInspector' it lists the links below it.
+With an t'ArticleReader' application code reads articles, with an t'ArticleWriter' it changes them, with a t'GrantReader' it learns what the bound grant permits, with a t'LinkIssuer' it issues links below this grant, with a t'LinkInspector' it lists the links below it, and with a t'LinkRevoker' it revokes them.
 All of them are values bound to one presented bearer, and a function can use only those that its caller passes to it.
 Each operation is one complete protected operation, which authenticates the bearer, checks current authority, and runs in one transaction.
 Application code names no collection, connection, path, or clock, and this module provides no way to bind a bearer.
 Holding a capability proves no current authority, because the bound bearer determines what each operation may do.
-Code that receives only an t'ArticleReader' and a t'GrantReader' can neither change articles nor issue links, whatever their bearer permits.
+Code that receives only an t'ArticleReader' and a t'GrantReader' can neither change articles nor issue, list, or revoke links, whatever their bearer permits.
 The type parameter is the scope of the computation that a capability was made for, which keeps cooperating code without unrestricted IO from returning or storing the capability beyond it.
 
 'readArticle' returns one article of the bound collection, or 'Nothing' if it doesn’t exist.
@@ -29,6 +29,9 @@ Only its t'IssuedLink' contains the new bearer, so a caller that loses it can’
 'listLinks' requires InspectLinks and returns the links below the bound grant as trees, each link with those issued below it, and the time at which they were read.
 A t'ListedLink' contains the name of its link but no bearer, and nothing in a t'LinkList' describes the bound grant or any grant beside or above it.
 A link to one article is listed with the title of this article if the bound grant may read it, and never with the identifier of the article.
+'revokeLink' requires RevokeLinks and ends a link below the bound grant and every link below that one.
+It gives the same result if the link no longer exists, and denies every other link, including the bound one.
+An operation that was authorized before may still finish, and nothing takes back what a holder has read.
 A submitted revision is untrusted concurrency metadata: it is compared with storage only after authorization, and any mismatch is a conflict, even if the edit would change nothing.
 
 > retitle :: (e1 <: es, e2 <: es) => ArticleReader e1 -> ArticleWriter e2 -> ArticleId -> Title -> Eff es (Maybe (Either EditFailure (Revised Article)))
@@ -83,6 +86,10 @@ module Eselsohr.Store
     , ListedLink (..)
     , LinkTarget (..)
     , listLinks
+
+      -- * Revoking links
+    , LinkRevoker (..)
+    , revokeLink
     ) where
 
 import Bluefin.Compound (Generic, Handle, OneWayCoercible (..), OneWayCoercibleHandle (..), gOneWayCoercible, mapHandle)
@@ -309,3 +316,21 @@ data LinkTarget
 -- | List the links below the bound grant, including expired ones.
 listLinks :: (e <: es) => LinkInspector e -> Eff es (Either Failure LinkList)
 listLinks = listLinksImpl . mapHandle
+
+------------------------------------------------------------------------
+-- Revoking links
+------------------------------------------------------------------------
+
+-- | The authority to revoke the links below the bound grant.
+newtype LinkRevoker e = LinkRevoker
+    { revokeLinkImpl :: CapabilityId -> Eff e (Either Failure ())
+    }
+    deriving stock (Generic)
+    deriving (Handle) via OneWayCoercibleHandle LinkRevoker
+
+instance (e <: es) => OneWayCoercible (LinkRevoker e) (LinkRevoker es) where
+    oneWayCoercibleImpl = gOneWayCoercible
+
+-- | Revoke a link below the bound grant, if it still exists, and every link below that one.
+revokeLink :: (e <: es) => LinkRevoker e -> CapabilityId -> Eff es (Either Failure ())
+revokeLink = revokeLinkImpl . mapHandle

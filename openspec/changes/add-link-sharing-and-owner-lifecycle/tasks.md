@@ -116,15 +116,16 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
   - Security constraints: a result contains no bearer, no hash, and nothing about the presented grant, its ancestors, or its siblings, not even an identifier.
   - Execution: no change to the manifests except for the new modules, and none to the schema.
   - Verified on x86-64 Linux: `scripts/check.sh` passed.
-- [ ] 5.2 Revoke a link in a protected operation.
+- [x] 5.2 Revoke a link in a protected operation.
   - Goal: a holder with RevokeLinks can end a link below its own together with everything below that link.
-  - Scope: the policy check with the stored path of the selected link, and the deletion in the same write transaction; the result for a link that no longer exists; a Store capability of its own; the deltas for `application-store` and `protected-article-operations`.
+  - Scope: the policy check with the stored path of the selected link, and the deletion in the same write transaction; the result for a link that no longer exists; a Store capability of its own; the deltas for `application-store`, `operation-policy`, and `protected-article-operations`.
   - Non-goals: a route or a page, the revocation of the owner link, and undoing a revocation.
   - Likely files: as for 5.1.
   - Dependencies: 5.1, which adds the module.
   - Completion checks: `scripts/check.sh` with SQLite tests that a revocation removes exactly the subtree and changes no other grant or parent, that a holder can revoke neither its own link nor an ancestor, a sibling, or the owner link, also in place of a missing one, that a denied holder learns nothing about a link, of rollback after a failure and a cancellation, and with real connections and barriers, that an edit, an issuance, and a list that wait for the revocation are denied, and that those that began before it finish.
   - Security constraints: the policy decides with the path that this transaction has loaded, and only the selected link reaches the deletion.
   - Execution: no change to the manifests or the schema.
+  - Verified on x86-64 Linux: `scripts/check.sh` passed.
 - [ ] 5.3 Show the list of links.
   - Goal: a holder sees what each link below its own allows, on a phone as well.
   - Scope: the page at `/b/<bearer>/links` with 50 links at a time, each with its name, permissions, scope, deadline, and time left, the link below which it was issued, and the number of links below it; the link to this page for a holder with InspectLinks; the delta for `web-interface`; the page in `scripts/screenshots.js`.

@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Named protected operations
-Describing the presented grant, reading an article, listing a page of articles, adding an article, changing a title, changing the read state, deleting an article, issuing a link, and listing links SHALL each run as a named operation in a transaction of its own, which authenticates the bearer, checks its authority, and executes the request.
+Describing the presented grant, reading an article, listing a page of articles, adding an article, changing a title, changing the read state, deleting an article, issuing a link, listing links, and revoking a link SHALL each run as a named operation in a transaction of its own, which authenticates the bearer, checks its authority, and executes the request.
 Every call MUST load the authority again, and there is no generic framework for authorized actions.
 
 #### Scenario: Repeated reads reload authority
@@ -72,3 +72,34 @@ Apart from their types and text encoding, the loaded values are validated after 
 #### Scenario: Link that exceeds its parent
 - **WHEN** storage contains a link with a permission that its parent lacks
 - **THEN** a list of the links above it reports corruption
+
+### Requirement: Revoking a link
+A revocation SHALL require that the acting grant can revoke links, which is checked before the selected link is looked up, and delete exactly the link of its sealed request together with everything below it.
+The operation policy MUST decide about this link with the path to the root that the same transaction has loaded.
+If this path is malformed, the operation reports corruption and changes nothing.
+If the link doesn’t exist, the operation succeeds and changes nothing.
+A holder with RevokeLinks can therefore tell a missing link from one that it may not revoke, but only if it already knows the random identifier.
+
+#### Scenario: Revoke a link with links below it
+- **WHEN** a grant with RevokeLinks revokes a link below it that has children of its own
+- **THEN** the link and everything below it no longer exist after commit, and every other grant is unchanged
+
+#### Scenario: Revoke a grant that is not below
+- **WHEN** a grant revokes itself, one of its ancestors, or a sibling
+- **THEN** the operation is denied and nothing changes
+
+#### Scenario: Grant without RevokeLinks
+- **WHEN** a grant without RevokeLinks revokes a link, whether it exists or not
+- **THEN** the operation is denied
+
+#### Scenario: Operation that waits for a revocation
+- **WHEN** an edit, an issuance, a list, or a revocation with a link waits while a revocation of this link or of an ancestor commits
+- **THEN** it is denied
+
+#### Scenario: Link with a malformed path
+- **WHEN** storage contains a link with a later deadline than its parent, and a grant above both revokes it
+- **THEN** the operation reports corruption and changes nothing, while a revocation of the parent succeeds
+
+#### Scenario: Cancelled revocation
+- **WHEN** a revocation is cancelled after the deletion but before the commit
+- **THEN** the link and everything below it still exist

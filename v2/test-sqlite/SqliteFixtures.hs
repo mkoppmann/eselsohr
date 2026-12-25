@@ -30,6 +30,7 @@ module SqliteFixtures
     , withDatabase
     , insertArticle
     , insertGrant
+    , insertGrants
 
       -- * Presented bearers
     , Holder (..)
@@ -55,7 +56,7 @@ import Bluefin.Eff (Eff, type (<:))
 import Bluefin.IO (effIO, runEff)
 import Control.Concurrent (forkFinally, isEmptyMVar, killThread, newEmptyMVar, putMVar, takeMVar, threadDelay)
 import Control.Exception (Exception, bracket, throwIO, try)
-import Control.Monad (unless, when)
+import Control.Monad (forM_, unless, when)
 import Data.ByteString qualified as ByteString
 import Data.IORef (atomicModifyIORef', newIORef)
 import Data.Set qualified as Set
@@ -140,9 +141,13 @@ insertArticle connection article = do
     SQL.execute connection "INSERT INTO article (id, title, url, state, created_at, revision) VALUES (?, ?, ?, ?, ?, ?)" row
 
 insertGrant :: Connection -> CollectionId -> StoredGrant -> IO ()
-insertGrant connection owner grant = do
-    (row, permissions) <- requireRight (toGrantRows owner grant)
-    SQL.withTransaction connection $ do
+insertGrant connection owner grant = insertGrants connection owner [grant]
+
+-- | Insert grants in one transaction, each after its parent.
+insertGrants :: Connection -> CollectionId -> [StoredGrant] -> IO ()
+insertGrants connection owner grants = do
+    rows <- mapM (requireRight . toGrantRows owner) grants
+    SQL.withTransaction connection . forM_ rows $ \(row, permissions) -> do
         SQL.execute connection "INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname) VALUES (?, ?, ?, ?, ?, ?, ?)" row
         SQL.executeMany connection "INSERT INTO capability_permission (capability_id, permission) VALUES (?, ?)" permissions
 

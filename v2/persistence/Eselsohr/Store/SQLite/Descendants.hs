@@ -1,6 +1,6 @@
 {- |
 Module      : Eselsohr.Store.SQLite.Descendants
-Description : Protected listing of the links below the presented grant
+Description : Protected listing and revocation of the links below the presented grant
 
 'listLinks' returns what the links below the presented grant permit, including expired ones, and never a bearer or a hash.
 
@@ -14,8 +14,22 @@ The policy knows nothing about titles, so whether they appear depends only on th
 A link that is malformed, or that permits more than its parent, fails the whole list as corruption instead of being left out.
 
 Links with the same parent are listed from the newest to the oldest, by the order in which their rows were inserted, since no time is stored for them.
+
+'revokeLink' deletes one of these links in a write transaction, and the schema deletes everything below it, so no other grant changes and none gets another parent.
+'checkRevocation' lets the policy decide with the path of the link that this transaction loads, and 'removeLink' deletes exactly the link of the checked request.
+Neither the presented grant nor one above or beside it can be revoked, and the owner’s grant by nobody.
+A link that no longer exists gives the same result as one that was revoked, so that a repeated request doesn’t look like a denial.
+Every operation authorizes in its own transaction, so one that waits for the revocation is denied afterward if it depends on a revoked grant.
 -}
-module Eselsohr.Store.SQLite.Descendants (listLinks) where
+module Eselsohr.Store.SQLite.Descendants
+    ( -- * Listing links
+      listLinks
+
+      -- * Revoking links
+    , revokeLink
+    , checkRevocation
+    , removeLink
+    ) where
 
 import Data.Bifunctor (first)
 import Data.Either (isRight)
@@ -23,16 +37,20 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
-import Database.SQLite.Simple (Connection, (:.) (..))
+import Database.SQLite.Simple (Connection, Only (..), (:.) (..))
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Authorization (Operation (..), decide, inspectBelow)
 import Eselsohr.Capability
-import Eselsohr.Id (CollectionId)
+import Eselsohr.Id (CapabilityId, CollectionId)
 import Eselsohr.Store (GrantView (..), LinkList (..), LinkTarget (..), ListedLink (..), grantView)
 import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Codec
-import Eselsohr.Store.SQLite.Internal.Authority (authorizeChain)
+import Eselsohr.Store.SQLite.Internal.Authority (authorizeChain, authorizeRevocation)
 import Eselsohr.Store.SQLite.Internal.Transaction
+
+------------------------------------------------------------------------
+-- Listing links
+------------------------------------------------------------------------
 
 type role InspectionRequest nominal
 
@@ -80,3 +98,25 @@ describeLink collection (row :. (permissions, title)) = do
         OneArticle _ _ -> SingleArticle <$> traverse fromTitleText title
     deadline <- maybe (Left InvalidValue) Right (grantExpiresAt grant)
     pure (grant, ListedLink (grantId grant) name (viewPermissions (grantView grant)) target deadline)
+
+------------------------------------------------------------------------
+-- Revoking links
+------------------------------------------------------------------------
+
+type role RevocationRequest nominal
+newtype RevocationRequest tx = RevocationRequest CapabilityId
+
+revokeLink :: Connection -> Bearer -> IO UTCTime -> CapabilityId -> IO (Either StoreError ())
+revokeLink connection bearer clock target =
+    runWriteTransaction connection bearer clock $ checkRevocation target >>= mapM_ removeLink
+
+-- | The checked request, or 'Nothing' if the link doesn’t exist.
+checkRevocation :: CapabilityId -> WriteTx tx (Maybe (RevocationRequest tx))
+checkRevocation = fmap (fmap (RevocationRequest . grantId)) . authorizeRevocation
+
+-- | The target comes only from this transaction’s checked request, and the schema deletes everything below it.
+removeLink :: RevocationRequest tx -> WriteTx tx ()
+removeLink (RevocationRequest target) = do
+    TxContext connection _ _ <- askContext
+    identifier <- decoded (toCapabilityBytes target)
+    liftTxIO (SQL.execute connection "DELETE FROM capability WHERE id = ?" (Only identifier))
