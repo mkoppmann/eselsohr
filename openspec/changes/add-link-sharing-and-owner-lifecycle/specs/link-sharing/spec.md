@@ -5,16 +5,47 @@ Defines how holders share access by issuing bounded child links, how long those 
 ## ADDED Requirements
 
 ### Requirement: Child link issuance
-Issuing a child link SHALL validate the presenting grant, its ancestors, and the requested child inside one write transaction before inserting the child's metadata, permissions, and hash.
+Issuing a child link SHALL validate the presenting grant, its ancestors, and the child in the write transaction that stores the child’s metadata, permissions, and hash.
+The holder chooses the permissions, the whole collection or one article, and a lifetime in whole days, from 1 to 36,500.
 The child MUST NOT gain permissions, widen its scope, outlive its parent, or exceed the delegation depth.
+A request beyond the permissions, the scope, or the depth is denied, while a lifetime beyond the deadline of the presenting link ends at this deadline.
 
 #### Scenario: Issue a narrower link
-- **WHEN** a holder with Delegate requests a child with a subset of its permissions, a scope within its own, and a deadline no later than its own
+- **WHEN** a holder with Delegate requests a child with a subset of its permissions, a scope within its own, and a lifetime that ends before its own link
 - **THEN** the child is stored and its URL is shown
+
+#### Scenario: Request more than the presenting link allows
+- **WHEN** a holder requests a child with a permission that it lacks, with the whole collection although its link is limited to one article, or below a link at depth four
+- **THEN** issuance is denied and no child is stored
+
+#### Scenario: Longer lifetime than the presenting link
+- **WHEN** a holder whose own link expires in three days requests a child with a lifetime of 30 days
+- **THEN** the child expires together with the presenting link, and the response shows this deadline
 
 #### Scenario: Revocation during issuance
 - **WHEN** an ancestor of the presenting grant is revoked before the issuance transaction begins
 - **THEN** issuance is denied and no child is stored
+
+#### Scenario: Article deleted before issuance
+- **WHEN** a holder requests a child for an article within its scope that no longer exists
+- **THEN** no child is stored, and the response says that the article is gone
+
+### Requirement: Limit of links
+A collection SHALL store at most 1,000 links, including the owner link and expired links, and only the owner can issue one if there are 900 or more.
+An authorized request beyond this limit MUST store nothing, and its response SHALL say that the limit is reached, also if the article of the new link no longer exists.
+A holder can use up the places of all holders except the owner, until an ancestor revokes its links, and learn from the limit how many links there are and when one is revoked.
+
+#### Scenario: Last free place
+- **WHEN** two holders request links at the same time in a collection with one free place
+- **THEN** the collection stores one of them, and the other request is told that the limit is reached, or that the collection is busy
+
+#### Scenario: Places of the owner
+- **WHEN** a holder of a child link has used up all places that it can get
+- **THEN** the owner can still issue links
+
+#### Scenario: Excessive request to a full collection
+- **WHEN** a holder requests a permission that it lacks in a collection that has reached the limit
+- **THEN** issuance is denied, as it is below the limit
 
 ### Requirement: Fresh link secrets
 Each issued link's secret SHALL consist of 256 bits from a cryptographically secure random generator, generated in trusted issuance code.
@@ -25,7 +56,8 @@ Parsing or round-trip tests cannot establish this entropy.
 - **THEN** they have independently generated secrets and different grant IDs
 
 ### Requirement: One-time link display
-A newly issued URL SHALL be shown once.
+A newly issued URL SHALL be shown once, in the response to the request that issued it.
+Sending this request again issues another link.
 Storage MUST keep only the secret's hash, and later management can display metadata, revoke a link, or issue a replacement, but MUST NOT recover the original URL.
 
 #### Scenario: Return to the management page
@@ -34,11 +66,11 @@ Storage MUST keep only the secret's hash, and later management can display metad
 
 ### Requirement: No recoverable bearer after an interrupted response
 An interrupted issuance response MUST NOT cause Eselsohr to store or later reveal a recoverable bearer.
-The holder can revoke the unseen grant and issue another.
+The holder can issue another link, and a holder who may inspect and revoke links below the presenting one can revoke the unseen grant.
 
 #### Scenario: Response lost after commit
 - **WHEN** the connection drops after the issuance transaction commits and before the holder sees the URL
-- **THEN** the stored grant has only its hash, and the holder can revoke it through the link list
+- **THEN** the stored grant has only its hash, and the owner can revoke it through the link list
 
 ### Requirement: Link defaults and deadlines
 A link that the owner issues for one of their own devices SHALL by default expire 90 days after issuance and have the five article permissions on the whole collection, but not Delegate, InspectLinks, or RevokeLinks.
@@ -90,7 +122,7 @@ Copying an existing bearer URL remains possible without Delegate and grants exac
 
 ### Requirement: Descendant metadata inspection
 Inspecting links SHALL require InspectLinks and SHALL show metadata only for proper descendants of the presenting grant, including expired ones; the owner may also see its own root metadata.
-For each of these links, the list SHALL name the permissions, the scope, and the deadline if there is one, so the holder can decide which links to revoke.
+For each of these links, the list SHALL name the permissions, the scope, and the deadline if there is one, and show below which link it was issued, so the holder can decide which links to revoke.
 The title of an article to which a link is limited MUST appear only if the holder may read this article.
 Inspection MUST NOT reconstruct bearer URLs or return ancestor or sibling grants.
 
