@@ -3,7 +3,7 @@
 Should the container image be published, for example on `ghcr.io`?
 
 - No: whoever wants the image builds it with Nix, which compiles the dependencies for some minutes. A server without Nix gets it as an archive from another machine.
-- Yes, by hand: the author pushes the image of a release, as with the optional binaries of `add-native-deployment`.
+- Yes, by hand: the author pushes the image of a release.
 - Yes, by a workflow: `docker run` finds the image without Nix, and it can be built again every night, which also updates its C libraries after an update of `flake.lock`. This workflow needs write access to the packages of the repository, with which a compromised action could replace the image.
 
 Assumption: no, because there is no release of Eselsohr 2 yet, and agents publish nothing.

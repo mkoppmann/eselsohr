@@ -107,7 +107,6 @@ It can’t reach `/tmp` instead of having a private one, which would be a second
 It also can’t reach the directories that `ProtectSystem=strict` leaves partly writable, such as `/dev/shm`, nor use io_uring, which would open the sockets of other services despite `RestrictAddressFamilies`.
 Core dumps are off, because they would contain bearers.
 The limit of open files is higher than usual, since each connection needs a descriptor.
-`add-native-deployment` can take these settings over for a plain unit.
 
 A test runs the module in a virtual machine.
 To check the restrictions, it replaces Eselsohr by a program that lists every place it may write to, once as the service and once through the command.

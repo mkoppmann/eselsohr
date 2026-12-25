@@ -9,7 +9,7 @@ Work on a dedicated cutover branch and avoid parallel branches that change paths
 
 ## 2. Remove legacy code
 
-- [ ] 2.1 Remove the legacy `src/`, `app/`, `test/`, `eselsohr.cabal`, and `Dockerfile` once no consumer remains; verified by root build and test, Quality, HLS, and a search showing no remaining reference to the legacy `Lib` tree.
+- [ ] 2.1 Remove the legacy `src/`, `app/`, `test/`, `eselsohr.cabal`, `Dockerfile`, and `contrib/` once no consumer remains, the last one unless the open decision [other-servers](../../decisions/other-servers.md) wants a unit; verified by root build and test, Quality, HLS, and a search showing no remaining reference to the legacy `Lib` tree.
 
 ## 3. Prune dependencies, scripts, and workflows
 
