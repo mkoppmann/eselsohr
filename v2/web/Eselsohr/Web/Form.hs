@@ -70,9 +70,7 @@ emptyAddInput = AddInput "" "" []
 
 -- | The URL and title fields, or 'Nothing' when a field is not UTF-8 text.
 decodeAddForm :: ByteString -> Maybe (Text, Text)
-decodeAddForm body = (,) <$> textField "url" fields <*> textField "title" fields
-  where
-    fields = formFields body
+decodeAddForm body = (,) <$> textField "url" body <*> textField "title" body
 
 validateAdd :: Text -> Text -> Either [FieldProblem] (WebUrl, Title)
 validateAdd url title = case (parseWebUrl (Text.strip url), mkTitle title) of
@@ -93,9 +91,7 @@ data TitleInput = TitleInput
 
 -- | The fields of a title edit, or 'Nothing' when one is not UTF-8 text or the article or revision is malformed.
 decodeTitleForm :: ByteString -> Maybe TitleInput
-decodeTitleForm body = TitleInput <$> articleField fields <*> revisionField fields <*> textField "title" fields
-  where
-    fields = formFields body
+decodeTitleForm body = TitleInput <$> articleField body <*> revisionField body <*> textField "title" body
 
 -- | A submitted read state for an article that the holder saw at a revision.
 data StateInput = StateInput
@@ -107,9 +103,8 @@ data StateInput = StateInput
 
 -- | The fields of a read-state edit, or 'Nothing' when one is malformed.
 decodeStateForm :: ByteString -> Maybe StateInput
-decodeStateForm body = StateInput <$> articleField fields <*> revisionField fields <*> (textField "state" fields >>= parseState)
+decodeStateForm body = StateInput <$> articleField body <*> revisionField body <*> (textField "state" body >>= parseState)
   where
-    fields = formFields body
     parseState = \case
         "read" -> Just Read
         "unread" -> Just Unread
@@ -128,8 +123,8 @@ rejectedArticle = \case
     RejectedTitle input _ -> titleArticle input
     StaleState article -> article
 
-revisionField :: SimpleQuery -> Maybe Revision
-revisionField fields = textField "revision" fields >>= parseRevision
+revisionField :: ByteString -> Maybe Revision
+revisionField body = textField "revision" body >>= parseRevision
 
 -- The length limit bounds the parsing and admits every stored revision; the Store checks the range.
 parseRevision :: Text -> Maybe Revision
@@ -144,13 +139,22 @@ parseRevision text
 
 -- | The article to delete, or 'Nothing' when it is malformed.
 decodeDeleteForm :: ByteString -> Maybe ArticleId
-decodeDeleteForm = articleField . formFields
+decodeDeleteForm = articleField
 
 ------------------------------------------------------------------------
 -- Fields
 ------------------------------------------------------------------------
 
--- | The decoded names and values of a form body; 'Network.HTTP.Types.parseSimpleQuery' would also split it at semicolons.
+articleField :: ByteString -> Maybe ArticleId
+articleField body = textField "article" body >>= either (const Nothing) Just . parseArticleId
+
+-- | The first field of the name in a form body, empty when it is missing, or 'Nothing' when it is not UTF-8 text.
+textField :: ByteString -> ByteString -> Maybe Text
+textField name = maybe (Just "") (either (const Nothing) Just . decodeUtf8') . lookup name . formFields
+
+{- | The decoded names and values of a form body; 'Network.HTTP.Types.parseSimpleQuery' would also split it at semicolons.
+Each lookup reads the body again, because the list of a body with many short fields takes far more memory than the body, and anyone can send one without a valid bearer.
+-}
 formFields :: ByteString -> SimpleQuery
 formFields = map field . Char8.split '&'
   where
@@ -158,10 +162,3 @@ formFields = map field . Char8.split '&'
         let (name, value) = Char8.break (== '=') pair
          in (decode name, decode (ByteString.drop 1 value))
     decode = urlDecode True
-
-articleField :: SimpleQuery -> Maybe ArticleId
-articleField fields = textField "article" fields >>= either (const Nothing) Just . parseArticleId
-
--- | The first field of the name, empty when it is missing, or 'Nothing' when it is not UTF-8 text.
-textField :: ByteString -> SimpleQuery -> Maybe Text
-textField name = maybe (Just "") (either (const Nothing) Just . decodeUtf8') . lookup name
