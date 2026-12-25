@@ -82,8 +82,17 @@ let
     ];
   };
 
+  # systemd also creates the directory of the backups.
+  withBackups = shared // {
+    StateDirectory = [
+      shared.StateDirectory
+      "eselsohr-backup"
+    ];
+  };
+
   # A transient unit takes its settings as arguments, where a list becomes several assignments.
   settings =
+    unit:
     lib.mapAttrsToList (name: value: "--setenv=${name}=${value}") environment
     ++ lib.concatLists (
       lib.mapAttrsToList (
@@ -91,19 +100,20 @@ let
         map (
           item: "--property=${name}=${if lib.isBool item then lib.boolToString item else toString item}"
         ) (lib.toList value)
-      ) shared
+      ) unit
     );
 
   # systemd passes the standard input and output of a command to the unit, so a restore can read its backup, and neither the owner URL nor a backup or an export reaches the journal.
   # With another type of service, a backup that systemd stops early would count as a success.
-  command =
-    name: description: arguments:
+  commandIn =
+    unit: name: description: arguments:
     pkgs.writeShellScriptBin name ''
       exec ${config.systemd.package}/bin/systemd-run --quiet --pipe --wait --collect --service-type=oneshot \
         --description=${lib.escapeShellArg description} \
-        ${lib.escapeShellArgs settings} \
+        ${lib.escapeShellArgs (settings unit)} \
         ${lib.getExe cfg.package} ${arguments}
     '';
+  command = commandIn shared;
 in
 {
   options.services.eselsohr = {
@@ -165,6 +175,12 @@ in
       (command "eselsohr-restore" "Restore an Eselsohr collection" ''restore "$@"'')
       (command "eselsohr-export" "Export the articles of an Eselsohr collection" ''export "$@"'')
       (command "eselsohr-reset-owner" "Reset the owner of an Eselsohr collection" ''reset-owner "$@"'')
+      # SQLite acts on files that a compromised service could have written, so this command can only read the backups.
+      # It also looks for them if the daily backups are off, because older ones can remain.
+      (commandIn (withBackups // { BindReadOnlyPaths = [ backupDirectory ]; }) "eselsohr-cleanup"
+        "Remove deleted Eselsohr collections"
+        ''cleanup --backups ${backupDirectory} "$@"''
+      )
     ];
 
     users.users.eselsohr = {
@@ -212,15 +228,11 @@ in
       description = "Back up all Eselsohr collections";
       startAt = lib.mkDefault "daily";
       inherit environment;
-      serviceConfig = shared // {
+      serviceConfig = withBackups // {
         ExecStart = "${lib.getExe cfg.package} backup-all --days ${toString cfg.backup.days} ${backupDirectory}";
         Type = "oneshot";
         # A run that doesn’t end would prevent all later ones.
         TimeoutStartSec = "1h";
-        StateDirectory = [
-          shared.StateDirectory
-          "eselsohr-backup"
-        ];
         BindPaths = shared.BindPaths ++ [ backupDirectory ];
         PrivateNetwork = true;
       };

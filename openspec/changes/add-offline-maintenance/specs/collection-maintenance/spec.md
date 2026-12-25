@@ -195,7 +195,7 @@ If a backup or the deletion of the collection is from the future, or a backup is
 ### Requirement: Scheduled backups of a deployed application
 The NixOS module SHALL offer an option that runs `backup-all` every day, and one for the number of days, with the user and the restrictions of the service.
 It is off by default.
-The service and the other commands MUST NOT have access to the stored backups.
+The service and the other commands MUST NOT have access to the stored backups, except that `eselsohr-cleanup` can read them.
 A run that fails or doesn’t end MUST appear as a failed unit, and the articles MUST NOT reach the journal.
 Operator guidance SHALL show how to run the same command with the container and with the executable.
 
@@ -422,6 +422,22 @@ If this directory can’t be read, the command MUST remove nothing.
 #### Scenario: Deleted collection without a backup
 - **WHEN** the operator runs `cleanup` again after `backup-all` has deleted the last backup
 - **THEN** the file is removed, and later runs of `backup-all` succeed
+
+### Requirement: Cleanup of a deployed application
+The NixOS module SHALL install a command with which root runs `cleanup` as the user of the service, with its configuration and restrictions, and the container image SHALL allow an operator to do this in a second container with the same volume.
+The command on NixOS SHALL name the directory of the daily backups, which it can read but not change.
+
+#### Scenario: Cleanup on NixOS
+- **WHEN** root runs `eselsohr-cleanup` while the service is stopped
+- **THEN** it keeps the files of deleted collections that still have backups, and removes the others
+
+#### Scenario: Cleanup with the container
+- **WHEN** the operator stops the container and runs `cleanup` in a second one, as the README describes
+- **THEN** it keeps the files of deleted collections that still have backups, and removes the others
+
+#### Scenario: Missing directory of the backups
+- **WHEN** the operator does the same while the directory of the backups is missing
+- **THEN** the second container doesn’t start, and nothing is removed
 
 ### Requirement: Other collections remain unchanged
 Maintenance of one collection SHALL leave every other collection file unchanged, including collections that reuse the same article or grant IDs.

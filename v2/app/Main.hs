@@ -311,7 +311,8 @@ cleanup backups lock = do
         Left NoCollections -> failWith "No collection was removed, because the collections directory cannot be read or changed, or the file restore.tmp in it cannot be removed."
         Right results -> do
             -- The files are gone, even if nobody can read this.
-            void . try @IOException $ mapM_ (Server.writeMessage stdout . uncurry cleanedMessage) [(collection, cleaned) | (collection, Right cleaned) <- results] >> hFlush stdout
+            let messages = [cleanedMessage collection cleaned | (collection, Right cleaned) <- results] <> ["There are no files of deleted collections." | null results]
+            void . try @IOException $ mapM_ (Server.writeMessage stdout) messages >> hFlush stdout
             let problems = [(collection, problem) | (collection, Left problem) <- results]
             mapM_ (Server.writeMessage stderr . uncurry cleanupFailure) problems
             unless (null problems) exitFailure

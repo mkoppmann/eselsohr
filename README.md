@@ -330,15 +330,30 @@ After Ctrl+C, the command can continue in the background, so wait half a minute 
 ### Removing deleted collections
 
 When an owner deletes a collection, its file stays as large as before, but without the articles and links.
-To remove such files, stop Eselsohr, run this command as the user and with the variables of the server, and start Eselsohr again.
-NixOS and the container have no command for this yet.
+A command removes such files while Eselsohr is stopped, on NixOS as root:
 
 ```shell
-eselsohr-v2 cleanup --backups /var/backups/eselsohr
+systemctl stop eselsohr
+eselsohr-cleanup
+systemctl start eselsohr
 ```
 
-With `--backups` and the directory that `backup-all` writes to, a file stays until the last backup of its collection is gone, by default 30 days after the deletion, so run the command again then.
-Without this option, or with another directory, `backup-all` fails afterward until you delete the backups of the removed collections yourself.
+With Docker, a second container does this while the first one is stopped:
+
+```shell
+docker stop eselsohr
+docker run --rm --read-only --ulimit core=0 --network none --log-driver none \
+  --volumes-from eselsohr --mount type=bind,source=/var/backups/eselsohr,target=/backups,readonly \
+  --env ESELSOHR_PUBLIC_ORIGIN=https://bookmarks.example.org eselsohr-v2 cleanup --backups /backups
+docker start eselsohr
+```
+
+With the executable, use `eselsohr-v2 cleanup --backups /var/backups/eselsohr` in the same way, as the user and with the variables of the server.
+
+A file stays until the last backup of its collection is gone, by default 30 days after the deletion, so run the command again then.
+Outside NixOS, `--backups` names the directory that `backup-all` writes to.
+With another one, or without the option, `backup-all` fails afterward until you delete the backups of the removed collections yourself.
+If you store no backups, leave out `--backups`, and with Docker also `--mount`.
 
 The command prints which files it removed or kept.
 If it can’t check a collection, for example because it is damaged, it keeps the file, names the collection, and ends with a failing status.

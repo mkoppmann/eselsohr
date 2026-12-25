@@ -1008,7 +1008,7 @@ cleanupTests =
             -- Two backups of the other collection can’t begin in the same second.
             threadDelay 1000000
             backUpAll
-            cleanUp directory [] >>= (@?= Finished ExitSuccess "" "")
+            cleanUp directory [] >>= (@?= Finished ExitSuccess "There are no files of deleted collections.\n" "")
             (statuses, _) <- serving [] directory port (mapM (fmap rawStatus . visit port) [deleted, other])
             statuses @?= [404, 200]
         , testCase "a problem is an error that names the collection, and the files of the others are removed" . withData $ \directory -> do

@@ -121,6 +121,28 @@ page=$(request "$owner")
 [[ $page == *'Migratory birds'* ]] || die "The article of the backup is missing."
 [[ $page != *'Freshwater fish'* ]] || die "The article added after the backup is still there."
 
+echo "A second container removes the file of a deleted collection once its backups are gone"
+doomed=$(docker exec "$name" eselsohr-v2 create-collection | grep "^$origin")
+deleted=$(docker cp "$name:/data/collections" - | tar --list | sed -n 's|.*/\(.*\)\.sqlite$|\1|p' | grep -vx "$collection")
+second backup-all /backups
+request "${doomed#"$origin"}/delete-collection" --data confirm=yes >/dev/null
+docker stop --timeout 5 "$name" >/dev/null
+# The command of the README, with the names of this test.
+cleanup=$(sed -n '/^docker run/{:a;/\\$/{N;ba};/ cleanup /p}' README.md |
+    sed -e "s|--volumes-from eselsohr |--volumes-from $name |" -e "s|source=/var/backups/eselsohr,|source=$backups/DIRECTORY,|")
+[[ $cleanup == *"$name"*DIRECTORY* ]] || die "The README contains: $cleanup"
+if message=$(timeout --signal KILL 20 bash -c "$cleanup" 2>&1); then die "It ended without the directory of the backups: $message"; fi
+cleanup=${cleanup/DIRECTORY/}
+message=$(timeout --signal KILL 20 bash -c "$cleanup")
+[[ $message == *"Kept the file of the deleted collection $deleted"* ]] || die "It says: $message"
+rm -f "$backups/$deleted".*
+message=$(timeout --signal KILL 20 bash -c "$cleanup")
+[[ $message == *"Removed the file of the deleted collection $deleted"* ]] || die "It says: $message"
+# Two backups of a collection can’t begin in the same second.
+sleep 1
+second backup-all /backups
+docker start "$name" >/dev/null
+
 echo "A backup of the stopped container moves the collection to a new volume"
 docker stop --timeout 5 "$name" >/dev/null
 second backup "$collection" >"$backup"

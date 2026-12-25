@@ -153,10 +153,10 @@ An interrupted run leaves its incomplete file, which contains articles, and whic
 | Schedule | a timer of the operating system; the server itself | A timer. The server would need write access to the backups, and a failure would have no status. |
 | Lowered number of days | delete gradually; delete all old ones at once | Gradually, because the command can’t tell this from a wrong clock. The operator can delete files by hand. |
 | Protection from the application | copying the bytes; a connection that only reads; a separate process without access to the backups | Copying. Even a connection that only reads creates and deletes files beside the collection, which a link can redirect, and a separate process needs a second unit or container. The cost is that additions fail while a slow directory receives a large copy. |
-| Directory | an argument; a variable `ESELSOHR_…` | An argument, because no other command uses it. |
+| Directory | an argument; a variable `ESELSOHR_…` | An argument, because only the cleanup uses it too. |
 
 On NixOS, the option `services.eselsohr.backup.enable` starts the command every day as the user of the service, and stores the backups in `/var/lib/eselsohr-backup`.
-Only this unit can open the directory.
+Only this unit can open the directory, and the [cleanup](#deleted-file-cleanup) can read it.
 The service and the other commands see nothing in `/var/lib` but the data directory, because systemd can’t hide a single directory that is created after their start.
 A run that takes longer than an hour is stopped and fails, since it would otherwise prevent all later ones.
 Whoever controls the service for weeks can still change what the later backups contain, so a copy on another machine remains necessary.
@@ -367,6 +367,7 @@ It holds the lock alone, so no request uses them, first removes what interrupted
 Nothing is synchronized.
 A power loss can bring back a file, which the next cleanup removes, or the last backup without its file, which `backup-all` reports until the operator deletes it.
 Every other collection keeps its file, and those that fail step 1 or 2 are reported with a failing status.
+On NixOS and with the Docker command of the README, the cleanup can only read the stored backups, because SQLite acts on files that a compromised service could have written.
 
 | Choice | Alternatives | Reason and cost |
 | --- | --- | --- |
