@@ -1,6 +1,6 @@
 # Tasks
 
-Slices 6 and 7 are outlined; before `/opsx:apply`, expand the next slice into bounded tasks as the project's task rules require.
+Slice 7 is outlined; before `/opsx:apply`, expand it into bounded tasks as the project's task rules require.
 Coordinate the Store and web interfaces on one feature branch; separate experiments must not both define the grant API.
 
 ## 1. Collection quota
@@ -164,7 +164,24 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
 
 ## 6. Root-only collection deletion
 
-- [ ] 6.1 Add owner-only collection deletion, which removes all articles and grants in one transaction, through an explicit POST route with a receipt independent of the owner URL; verified by race tests with real connections showing that no bearer authorizes after deletion commits and no live database is unlinked, by tests of rollback after a failure and a cancellation, and by HTTP tests that delegated holders with every permission are denied.
+- [ ] 6.1 Delete a collection in a protected operation.
+  - Goal: the owner can end every link to a collection and delete all its articles at once; this comes before the page, because it decides what the page can promise.
+  - Scope: the policy check for the owner, and the deletion of all articles, grants, and permissions in the same write transaction; a Store capability of its own; the deltas for `application-store` and `protected-article-operations`.
+  - Non-goals: a route or a page, and the removal of the file, which belongs to the cleanup of `add-offline-maintenance`.
+  - Likely files: `v2/persistence/Eselsohr/Store/SQLite/Delete.hs` (new), `v2/src/Eselsohr/Store.hs`, `v2/runtime/Eselsohr/Store/Runtime.hs`, `v2/test-sqlite/`.
+  - Dependencies: 5.2, whose tests supply the tree of grants.
+  - Completion checks: `scripts/check.sh` with SQLite tests that only the owner of a tree of grants can delete the collection, that malformed rows and those that refer to nothing are deleted too, that the file stays intact with its identity and schema version, that every operation with every former bearer is denied afterward, and that no other operation of the owner removes the owner grant; with real connections and barriers, that every operation that waits for the deletion is denied, that those that began before finish, and that a connection that is open for the whole time keeps its file; and of rollback after a failure, a cancellation, and a blocked commit.
+  - Security constraints: the policy decides in the transaction that deletes, and no database file is unlinked.
+  - Execution: no change to the manifests except for the new modules, and none to the schema.
+- [ ] 6.2 Let the owner delete the collection from a page.
+  - Goal: the owner can do this without the operator, understands what it ends and what it doesn’t erase, and can’t do it by accident.
+  - Scope: the page at `/b/<bearer>/delete-collection`, to which only the owner’s page leads; the POST request to the same address with the confirmation that the server requires; the redirect to the receipt at `/deleted/collection`; the text of the invalid-link page, which names a deletion as a possible reason; the deltas for `web-interface` and `collection-deletion`; the pages in `scripts/screenshots.js`; the status in `AGENTS.md`.
+  - Non-goals: a time to undo the deletion, an export before it, and a name for the collection.
+  - Likely files: `v2/web/Eselsohr/Web/`, `v2/test-web/`, `scripts/screenshots.js`.
+  - Dependencies: 6.1, and 5.3 and 5.4, which change the same pages.
+  - Completion checks: `scripts/check.sh` with HTTP tests that submit the form as the page shows it and follow the redirect, that every link of the collection receives the invalid-link response afterward, that a missing, repeated, or wrong confirmation deletes nothing, that a holder with every permission finds neither the page nor a link to it and is denied for every input, that a GET request deletes nothing, and that another collection is unchanged; screenshots, and a walk with a keyboard and a screen reader.
+  - Security constraints: neither the receipt nor its address contains anything of the request, and no text claims that backups or copies are erased.
+  - Execution: no change to the manifests except for the new modules, and none to the schema.
 
 ## 7. Review
 
