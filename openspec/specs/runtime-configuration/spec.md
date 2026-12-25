@@ -1,7 +1,7 @@
 # runtime-configuration Specification
 
 ## Purpose
-Defines how Eselsohr reads and validates its configuration: environment variables as the one mechanism, explicit failure on missing or malformed values, and no side effects on the rest of the process environment.
+Defines how Eselsohr reads and validates its configuration: environment variables as the one mechanism, explicit failure on missing or malformed values, no side effects on the rest of the process environment, and the output streams that every command needs.
 
 ## Requirements
 
@@ -83,3 +83,15 @@ The commands MUST NOT create either directory, and a path naming a file instead 
 #### Scenario: Missing collections directory
 - **WHEN** the configured data directory exists but contains no `collections` directory
 - **THEN** the command does not start and creates no directory
+
+### Requirement: Open output streams
+Every command SHALL fail before doing anything else if its standard output or standard error isn’t open for writing.
+Otherwise it could wait forever, because the runtime takes the descriptor of a closed stream for itself.
+
+#### Scenario: Closed standard output
+- **WHEN** the operator creates a collection with standard output closed
+- **THEN** the command fails with a message on standard error and creates no collection
+
+#### Scenario: Closed standard error
+- **WHEN** the operator starts the server with standard error closed, or with all three standard streams closed
+- **THEN** it does not start
