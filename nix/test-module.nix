@@ -91,10 +91,18 @@ pkgs.testers.runNixOSTest {
         machine.succeed("grep --text 'Back up an Eselsohr collection' /root/journal")
         machine.fail("grep --text 'Migratory birds' /root/journal")
 
-    with subtest("A failed backup gives a message, a failing status, and no output"):
-        message = machine.fail("eselsohr-backup 00000000-0000-4000-8000-000000000000 2>&1 >/root/none")
-        assert "There is no collection with this identifier." in message, message
-        assert machine.succeed("cat /root/none") == ""
+    with subtest("Root gets an export that doesn’t reach the journal"):
+        machine.succeed(f"eselsohr-export {collection} >/root/bookmarks.html")
+        assert ">Migratory birds</A>" in machine.succeed("cat /root/bookmarks.html")
+        machine.succeed("journalctl --sync", "journalctl --boot --output=export >/root/journal")
+        machine.succeed("grep --text 'Export the articles of an Eselsohr collection' /root/journal")
+        machine.fail("grep --text 'Migratory birds' /root/journal")
+
+    with subtest("A failed backup or export gives a message, a failing status, and no output"):
+        for command in ["eselsohr-backup", "eselsohr-export"]:
+            message = machine.fail(f"{command} 00000000-0000-4000-8000-000000000000 2>&1 >/root/none")
+            assert "There is no collection with this identifier." in message, message
+            assert machine.succeed("cat /root/none") == ""
 
     with subtest("A backup that systemd stops is a failure"):
         machine.succeed(f"(echo 'BEGIN EXCLUSIVE;'; exec sleep 60) | sqlite3 {file} >/dev/null 2>&1 &")
@@ -137,12 +145,12 @@ pkgs.testers.runNixOSTest {
         machine.succeed("grep --text 'Restore an Eselsohr collection' /root/journal")
         machine.fail(f"grep --text -e 'Migratory birds' -e {secret} /root/journal")
 
-    with subtest("Other users can’t read the collections, back one up, restore one, or create one"):
+    with subtest("Other users can’t read the collections, back one up, export one, restore one, or create one"):
         machine.succeed("runuser -u alice -- true")
         machine.fail("runuser -u alice -- ls /var/lib/eselsohr")
         machine.fail(f"runuser -u alice -- ls {collections}")
         machine.fail(f"runuser -u alice -- cat {file}")
-        for command in [f"eselsohr-backup {collection}", "eselsohr-restore", "eselsohr-create-collection"]:
+        for command in [f"eselsohr-backup {collection}", f"eselsohr-export {collection}", "eselsohr-restore", "eselsohr-create-collection"]:
             message = machine.fail(f"runuser -u alice -- {command} 2>&1")
             assert "Failed to start transient service unit" in message, message
         assert machine.succeed(f"ls {collections}/*.sqlite").strip() == file
@@ -207,6 +215,7 @@ pkgs.testers.runNixOSTest {
         for output in [
             machine.succeed("eselsohr-create-collection"),
             machine.succeed(f"eselsohr-backup {collection}"),
+            machine.succeed(f"eselsohr-export {collection}"),
             machine.succeed("eselsohr-restore"),
             machine.succeed(f"journalctl --output=cat _SYSTEMD_INVOCATION_ID={invocation}"),
         ]:

@@ -1,4 +1,4 @@
-# The NixOS module, which runs Eselsohr as a service and installs commands that create, back up, and restore collections.
+# The NixOS module, which runs Eselsohr as a service and installs commands that create, back up, restore, and export collections.
 { self }:
 {
   config,
@@ -90,7 +90,7 @@ let
       ) shared
     );
 
-  # systemd passes the standard input and output of a command to the unit, so a restore can read its backup, and neither the owner URL nor a backup reaches the journal.
+  # systemd passes the standard input and output of a command to the unit, so a restore can read its backup, and neither the owner URL nor a backup or an export reaches the journal.
   # With another type of service, a backup that systemd stops early would count as a success.
   command =
     name: description: arguments:
@@ -144,6 +144,7 @@ in
       (command "eselsohr-create-collection" "Create an Eselsohr collection" "create-collection")
       (command "eselsohr-backup" "Back up an Eselsohr collection" ''backup "$@"'')
       (command "eselsohr-restore" "Restore an Eselsohr collection" ''restore "$@"'')
+      (command "eselsohr-export" "Export the articles of an Eselsohr collection" ''export "$@"'')
     ];
 
     users.users.eselsohr = {
