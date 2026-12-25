@@ -8,7 +8,7 @@ Should `gate` also require the Nix build?
 
 Assumption: no, because the CI shouldn’t become slow.
 `gate` takes about two minutes.
-With filled caches, a Nix run has to download GHC and then builds and tests for one minute, and after a change of the pins it takes six minutes more.
+With filled caches, a Nix run takes two minutes on Linux and four on macOS, and after a change of the pins or of nixpkgs six and twelve.
 Both builds use the same versions and flags, so a change of the code rarely breaks only one of them.
 
 Changing it later costs a job in `rewrite.yml`, and for the last option also a rewrite of `build.yml`.

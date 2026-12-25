@@ -17,14 +17,17 @@ Only one pull request at a time may change the pins, since each change also writ
     The packages for ARM Linux and macOS evaluate without a build.
     The check named the cause for a changed version, also of a package that comes with GHC, a changed or missing flag, a missing pin, a pin without an expression, another index state in one of the files, an unknown setting or a second local package in `cabal-v2.project`, a changed manifest, and a new dependency without a pin.
     Apart from GHC and what comes with it, Eselsohr is built from exactly the pinned packages, whose sources come from Hackage without a patch or jailbreak; only `hsc2hs` is the one of GHC.
-  - Unverified: a build on ARM Linux and macOS, which 1.2 does.
-- [ ] 1.2 Run this build in a workflow.
+- [x] 1.2 Run this build in a workflow.
   - Goal: someone notices when the flake and the rest of the repository no longer fit together, without a slower `gate`.
   - Scope: `nix.yml` on three platforms with a pinned installer and a cache of the dependencies; the versions and checksums of the installer in `scripts/versions.env`; its result in `scripts/pull-request.sh list`; failed runs and the wait in a pull request in `AGENTS.md`.
   - Non-goals: a binary cache for users, Nix in `gate`.
   - Dependencies: 1.1.
   - Completion checks: the first run on ARM Linux and macOS passes, which nobody has built before; two runs, of which the second builds no dependency, with their durations here and in the open decision `nix-gate`; a pull request that changes only Haskell code doesn’t start it.
   - Security constraints: read-only permissions, no secret, and signatures still required for everything from the public cache of NixOS.
+  - Verified: the workflow passed on all three platforms, on macOS only after two corrections of 1.1, a regular expression and a reference to GHC in the executable.
+    Without a cache, it took 6 minutes on x86-64 Linux, 5 on ARM Linux, and 12 on macOS; with one, 2, 1.5, and 4, without building a dependency.
+    `scripts/pull-request.sh` tells a missing, running, failed, and successful run apart, tried with finished pull requests and earlier runs.
+  - Unverified: a start by the schedule, and that a pull request with only Haskell code doesn’t start it, which the next one shows.
 
 ## 2. Development shell
 

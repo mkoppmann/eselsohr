@@ -58,7 +58,7 @@ The integration branch is `rewrite`, which is also the default branch for the ti
 
 ### Choosing the next task
 
-1. Repair what slows everyone down: a red `rewrite` branch, a failed run of `macos` or `advisories` on it, a stuck pull request (`scripts/pull-request.sh list` shows both), a flaky test, a broken tool, or a warm `gate` run above ten minutes.
+1. Repair what slows everyone down: a red `rewrite` branch, a failed run of `macos`, `advisories`, or `nix` on it, a stuck pull request (`scripts/pull-request.sh list` shows both), a flaky test, a broken tool, or a warm `gate` run above ten minutes.
 2. Apply answers that the author gave to open decisions.
 3. Take the next open task from `openspec/changes/`, in this order: `add-page-design`, `add-paged-reads`, `add-nix-flake`, `add-link-sharing-and-owner-lifecycle`, `add-restricted-metadata-fetch`, `add-offline-maintenance`, `add-native-deployment`, `cut-over-to-root-package`.
 4. Between two milestones, do a health pass: read the code, tests, specs, and docs of the finished milestone again with fresh eyes, then simplify, remove what is unused or outdated, close gaps in the tests, and update nixpkgs with `nix flake update`.
@@ -180,6 +180,7 @@ Dependency versions and the Hackage index state are pinned; machine-local overri
 The contributor workflow should support Linux and macOS without requiring Nix or a particular developer's container setup.
 For those who have Nix, a flake with the same dependencies becomes the main way to run, develop, and deploy Eselsohr; so far it contains the package, and the change `add-nix-flake` adds the rest.
 After a change of `v2/eselsohr-v2.cabal`, `cabal-v2.project`, `cabal-v2.project.freeze`, or `flake.lock`, run `scripts/update-nix.sh` and then `nix flake check`, which builds and tests Eselsohr with Nix.
+The workflow `nix` does the same on Linux and macOS for such a pull request, and `scripts/pull-request.sh merge` waits for it, although `gate` doesn’t include it.
 
 M1 to M6 are implemented: CI on Linux for every pull request and on macOS every night, validated values, article transitions, grant validation, operation policy, a private SQLite adapter with protected operations, Bluefin capabilities, each bound to one presented bearer, to describe its grant and to read and write articles, and a web interface without JavaScript, where the holder of a link lists, adds, edits, and deletes articles.
 An operator creates collections with the executable, and no page issues further links yet.
