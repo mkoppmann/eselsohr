@@ -28,12 +28,16 @@ jobs:
           echo "ghc=$GHC_VERSION" >> "$GITHUB_OUTPUT"
           echo "cabal=$CABAL_VERSION" >> "$GITHUB_OUTPUT"
 
-      # Installing GHC takes longer than building and testing, and the setup skips it for a version it finds.
+      # Installing GHC takes longer than building and testing, and the setup skips the versions it finds.
+      # GHCup needs its list of versions even then. It downloads a list that nothing has read for five minutes, but the restore counts as reading.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: ghc
+        id: tools
         with:
-          path: ~/.ghcup/ghc/${{ steps.versions.outputs.ghc }}
-          key: ghc-${{ inputs.runner }}-${{ runner.arch }}-${{ steps.versions.outputs.ghc }}
+          path: |
+            ~/.ghcup/ghc/${{ steps.versions.outputs.ghc }}
+            ~/.ghcup/bin/cabal-${{ steps.versions.outputs.cabal }}
+            ~/.ghcup/cache/ghcup-*.yaml
+          key: tools-${{ inputs.runner }}-${{ runner.arch }}-ghc-${{ steps.versions.outputs.ghc }}-cabal-${{ steps.versions.outputs.cabal }}
 
       - uses: haskell-actions/setup@0512451d82f3ca8c147db62e30464e7c4ca63d30 # v2.9.1
         id: haskell
@@ -42,10 +46,13 @@ jobs:
           cabal-version: ${{ steps.versions.outputs.cabal }}
 
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: steps.ghc.outputs.cache-hit != 'true'
+        if: steps.tools.outputs.cache-hit != 'true'
         with:
-          path: ~/.ghcup/ghc/${{ steps.versions.outputs.ghc }}
-          key: ${{ steps.ghc.outputs.cache-primary-key }}
+          path: |
+            ~/.ghcup/ghc/${{ steps.versions.outputs.ghc }}
+            ~/.ghcup/bin/cabal-${{ steps.versions.outputs.cabal }}
+            ~/.ghcup/cache/ghcup-*.yaml
+          key: ${{ steps.tools.outputs.cache-primary-key }}
 
       # No restore-keys, because a store built from other pins must not be reused.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
