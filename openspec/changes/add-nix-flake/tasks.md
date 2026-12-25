@@ -69,4 +69,4 @@ Only one pull request at a time may change the pins, since each change also writ
 
 ## 4. Review
 
-- [ ] 4.1 Import the flake into a temporary NixOS configuration, build it with and without `follows`, compare the result with the spec, then sync the specs, archive the change, and update the status in `AGENTS.md`.
+- [ ] 4.1 Import the flake into a temporary NixOS configuration, build it with and without `follows`, compare the result with the spec, then sync the specs and archive the change.
