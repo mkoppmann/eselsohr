@@ -29,6 +29,7 @@ In a trial with the bundled SQLite, such a late reader took the journal of a wri
 - Scanning every database during a request.
 - Protection against restored backups, which would need external trusted state.
 - Protection against other programs that open or replace the files of collections.
+- Protection of the stored backups against whoever controls the service, which needs a copy on another machine.
 
 ## Decisions
 
@@ -39,7 +40,7 @@ The server and the commands that only use transactions of SQLite share the lock,
 
 | Lock | Commands | Reason |
 | --- | --- | --- |
-| Shared | `serve`, `create-collection`, backup, export, root reset | SQLite orders their transactions, and a new collection gets a name that no other file has. |
+| Shared | `serve`, `create-collection`, backups, export, root reset | SQLite orders their transactions, and a new collection gets a name that no other file has. |
 | Alone | restore, cleanup, and a later migration | A process that opened the previous file would damage the new one. |
 
 No command releases its lock itself, because the server doesn’t wait for its last requests when a signal stops it, and these can still write to a collection until the process has ended.
@@ -95,7 +96,7 @@ The temporary file needs as much space as the collection, and the rebuild as muc
 | Destination | standard output; a file or directory as an argument | Standard output, like the owner URL. The service on NixOS and in a container can only write to its data directory, a pipe can encrypt the backup, and Eselsohr needs no rules for names and existing files. The cost is that the shell chooses the permissions of the file, and that `>` empties an existing file before the command runs. |
 | Copy | the backup API into a temporary file; the same into memory; `VACUUM INTO`; reading the file under a read lock | The backup API into a file. `direct-sqlite` can’t turn a database in memory into bytes, `VACUUM INTO` writes while it holds the lock, and closing a second descriptor of a database silently releases the locks of SQLite. |
 | Deleted contents | rebuild the copy; copy all pages as they are | Rebuild. The cost is the memory and a second check; the whole backup of the 85 MB took 0.4 seconds. |
-| Amount | one collection; all of them | One, since a restore also handles one, and a loop in the shell covers all. |
+| Amount | one collection; all of them | One, since a restore also handles one. [`backup-all`](#stored-backups) covers all of them. |
 | Unusable collection | fail without output; write it anyway | Fail, so that a damaged or deleted collection doesn’t replace the last good backup unnoticed. An operator can still copy a damaged file after stopping the application. |
 
 The command refuses to write to a terminal.
@@ -103,9 +104,7 @@ It closes its output before it reports a success, because some file systems repo
 If the output fails, it ends with a failing status, and the incomplete file fails the check of a restore.
 
 On NixOS, the module starts the command for root with the user and the restrictions of the service, like the one that creates collections.
-Its unit has the type `oneshot`, because systemd would otherwise count a backup that it stops early as a success, and the operator’s script would replace the last good one with it.
-The README contains such a script for all collections.
-A command of our own for this was rejected, because it would also need names, a place, and a time for old backups, which backup programs already have.
+Its unit has the type `oneshot`, because systemd would otherwise count a backup that it stops early as a success.
 
 Backup and export wait up to ten seconds until they can open or read a blocked collection, instead of the half second of a request, because nobody waits for a page and a missing backup is worse than a late one.
 They repeat opening and reading together, so they hold no lock of SQLite during this wait, and one free moment is enough.
@@ -113,7 +112,51 @@ They look for it every millisecond, because additions that follow each other wit
 With a disk that was slowed down to 20 ms for each synchronization, the growing pauses of a request made a backup beside such additions wait for seconds, and these short ones for a tenth of a second.
 
 Backups contain grant hashes and metadata; article-only exports deliberately exclude them.
-Eselsohr stores no backup itself, so how long operators should keep them is guidance and the open decision [backup-retention](../../decisions/backup-retention.md).
+
+### Stored backups
+
+`eselsohr-v2 backup-all [--days DAYS] DIRECTORY` stores a backup of every collection in a directory and deletes the old ones.
+The author chose such a command instead of a script that each operator copies, and 30 days are the default.
+
+For each collection, it makes a backup like `backup`, creates `COLLECTION.TIME.tmp`, writes and synchronizes it, renames it to `COLLECTION.TIME.sqlite`, and synchronizes the directory.
+The time is the start of the backup in UTC, such as `2026-12-25T20-14-01Z`, without colons, because some file systems forbid them.
+If the second name already exists, the command stops before the rename, which would replace that file.
+So two runs at the same time don’t disturb each other.
+
+Then it deletes old backups of this collection.
+A backup shows the state of the collection until the next one, so it is old once the next one is older than the chosen number of days.
+The operator can then go back this far even after a long pause, and the newest backup always stays.
+After the last backup of a deleted collection comes the deletion, so it goes this number of days later, because the owner could regret the deletion, or a thief of the owner link could be the reason for it.
+
+| Danger | Rule |
+| --- | --- |
+| New backups fail, and the last good one gets old | It deletes nothing of a collection without a new backup. This includes a collection whose file is missing, for example because a disk isn’t mounted. |
+| The clock is ahead, and every backup looks old | It deletes at most two backups of a collection in each run, the oldest first. One would not be enough to catch up after the number of days was lowered. |
+| The clock was ahead before, or is behind now | If a backup is from the future, it deletes nothing of this collection and reports it. |
+| The directory contains other files | It only deletes files whose name is exactly one that it gives. |
+
+The time of a backup comes from its name, because copying a file can change the time of the file.
+The time of a deletion is the one at which the file of the collection last changed, since nothing writes to a deleted collection, and a later time only keeps the last backup longer.
+A collection counts as deleted if its copy passes all other checks and contains neither a grant nor an article.
+
+Every problem is reported with the identifier of the collection and leads to a failing status, but doesn’t stop the backups of the other collections.
+A collection that has backups but no file is such a problem until the operator moves or deletes these backups.
+The command prints nothing else, so that a scheduler that mails its output stays silent.
+An interrupted run leaves its incomplete file, which contains articles, and which is deleted after the chosen number of days.
+
+| Choice | Alternatives | Reason and cost |
+| --- | --- | --- |
+| Limit | age; number of backups | Age, so that it is known when deleted data is gone: after this number of days and the time between two backups. A number would need no clock, but its meaning would depend on the schedule. |
+| Schedule | a timer of the operating system; the server itself | A timer. The server would need write access to the backups, and a failure would have no status. |
+| Lowered number of days | delete gradually; delete all old ones at once | Gradually, because the command can’t tell this from a wrong clock. The operator can delete files by hand. |
+| Directory | an argument; a variable `ESELSOHR_…` | An argument, because no other command uses it. |
+
+On NixOS, the option `services.eselsohr.backup.enable` starts the command every day as the user of the service, and stores the backups in `/var/lib/eselsohr-backup`.
+Only this unit can open the directory.
+It exists even without the option, because systemd can’t hide a directory from a service that was started before.
+A run that takes longer than an hour is stopped and fails, since it would otherwise prevent all later ones.
+Whoever controls the service for weeks can still change what the later backups contain, so a copy on another machine remains necessary.
+In a container, a second one with the volume of the first and a directory for the backups does the same.
 
 ### Checking a copy
 
@@ -214,6 +257,7 @@ A power loss is covered only as far as the file system keeps the order that sync
 | Command | State of the collection | Other files |
 | --- | --- | --- |
 | Backup | unchanged | an incomplete output, which no restore accepts, and at most an empty file in the collections directory |
+| Stored backups | unchanged | an incomplete file with a name of its own in the directory of the backups, which is deleted with the old ones |
 | Export | unchanged | an incomplete output, which a browser may still import, and at most an empty file in the collections directory |
 | Restore, before the rename | the recovered previous state, or no file if there was none | `restore.tmp` after a signal, until the next restore or cleanup |
 | Restore, after the rename | the complete backup, also if the command reports that it could not synchronize the directory | none |
@@ -342,10 +386,7 @@ Within one process, GHC itself refuses to open the lock file twice if one of the
 - [A forged backup reaches a defect of SQLite before or despite the comparison of its schema] → SQLite still has to parse this schema and the file format. The command runs offline on a copy, so a crash leaves the stored collections unchanged, but a worse defect could act with the rights of the operator. Accepted, since only the operator chooses the file.
 - [Another program replaces a collection, deletes the lock file, or swaps the collections directory while the application runs] → The lock doesn’t cover this. Operator guidance names the commands to use instead, and says to stop the application before anything else touches the directory.
 - [Deleting a collection does not erase backups] → Explain file removal and backup retention separately from logical deletion.
+- [The clock is ahead by more than the chosen number of days in a run soon after a deletion] → This run deletes the last two backups of the deleted collection. Accepted, because it needs two rare events, and backups would otherwise stay forever.
 - [Backups contain article URLs and text that may themselves be sensitive] → Hash-only grant records do not disclose reusable bearer secrets, but backups still need the same protection as the data directory.
 - [Per-collection files need extra open, migration, and backup coordination] → Accepted for limiting each connection to one collection and allowing independent export; it is not operating-system isolation.
 - [A shared process and disk remain a cross-collection availability dependency] → Maintenance touches only the requested collection and leaves the others unchanged.
-
-## Open Questions
-
-- How long operators should keep backups: [backup-retention](../../decisions/backup-retention.md).
