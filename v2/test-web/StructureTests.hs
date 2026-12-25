@@ -22,11 +22,12 @@ import Data.Text qualified as Text
 import Eselsohr.Article (Article (..), ArticleState (..), mkTitle, newArticle, renderTitle, setReadState)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (parseArticleId, parseCollectionId, renderArticleId)
+import Eselsohr.Listing (Filter (..), View (..))
 import Eselsohr.Store (GrantView (..), Revised (..), Revision (..))
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), RejectedEdit (..), TitleInput (..), TitleProblem (..))
-import Eselsohr.Web.Page (PageExtras (..), plainPage, renderBearerPage)
-import Eselsohr.Web.View (Filter (..), View (..))
+import Eselsohr.Web.Page (PageExtras (..), Readable (..), plainPage, renderBearerPage)
 import Eselsohr.WebUrl (parseWebUrl, renderWebUrl)
+import ListingModel (listingOf)
 import Markup
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, assertEqual, testCase, (@?=))
@@ -38,30 +39,30 @@ structureTests =
         "Structure of the bearer page"
         [ testCase "each grant sees its forms, folded or not" $
             forM_ grantTable $ \(permissions, scope, articles, expected) -> do
-                let page = render permissions scope plainPage articles
+                let page = render permissions scope plainPage firstPage articles
                     forms = [(Text.takeWhile (`notElem` ['?', '#']) (Text.takeWhileEnd (/= '/') action), [snd (foldLabel page fold) | fold@(Element "details" _ _) <- around]) | (form, around) <- elementsIn ["form"] page, Just action <- [attribute "action" form]]
                 assertEqual (show (permissions, scope, length articles)) expected forms
                 openFolds page @?= []
         , testCase "a rejected submission opens its fold, and its field refers to the message" $
             forM_ submissions $ \(name, extras, folds, fields) -> do
-                let page = render [minBound .. maxBound] whole extras [first', second']
+                let page = render [minBound .. maxBound] whole extras firstPage [first', second']
                     messages input = [Text.take 12 (content message) | message <- described page input, attribute "class" message == Just "error"]
                 assertEqual name folds (openFolds page)
                 [message | (message, around) <- elementsIn ["p", "div"] page, attribute "class" message == Just "error", fold@(Element "details" _ _) <- around, isNothing (attribute "open" fold)] @?= []
                 assertEqual name fields [(field, isJust (attribute "aria-invalid" input), message) | input <- elements ["input"] page, Just field <- [attribute "name" input], message <- messages input]
         , testCase "the title of the page starts with a problem, but not after an addition that was applied" $
             forM_ ((,) <$> submissions <*> [(whole, "Unread articles", "Collection"), (one, "Article", "Article")]) $ \((name, extras, _, _), (scope, title, heading)) -> do
-                let page = render [ReadArticles] scope extras [first']
+                let page = render [ReadArticles] scope extras firstPage [first']
                     problem = if name `elem` ["none", "applied addition"] then "" else "Not saved: "
                 assertEqual name [problem <> title <> " - Eselsohr"] (map content (elements ["title"] page))
                 map content (elements ["h1"] page) @?= [heading]
         , testCase "a listed article names its state, its host, and its day" $ do
-            let page = render [ReadArticles] whole everything [first', setReadState Read second']
+            let page = render [ReadArticles] whole plainPage (View Everything 1) [first', setReadState Read second']
             map content (elements ["p"] page) @?= ["Unread, first.example, added 2026-01-03", "Read, second.example, added 2026-01-02"]
             map (attribute "class") (elements ["li"] page) @?= [Just "unread", Nothing]
         , testCase "a reader of the collection sees both lists with their sizes, and the neighbors of a page" $
             forM_ listTable $ \(articles, view, title, lists, pages) -> do
-                let page = render [ReadArticles] whole plainPage{extrasView = view} articles
+                let page = render [ReadArticles] whole plainPage view articles
                     links nav = [(content link, attribute "href" link, isJust (attribute "aria-current" link)) | link <- elements ["a"] [nav]]
                     navigation = elements ["nav"] page
                 assertEqual (show (length articles, view)) [title <> " - Eselsohr"] (map content (elements ["title"] page))
@@ -70,19 +71,19 @@ structureTests =
                     @?= (Just "Lists", lists, []) : [(Just "Pages", [(name, Just address, False) | (name, address) <- neighbors], [number]) | Just (number, neighbors) <- [pages]]
         , testCase "each form returns to the list and page, at its article or the neighbor of one that leaves the list" $
             forM_ returnTable $ \(articles, view, number, addition, others) -> do
-                let page = render [minBound .. maxBound] whole plainPage{extrasView = view} articles
+                let page = render [minBound .. maxBound] whole plainPage view articles
                     place = maybe "" (("#" <>) . renderArticleId . articleId . numberedArticle)
                     actions nodes = [action | form <- elements ["form"] nodes, Just action <- [attribute "action" form]]
                     item = [listed | listed <- elements ["li"] page, attribute "id" listed == Just (renderArticleId (articleId (numberedArticle number)))]
                 assertEqual (show (length articles, view, number)) ["/b/token/" <> verb <> query <> place target | (verb, query, target) <- others] (actions item)
                 take 1 (actions page) @?= ["/b/token/add" <> addition]
         , testCase "an empty list says whether the collection is empty too" $ do
-            let texts articles = map content (elements ["p"] (render [ReadArticles] whole plainPage articles))
+            let texts articles = map content (elements ["p"] (render [ReadArticles] whole plainPage firstPage articles))
             texts [] @?= ["No articles yet."]
             texts [setReadState Read first'] @?= ["No unread articles."]
         , testCase "a view changes nothing on the page of any other holder" $
             forM_ [(permissions, scope) | permissions <- subsequences [minBound .. maxBound], scope <- [whole, one], scope == one || ReadArticles `notElem` permissions] $ \(permissions, scope) -> do
-                let page view = render permissions scope plainPage{extrasView = view} [setReadState Read first']
+                let page view = render permissions scope plainPage view [setReadState Read first']
                 page (View Everything 2) @?= page (View OnlyUnread 1)
                 elements ["nav"] (page (View Everything 2)) @?= []
                 [address | element <- allElements (page (View Everything 2)), name <- ["href", "action"], Just address <- [attribute name element], Text.any (`elem` ['?', '#']) address] @?= []
@@ -92,7 +93,7 @@ structureTests =
                     input = AddInput (" " <> renderWebUrl (articleUrl stored)) "Submitted" [StoredUrl]
                     -- Among the unread articles, number 9 is on the first page.
                     articles = [setReadState (if number' `elem` [3, 10 .. 59] then Read else Unread) (numberedArticle number') | number' <- [1 .. 60]]
-                    page = render [ReadArticles, AddArticles] whole plainPage{extrasInput = input} articles
+                    page = render [ReadArticles, AddArticles] whole plainPage{extrasInput = input} firstPage articles
                 [(attribute "href" link, content link) | (link, around) <- elementsIn ["a"] page, message@(Element "div" _ _) <- around, attribute "class" message == Just "error"]
                     @?= [(Just (address <> "#" <> renderArticleId (articleId stored)), titleOf stored)]
         , testCase "a rejected title appears at its article, and a rejected read state at the top with a link to it" $
@@ -100,7 +101,7 @@ structureTests =
                 let edited = articleId (numberedArticle number)
                     articles = [if articleId article == edited then setReadState state article else article | article <- map numberedArticle [1 .. 60]]
                     rejected = if onlyState then StaleState edited else RejectedTitle (TitleInput edited (Revision 1) "Submitted") TitleStale
-                    page = render [ReadArticles, ChangeTitles, ChangeReadState] whole plainPage{extrasRejected = Just rejected} articles
+                    page = render [ReadArticles, ChangeTitles, ChangeReadState] whole plainPage{extrasRejected = Just rejected} firstPage articles
                     messages = [(message, [attribute "id" item | item@(Element "li" _ _) <- around]) | (message, around) <- elementsIn ["p", "div"] page, attribute "class" message == Just "error"]
                     targets = [identifier | item <- elements ["li"] page, Just identifier <- [attribute "id" item]]
                 map content (elements ["title"] page) @?= ["Not saved: " <> title <> " - Eselsohr"]
@@ -110,19 +111,20 @@ structureTests =
                 [content message | message <- elements ["p"] page, "no longer exists" `Text.isInfixOf` content message] @?= []
         , testCase "the message about a rejected read state is the first element after the heading, and has a link only on a page with lists" $
             forM_ [(whole, first', "This article ch", ["/b/token#" <> renderArticleId (articleId first')]), (one, first', "This article ch", []), (whole, second', "The article you", [])] $ \(scope, edited, start, links) -> do
-                let page = render [ReadArticles, AddArticles, ChangeReadState] scope plainPage{extrasRejected = Just (StaleState (articleId edited))} [first']
+                let page = render [ReadArticles, AddArticles, ChangeReadState] scope plainPage{extrasRejected = Just (StaleState (articleId edited))} firstPage [first']
                     found = take 1 (drop 1 (dropWhile (`notElem` elements ["h1"] page) (allElements page)))
                 [(attribute "class" message, Text.take 15 (content message)) | message <- found] @?= [(Just "error", start)]
                 mapMaybe (attribute "href") (elements ["a"] found) @?= links
         , testCase "a page of 50 articles with titles and URLs of 60 characters stays small" $ do
             let url = Text.justifyLeft 60 'x' "https://magazine.example.org/"
                 articles = [article{articleTitle = valid (mkTitle (Text.replicate 11 "Word " <> "Words")), articleUrl = valid (parseWebUrl url)} | article <- map numberedArticle [1 .. 150]]
+                listing = listingOf revisedValue (map (`Revised` Revision 3) articles) (View Everything 2) Nothing
                 bearer = Text.justifyLeft 69 'x' "v2."
-                size = LazyByteString.length (renderBearerPage bearer plainPage{extrasView = View Everything 2} (GrantView (Set.fromList [minBound .. maxBound]) whole Nothing) (Just (map (`Revised` Revision 3) articles)))
+                size = LazyByteString.length (renderBearerPage bearer plainPage (GrantView (Set.fromList [minBound .. maxBound]) whole Nothing) (ReadableCollection listing))
             assertBool (show size <> " bytes") (size < 100000)
         , testCase "a deletion form has a required confirmation, which the browser doesn’t send" $
             forM_ [([ReadArticles, DeleteArticles], [first']), ([DeleteArticles], [])] $ \(permissions, articles) -> do
-                let fields = filter isShown (elements ["input"] (render permissions one plainPage articles))
+                let fields = filter isShown (elements ["input"] (render permissions one plainPage firstPage articles))
                 [(attribute "type" field, attribute "required" field, attribute "name" field) | field <- fields] @?= [(Just "checkbox", Just "", Nothing)]
         , testCase "every identifier is unique, and every reference has a target" . overEveryPage $ \_ page -> do
             let identifiers = mapMaybe (attribute "id") (allElements page)
@@ -208,10 +210,6 @@ returnTable =
     unread = map numberedArticle [1 .. 120]
     returns query state title deletion = [("state", query, Just state), ("title", query, Just title), ("delete", query, Just deletion)]
 
--- | The first page of all articles without a notice or submitted values.
-everything :: PageExtras
-everything = plainPage{extrasView = View Everything 1}
-
 {- | What a submission led to, the folds that it opens, and the fields that refer to a message.
 A fold has the titles that its label refers to, and a field whether it is marked as invalid and the start of the message.
 -}
@@ -238,15 +236,15 @@ submissions =
 overEveryPage :: ([Article] -> [Node] -> Assertion) -> Assertion
 overEveryPage check =
     forM_ [(permissions, listed, extras) | permissions <- subsequences [ReadArticles, ChangeTitles, ChangeReadState, DeleteArticles, AddArticles], listed <- lists, (_, extras, _, _) <- submissions] $ \(permissions, (scope, chosen, articles), extras) ->
-        check (if ReadArticles `elem` permissions then articles else []) (render permissions scope extras{extrasView = View chosen 1} articles)
+        check (if ReadArticles `elem` permissions then articles else []) (render permissions scope extras (View chosen 1) articles)
   where
     lists = [(whole, OnlyUnread, [first', second']), (whole, Everything, [first', setReadState Read second']), (whole, OnlyUnread, []), (one, OnlyUnread, [first'])]
 
--- | The page for these permissions, which contains the articles only with ReadArticles.
-render :: [Permission] -> Scope -> PageExtras -> [Article] -> [Node]
-render permissions scope extras articles = parsePage . LazyByteString.toStrict $ renderBearerPage "token" extras (GrantView (Set.fromList permissions) scope Nothing) listed
-  where
-    listed = if ReadArticles `elem` permissions then Just (map (`Revised` Revision 3) articles) else Nothing
+render :: [Permission] -> Scope -> PageExtras -> View -> [Article] -> [Node]
+render permissions scope extras view = parsePage . renderedPage extras view (GrantView (Set.fromList permissions) scope Nothing) . map (`Revised` Revision 3)
+
+firstPage :: View
+firstPage = View OnlyUnread 1
 
 whole, one :: Scope
 whole = WholeCollection (valid (parseCollectionId "123e4567-e89b-42d3-a456-426614174000"))

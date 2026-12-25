@@ -55,6 +55,7 @@ import Data.Text.Encoding (encodeUtf8)
 import Data.Word (Word64)
 import Eselsohr.Capability (Scope (..))
 import Eselsohr.Id (CollectionId, renderCollectionId)
+import Eselsohr.Listing (Filter, View (..))
 import Eselsohr.Store (Failure (..), StoreFault (..))
 import Eselsohr.Store.Runtime (Collections, Presented (..), present)
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), RejectedEdit (..), TitleProblem (..), decodeAddForm, decodeDeleteForm, decodeStateForm, decodeTitleForm)
@@ -62,7 +63,7 @@ import Eselsohr.Web.Handler (ChangeOutcome (..), PageContent (..), SubmitOutcome
 import Eselsohr.Web.Html (Page (..), renderPage)
 import Eselsohr.Web.Page (PageExtras (..), plainPage, renderBearerPage)
 import Eselsohr.Web.Route (Action (..), Route (..), route)
-import Eselsohr.Web.View (View (..), parseView, renderAdded, renderView)
+import Eselsohr.Web.View (parseView, renderAdded, renderView)
 import Network.HTTP.Types
 import Network.Wai (Request, RequestBodyLength (..), Response, mapResponseHeaders, pathInfo, queryString, requestBodyLength, requestMethod, responseLBS)
 
@@ -77,19 +78,21 @@ answer collections messages nextChunk request
     | otherwise = case route (requestMethod request) (pathInfo request) of
         Just DeletionNotice -> pure (pageResponse status200 DeletionNoticePage)
         Just (BearerPage bearer) -> withPresented bearer $ \(Presented collection grants reader _) ->
-            showPage grants reader >>= respondWith messages collection (contentResponse status200 bearer plainPage{extrasView = view, extrasSubmitted = added})
+            showPage grants reader view Nothing >>= respondWith messages collection (contentResponse status200 bearer plainPage{extrasSubmitted = added})
         Just (BearerAction bearer action) -> withPresented bearer $ \(Presented collection grants reader writer) -> do
             let submission :: (ByteString -> Maybe form) -> (form -> Eff es (Either Failure outcome)) -> (outcome -> Response) -> Eff es Response
                 submission decode submit result = withForm size nextChunk decode (submit >=> respondWith messages collection result)
             case action of
-                AddArticle -> submission decodeAddForm (uncurry (submitArticle grants reader writer)) (submitResult bearer view)
-                ChangeTitle -> submission decodeTitleForm (submitTitle grants reader writer) (changeResult bearer view)
-                ChangeReadState -> submission decodeStateForm (submitState grants reader writer) (changeResult bearer view)
+                AddArticle -> submission decodeAddForm (uncurry (submitArticle grants reader writer firstPage)) (submitResult bearer (viewFilter view))
+                ChangeTitle -> submission decodeTitleForm (submitTitle grants reader writer view) (changeResult bearer view)
+                ChangeReadState -> submission decodeStateForm (submitState grants reader writer view) (changeResult bearer view)
                 DeleteArticle -> submission decodeDeleteForm (submitDeletion grants writer) (deleteResult bearer view)
         Nothing -> pure invalidLink
   where
     size = requestBodyLength request
     view = parseView (queryString request)
+    -- A new article is the first of its list.
+    firstPage = view{viewPage = 1}
     added = any ((== "added") . fst) (queryString request)
     withPresented bearer use = maybe (pure invalidLink) use (present collections bearer)
     tooLarge = \case
@@ -148,10 +151,10 @@ failureResult collection = \case
     serverError problem = (Just ("Collection " <> renderCollectionId collection <> " " <> problem <> "."), pageResponse status500 ServerErrorPage)
 
 -- | The redirect to the first page of the list with the submission notice, or this page with the addition that was not applied.
-submitResult :: Text -> View -> SubmitOutcome -> Response
-submitResult bearer (View chosen _) = \case
-    Submitted -> redirect ("/b/" <> bearer <> renderAdded chosen)
-    SubmitRejected input content -> contentResponse (inputStatus input) bearer plainPage{extrasView = View chosen 1, extrasInput = input} content
+submitResult :: Text -> Filter -> SubmitOutcome -> Response
+submitResult bearer list = \case
+    Submitted -> redirect ("/b/" <> bearer <> renderAdded list)
+    SubmitRejected input content -> contentResponse (inputStatus input) bearer plainPage{extrasInput = input} content
   where
     inputStatus input
         | any (`elem` inputProblems input) [StoredUrl, FullCollection] = status409
@@ -161,7 +164,7 @@ submitResult bearer (View chosen _) = \case
 changeResult :: Text -> View -> ChangeOutcome -> Response
 changeResult bearer view = \case
     Changed -> redirect ("/b/" <> bearer <> renderView view)
-    ChangeRejected rejected content -> contentResponse (rejectedStatus rejected) bearer plainPage{extrasView = view, extrasRejected = Just rejected} content
+    ChangeRejected rejected content -> contentResponse (rejectedStatus rejected) bearer plainPage{extrasRejected = Just rejected} content
     ChangeMalformed -> badRequest
   where
     rejectedStatus = \case

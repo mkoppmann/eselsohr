@@ -2,7 +2,7 @@
 Module      : Eselsohr.Web.Page
 Description : The page of a presented bearer
 
-'renderBearerPage' renders the one page of a bearer from the description of its grant and, when the grant has ReadArticles, the articles of its scope.
+'renderBearerPage' renders the one page of a bearer from the description of its grant and what this grant lets its holder read, as t'Readable'.
 It is a pure function: the page shows only what the grant permits, and every link and form target is built from the presented bearer text.
 Its heading names the grant's scope, a collection or an article.
 
@@ -10,13 +10,13 @@ A grant with ReadArticles sees its articles, each with its title as a heading th
 Nobody records the language or the direction of a title, so every element that shows one declares both as unknown.
 A title also has a block of its own, because the effect of characters that reverse the direction ends only with a block; one title could otherwise reverse the text after it.
 
-If this grant covers the whole collection, the page shows one page of the unread or of all articles, as the t'View' of the request selects, with links to both lists and to the neighboring pages.
-The links and the actions of the forms contain nothing of the request except this view and the bearer.
-Only this page has lists, counts, and page numbers, and on every other page the view changes nothing.
+If this grant covers the whole collection, the page shows the t'Listing' that was read for it, which is one page of the unread or of all articles, with links to both lists and to the neighboring pages.
+The links and the actions of the forms contain nothing except the t'View' of this listing and the bearer.
+Only this page has lists, counts, and page numbers.
 
 The action of each form on this page contains the view as its query, so that the response shows the same list and page number again.
 Its fragment names the article at which the holder continues, because browsers keep it when a redirect has none.
-This is the article of the form or, if the submission removes it from the list, its neighbor in 'cutList'.
+This is the article of the form or, if the submission removes it from the list, its neighbor as 'withNeighbors' defines it.
 After a rejected read state, the list contains no target for this fragment, because the browser would skip the message at the top of the page.
 The add form has no fragment, since a new article is the first of the list.
 
@@ -31,20 +31,21 @@ A grant that permits none of this sees a page without articles or forms.
 The title and deletion forms of a listed article are folded, and so is the add form if the holder may read the articles of the collection and there are some.
 Every control in the list refers to the title of its article, because its own text is the same for each of them.
 
-t'PageExtras' adds the view and what a submission led to: the fixed notice that an article was submitted, after the redirect of an addition, or the submitted values with a message for each problem, after a submission that was not applied.
+t'PageExtras' adds what a submission led to: the fixed notice that an article was submitted, after the redirect of an addition, or the submitted values with a message for each problem, after a submission that was not applied.
 The title of the page then starts by saying that nothing was saved, and a field refers to the message about it.
 The message about a full collection stands above the fields of the add form, because it is about neither of them.
 The submitted values appear only as escaped text in the form they came from, which is unfolded.
-The message about a stored URL contains the title of its article, with a link to the place of this article in the list of all articles.
-A rejected title is shown at the form of its article, on the page that lists it, and a rejected read state in a message with a link to the article.
-If the article no longer exists, a notice says so.
+The message about a stored URL contains the title of the article that the listing found, with a link to the place of this article in the list of all articles.
+A rejected title is shown at the form of its article, and a rejected read state in a message with a link to the article.
+If the page doesn’t contain the article, a notice says that it no longer exists, because a listing for a rejected edit is the page of its article.
 After a stale title edit the form carries the stored revision, so submitting it again replaces the title that the page now shows, and the field doesn’t count as invalid.
 After an invalid title it keeps the submitted revision, so an article that changed in the meantime still conflicts.
 
 An expiring grant also shows its deadline.
 -}
 module Eselsohr.Web.Page
-    ( PageExtras (..)
+    ( Readable (..)
+    , PageExtras (..)
     , plainPage
     , renderBearerPage
     , mayAddArticles
@@ -53,10 +54,11 @@ module Eselsohr.Web.Page
     , mayDeleteArticle
     ) where
 
-import Control.Monad (when, zipWithM_)
+import Control.Monad (unless, when, zipWithM_)
 import Data.ByteString.Lazy (LazyByteString)
+import Data.Foldable (toList)
 import Data.List (find)
-import Data.Maybe (fromMaybe, isJust)
+import Data.Maybe (isJust)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -64,53 +66,57 @@ import Data.Time (UTCTime, defaultTimeLocale, formatTime)
 import Eselsohr.Article (Article (..), ArticleState (..), renderTitle)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId, renderArticleId)
+import Eselsohr.Listing (Filter (..), Listing (..), Sizes (..), View (..), listingPages, withNeighbors)
 import Eselsohr.Store (GrantView (..), Revised (..), Revision (..))
-import Eselsohr.Web.Form (AddInput (..), AddProblem (..), RejectedEdit (..), TitleInput (..), TitleProblem (..), emptyAddInput, parseSubmittedUrl, rejectedArticle)
+import Eselsohr.Web.Form (AddInput (..), AddProblem (..), RejectedEdit (..), TitleInput (..), TitleProblem (..), emptyAddInput, rejectedArticle)
 import Eselsohr.Web.Html (document)
-import Eselsohr.Web.View (Filter (..), Listing (..), View (..), cutList, pageWith, renderView)
+import Eselsohr.Web.View (renderView)
 import Eselsohr.WebUrl (renderWebUrl, urlHost)
 import Lucid
 import Lucid.Base (makeAttribute)
 
--- | The selected view, whether the page shows a submission notice, and the input of a submission that was not applied.
+-- | What a grant lets its holder read of its scope.
+data Readable
+    = -- | The grant has no ReadArticles.
+      NothingReadable
+    | ReadableCollection (Listing (Revised Article))
+    | ReadableArticle (Maybe (Revised Article))
+
+-- | Whether the page shows a submission notice, and the input of a submission that was not applied.
 data PageExtras = PageExtras
-    { extrasView :: View
-    , extrasSubmitted :: Bool
+    { extrasSubmitted :: Bool
     , extrasInput :: AddInput
     , extrasRejected :: Maybe RejectedEdit
     }
 
--- | The first page of the unread articles without a notice or submitted values.
+-- | A page without a notice or submitted values.
 plainPage :: PageExtras
-plainPage = PageExtras (View OnlyUnread 1) False emptyAddInput Nothing
+plainPage = PageExtras False emptyAddInput Nothing
 
-renderBearerPage :: Text -> PageExtras -> GrantView -> Maybe [Revised Article] -> LazyByteString
-renderBearerPage presented extras view articles = renderBS . document title heading $ do
+renderBearerPage :: Text -> PageExtras -> GrantView -> Readable -> LazyByteString
+renderBearerPage presented extras view readable = renderBS . document title heading $ do
     when (extrasSubmitted extras) $ p_ [class_ "notice"] "Your article was submitted."
     when missing $ p_ [class_ "error"] "The article you edited no longer exists."
     mapM_ (staleState presented (listingView <$> listing)) stale
     mapM_ expiration (viewExpiresAt view)
-    when mayAdd (addForm presented (foldMap (renderView . listingView) listing) (extrasInput extras) (fromMaybe [] articles))
-    case listing of
-        Just shown -> collectionList presented (extrasRejected extras) view shown
-        Nothing -> mapM_ (articleList presented (extrasRejected extras) view . map (noPlaces,)) articles
-    mapM_ (unseenArticle presented) unseen
-    when (not mayAdd && null articles && null unseen) $
-        p_ "This link offers no actions on this page."
+    when mayAdd (addForm presented (extrasInput extras) listing)
+    case readable of
+        ReadableCollection shown -> collectionList presented (extrasRejected extras) view shown
+        ReadableArticle _ -> articleList presented (extrasRejected extras) view (map (noPlaces,) articles)
+        NothingReadable -> case viewScope view of
+            OneArticle _ identifier | mayDeleteArticle view identifier -> unseenArticle presented identifier
+            _ -> unless mayAdd (p_ "This link offers no actions on this page.")
   where
     mayAdd = mayAddArticles view
-    -- A page with a single article has no other lists or pages.
-    listing = if wholeCollection (viewScope view) then cutList selected <$> articles else Nothing
-    -- The page lists the article of an edit that was not applied, whatever the request selects.
-    selected = fromMaybe (extrasView extras) $ do
-        rejected <- extrasRejected extras
-        articles >>= pageWith (viewFilter (extrasView extras)) (rejectedArticle rejected)
-    -- The one article of a grant that may delete but not read it.
-    unseen = case (articles, viewScope view) of
-        (Nothing, OneArticle _ identifier) | mayDeleteArticle view identifier -> Just identifier
+    listing = case readable of
+        ReadableCollection shown -> Just shown
         _ -> Nothing
-    stale = [article | Just (StaleState identifier) <- [extrasRejected extras], Revised article _ <- fromMaybe [] articles, articleId article == identifier]
-    missing = any (\rejected -> not (any (any (concerns rejected)) articles)) (extrasRejected extras)
+    articles = case readable of
+        NothingReadable -> []
+        ReadableCollection shown -> listingArticles shown
+        ReadableArticle article -> toList article
+    stale = [article | Just (StaleState identifier) <- [extrasRejected extras], Revised article _ <- articles, articleId article == identifier]
+    missing = any (\rejected -> not (any (concerns rejected) articles)) (extrasRejected extras)
     unsaved = isJust (extrasRejected extras) || not (null (inputProblems (extrasInput extras)))
     heading = if wholeCollection (viewScope view) then "Collection" else "Article"
     title = (if unsaved then "Not saved: " else "") <> maybe heading listTitle listing
@@ -154,17 +160,17 @@ expiration deadline = p_ [class_ "quiet"] ("This link expires on " <> toHtml (fo
 -- Adding articles
 ------------------------------------------------------------------------
 
--- | The add form for a view of the list with the input of a rejected addition, folded unless it has a message or the holder sees no articles in the collection.
-addForm :: Text -> Text -> AddInput -> [Revised Article] -> Html ()
-addForm presented query input articles
-    | null articles = section_ $ do
+-- | The add form beside a listing with the input of a rejected addition, folded unless it has a message or the holder sees no articles in the collection.
+addForm :: Text -> AddInput -> Maybe (Listing (Revised Article)) -> Html ()
+addForm presented input listing
+    | maybe 0 (sizeAll . listingSizes) listing == 0 = section_ $ do
         h2_ "Add an article"
         form
     | otherwise = details_ [open_ "" | not (null (inputProblems input))] $ do
         summary_ "Add an article"
         form
   where
-    form = form_ [method_ "post", action_ ("/b/" <> presented <> "/add" <> query)] $ do
+    form = form_ [method_ "post", action_ ("/b/" <> presented <> "/add" <> foldMap (renderView . listingView) listing)] $ do
         when (FullCollection `elem` inputProblems input) $ p_ [class_ "error"] (problemText FullCollection)
         field "url-problem" "URL" [InvalidUrl, StoredUrl] [type_ "url", name_ "url", maxlength_ "8192", value_ (inputUrl input)]
         field "title-problem" "Title" [InvalidTitle] (titleField (inputTitle input))
@@ -174,14 +180,7 @@ addForm presented query input articles
          in textField identifier (message <$> problem) [] label (attributes <> [invalidValue | isJust problem])
     message problem = do
         problemText problem
-        when (problem == StoredUrl) (storedArticle presented (inputUrl input) articles)
-
--- | The article with the submitted URL, as a link to its place in the list of all articles.
-storedArticle :: Text -> Text -> [Revised Article] -> Html ()
-storedArticle presented url articles = sequence_ $ do
-    article <- find ((== parseSubmittedUrl url) . Right . articleUrl) (map revisedValue articles)
-    place <- pageWith Everything (articleId article) articles
-    pure (articleLink presented place article)
+        when (problem == StoredUrl) (mapM_ (\(place, Revised article _) -> articleLink presented place article) (listing >>= listingFound))
 
 problemText :: AddProblem -> Html ()
 problemText = \case
@@ -195,41 +194,43 @@ problemText = \case
 ------------------------------------------------------------------------
 
 -- | The links to both lists of a collection, one page of the selected list, and the links to its other pages.
-collectionList :: Text -> Maybe RejectedEdit -> GrantView -> Listing -> Html ()
+collectionList :: Text -> Maybe RejectedEdit -> GrantView -> Listing (Revised Article) -> Html ()
 collectionList presented rejected view listing = do
     nav_ [ariaLabel "Lists"] $ do
-        listLink OnlyUnread "Unread" (listingUnread listing)
-        listLink Everything "All" (listingAll listing)
-    if null (listingArticles listing) && listingAll listing > 0
+        listLink OnlyUnread "Unread" (sizeUnread sizes)
+        listLink Everything "All" (sizeAll sizes)
+    if null (listingArticles listing) && sizeAll sizes > 0
         then p_ "No unread articles."
-        else articleList presented rejected view [(places article neighbor, listed) | (listed@(Revised article _), neighbor) <- listingArticles listing]
+        else articleList presented rejected view [(places listed neighbor, listed) | (listed, neighbor) <- withNeighbors listing]
     when (listingPages listing > 1) . nav_ [class_ "pages", ariaLabel "Pages"] $ do
         when (page > 1) (pageLink "prev" "Newer" (page - 1))
         span_ (toHtml (pageOf listing))
         when (page < listingPages listing) (pageLink "next" "Older" (page + 1))
   where
     shown@(View chosen page) = listingView listing
+    sizes = listingSizes listing
     isTarget = case rejected of
         Just (StaleState _) -> False
         _ -> True
     -- Another read state removes an article from the unread list, and a deletion removes it from both.
     places article neighbor = Places{isTarget, afterTitle = same, afterState = if chosen == OnlyUnread then next else same, afterDeletion = next}
       where
-        same = articlePlace shown (articleId article)
-        next = maybe (renderView shown) (articlePlace shown) neighbor
+        same = placeOf article
+        next = maybe (renderView shown) placeOf neighbor
+    placeOf = articlePlace shown . articleId . revisedValue
     listLink list name size =
         a_ (href_ (listAddress presented (View list 1)) : [makeAttribute "aria-current" "true" | list == chosen]) (name <> " (" <> toHtml (Text.show size) <> ")")
     pageLink relation name number = a_ [href_ (listAddress presented (View chosen number)), rel_ relation] name
 
 -- | The name of the selected list, and the page if it has more than one.
-listTitle :: Listing -> Text
+listTitle :: Listing article -> Text
 listTitle listing = name <> (if listingPages listing > 1 then ", " <> Text.toLower (pageOf listing) else "")
   where
     name = case viewFilter (listingView listing) of
         OnlyUnread -> "Unread articles"
         Everything -> "All articles"
 
-pageOf :: Listing -> Text
+pageOf :: Listing article -> Text
 pageOf listing = "Page " <> Text.show (viewPage (listingView listing)) <> " of " <> Text.show (listingPages listing)
 
 listAddress :: Text -> View -> Text

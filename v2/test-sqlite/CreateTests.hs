@@ -25,7 +25,8 @@ import Database.SQLite.Simple (Only (..), SQLData (..))
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Capability (GrantSnapshot (..))
 import Eselsohr.Id (CollectionId, renderCollectionId)
-import Eselsohr.Store (ArticleSelection (..), listArticles)
+import Eselsohr.Listing (Filter (..), Listing (..), Sizes (..), View (..))
+import Eselsohr.Store (listArticles)
 import Eselsohr.Store.Runtime (Presented (..))
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, newBearer, renderBearer)
@@ -63,8 +64,8 @@ createTests =
             assertBool "hash missing" (bearerHash bearer `ByteString.isInfixOf` contents)
         , testCase "the owner bearer reads the new collection when it is presented" . withDirectory $ \_ root -> do
             bearer <- requireRight =<< createCollection getRandomBytes root
-            articles <- withPresented (Holder (CollectionHost root (pure now) getRandomBytes 5000) (renderBearer bearer)) $ \presented -> listArticles (presentedReader presented) AllArticles
-            assertSame (Right []) articles
+            listing <- withPresented (Holder (CollectionHost root (pure now) getRandomBytes 5000) (renderBearer bearer)) $ \presented -> listArticles (presentedReader presented) (View Everything 1) Nothing
+            assertSame (Right (Listing (View Everything 1) (Sizes 0 0) Nothing [] Nothing Nothing)) listing
         , testCase "two creations differ in identifiers and secrets" . withDirectory $ \directory root -> do
             first' <- requireRight =<< createCollection getRandomBytes root
             second' <- requireRight =<< createCollection getRandomBytes root

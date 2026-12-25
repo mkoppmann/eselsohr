@@ -36,6 +36,7 @@ import Database.SQLite3 qualified as SQLite
 import Eselsohr.Article (Article (..), ArticleState (..), Title, mkTitle, newArticle, rename, setReadState)
 import Eselsohr.Capability
 import Eselsohr.Id
+import Eselsohr.Listing (Filter (..), Listing (..), View (..))
 import Eselsohr.Store
 import Eselsohr.Store.Runtime
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
@@ -121,8 +122,8 @@ operationTests =
             newTitle <- requireRight (mkTitle "Changed in A")
 
             changeWith owner articleIdentifier newTitle (Revision 0) >>= assertSame (Right (revised (retitled newTitle 1 articleFixture)))
-            readWith owner AllArticles >>= assertSame (Right [revised (retitled newTitle 1 articleFixture)])
-            readWith other (SingleArticle articleIdentifier) >>= assertSame (Right [revised (retitled otherTitle 0 articleFixture)])
+            listWith owner >>= assertSame (Right [revised (retitled newTitle 1 articleFixture)])
+            readWith other articleIdentifier >>= assertSame (Right (Just (revised (retitled otherTitle 0 articleFixture))))
         , testCase "an addition has the time and the identifier that the host supplies" . withCollections $ \_ root -> do
             let owner = holderOf root goldenToken
             generated <- requireRight (parseArticleId "f0f1f2f3-f4f5-46f7-b8f9-fafbfcfdfeff")
@@ -130,7 +131,7 @@ operationTests =
             title <- requireRight (mkTitle "Added")
 
             addWith owner url title >>= (@?= Right Accepted)
-            readWith owner (SingleArticle generated) >>= assertSame (Right [Revised (newArticle generated title url instant) (Revision 0)])
+            readWith owner generated >>= assertSame (Right (Just (Revised (newArticle generated title url instant) (Revision 0))))
         , testCase "an addition respects the quota of the host" . withCollections $ \_ root -> do
             let holder limit = Holder (CollectionHost root (pure instant) fixedBytes limit) goldenToken
                 add limit = addWith (holder limit) (articleUrl stored) (articleTitle stored)
@@ -146,7 +147,7 @@ operationTests =
             addWith owner url title >>= (@?= Right Accepted)
 
             addWith limited url title >>= (@?= Right CollectionFull)
-            readWith limited AllArticles >>= (@?= Right 2) . fmap length
+            listWith limited >>= (@?= Right 2) . fmap length
             changeWith limited articleIdentifier title (Revision 0) >>= assertRevision 1
             markWith limited articleIdentifier Read (Revision 1) >>= assertRevision 2
 
@@ -161,8 +162,8 @@ operationTests =
 
             deleteWith owner articleIdentifier >>= (@?= Right ())
             deleteWith owner articleIdentifier >>= (@?= Right ())
-            readWith owner AllArticles >>= assertSame (Right [])
-            readWith other AllArticles >>= assertSame (Right [revised articleFixture])
+            listWith owner >>= assertSame (Right [])
+            listWith other >>= assertSame (Right [revised articleFixture])
         , testCase "the presented grant is described and its collection named" . withCollections $ \_ root -> do
             let owner = holderOf root goldenToken
             withPresented owner (describeGrant . presentedGrant) >>= (@?= Right ownerView)
@@ -173,7 +174,7 @@ operationTests =
             before <- listDirectory directory
 
             withPresented other (describeGrant . presentedGrant) >>= (@?= Left Denied)
-            readWith other AllArticles >>= assertLeft Denied
+            listWith other >>= assertLeft Denied
             addWith other (articleUrl stored) (articleTitle stored) >>= (@?= Left Denied)
             changeWith other articleIdentifier (articleTitle stored) (Revision 0) >>= assertLeft (OperationFailed Denied)
             deleteWith other articleIdentifier >>= (@?= Left Denied)
@@ -185,7 +186,7 @@ operationTests =
             createSymbolicLink target (collectionFile directory collection)
             let owner = holderOf root goldenToken
 
-            readWith owner AllArticles >>= assertLeft (Fault Unavailable)
+            listWith owner >>= assertLeft (Fault Unavailable)
         , testCase "a read-only bearer can neither add nor change nor delete an article" . withCollections $ \directory root -> do
             addDelegatedReader (collectionFile directory collection)
             let reader = holderOf root zeroToken
@@ -197,34 +198,34 @@ operationTests =
             changeWith reader articleIdentifier newTitle (Revision 0) >>= assertLeft (OperationFailed Denied)
             markWith reader articleIdentifier Read (Revision 0) >>= assertLeft (OperationFailed Denied)
             deleteWith reader articleIdentifier >>= (@?= Left Denied)
-            readWith owner AllArticles >>= assertSame (Right [revised articleFixture])
+            listWith owner >>= assertSame (Right [revised articleFixture])
         , testCase "a read-state change is listed afterwards and conflicts when repeated" . withCollections $ \_ root -> do
             let owner = holderOf root goldenToken
                 expected = revised (StoredArticle (setReadState Read (storedArticle articleFixture)) 1)
             markWith owner articleIdentifier Read (Revision 0) >>= assertSame (Right expected)
             markWith owner articleIdentifier Read (Revision 0) >>= assertLeft EditConflict
-            readWith owner AllArticles >>= assertSame (Right [expected])
+            listWith owner >>= assertSame (Right [expected])
         , testCase "revoking an ancestor denies the next call" . withCollections $ \directory root -> do
             let path = collectionFile directory collection
             addDelegatedReader path
             let reader = holderOf root zeroToken
 
-            readWith reader AllArticles >>= assertSame (Right [revised articleFixture])
+            listWith reader >>= assertSame (Right [revised articleFixture])
             requireRight =<< withExistingFile path revokeChild
-            readWith reader AllArticles >>= assertLeft Denied
+            listWith reader >>= assertLeft Denied
         , testCase "expiry between calls through an advancing clock denies the later call" . withCollections $ \directory root -> do
             addDelegatedReader (collectionFile directory collection)
             now <- newIORef instant
             let reader = Holder (CollectionHost root (readIORef now) fixedBytes 5000) zeroToken
 
-            readWith reader AllArticles >>= assertSame (Right [revised articleFixture])
+            listWith reader >>= assertSame (Right [revised articleFixture])
             writeIORef now afterDeadline
-            readWith reader AllArticles >>= assertLeft Denied
+            listWith reader >>= assertLeft Denied
         , testCase "a malformed stored row is corruption" . withCollections $ \directory root -> do
             requireRight =<< withExistingFile (collectionFile directory collection) (`SQL.execute_` "UPDATE article SET url = 'invalid'")
             let owner = holderOf root goldenToken
 
-            readWith owner AllArticles >>= assertLeft (Fault Corrupt)
+            listWith owner >>= assertLeft (Fault Corrupt)
         , testCase "a held write lock is a retryable fault" . withCollections $ \directory root -> do
             let owner = holderOf root goldenToken
             newTitle <- requireRight (mkTitle "Blocked")
@@ -234,16 +235,16 @@ operationTests =
                 result <- await (changeWith owner articleIdentifier newTitle (Revision 0))
                 assertLeft (OperationFailed (Fault Busy)) result
                 SQL.execute_ holder "ROLLBACK"
-            readWith owner AllArticles >>= assertSame (Right [revised articleFixture])
+            listWith owner >>= assertSame (Right [revised articleFixture])
         , testCase "each operation opens the current collection file" . withCollections $ \directory root -> do
             let owner = holderOf root goldenToken
             replacementTitle <- requireRight (mkTitle "Replacement")
             let replacement = directory </> "replacement.tmp"
 
-            readWith owner AllArticles >>= assertSame (Right [revised articleFixture])
+            listWith owner >>= assertSame (Right [revised articleFixture])
             createCollection replacement collection (ownerGrant collection goldenDigest) [retitled replacementTitle 3 articleFixture]
             renameFile replacement (collectionFile directory collection)
-            readWith owner AllArticles >>= assertSame (Right [revised (retitled replacementTitle 3 articleFixture)])
+            listWith owner >>= assertSame (Right [revised (retitled replacementTitle 3 articleFixture)])
         , testCase "the clock and the generator of the host are sampled inside each transaction" . withCollections $ \directory root -> do
             let path = collectionFile directory collection
             newTitle <- requireRight (mkTitle "Sampled")
@@ -253,7 +254,7 @@ operationTests =
             SQL.withConnection path $ \probe -> do
                 let sample = sampleLock probe samples
                     owner = Holder (CollectionHost root (instant <$ sample) (\count -> sample >> fixedBytes count) 5000) goldenToken
-                readWith owner AllArticles >>= assertSame (Right [revised articleFixture])
+                listWith owner >>= assertSame (Right [revised articleFixture])
                 changeWith owner articleIdentifier newTitle (Revision 0) >>= assertSame (Right (revised (retitled newTitle 1 articleFixture)))
                 addWith owner url newTitle >>= (@?= Right Accepted)
 
@@ -273,7 +274,7 @@ presentedTests =
         [ testCase "a created owner bearer reads its collection" . withSystemTempDirectory "eselsohr-bind" $ \path -> do
             directory <- requireRight =<< mkCollectionDirectory path
             owner <- requireRight =<< Create.createCollection getRandomBytes directory
-            readWith (holderOf directory (renderBearer owner)) AllArticles >>= assertSame (Right [])
+            listWith (holderOf directory (renderBearer owner)) >>= assertSame (Right [])
         , testCase "malformed and oversized text yields no capabilities" . withSystemTempDirectory "eselsohr-bind" $ \path -> do
             directory <- requireRight =<< mkCollectionDirectory path
             forM_ ["", "v2.", Text.dropEnd 1 goldenToken, goldenToken <> "A", Text.replicate 1000000 "A"] $ \text -> do
@@ -297,12 +298,12 @@ applicationTests =
             let expected = revised (retitled newTitle 1 articleFixture)
 
             retitleWith owner articleIdentifier newTitle >>= assertSame (Right expected)
-            readWith owner AllArticles >>= assertSame (Right [expected])
+            listWith owner >>= assertSame (Right [expected])
         , testCase "a missing article stops before the title change" . withCollections $ \_ root -> do
             let owner = holderOf root goldenToken
             missing <- requireRight (parseArticleId "123e4567-e89b-42d3-a456-426614174099")
 
-            retitleWith owner missing (articleTitle (storedArticle articleFixture)) >>= assertLeft NoSingleArticle
+            retitleWith owner missing (articleTitle (storedArticle articleFixture)) >>= assertLeft ArticleMissing
         , testCase "a read-only route runs with only the reader under an owner bearer" . withCollections $ \_ root -> do
             let owner = holderOf root goldenToken
             withPresented owner (readOnlyRoute . presentedReader) >>= assertSame (Right [articleTitle (storedArticle articleFixture)])
@@ -310,19 +311,19 @@ applicationTests =
 
 -- | A route that receives only the reader, which admits no write, whatever the bearer permits.
 readOnlyRoute :: (e <: es) => ArticleReader e -> Eff es (Either Failure [Title])
-readOnlyRoute reader = fmap (map (articleTitle . revisedValue)) <$> listArticles reader AllArticles
+readOnlyRoute reader = fmap (map (articleTitle . revisedValue) . listingArticles) <$> listArticles reader (View Everything 1) Nothing
 
-data RetitleFailure = ReadFailed Failure | NoSingleArticle | EditFailed EditFailure
+data RetitleFailure = ReadFailed Failure | ArticleMissing | EditFailed EditFailure
     deriving stock (Eq, Show)
 
 -- | Read one article and change its title at the revision just read.
 retitleArticle :: (e1 <: es, e2 <: es) => ArticleReader e1 -> ArticleWriter e2 -> ArticleId -> Title -> Eff es (Either RetitleFailure (Revised Article))
 retitleArticle reader writer identifier title = do
-    selected <- listArticles reader (SingleArticle identifier)
-    case selected of
+    stored <- readArticle reader identifier
+    case stored of
         Left failure -> pure (Left (ReadFailed failure))
-        Right [Revised _ current] -> first EditFailed <$> changeTitle writer identifier title current
-        Right _ -> pure (Left NoSingleArticle)
+        Right Nothing -> pure (Left ArticleMissing)
+        Right (Just (Revised _ current)) -> first EditFailed <$> changeTitle writer identifier title current
 
 retitleWith :: Holder -> ArticleId -> Title -> IO (Either RetitleFailure (Revised Article))
 retitleWith holder identifier title = withPresented holder $ \presented ->
@@ -368,7 +369,7 @@ cleanupTests =
 assertUnchangedAndReleased :: FilePath -> CollectionDirectory -> Assertion
 assertUnchangedAndReleased directory root = do
     let owner = holderOf root goldenToken
-    readWith owner AllArticles >>= assertSame (Right [revised articleFixture])
+    listWith owner >>= assertSame (Right [revised articleFixture])
     released <- withExistingFile (collectionFile directory collection) $ \other ->
         bracket_ (SQL.execute_ other "BEGIN EXCLUSIVE") (SQL.execute_ other "ROLLBACK") (pure ())
     requireRight released
@@ -377,8 +378,13 @@ assertUnchangedAndReleased directory root = do
 -- Presentation fixtures
 ------------------------------------------------------------------------
 
-readWith :: Holder -> ArticleSelection -> IO (Either Failure [Revised Article])
-readWith holder selection = withPresented holder $ \presented -> listArticles (presentedReader presented) selection
+readWith :: Holder -> ArticleId -> IO (Either Failure (Maybe (Revised Article)))
+readWith holder identifier = withPresented holder $ \presented -> readArticle (presentedReader presented) identifier
+
+-- | The first page of all articles.
+listWith :: Holder -> IO (Either Failure [Revised Article])
+listWith holder = withPresented holder $ \presented ->
+    fmap listingArticles <$> listArticles (presentedReader presented) (View Everything 1) Nothing
 
 addWith :: Holder -> WebUrl -> Title -> IO (Either Failure AddResult)
 addWith holder url title = withPresented holder $ \presented -> addArticle (presentedWriter presented) url title

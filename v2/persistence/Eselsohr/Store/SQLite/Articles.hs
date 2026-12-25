@@ -2,7 +2,7 @@
 Module      : Eselsohr.Store.SQLite.Articles
 Description : Protected article reads, additions, edits, and deletions
 
-'readArticles', 'listArticles', 'addArticle', 'changeTitle', 'changeReadState', and 'deleteArticle' operate on an existing collection connection, a presented bearer, and a trusted clock.
+'readArticle', 'listArticles', 'addArticle', 'changeTitle', 'changeReadState', and 'deleteArticle' operate on an existing collection connection, a presented bearer, and a trusted clock.
 Each operation loads current grants, samples the clock once, and checks permissions inside its transaction.
 The caller supplies the clock: the runtime passes the host clock, and tests pass fixed or controlled ones.
 
@@ -34,10 +34,10 @@ module Eselsohr.Store.SQLite.Articles
     ( StoreError (..)
 
       -- * Reading articles
-    , readArticles
+    , readArticle
     , runReadTransaction
     , checkRead
-    , selectArticles
+    , selectArticle
 
       -- * Listing articles
     , listArticles
@@ -94,36 +94,30 @@ import Numeric.Natural (Natural)
 ------------------------------------------------------------------------
 
 type role ReadRequest nominal
-newtype ReadRequest tx = ReadRequest Scope
+newtype ReadRequest tx = ReadRequest ArticleId
 
-readArticles :: Connection -> Bearer -> IO UTCTime -> Scope -> IO (Either StoreError [StoredArticle])
-readArticles connection bearer clock scope =
-    (>>= decodeArticles) <$> runReadTransaction connection bearer clock (checkRead scope >>= selectArticles)
+readArticle :: Connection -> Bearer -> IO UTCTime -> ArticleId -> IO (Either StoreError (Maybe StoredArticle))
+readArticle connection bearer clock identifier =
+    (>>= decodeRow) <$> runReadTransaction connection bearer clock (checkRead identifier >>= selectArticle)
+  where
+    decodeRow = first (const StoreCorrupt) . traverse fromArticleRow
 
-checkRead :: Scope -> ReadTx tx (ReadRequest tx)
-checkRead scope = do
-    authorize (ReadArticlesIn scope)
-    pure (ReadRequest scope)
+checkRead :: ArticleId -> ReadTx tx (ReadRequest tx)
+checkRead identifier = do
+    TxContext _ bearer _ <- askContext
+    authorize (ReadArticlesIn (OneArticle (bearerCollection bearer) identifier))
+    pure (ReadRequest identifier)
 
--- | Select the rows of the checked request's scope, which 'readArticles' validates after the transaction.
-selectArticles :: ReadRequest tx -> ReadTx tx [ArticleRow]
-selectArticles (ReadRequest scope) = do
+-- | Select the row of the checked request’s article, which 'readArticle' validates after the transaction.
+selectArticle :: ReadRequest tx -> ReadTx tx (Maybe ArticleRow)
+selectArticle (ReadRequest identifier) = decoded (toArticleBytes identifier) >>= selectRow
+
+-- | The row of an article. This authorizes nothing, so only the functions that execute a checked request call it.
+selectRow :: ByteString -> Tx mode tx (Maybe ArticleRow)
+selectRow identifier = do
     TxContext connection _ _ <- askContext
-    case scope of
-        WholeCollection _ -> liftTxIO (SQL.query_ connection "SELECT id, title, url, state, created_at, revision FROM article")
-        OneArticle _ identifier -> do
-            bytes <- decoded (toArticleBytes identifier)
-            liftTxIO (SQL.query connection "SELECT id, title, url, state, created_at, revision FROM article WHERE id = ? LIMIT 2" (Only bytes))
-
-decodeArticles :: [ArticleRow] -> Either StoreError [StoredArticle]
-decodeArticles rows = do
-    articles <- first (const StoreCorrupt) $ traverse fromArticleRow rows
-    distinct articles
-    pure articles
-
--- | Reject articles with the same identifier.
-distinct :: [StoredArticle] -> Either StoreError ()
-distinct articles = unless (Set.size (Set.fromList (map (articleId . storedArticle) articles)) == length articles) (Left StoreCorrupt)
+    rows <- liftTxIO (SQL.query connection "SELECT id, title, url, state, created_at, revision FROM article WHERE id = ? LIMIT 2" (Only identifier))
+    checked (atMostOne rows)
 
 ------------------------------------------------------------------------
 -- Listing articles
@@ -204,7 +198,8 @@ selectWindow sizes view = do
 decodeListing :: Listing ArticleRow -> Either StoreError (Listing StoredArticle)
 decodeListing rows = do
     listing <- first (const StoreCorrupt) (traverse fromArticleRow rows)
-    distinct (toList (listingBefore listing) <> listingArticles listing <> toList (listingAfter listing))
+    let articles = toList (listingBefore listing) <> listingArticles listing <> toList (listingAfter listing)
+    unless (Set.size (Set.fromList (map (articleId . storedArticle) articles)) == length articles) (Left StoreCorrupt)
     pure listing
 
 ------------------------------------------------------------------------
@@ -316,11 +311,7 @@ storeEdit identifier expected edit = do
 
     TxContext connection _ _ <- askContext
     bytes <- decoded (toArticleBytes identifier)
-    rows <- liftTxIO (SQL.query connection "SELECT id, title, url, state, created_at, revision FROM article WHERE id = ? LIMIT 2" (Only bytes))
-    row <- checked $ case rows of
-        [] -> Left StoreNotFound
-        [value] -> Right value
-        _ -> Left StoreCorrupt
+    row <- selectRow bytes >>= checked . maybe (Left StoreNotFound) Right
     current <- decoded (fromArticleRow row)
 
     result <- checked (applyEdit edit expected current)
