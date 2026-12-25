@@ -20,6 +20,7 @@ Names are not resolved here.
 A t'PublicOrigin' is the configured text exactly: a lowercase @http@ or @https@ scheme, a lowercase ASCII host name or IP literal, and an optional port.
 It has no trailing slash, path, query, fragment, or user information, and it is not normalized.
 Plain @http@ is accepted only for the loopback hosts @localhost@, @127.0.0.0/8@, and @[::1]@.
+The host also has to be one that the URL of an article could have, because 'publicHost' is compared with the hosts of such URLs before a title is fetched.
 
 A quota is a positive whole number of any size in decimal digits, without a sign, leading zeros, or separators.
 Zero is malformed, because it could mean no additions as well as no limit.
@@ -43,6 +44,7 @@ module Eselsohr.Config
     , PublicOrigin
     , parsePublicOrigin
     , renderPublicOrigin
+    , publicHost
     , bearerUrl
 
       -- * Collection quota
@@ -57,10 +59,12 @@ module Eselsohr.Config
 
 import Bluefin.Eff (Eff)
 import Control.Monad (guard, unless)
+import Data.Bifunctor (first)
 import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
 import Data.Maybe (catMaybes, fromMaybe, isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Eselsohr.Fetch.Visit (OwnHost, parseOwnHost)
 import Network.URI (isIPv4address, isIPv6address)
 import Numeric.Natural (Natural)
 import System.FilePath ((</>))
@@ -144,8 +148,8 @@ parseListener input = maybe (Left (MalformedValue ListenVariable)) Right $ do
 -- Public origin
 ------------------------------------------------------------------------
 
--- | The configured origin text, which printed URLs start with.
-newtype PublicOrigin = PublicOrigin Text
+-- | The configured origin text, which printed URLs start with, and its host.
+data PublicOrigin = PublicOrigin Text OwnHost
     deriving stock (Eq, Show)
 
 parsePublicOrigin :: Text -> Either ConfigError PublicOrigin
@@ -155,7 +159,7 @@ parsePublicOrigin input = do
     unless (isLowerIPv6Host host || isIPv4 host || isHostName host) malformed
     unless (Text.null rest || isJust (Text.stripPrefix ":" rest >>= parsePort)) malformed
     unless (secure || isLoopback host) (Left InsecurePublicOrigin)
-    pure (PublicOrigin input)
+    PublicOrigin input <$> first (const InvalidPublicHost) (parseOwnHost host)
   where
     malformed = Left (MalformedValue PublicOriginVariable)
     stripScheme text = case Text.stripPrefix "https://" text of
@@ -165,11 +169,15 @@ parsePublicOrigin input = do
     isLoopback host = host == "localhost" || host == "[::1]" || (isIPv4 host && Text.isPrefixOf "127." host)
 
 renderPublicOrigin :: PublicOrigin -> Text
-renderPublicOrigin (PublicOrigin origin) = origin
+renderPublicOrigin (PublicOrigin origin _) = origin
+
+-- | The host of Eselsohr itself, from which nothing is fetched.
+publicHost :: PublicOrigin -> OwnHost
+publicHost (PublicOrigin _ host) = host
 
 -- | The URL that gives its holder what the bearer permits.
 bearerUrl :: PublicOrigin -> Text -> Text
-bearerUrl (PublicOrigin origin) bearer = origin <> "/b/" <> bearer
+bearerUrl origin bearer = renderPublicOrigin origin <> "/b/" <> bearer
 
 ------------------------------------------------------------------------
 -- Collection quota
@@ -244,6 +252,7 @@ data ConfigError
     = MissingValue Variable
     | MalformedValue Variable
     | InsecurePublicOrigin
+    | InvalidPublicHost
     | MissingDataDirectory
     | MissingCollectionsDirectory
     deriving stock (Eq, Show)
@@ -265,5 +274,6 @@ renderConfigError = \case
         "ESELSOHR_PUBLIC_ORIGIN must be a lowercase origin such as https://example.org, without a trailing slash, path, query, fragment, or user information."
     MalformedValue QuotaVariable -> "ESELSOHR_COLLECTION_QUOTA must be a positive whole number of articles such as 5000, without a sign, leading zeros, or separators."
     InsecurePublicOrigin -> "ESELSOHR_PUBLIC_ORIGIN must use https unless its host is localhost, 127.0.0.0/8, or [::1]."
+    InvalidPublicHost -> "ESELSOHR_PUBLIC_ORIGIN must have a host that IDNA 2008 allows, so its name contains neither emoji, for example, nor a part such as ab--cd."
     MissingDataDirectory -> "ESELSOHR_DATA_DIR must name an existing directory."
     MissingCollectionsDirectory -> "ESELSOHR_DATA_DIR must contain an existing collections directory."

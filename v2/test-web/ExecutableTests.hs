@@ -91,6 +91,7 @@ commandTests =
                     , ([dataDirectory occupied, publicOrigin], incomplete)
                     , ([dataDirectory usable], "ESELSOHR_PUBLIC_ORIGIN is not set.\n")
                     , ([dataDirectory usable, ("ESELSOHR_PUBLIC_ORIGIN", "https://example.org/")], "ESELSOHR_PUBLIC_ORIGIN must be a lowercase origin such as https://example.org, without a trailing slash, path, query, fragment, or user information.\n")
+                    , ([dataDirectory usable, ("ESELSOHR_PUBLIC_ORIGIN", "https://ab--cd.example")], "ESELSOHR_PUBLIC_ORIGIN must have a host that IDNA 2008 allows, so its name contains neither emoji, for example, nor a part such as ab--cd.\n")
                     , ([dataDirectory usable, publicOrigin, ("ESELSOHR_LISTEN", "127.0.0.1")], "ESELSOHR_LISTEN must be host:port, such as 127.0.0.1:6979 or [::1]:6979.\n")
                     , ([dataDirectory usable, publicOrigin, quota "0"], "ESELSOHR_COLLECTION_QUOTA must be a positive whole number of articles such as 5000, without a sign, leading zeros, or separators.\n")
                     ]

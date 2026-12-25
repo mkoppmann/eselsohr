@@ -2,7 +2,7 @@
 Module      : ConfigTests
 Description : Tests for parsing configuration values
 
-The tests supply variable values through a lookup function and check required values, the defaults of the listener and the quota, the formats of the listener, the public origin, and the quota, the loopback rule for plain HTTP, and the operator messages for each error.
+The tests supply variable values through a lookup function and check required values, the defaults of the listener and the quota, the formats of the listener, the public origin with its host, and the quota, the loopback rule for plain HTTP, and the operator messages for each error.
 Loading tests check that the data and collections directories must exist, mostly with a function that names the existing ones.
 With @doesDirectoryExist@, which the executable passes, regular files in a temporary directory count as missing.
 -}
@@ -12,6 +12,7 @@ import Bluefin.Eff (runPureEff)
 import Bluefin.IO (effIO, runEff)
 import Data.Text qualified as Text
 import Eselsohr.Config
+import Eselsohr.Fetch.Visit (parseOwnHost)
 import System.Directory (doesDirectoryExist)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -113,6 +114,14 @@ originTests =
             mapM_
                 (\input -> (input, parsePublicOrigin input) @?= (input, Left InsecurePublicOrigin))
                 ["http://example.org", "http://10.0.0.1", "http://localhost.example.org", "http://[2001:db8::1]", "http://[::2]"]
+        , testCase "the own host has no port" $
+            mapM_
+                (\(input, host) -> (input, publicHost <$> either (const Nothing) Just (parsePublicOrigin input)) @?= (input, either (const Nothing) Just (parseOwnHost host)))
+                [("https://example.org:8443", "example.org"), ("http://127.0.0.1:6979", "127.0.0.1"), ("https://[2001:db8::1]:443", "[2001:db8::1]")]
+        , testCase "the host has to be possible in the URL of an article" $
+            mapM_
+                (\input -> (input, parsePublicOrigin input) @?= (input, Left InvalidPublicHost))
+                ["https://ab--cd.example", "https://xn--ls8h.example"]
         , testCase "malformed origins" $
             mapM_
                 (\input -> (input, parsePublicOrigin input) @?= (input, Left (MalformedValue PublicOriginVariable)))
@@ -193,6 +202,7 @@ messageTests =
             , (MalformedValue PublicOriginVariable, PublicOriginVariable)
             , (MalformedValue QuotaVariable, QuotaVariable)
             , (InsecurePublicOrigin, PublicOriginVariable)
+            , (InvalidPublicHost, PublicOriginVariable)
             , (MissingDataDirectory, DataDirectoryVariable)
             , (MissingCollectionsDirectory, DataDirectoryVariable)
             ]
