@@ -21,7 +21,6 @@ module BearerPageTests
 import Control.Monad (forM_, (>=>))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
-import Data.IORef (atomicModifyIORef', newIORef)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -258,6 +257,17 @@ titleFormTests =
             assertContains (exchangeBody missing) "The article you edited no longer exists."
             outOfRange <- submitTitle host (ownerToken owner) (edit target "9223372036854775808" "")
             exchangeStatus outOfRange @?= 422
+        , testCase "an invalid title gets the invalid-link page or 503 if the page with it can’t be shown" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
+            holder <- addGrant owner 1 (Set.fromList [ReadArticles, ChangeTitles]) (WholeCollection (collectionIdentifier owner)) (day 3)
+
+            -- The description samples the clock first, and both reads of the page follow.
+            forM_ [1, 2] $ \valid -> do
+                clock <- clockWithSamples valid (day 2) (day 3)
+                assertDenied titleForm host{hostClock = clock} holder [edit target "0" ""]
+            busy <- holdAfterFirstTransaction owner host $ \held -> submitTitle held (ownerToken owner) (edit target "0" "")
+            (exchangeStatus busy, lookup "Retry-After" (exchangeHeaders busy)) @?= (503, Just "1")
         ]
 
 stateFormTests :: TestTree
@@ -453,8 +463,7 @@ sharedFormTests form =
 
             -- Each transaction samples the clock once: the description, the edit, and after a conflict both reads of the page.
             withUnchangedPage host owner . forM_ [("0", 1), ("7", 1), ("7", 2), ("7", 3)] $ \(expected, valid) -> do
-                samples <- newIORef (0 :: Int)
-                let clock = atomicModifyIORef' samples (\n -> (n + 1, if n < valid then day 2 else day 3))
+                clock <- clockWithSamples valid (day 2) (day 3)
                 assertDenied form host{hostClock = clock} holder [formEdit form target expected]
         ]
   where
@@ -602,10 +611,8 @@ deletionFormTests =
             holder <- addGrant owner 1 (Set.singleton DeleteArticles) (OneArticle (collectionIdentifier owner) target) (day 3)
 
             -- The description samples the clock first and the deletion second.
-            withUnchangedPage host owner $ do
-                samples <- newIORef (0 :: Int)
-                let clock = atomicModifyIORef' samples (\n -> (n + 1, if n < 1 then day 2 else day 3))
-                assertDeletionDenied host{hostClock = clock} holder target
+            clock <- clockWithSamples 1 (day 2) (day 3)
+            withUnchangedPage host owner $ assertDeletionDenied host{hostClock = clock} holder target
         ]
 
 articleA, articleB :: Text

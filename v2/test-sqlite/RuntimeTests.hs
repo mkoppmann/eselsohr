@@ -47,7 +47,7 @@ import Eselsohr.Store.SQLite.Create qualified as Create
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError, mkCollectionDirectory, withExistingFile)
 import Eselsohr.Store.SQLite.Open qualified as Open
 import Eselsohr.Store.SQLite.Schema (initializeSchema)
-import Eselsohr.WebUrl (parseWebUrl)
+import Eselsohr.WebUrl (WebUrl, parseWebUrl)
 import SqliteFixtures
 import System.Directory (listDirectory, renameFile)
 import System.FilePath ((</>))
@@ -129,7 +129,7 @@ operationTests =
             url <- requireRight (parseWebUrl "https://example.com/added")
             title <- requireRight (mkTitle "Added")
 
-            withPresented owner (\presented -> addArticle (presentedWriter presented) url title) >>= (@?= Right Accepted)
+            addWith owner url title >>= (@?= Right Accepted)
             readWith owner (SingleArticle generated) >>= assertSame (Right [Revised (newArticle generated title url instant) (Revision 0)])
         , testCase "a deletion reaches only the collection of its bearer and can be repeated" . withCollections $ \directory root -> do
             createCollection (collectionFile directory otherCollection) otherCollection (ownerGrant otherCollection otherDigest) [articleFixture]
@@ -146,11 +146,13 @@ operationTests =
             withPresented owner (pure . presentedCollection) >>= (@?= collection)
         , testCase "a missing collection is denied without creating a file" . withCollections $ \directory root -> do
             let other = holderOf root otherToken
+                stored = storedArticle articleFixture
             before <- listDirectory directory
 
             withPresented other (describeGrant . presentedGrant) >>= (@?= Left Denied)
             readWith other AllArticles >>= assertLeft Denied
-            changeWith other articleIdentifier (articleTitle (storedArticle articleFixture)) (Revision 0) >>= assertLeft (OperationFailed Denied)
+            addWith other (articleUrl stored) (articleTitle stored) >>= (@?= Left Denied)
+            changeWith other articleIdentifier (articleTitle stored) (Revision 0) >>= assertLeft (OperationFailed Denied)
             deleteWith other articleIdentifier >>= (@?= Left Denied)
             listDirectory directory >>= (@?= before)
         , testCase "a symlinked collection file is a fault, not a denial" . withSystemTempDirectory "eselsohr-runtime" $ \directory -> do
@@ -161,12 +163,14 @@ operationTests =
             let owner = holderOf root goldenToken
 
             readWith owner AllArticles >>= assertLeft (Fault Unavailable)
-        , testCase "a read-only bearer can neither change nor delete an article" . withCollections $ \directory root -> do
+        , testCase "a read-only bearer can neither add nor change nor delete an article" . withCollections $ \directory root -> do
             addDelegatedReader (collectionFile directory collection)
             let reader = holderOf root zeroToken
                 owner = holderOf root goldenToken
             newTitle <- requireRight (mkTitle "Not allowed")
+            url <- requireRight (parseWebUrl "https://example.com/not-allowed")
 
+            addWith reader url newTitle >>= (@?= Left Denied)
             changeWith reader articleIdentifier newTitle (Revision 0) >>= assertLeft (OperationFailed Denied)
             markWith reader articleIdentifier Read (Revision 0) >>= assertLeft (OperationFailed Denied)
             deleteWith reader articleIdentifier >>= (@?= Left Denied)
@@ -228,7 +232,7 @@ operationTests =
                     owner = Holder (CollectionHost root (instant <$ sample) (\count -> sample >> fixedBytes count)) goldenToken
                 readWith owner AllArticles >>= assertSame (Right [revised articleFixture])
                 changeWith owner articleIdentifier newTitle (Revision 0) >>= assertSame (Right (revised (retitled newTitle 1 articleFixture)))
-                withPresented owner (\presented -> addArticle (presentedWriter presented) url newTitle) >>= (@?= Right Accepted)
+                addWith owner url newTitle >>= (@?= Right Accepted)
 
             observed <- readIORef samples
             length observed @?= 4
@@ -352,6 +356,9 @@ assertUnchangedAndReleased directory root = do
 
 readWith :: Holder -> ArticleSelection -> IO (Either Failure [Revised Article])
 readWith holder selection = withPresented holder $ \presented -> listArticles (presentedReader presented) selection
+
+addWith :: Holder -> WebUrl -> Title -> IO (Either Failure AddResult)
+addWith holder url title = withPresented holder $ \presented -> addArticle (presentedWriter presented) url title
 
 changeWith :: Holder -> ArticleId -> Title -> Revision -> IO (Either EditFailure (Revised Article))
 changeWith holder identifier title expected = withPresented holder $ \presented ->
