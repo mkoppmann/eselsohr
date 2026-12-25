@@ -104,8 +104,10 @@ It needs the origin under which browsers will reach it:
 As root, `eselsohr-create-collection` creates a collection and prints its name and its owner URL, which can’t be shown again.
 The collections are stored in `/var/lib/eselsohr`.
 
-Eselsohr listens on `127.0.0.1:6979` and leaves TLS to a reverse proxy, which the module doesn’t configure.
-This proxy has to speak HTTP/1.1 to Eselsohr.
+Eselsohr listens on the Unix socket `/run/eselsohr/socket` and leaves TLS to a reverse proxy, which the module doesn’t configure.
+Only root and the group `eselsohr` can connect to this socket.
+For nginx, its address is `http://unix:/run/eselsohr/socket`, and `systemd.services.nginx.serviceConfig.SupplementaryGroups = [ "eselsohr" ]` adds nginx to the group.
+The proxy has to speak HTTP/1.1 to Eselsohr.
 It must not log the paths of requests, because whoever knows the path of a page has access to it, and must not compress the pages, because their length could reveal parts of this path.
 The remaining options are described in [nix/module.nix](nix/module.nix).
 
@@ -133,6 +135,10 @@ To try Eselsohr without one, use `http://127.0.0.1:6979` as the origin.
 Keep the address in `--publish`, because Docker otherwise opens the port to the network, even if a firewall such as ufw blocks it.
 Before version 28, Docker lets neighbors in the same network reach it anyway.
 The container has a Docker network of its own, because the others in the default one could read the requests.
+
+Every user of the host can connect to the published port.
+If only the reverse proxy should, prepare a directory for a Unix socket, here for the group `www-data`, with `install -d -m 2750 -o 65532 -g www-data /srv/eselsohr-socket`.
+Then replace `--publish 127.0.0.1:6979:6979` by `--volume /srv/eselsohr-socket:/run/eselsohr --env ESELSOHR_LISTEN=/run/eselsohr/socket`, and connect the proxy to `/srv/eselsohr-socket/socket`.
 
 The image isn’t in any registry, so an update, also of its C libraries and certificates, means to build and load it again, and then to replace the container.
 The collections stay in the volume `eselsohr`.
@@ -256,6 +262,8 @@ eselsohr-backup COLLECTION > PREVIOUS &&
   eselsohr-restore --replace COLLECTION < BACKUP
 systemctl start eselsohr
 ```
+
+The second command may call the socket of Eselsohr still active, but stops it too.
 
 `docker exec` needs a running container, so with Docker, a second one with the same volume does this while the first one is stopped:
 

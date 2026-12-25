@@ -93,6 +93,32 @@ It is only tested on x86-64 Linux.
 - **WHEN** the server restarts
 - **THEN** an existing owner URL still opens its collection
 
+### Requirement: Socket on NixOS
+By default, the service SHALL listen on the Unix socket `/run/eselsohr/socket`, to which only root and the group of the service can connect.
+A member of this group MUST NOT be able to open the collections.
+Neither this member nor the service SHALL be able to replace the socket, and the service and its commands MUST NOT be able to connect to the Unix sockets of other services.
+A request MUST NOT start a service that root stopped.
+
+#### Scenario: Reverse proxy
+- **WHEN** a process with another user and the group of the service connects to the socket and lists the data directory
+- **THEN** it receives the pages of Eselsohr, but no access to the data directory
+
+#### Scenario: Another user connects
+- **WHEN** a process with another user and without this group connects to the socket
+- **THEN** the connection is denied
+
+#### Scenario: Command beside the service
+- **WHEN** a command of the module ends while the service runs
+- **THEN** the service still answers on the socket
+
+#### Scenario: Socket of another service
+- **WHEN** a process with the user and the restrictions of the service or a command connects to a Unix socket that is open to every user
+- **THEN** the connection is denied
+
+#### Scenario: Stopped service
+- **WHEN** root stops the service and a member of the group connects to the socket
+- **THEN** the connection is refused, and the service stays stopped
+
 ### Requirement: Collections on NixOS
 The module SHALL install a command with which root creates a collection as the user of the service, with its configuration and restrictions.
 The owner URL MUST only appear on the standard output of this command, not in the journal.
@@ -109,7 +135,7 @@ The owner URL MUST only appear on the standard output of this command, not in th
 The flake SHALL offer a container image with its package for x86-64 and ARM Linux, as an archive that `docker load` accepts.
 The image SHALL run Eselsohr under an unprivileged user that can change no file of the image outside of its volume.
 It MUST NOT contain a shell or a program that runs with the rights of another user.
-It listens on all addresses of the container, because its loopback address can’t be reached from outside, so the operator decides where the port is published.
+It listens on all addresses of the container, because its loopback address can’t be reached from outside, so the operator decides where the port is published, or mounts a directory for a Unix socket instead.
 The public origin MUST be the only setting that the operator has to supply.
 The image SHALL contain the certificates of the authorities that nixpkgs trusts, so that Eselsohr can fetch titles.
 
@@ -120,6 +146,10 @@ The image SHALL contain the certificates of the authorities that nixpkgs trusts,
 #### Scenario: Container on a new host
 - **WHEN** an operator starts the image with a public origin, a new volume, and a read-only root file system
 - **THEN** Eselsohr answers on the published port, without any other preparation
+
+#### Scenario: Unix socket in a mounted directory
+- **WHEN** the operator mounts a directory with the setgid bit, to which the user of the image can write, and names a path in it as the listener
+- **THEN** Eselsohr creates a socket there that only its user and the group of the directory can open
 
 #### Scenario: Missing public origin
 - **WHEN** the image starts without a public origin

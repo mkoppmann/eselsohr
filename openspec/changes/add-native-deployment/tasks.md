@@ -16,11 +16,11 @@ One pull request each, whose checks and reviews follow `AGENTS.md`.
   - Checks: tests for each scenario of the spec apart from another user, and for a full queue; macOS.
   - Security: nobody can connect before the socket has its mode, and only a refused connection lets the server remove it.
   - Review: connect as another user, take the server’s place, or make it remove another file.
-- [ ] 1.3 Use the socket on NixOS and in the container.
+- [x] 1.3 Use the socket on NixOS and in the container.
   - Goal: on NixOS, the service listens on `/run/eselsohr/socket` by default.
-  - Scope: this default, the directory, which only the service creates, and the address family; the container with a mounted directory in the README; the spec `nix-packaging`, which allows no second writable directory.
-  - Checks: a member of the group reaches the server but not the data directory, another user reaches neither, and the socket still answers after each command of the module; `nix/test-image.sh` with a mounted directory.
-  - Review: what else the service reaches through the address family.
+  - Scope: a socket that systemd opens; the container with a mounted directory in the README; the spec `nix-packaging`.
+  - Checks: a member of the group reaches the server but not the data directory, another user reaches neither, the socket still answers after each command of the module, and no request starts a stopped service; macOS; `nix/test-image.sh`.
+  - Review: whether the service or a member of the group can replace the socket, and which other sockets the service reaches.
 
 ## 2. Operation
 
@@ -83,14 +83,14 @@ One pull request each, whose checks and reviews follow `AGENTS.md`.
 
 - [ ] 5.1 Add a service file for systemd.
   - Goal: other Linux servers run an executable with the restrictions of the NixOS module.
-  - Scope: `v2/contrib/systemd/eselsohr.service`, from which the module takes its restrictions; the README; `v2/contrib/` among the paths that start the workflow `nix`.
+  - Scope: `eselsohr.service`, from which the module takes its restrictions, and `eselsohr.socket` in `v2/contrib/systemd/`; the README; the paths of the workflow `nix`.
   - Settle first: where an operator sets the variables of the service and the commands.
   - Non-goals: other init systems, and a package.
   - Checks: `nix flake check`; a virtual machine that runs the file as the README installs it; `systemd-analyze verify` on Ubuntu 24.04, which must print nothing.
   - Security: every setting that the module had before is still in effect.
 - [ ] 5.2 Build a binary for a version tag.
   - Goal: a tag of the author leads to a tested draft of a release.
-  - Scope: a workflow that compares the tag with the version, runs the binary with the service file, and attaches both to a draft; the installation from a release in the README.
+  - Scope: a workflow that compares the tag with the version, runs the binary with the files for systemd, and attaches all of them to a draft; the installation from a release in the README.
   - Non-goals: publishing, and tags by agents.
   - Checks: the workflow without a tag, which creates no draft; the job for the draft stays untested until the first tag.
   - Security: only this job may write, it runs no code of the project, and every action is pinned.

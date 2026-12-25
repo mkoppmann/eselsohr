@@ -135,24 +135,24 @@ A deployment runs one server for a data directory, because the order of requests
 - **THEN** each of these libraries appears in the documentation
 
 ### Requirement: Service for systemd
-The repository SHALL contain a service file with which systemd runs an installed executable on Linux servers without NixOS, under an unprivileged user and with the restrictions of the NixOS module.
-Every restriction of this file MUST also apply to the service of the module and its commands.
+The repository SHALL contain a service file and a socket file with which systemd runs an installed executable on Linux servers without NixOS, under an unprivileged user and with the restrictions of the NixOS module.
+Every restriction of the service file MUST also apply to the service of the module and its commands.
 
 #### Scenario: Server without NixOS
-- **WHEN** an operator installs the executable and the service file as documented and sets the public origin
+- **WHEN** an operator installs the executable and both files as documented and sets the public origin
 - **THEN** Eselsohr starts with the system and answers on its Unix socket
 
 #### Scenario: Write outside of the data directory
-- **WHEN** a process with the user and the restrictions of this service writes outside of its data directory and the directory of its socket
+- **WHEN** a process with the user and the restrictions of this service writes outside of its data directory
 - **THEN** the write is denied
 
 ### Requirement: Binaries for a version
-For a tag with the version of the executable, a workflow SHALL build the executable for x86-64 Linux, test it, and attach it with the service file to the draft of a GitHub release.
+For a tag with the version of the executable, a workflow SHALL build the executable for x86-64 Linux, test it, and attach it with the files for systemd to the draft of a GitHub release.
 Only the author creates such a tag and publishes the draft.
 
 #### Scenario: Version tag
 - **WHEN** the author pushes a tag with the version of the executable
-- **THEN** a draft that only maintainers can see contains the binary and the service file with which it was tested
+- **THEN** a draft that only maintainers can see contains the binary and the files for systemd with which it was tested
 
 #### Scenario: Tag with another version
 - **WHEN** the tag differs from the version that the executable prints

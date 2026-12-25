@@ -131,6 +131,7 @@ pkgs.testers.runNixOSTest {
         services.eselsohr = {
           enable = true;
           publicOrigin = "https://eselsohr.test";
+          listen = "127.0.0.1:6979";
         };
         # Eselsohr has to ignore these variables.
         systemd.services.eselsohr.environment = lib.genAttrs [
