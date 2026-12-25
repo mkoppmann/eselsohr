@@ -4,7 +4,7 @@ Description : Validated HTTP and HTTPS bookmark URLs
 
 A t'WebUrl' is an absolute HTTP or HTTPS bookmark URL with a nonempty host, no user information, and an omitted or default port.
 'parseWebUrl' validates the syntax and input length, normalizes the scheme and host, removes explicit default ports, and encodes Unicode text for rendering.
-'renderWebUrl' returns the normalized URL.
+'renderWebUrl' returns the normalized URL, and 'urlHost' its host.
 
 Validation performs no DNS lookup or network access.
 Local and private hosts are accepted, so a stored bookmark still needs destination checks before fetching.
@@ -14,6 +14,7 @@ module Eselsohr.WebUrl
     , WebUrlError (..)
     , parseWebUrl
     , renderWebUrl
+    , urlHost
     ) where
 
 import Data.ByteString qualified as ByteString
@@ -114,3 +115,7 @@ decodeHost host = do
 
 renderWebUrl :: WebUrl -> Text
 renderWebUrl (WebUrl url) = url
+
+-- | The host of the normalized URL, which contains neither user information nor a port; an IPv6 address keeps its brackets.
+urlHost :: WebUrl -> Text
+urlHost = Text.takeWhile (`notElem` ['/', '?', '#']) . Text.drop 3 . snd . Text.breakOn "://" . renderWebUrl
