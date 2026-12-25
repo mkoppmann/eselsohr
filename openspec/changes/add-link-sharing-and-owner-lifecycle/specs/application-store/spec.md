@@ -18,14 +18,14 @@ A binding proves no current authority, because every operation authorizes its be
 - **THEN** the later call is denied
 
 ### Requirement: Separate read and write interfaces
-Describing the bound grant, reading articles, writing articles, issuing links, and listing links SHALL be separate capabilities, which a function can use only if its caller passes them.
+Describing the bound grant, reading articles, writing articles, issuing links, listing links, and revoking links SHALL be separate capabilities, which a function can use only if its caller passes them.
 The first two are the read capabilities; listing links is not one of them, since most code that shows articles has no use for it.
-Code that receives only the read capabilities MUST NOT be able to call a write operation or to issue or list links, whatever the bound bearer permits.
+Code that receives only the read capabilities MUST NOT be able to call a write operation or to issue, list, or revoke links, whatever the bound bearer permits.
 Type checking enforces this for cooperating code; the test suite checks that a read-only function compiles, but not that a writing one is rejected.
 
 #### Scenario: Read-only composition
 - **WHEN** an application function receives only the read capabilities
-- **THEN** it compiles only if it uses no write operation and neither issues nor lists links
+- **THEN** it compiles only if it uses no write operation and neither issues, lists, nor revokes links
 
 ### Requirement: Results of additions and deletions
 An addition SHALL tell every caller that may add whether the collection was full, and compare the URL with the stored ones only if it was not.
@@ -101,3 +101,15 @@ The result MUST NOT contain a bearer, a hash, the identifier of an article, or a
 #### Scenario: Titles for a holder without ReadArticles
 - **WHEN** application code lists links through a bearer with InspectLinks but without ReadArticles, and one of them reaches one article
 - **THEN** the entry says so without the title or the identifier of the article
+
+### Requirement: Results of revoking links
+Revoking a link SHALL take its identifier and nothing else, and return the same result for a link that was revoked and for one that no longer exists.
+Revoking any other link is denied, including the bound one.
+
+#### Scenario: Revoke a link twice
+- **WHEN** application code revokes a link below the bound grant and repeats this
+- **THEN** both calls succeed, and the bearers of this link and of the links below it are denied
+
+#### Scenario: Revoke the bound link
+- **WHEN** application code revokes the link of the bound bearer or the owner link
+- **THEN** the operation is denied and nothing changes

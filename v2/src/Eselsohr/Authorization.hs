@@ -8,7 +8,7 @@ An t'Operation' identifies a requested action and its target.
 Describing the acting grant to its holder requires only the revalidated chain and no permission.
 Issuing a child requires validation of the extended grant chain.
 Link inspection and revocation require the target's ancestry to agree with the acting grant and its ancestors, and permit management of structurally valid expired descendants.
-'InspectDescendants' asks whether the acting grant can inspect links at all, which a caller has to know before it looks for them.
+'InspectDescendants' and 'RevokeDescendants' ask whether the acting grant can do this with any link at all, which a caller has to know before it looks for one.
 'inspectBelow' takes all links that a caller found below the acting grant and lets 'decide' inspect each of them.
 All decisions use the grants and time supplied by the caller.
 -}
@@ -40,6 +40,7 @@ data Operation
     | DeleteArticle CollectionId ArticleId
     | IssueChild GrantSnapshot
     | InspectDescendants
+    | RevokeDescendants
     | InspectLink CapabilityId [GrantSnapshot]
     | RevokeLink CapabilityId [GrantSnapshot]
     | DeleteCollection CollectionId
@@ -68,6 +69,7 @@ decide instant chain operation = do
             allow (has Delegate)
             void . first ChildChainRejected $ validateChain instant collection (grantId child) (child : grants)
         InspectDescendants -> allow (InspectLinks `Set.member` effectivePermissions actor)
+        RevokeDescendants -> allow (RevokeLinks `Set.member` effectivePermissions actor)
         InspectLink target path -> manage InspectLinks True target path
         RevokeLink target path -> manage RevokeLinks False target path
         DeleteCollection target -> allow (owner && target == collection)

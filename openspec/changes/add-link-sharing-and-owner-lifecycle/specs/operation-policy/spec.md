@@ -5,7 +5,7 @@ Inspecting a link SHALL require InspectLinks and revoking it RevokeLinks, and bo
 The path from the target to the root MUST contain the acting grant and all its ancestors with identical fields.
 The target and the grants between may be expired, but the acting grant may not.
 Every parent on the path holds Delegate, so these permissions have no effect without it, and neither allows reading articles.
-Whether a grant can inspect links at all is a decision without a target, which SHALL deny a grant without InspectLinks, without Delegate, or at depth four.
+Whether a grant can inspect links at all, and whether it can revoke them, are decisions without a target, which SHALL deny a grant without the permission for it, without Delegate, or at depth four.
 
 #### Scenario: Revoke an expired descendant
 - **WHEN** an unexpired grant with RevokeLinks targets an expired proper descendant
@@ -20,5 +20,5 @@ Whether a grant can inspect links at all is a decision without a target, which S
 - **THEN** the denial reveals nothing about the path
 
 #### Scenario: A grant that can’t have links below it
-- **WHEN** a grant with InspectLinks but without Delegate asks whether it can inspect links
-- **THEN** the decision denies it, as without InspectLinks
+- **WHEN** a grant with InspectLinks and RevokeLinks but without Delegate asks whether it can inspect or revoke links
+- **THEN** both decisions deny it, as without these permissions

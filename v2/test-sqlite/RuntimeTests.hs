@@ -9,7 +9,7 @@ Operation tests present bearers for real collection files in a temporary directo
 They check that each operation acts only on the bearer's collection, reloads authority on every call, samples the clock inside its transaction, and opens the collection anew each time.
 An addition also draws its identifier there, and the tests compare its time and identifier with those that the host supplies.
 An issued link is presented like any other, and the tests fill a collection with links up to the limits of its holders.
-The owner finds an issued link in the list of links, while its holder sees nothing of the owner’s.
+The owner finds an issued link in the list of links, while its holder sees nothing of the owner’s, and can revoke it.
 They also describe the presented grant and name its collection.
 Presented-bearer tests check that 'present' accepts a created owner bearer and rejects malformed and oversized text.
 'retitleArticle' is shaped like an application function: it receives only a reader and a writer, and the tests run it with the ones that the production code makes for a presented bearer.
@@ -23,7 +23,7 @@ import Bluefin.Eff (Eff, type (<:))
 import Bluefin.IO (runEff)
 import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (AsyncException (..), bracket, bracket_, fromException, throwIO, try)
-import Control.Monad (forM_)
+import Control.Monad (forM_, (>=>))
 import Crypto.Random.Entropy (getEntropy)
 import Data.Bifunctor (first)
 import Data.ByteString qualified as ByteString
@@ -189,6 +189,17 @@ operationTests =
             listedAt listed @?= instant
             map (map (\link -> (renderLinkName <$> linkName link, linkPermissions link, linkTarget link, linkExpiresAt link)) . toList) (listedLinks listed) @?= [[(Just "Phone", permissions, EveryArticle, addUTCTime nominalDay instant)]]
             inspectWith (holderOf root text) >>= (@?= Right (LinkList instant []))
+        , testCase "a revoked link is denied like an unknown one, and revoking it can be repeated" . withCollections $ \_ root -> do
+            let owner = holderOf root goldenToken
+            text <- issuedBearer <$> (issueWith owner readRequest >>= requireIssued)
+            identifiers <- map linkId . concatMap toList . listedLinks <$> (inspectWith owner >>= requireRight)
+            listWith (holderOf root text) >>= assertSame (Right [revised articleFixture])
+
+            forM_ (identifiers <> identifiers) $ revokeWith owner >=> (@?= Right ())
+            listWith (holderOf root text) >>= assertLeft Denied
+            inspectWith owner >>= (@?= Right (LinkList instant []))
+            revokeWith owner rootIdentifier >>= (@?= Left Denied)
+            listWith owner >>= assertSame (Right [revised articleFixture])
         , testCase "a holder fills a collection up to 900 links, and its owner up to 1,000" . withCollections $ \directory root -> do
             let path = collectionFile directory collection
                 drawing byte = Holder (CollectionHost root (pure instant) (\count -> pure (ByteString.replicate count byte)) 5000)
@@ -233,6 +244,7 @@ operationTests =
             addWith other (articleUrl stored) (articleTitle stored) >>= (@?= Left Denied)
             issueWith other readRequest >>= assertLeft Denied
             inspectWith other >>= assertLeft Denied
+            revokeWith other childIdentifier >>= assertLeft Denied
             changeWith other articleIdentifier (articleTitle stored) (Revision 0) >>= assertLeft (OperationFailed Denied)
             deleteWith other articleIdentifier >>= (@?= Left Denied)
             listDirectory directory >>= (@?= before)
@@ -244,7 +256,7 @@ operationTests =
             let owner = holderOf root goldenToken
 
             listWith owner >>= assertLeft (Fault Unavailable)
-        , testCase "a read-only bearer can neither add nor change nor delete an article nor issue or list links" . withCollections $ \directory root -> do
+        , testCase "a read-only bearer can neither add nor change nor delete an article nor issue, list, or revoke links" . withCollections $ \directory root -> do
             addDelegatedReader (collectionFile directory collection)
             let reader = holderOf root zeroToken
                 owner = holderOf root goldenToken
@@ -257,6 +269,7 @@ operationTests =
             deleteWith reader articleIdentifier >>= (@?= Left Denied)
             issueWith reader readRequest >>= assertLeft Denied
             inspectWith reader >>= assertLeft Denied
+            revokeWith reader childIdentifier >>= assertLeft Denied
             listWith owner >>= assertSame (Right [revised articleFixture])
         , testCase "a read-state change is listed afterwards and conflicts when repeated" . withCollections $ \_ root -> do
             let owner = holderOf root goldenToken
@@ -318,9 +331,10 @@ operationTests =
                 addWith owner url newTitle >>= (@?= Right Accepted)
                 issueWith owner readRequest >>= assertBool "issuing failed" . isRight
                 inspectWith owner >>= assertBool "listing failed" . isRight
+                revokeWith owner childIdentifier >>= (@?= Right ())
 
             observed <- readIORef samples
-            length observed @?= 8
+            length observed @?= 9
             assertBool "a sample occurred outside a transaction" (and observed)
         ]
 
@@ -466,6 +480,9 @@ issueWith holder request = withPresented holder $ \presented -> issueLink (prese
 
 inspectWith :: Holder -> IO (Either Failure LinkList)
 inspectWith holder = withPresented holder $ \presented -> listLinks (presentedInspector presented)
+
+revokeWith :: Holder -> CapabilityId -> IO (Either Failure ())
+revokeWith holder identifier = withPresented holder $ \presented -> revokeLink (presentedRevoker presented) identifier
 
 assertRevision :: Integer -> Either EditFailure (Revised Article) -> Assertion
 assertRevision expected result = fmap revision result @?= Right (Revision expected)
