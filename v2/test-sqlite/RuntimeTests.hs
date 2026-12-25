@@ -131,7 +131,7 @@ operationTests =
             readWith other articleIdentifier >>= assertSame (Right (Just (revised (retitled otherTitle 0 articleFixture))))
         , testCase "an addition has the time and the identifier that the host supplies" . withCollections $ \_ root -> do
             let owner = holderOf root goldenToken
-            generated <- requireRight (parseArticleId "f0f1f2f3-f4f5-46f7-b8f9-fafbfcfdfeff")
+            generated <- requireRight (parseArticleId "20212223-2425-4627-a829-2a2b2c2d2e2f")
             url <- requireRight (parseWebUrl "https://example.com/added")
             title <- requireRight (mkTitle "Added")
 
@@ -146,7 +146,7 @@ operationTests =
         , testCase "a lowered quota keeps every article available until enough are deleted" . withCollections $ \_ root -> do
             let owner = holderOf root goldenToken
                 limited = Holder (CollectionHost root (pure instant) fixedBytes 1) goldenToken
-            second <- requireRight (parseArticleId "f0f1f2f3-f4f5-46f7-b8f9-fafbfcfdfeff")
+            second <- requireRight (parseArticleId "20212223-2425-4627-a829-2a2b2c2d2e2f")
             url <- requireRight (parseWebUrl "https://example.com/second")
             title <- requireRight (mkTitle "Second")
             addWith owner url title >>= (@?= Right Accepted)
@@ -183,10 +183,7 @@ operationTests =
             let owner = holderOf root goldenToken
                 permissions = Set.fromList [Delegate, InspectLinks]
             request <- LinkRequest permissions LinkToCollection <$> requireRight (mkLifetime 1) <*> (Just <$> requireRight (mkLinkName "Phone"))
-            text <-
-                issueWith owner request >>= requireRight >>= \case
-                    Issued link -> pure (issuedBearer link)
-                    _ -> assertFailure "no link was issued"
+            text <- issuedBearer <$> (issueWith owner request >>= requireIssued)
 
             listed <- inspectWith owner >>= requireRight
             listedAt listed @?= instant
@@ -234,7 +231,7 @@ operationTests =
             withPresented other (describeGrant . presentedGrant) >>= (@?= Left Denied)
             listWith other >>= assertLeft Denied
             addWith other (articleUrl stored) (articleTitle stored) >>= (@?= Left Denied)
-            readRequest >>= issueWith other >>= assertLeft Denied
+            issueWith other readRequest >>= assertLeft Denied
             inspectWith other >>= assertLeft Denied
             changeWith other articleIdentifier (articleTitle stored) (Revision 0) >>= assertLeft (OperationFailed Denied)
             deleteWith other articleIdentifier >>= (@?= Left Denied)
@@ -258,7 +255,7 @@ operationTests =
             changeWith reader articleIdentifier newTitle (Revision 0) >>= assertLeft (OperationFailed Denied)
             markWith reader articleIdentifier Read (Revision 0) >>= assertLeft (OperationFailed Denied)
             deleteWith reader articleIdentifier >>= (@?= Left Denied)
-            readRequest >>= issueWith reader >>= assertLeft Denied
+            issueWith reader readRequest >>= assertLeft Denied
             inspectWith reader >>= assertLeft Denied
             listWith owner >>= assertSame (Right [revised articleFixture])
         , testCase "a read-state change is listed afterwards and conflicts when repeated" . withCollections $ \_ root -> do
@@ -319,7 +316,7 @@ operationTests =
                 listWith owner >>= assertSame (Right [revised articleFixture])
                 changeWith owner articleIdentifier newTitle (Revision 0) >>= assertSame (Right (revised (retitled newTitle 1 articleFixture)))
                 addWith owner url newTitle >>= (@?= Right Accepted)
-                readRequest >>= issueWith owner >>= assertBool "issuing failed" . isRight
+                issueWith owner readRequest >>= assertBool "issuing failed" . isRight
                 inspectWith owner >>= assertBool "listing failed" . isRight
 
             observed <- readIORef samples
@@ -470,19 +467,11 @@ issueWith holder request = withPresented holder $ \presented -> issueLink (prese
 inspectWith :: Holder -> IO (Either Failure LinkList)
 inspectWith holder = withPresented holder $ \presented -> listLinks (presentedInspector presented)
 
--- | A link that reads the collection for one day.
-readRequest :: IO LinkRequest
-readRequest = LinkRequest (Set.singleton ReadArticles) LinkToCollection <$> requireRight (mkLifetime 1) <*> pure Nothing
-
 assertRevision :: Integer -> Either EditFailure (Revised Article) -> Assertion
 assertRevision expected result = fmap revision result @?= Right (Revision expected)
 
 holderOf :: CollectionDirectory -> Text.Text -> Holder
 holderOf root = Holder (CollectionHost root (pure instant) fixedBytes 5000)
-
--- | A generator that returns the bytes from 0xf0 to 0xff each time, and repeats them for a secret.
-fixedBytes :: Int -> IO ByteString.ByteString
-fixedBytes count = pure . ByteString.pack . take count $ cycle [0xf0 ..]
 
 -- | A collections directory containing collection A with its owner grant and one article.
 withCollections :: (FilePath -> CollectionDirectory -> IO a) -> IO a

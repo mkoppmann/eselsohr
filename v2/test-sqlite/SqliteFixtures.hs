@@ -21,6 +21,8 @@ module SqliteFixtures
     , articleFixture
     , rootFixture
     , childFixture
+    , readRequest
+    , fixedBytes
 
       -- * Database setup
     , withEmptyDatabase
@@ -35,6 +37,7 @@ module SqliteFixtures
 
       -- * Assertions and failures
     , requireRight
+    , requireIssued
     , assertSame
     , assertLeft
     , await
@@ -65,6 +68,8 @@ import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Article
 import Eselsohr.Capability
 import Eselsohr.Id
+import Eselsohr.Link (LinkRequest (..), LinkScope (..), mkLifetime)
+import Eselsohr.Store (IssueResult (..), IssuedLink)
 import Eselsohr.Store.Runtime (Presented, present, withHost)
 import Eselsohr.Store.Runtime.Host (CollectionHost)
 import Eselsohr.Store.SQLite.Codec
@@ -100,6 +105,14 @@ articleFixture = StoredArticle (newArticle articleIdentifier (value (mkTitle "A 
 rootFixture, childFixture :: StoredGrant
 rootFixture = StoredGrant (GrantSnapshot rootIdentifier Nothing (WholeCollection collection) (Set.fromList [minBound .. maxBound]) Nothing 0) (ByteString.replicate 32 1) Nothing
 childFixture = StoredGrant (GrantSnapshot childIdentifier (Just rootIdentifier) (OneArticle collection articleIdentifier) (Set.singleton ReadArticles) (Just (fromTimestamp (-1))) 1) (ByteString.replicate 32 2) (Just "phone")
+
+-- | A link that reads the collection for seven days.
+readRequest :: LinkRequest
+readRequest = LinkRequest (Set.singleton ReadArticles) LinkToCollection (value (mkLifetime 7)) Nothing
+
+-- | A generator that returns the same bytes each time.
+fixedBytes :: Int -> IO ByteString.ByteString
+fixedBytes count = pure . ByteString.pack $ take count [0x20 ..]
 
 ------------------------------------------------------------------------
 -- Database setup
@@ -150,6 +163,13 @@ withPresented (Holder host bearer) use = runEff $ \io ->
 
 requireRight :: (Show e) => Either e a -> IO a
 requireRight = either (assertFailure . show) pure
+
+requireIssued :: (Show e) => Either e IssueResult -> IO IssuedLink
+requireIssued result =
+    requireRight result >>= \case
+        Issued link -> pure link
+        ArticleMissing -> assertFailure "the article is missing"
+        LinkLimitReached -> assertFailure "the limit is reached"
 
 assertSame :: (Eq a) => a -> a -> Assertion
 assertSame expected actual = assertBool "values differ" (expected == actual)
