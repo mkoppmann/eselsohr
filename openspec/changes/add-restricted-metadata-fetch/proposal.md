@@ -29,6 +29,8 @@ This change covers milestone M8: add metadata without broadening application cod
 - `article-management`: a holder can leave the title empty once automatic fetching is enabled, and the quota then also applies before the fetch.
 - `runtime-configuration`: the server reads the certificates of trusted authorities, and the public origin needs a host that the URL of an article could have.
 - `module-authority`: the executable also chooses the network and the certificates.
+- `security-boundaries`: hostile websites are a threat, and the authorities behind the certificates are trusted.
+- `validated-values`: the host of a URL is a title without being checked again.
 
 ## Non-goals
 
