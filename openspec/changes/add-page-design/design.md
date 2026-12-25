@@ -62,15 +62,15 @@ Pages use no `style` attribute, because the digest doesn’t cover it.
 
 ```html
 <li id="ARTICLE" class="unread">
-  <h2><a id="title-ARTICLE" lang="" dir="auto" href="URL" rel="noreferrer noopener">TITLE</a></h2>
-  <p>Unread, HOST, added <time>2026-12-23</time></p>
-  <form method="post" action="/b/BEARER/state?all&amp;page=2#ARTICLE">
-    …<button aria-describedby="title-ARTICLE">Mark as read</button>
+  <h2><a id="title-1" lang="" dir="auto" href="URL" rel="noreferrer noopener">TITLE</a></h2>
+  <p class="quiet">Unread, HOST, added <time>2026-12-23</time></p>
+  <form class="state" method="post" action="/b/BEARER/state?all&amp;page=2#ARTICLE">
+    …<button aria-describedby="title-1">Mark as read</button>
   </form>
   <details>
-    <summary aria-describedby="title-ARTICLE">Edit</summary>
-    <form method="post" action="/b/BEARER/title?all&amp;page=2#ARTICLE">…</form>
-    <form method="post" action="/b/BEARER/delete?all&amp;page=2#NEIGHBOR">…</form>
+    <summary aria-describedby="title-1">Edit</summary>
+    <form class="title" method="post" action="/b/BEARER/title?all&amp;page=2#ARTICLE">…</form>
+    <form class="delete" method="post" action="/b/BEARER/delete?all&amp;page=2#NEIGHBOR">…</form>
   </details>
 </li>
 ```
@@ -79,10 +79,14 @@ Titles are headings, because screen readers can jump from one heading to the nex
 Nobody records the language of a title, so every element that shows a stored title has an empty `lang`, which declares its language as unknown instead of English.
 Its direction is unknown too, so these elements have `dir="auto"`, as the pages do already.
 A title also stays in a block of its own, the heading or a paragraph of a message, because a title with U+2069 and U+202E would otherwise reverse the text after it in spite of `dir`.
+The controls inside the fold refer to the title as well, so up to six references repeat its identifier.
+It is therefore the position in the list, because the identifier of the article would make a page of 50 articles about 12 KB larger.
 Marking an article as read is the action that is used most, so it stays outside the fold.
 The fold is called “Edit” if the grant may change the title, “Delete” if it may only delete, and is missing if it may do neither.
 The add form is folded as soon as the page belongs to a reader whose collection has articles, so it is open for an add-only holder and in an empty collection.
 A fold with a message about a rejected submission is rendered with `open`.
+The message stands above its field, which refers to it and is marked as invalid.
+The field of a stale title only refers to the message, because the same title is accepted when the holder submits it again.
 
 Deleting an article can’t be undone, and WCAG accepts a confirmation as protection against mistakes in this case (3.3.4).
 A required checkbox beside the button provides it without another page or a script, as in its technique [G155](https://www.w3.org/WAI/WCAG22/Techniques/general/G155).
@@ -103,7 +107,7 @@ An empty list has one page, which says “No articles yet.” if the collection 
 | Choice | Alternatives | Reason and cost |
 | --- | --- | --- |
 | Place | query parameters; path segments | The query. It selects what a holder sees of the same page, while a path selects the operation, and unknown segments still receive the invalid-link page. |
-| Page size | 50; 100 as in Miniflux; a setting | 50, which makes about 85 KB of HTML with all forms. A setting would need a place to store it. |
+| Page size | 50; 100 as in Miniflux; a setting | 50, which makes about 95 KB of HTML with all forms if titles and URLs have 60 characters. A setting would need a place to store it. |
 | Pages | numbers; a position such as “older than this article” | Numbers. An article that moves to the next page while someone adds another is acceptable, and “Page 2 of 3” tells more than a position. |
 | Where the list is cut | in the page function; in SQL | In the page function. Reading and checking 5,000 articles takes about 100 ms on a cloud machine. SQL would move the order, the filter, and both counts into the protected read. Revisit this if collections grow beyond the default quota. |
 

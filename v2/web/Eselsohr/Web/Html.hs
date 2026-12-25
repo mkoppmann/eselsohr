@@ -4,7 +4,7 @@ Description : Fixed pages of the web interface
 
 'renderPage' renders each t'Page' as a complete HTML document with fixed text.
 No page takes request data, so none can echo a bearer, a path, or submitted text.
-'document' wraps a heading and body in the same document frame, for pages built from stored data.
+'document' wraps a title, a heading, and a body in the same document frame, for pages built from stored data.
 The frame declares the language of the interface, English, and contains the stylesheet of "Eselsohr.Web.Style", so a page needs no second request.
 
 'InvalidLinkPage' answers every request that matches no route or presents an unusable bearer, whatever the reason.
@@ -48,17 +48,17 @@ renderPage =
             layout "Server error" "The request could not be completed. Please try again later."
 
 layout :: Text -> Text -> Html ()
-layout heading = document heading . p_ . toHtml
+layout heading = document heading heading . p_ . toHtml
 
--- | A complete document whose title and first heading are the given heading.
-document :: Text -> Html () -> Html ()
-document heading content = do
+-- | A complete document with a title, its first heading, and its content.
+document :: Text -> Text -> Html () -> Html ()
+document title heading content = do
     doctype_
     html_ [lang_ "en"] $ do
         head_ $ do
             meta_ [charset_ "utf-8"]
             meta_ [name_ "viewport", content_ "width=device-width, initial-scale=1"]
-            title_ (toHtml heading <> " - Eselsohr")
+            title_ (toHtml title <> " - Eselsohr")
             style_ stylesheet
         body_ $ do
             header_ "Eselsohr"

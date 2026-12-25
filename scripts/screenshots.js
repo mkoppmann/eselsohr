@@ -30,12 +30,30 @@ const views = {
 // What the owner does on the page before a screenshot, by the prefix of its name.
 const states = {
   '': async () => {},
+  'edit-': async (page) => {
+    await article(page, 5).getByText('Edit').click()
+  },
   'stored-url-': async (page) => {
+    await page.getByText('Add an article').click()
     await page.getByLabel('URL').fill(articles[3][0])
     await page.getByLabel('Title').first().fill('Lighthouse keepers and their bird diaries')
     await page.getByRole('button', { name: 'Add', exact: true }).click()
     await page.getByText('already contains').waitFor()
   },
+  'stale-title-': async (page, owner) => {
+    await article(page, 5).getByText('Edit').click()
+    await article(page, 5).getByLabel('Title').fill('The night train, and why it is so slow')
+    const other = await page.context().browser().newPage({ javaScriptEnabled: false })
+    await other.goto(owner)
+    for (const state of ['read', 'unread']) await article(other, 5).getByRole('button', { name: `Mark as ${state}`, exact: true }).click()
+    await other.close()
+    await article(page, 5).getByRole('button', { name: 'Change title' }).click()
+    await page.getByText('This article changed').waitFor()
+  },
+}
+
+function article(page, index) {
+  return page.getByRole('listitem').filter({ has: page.getByRole('link', { name: articles[index][1], exact: true }) })
 }
 
 async function main(target) {
@@ -75,7 +93,7 @@ async function main(target) {
       for (const [name, options] of Object.entries(views)) {
         const page = await browser.newPage({ ...options, javaScriptEnabled: false })
         await page.goto(owner)
-        await prepare(page)
+        await prepare(page, owner)
         await page.screenshot({ path: path.join(target, `${prefix}${name}.png`) })
         await page.close()
       }

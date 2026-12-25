@@ -35,7 +35,7 @@ pageTests =
         [ testCase "whole-collection AddArticles shows the add form" $ do
             let html = render (GrantView (Set.singleton AddArticles) whole Nothing) Nothing
             assertContains html "action=\"/b/token/add\""
-            assertMissing html "Articles</h2>"
+            mapM_ (assertMissing html) ["<li", "No articles yet."]
         , testCase "AddArticles on one article shows no add form" $ do
             let html = render (GrantView (Set.fromList [AddArticles, ChangeTitles]) oneArticle Nothing) Nothing
             assertMissing html "<form"

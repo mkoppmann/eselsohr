@@ -238,6 +238,7 @@ test-suite eselsohr-v2-web-test
         RawHttp
         RouteTests
         ServerTests
+        StructureTests
         StyleTests
         WebFixtures
     build-tool-depends: eselsohr-v2:eselsohr-v2

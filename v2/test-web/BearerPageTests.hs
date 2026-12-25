@@ -30,6 +30,7 @@ import Eselsohr.Config (Listener (..))
 import Eselsohr.Id (ArticleId, parseArticleId, renderArticleId, renderCollectionId)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Web.Server (application, securityHeaders, serverSettings)
+import Markup
 import Network.HTTP.Types (renderSimpleQuery)
 import Network.Wai (defaultRequest, pathInfo, queryString)
 import Network.Wai.Handler.Warp (testWithApplicationSettings)
@@ -77,17 +78,19 @@ bearerPageTests =
             assertContains (exchangeBody page) "Shared article"
             assertMissing (exchangeBody page) "Private article"
             assertMissing (exchangeBody page) "<form"
-        , testCase "an add-only contributor sees the add form and no article" . withCollections $ \_ host -> do
+        , testCase "an add-only contributor sees the add form and nothing about articles" . withCollections $ \_ host -> do
             owner <- newCollection host
-            _ <- addArticle owner articleA "Hidden article" "https://example.com/hidden" (day 1)
             contributor <- addGrant owner 2 (Set.singleton AddArticles) (WholeCollection (collectionIdentifier owner)) later
+            empty <- runApplication (application ignoreMessages host) (pageRequest contributor)
+            _ <- addArticle owner articleA "Hidden article" "https://example.com/hidden" (day 1)
 
             page <- runApplication (application ignoreMessages host) (pageRequest contributor)
             exchangeStatus page @?= 200
+            assertSameResponse empty page
             assertContains (exchangeBody page) ("action=\"/b/" <> encodeUtf8 contributor <> "/add\"")
             assertMissing (exchangeBody page) "Hidden article"
             assertMissing (exchangeBody page) "example.com"
-        , testCase "a delete-only holder of one article sees no contents" . withCollections $ \_ host -> do
+        , testCase "a delete-only holder of one article sees neither its contents nor its read state" . withCollections $ \_ host -> do
             owner <- newCollection host
             target <- addArticle owner articleA "Target article" "https://example.com/target" (day 1)
             holder <- addGrant owner 3 (Set.singleton DeleteArticles) (OneArticle (collectionIdentifier owner) target) later
@@ -97,6 +100,10 @@ bearerPageTests =
             assertMissing (exchangeBody page) "Target article"
             assertMissing (exchangeBody page) "example.com"
             assertContains (formOf "delete" (exchangeBody page) target) "method=\"post\""
+
+            _ <- submitState host (ownerToken owner) (mark target "0" "read")
+            _ <- submitTitle host (ownerToken owner) (edit target "1" "Another title")
+            runApplication (application ignoreMessages host) (pageRequest holder) >>= assertSameResponse page
         , testCase "two collections with the same article identifier show their own articles" . withCollections $ \_ host -> do
             first' <- newCollection host
             second' <- newCollection host
@@ -126,13 +133,6 @@ bearerPageTests =
             assertContains (exchangeBody page) "&lt;script&gt;"
             assertContains (exchangeBody page) "href=\"https://example.com/?a=1&amp;b=2\""
             assertMissing (exchangeBody page) "a=1&b=2"
-        , testCase "a title that reverses the text direction has a block of its own" . withCollections $ \_ host -> do
-            owner <- newCollection host
-            -- The first character ends the isolation by dir="auto", so the second one would reach the text after the link.
-            _ <- addArticle owner articleA "a\x2069\x202e" "https://example.com/a" (day 1)
-
-            page <- ownerPage host owner
-            assertContains page ("dir=\"auto\">" <> encodeUtf8 "a\x2069\x202e" <> "</a></div>(unread, added ")
         , testCase "malformed, oversized, unknown, expired, and revoked bearers get the same response" . withCollections $ \path host -> do
             owner <- newCollection host
             expired <- addGrant owner 4 (Set.singleton ReadArticles) (WholeCollection (collectionIdentifier owner)) (day 1)
@@ -208,7 +208,7 @@ titleFormTests =
 
             stale <- submitTitle host (ownerToken owner) (edit target "0" "<b>Third</b>")
             exchangeStatus stale @?= 409
-            assertMessage "title" (exchangeBody stale) target "This article changed after you opened the page"
+            assertMessage (exchangeBody stale) target "This article changed after you opened the page"
             assertContains (exchangeBody stale) ">Second</a>"
             assertForm (exchangeBody stale) target "1" "&lt;b&gt;Third&lt;/b&gt;"
             assertMissing (exchangeBody stale) "<b>"
@@ -237,14 +237,14 @@ titleFormTests =
             let tooLong = "\"><script>" <> Text.replicate 500 "a"
             rejected <- submitTitle host (ownerToken owner) (edit target "0" tooLong)
             exchangeStatus rejected @?= 422
-            assertMessage "title" (exchangeBody rejected) target "The title must contain text"
+            assertMessage (exchangeBody rejected) target "The title must contain text"
             assertForm (exchangeBody rejected) target "0" ("&quot;&gt;&lt;script&gt;" <> ByteString.replicate 500 0x61)
             assertForm (exchangeBody rejected) other "0" "Other"
             assertMissing (exchangeBody rejected) "<script"
 
             empty <- submitTitle host (ownerToken owner) [("article", renderArticleId target), ("revision", "1")]
             exchangeStatus empty @?= 422
-            assertMessage "title" (exchangeBody empty) target "The title must contain text"
+            assertMessage (exchangeBody empty) target "The title must contain text"
             assertMissing (formOf "title" (exchangeBody empty) target) "Second"
             page <- ownerPage host owner
             assertForm page target "1" "Second"
@@ -305,7 +305,7 @@ stateFormTests =
             forM_ ["read", "unread"] $ \state -> do
                 stale <- submitState host (ownerToken owner) (mark target "0" state)
                 exchangeStatus stale @?= 409
-                assertMessage "state" (exchangeBody stale) target "This article changed after you opened the page"
+                assertMessage (exchangeBody stale) target "This article changed after you opened the page"
                 assertContains (exchangeBody stale) "It is now marked as unread."
                 assertForm (exchangeBody stale) target "1" "Second"
                 assertContains (formOf "state" (exchangeBody stale) target) "name=\"revision\" value=\"1\""
@@ -681,11 +681,8 @@ assertOrder html first' second' =
     assertBool "articles are not newest first" $
         ByteString.length (fst (ByteString.breakSubstring first' html)) < ByteString.length (fst (ByteString.breakSubstring second' html))
 
--- | The page shows the message once, directly before the form that posts the article to an action.
-assertMessage :: ByteString -> ByteString -> ArticleId -> ByteString -> Assertion
-assertMessage verb html article message = do
-    let (_, found) = ByteString.breakSubstring message html
-        (_, next) = ByteString.breakSubstring "<form" found
-    assertContains html message
-    assertMissing (ByteString.drop 1 found) message
-    assertContains (formOf verb (fst (ByteString.breakSubstring "</form>" next)) article) (articleField article)
+-- | The page shows one message about a problem, at the article, and it starts with this text.
+assertMessage :: ByteString -> ArticleId -> Text -> Assertion
+assertMessage html article message =
+    [(attribute "id" item, Text.take (Text.length message) (content problem)) | (problem, around) <- elementsIn ["p"] (parsePage html), attribute "class" problem == Just "error", item <- take 1 (filter ((/= Nothing) . attribute "id") around)]
+        @?= [(Just (renderArticleId article), message)]
