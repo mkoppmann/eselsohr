@@ -97,7 +97,7 @@ pageTests =
             assertContains html "name=\"edition\" value=\"123e4567-e89b-42d3-a456-426614174002.3\""
             assertContains html "name=\"title\""
             assertContains html "value=\"Listed\""
-            assertMissing (render (viewOf (Set.singleton ReadArticles) whole Nothing) [listed]) "<form"
+            assertMissing (render (viewOf (Set.singleton ReadArticles) whole Nothing) [listed]) "method=\"post\""
         , testCase "ReadArticles and ChangeReadState show a form with the opposite state of each article" $ do
             let page state = render (viewOf (Set.fromList [ReadArticles, ChangeReadState]) oneArticle Nothing) [listed{revisedValue = setReadState state (revisedValue listed)}]
                 unread = page Unread

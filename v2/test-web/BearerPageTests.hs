@@ -34,7 +34,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
-import Eselsohr.Article (Article (..), ArticleState (..), parseTags, retag, setReadState)
+import Eselsohr.Article (Article (..), ArticleState (..), mkTitle, parseTags, rename, retag, setReadState)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Config (Listener (..))
 import Eselsohr.Id (ArticleId, parseArticleId, renderArticleId, renderCollectionId)
@@ -229,6 +229,16 @@ listTests =
                 (query, articleTitles page) @?= (query, ["Article " <> Text.show number | number <- numbers :: [Int]])
                 [content link | nav <- take 1 (elements ["nav"] (parsePage (exchangeBody page))), link <- elements ["a"] [nav]] @?= ["Unread (" <> Text.show (unread :: Int) <> ")", "All (" <> Text.show (every :: Int) <> ")"]
                 assertContains (exchangeBody page) "<summary>Add an article</summary>"
+        , testCase "a text in the query limits both lists, and beside a tag both do" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            let titled number = if number `elem` [5, 15] then rename (valid (mkTitle ("Über Straßen " <> Text.show number))) else id
+            addArticles owner [(if even number then retag (valid (parseTags "even")) else id) (titled number (setReadState (if number == 5 then Read else Unread) (numberedArticle number))) | number <- [1 .. 120]]
+
+            forM_ [("?search=%C3%BCBER+strasse", ["Über Straßen 15"], 1, 2), ("?all&search=%C3%BCber", ["Über Straßen 15", "Über Straßen 5"], 1, 2), ("?search=example.com%2F11", ["Article " <> Text.show number | number <- [119, 118 .. 110 :: Int] <> [11]], 11, 11), ("?search=Article+11&tag=even", ["Article 118", "Article 116", "Article 114", "Article 112", "Article 110"], 5, 5), ("?search=missing", [], 0, 0)] $ \(query, titles, unread, every) -> do
+                page <- pageWithQuery host (ownerToken owner) query
+                (query, articleTitles page) @?= (query, titles)
+                [content link | nav <- take 1 (elements ["nav"] (parsePage (exchangeBody page))), link <- elements ["a"] [nav]] @?= ["Unread (" <> Text.show (unread :: Int) <> ")", "All (" <> Text.show (every :: Int) <> ")"]
+                assertContains (exchangeBody page) "<summary>Add an article</summary>"
         , testCase "the message about a stored URL links to the page with its article" . withCollections $ \_ host -> do
             owner <- newCollection host
             addArticles owner (map (setReadState Read . numberedArticle) [1 .. 120])
@@ -263,7 +273,7 @@ listTests =
                 forM_ [("edit", edit missingArticle "0" "New"), ("state", mark missingArticle "0" "read")] $ \(verb, fields) -> do
                     missing <- submitWith (parseQuery query) verb ignoreMessages host (ownerToken owner) fields
                     (exchangeStatus missing, pageTitle missing) @?= (409, "Not saved: " <> list <> ", page 2 of 3 - Eselsohr")
-        , testProperty "a redirect contains the list, its tag, and the page number of the query and nothing else" . forAll generatedQuery $ \query -> ioProperty . withCollections $ \_ host -> do
+        , testProperty "a redirect contains the list, its limits, and the page number of the query and nothing else" . forAll generatedQuery $ \query -> ioProperty . withCollections $ \_ host -> do
             owner <- newCollection host
             target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
             blind <- addGrant owner 1 (Set.fromList [AddArticles, DeleteArticles]) (WholeCollection (collectionIdentifier owner)) later
@@ -286,7 +296,7 @@ listTests =
             page <- pageWithQuery host holder ""
             articleTitles page @?= ["Article 1"]
             mapM_ (assertMissing (exchangeBody page)) ["<nav", "Unread (", "All (", "Page 1"]
-            forM_ ["?all", "?page=2", "?all&page=2", "?tag=unknown"] $ pageWithQuery host holder >=> assertSameResponse page
+            forM_ ["?all", "?page=2", "?all&page=2", "?tag=unknown", "?search=unknown"] $ pageWithQuery host holder >=> assertSameResponse page
         , testCase "a query reveals nothing to a holder without ReadArticles" . withCollections $ \_ host -> do
             owner <- newCollection host
             let whole = WholeCollection (collectionIdentifier owner)
@@ -294,7 +304,7 @@ listTests =
             empty <- mapM (flip (pageWithQuery host) "") holders
             addArticles owner [(if even number then retag (valid (parseTags "even")) else id) (numberedArticle number) | number <- [1 .. 60]]
 
-            forM_ [(holder, page, query) | (holder, page) <- zip holders empty, query <- ["", "?all", "?all&page=2", "?page=2", "?tag=even", "?tag=unknown"]] $ \(holder, page, query) ->
+            forM_ [(holder, page, query) | (holder, page) <- zip holders empty, query <- ["", "?all", "?all&page=2", "?page=2", "?tag=even", "?tag=unknown", "?search=article", "?search=unknown", "?tag=even&search=article"]] $ \(holder, page, query) ->
                 pageWithQuery host holder query >>= assertSameResponse page
         , testCase "a holder without ReadArticles gets the same pages, and the same responses to edits, deletions, invalid additions, and requests for links that read, with and without articles" . withCollections $ \_ host -> do
             owner <- newCollection host
@@ -302,7 +312,7 @@ listTests =
             let article = articleId (numberedArticle 1)
                 reading scope = [("permission", "add read"), ("scope", scope), ("days", "7")]
                 addresses holder = [["b", holder] <> action | action <- [] : map pure ["add", "edit", "state", "delete", "link"]]
-                queries = ["", "?added", "?all&page=2", "?tag=tag+1", "?article=" <> encodeUtf8 (renderArticleId article)]
+                queries = ["", "?added", "?all&page=2", "?tag=tag+1", "?search=article", "?article=" <> encodeUtf8 (renderArticleId article)]
                 submissions = [("edit", edit article "0" "New"), ("edit", edit article "7" ""), ("edit", editTags article "0" "new"), ("state", mark article "0" "read"), ("add", [("url", ""), ("title", "")]), ("link", reading "collection"), ("link", reading (renderArticleId article)), ("delete", [("article", renderArticleId article)])]
                 answers = forM holders $ \holder -> do
                     pages <- sequence [runApplication (application ignoreMessages host) defaultRequest{pathInfo = address, queryString = parseQuery query} | address <- addresses holder, query <- queries]
@@ -317,13 +327,14 @@ listTests =
     pageWithQuery host token query = runApplication (application ignoreMessages host) (pageRequest token){queryString = parseQuery query}
     articleTitles page = [content link | link <- elements ["a"] (elements ["li"] (parsePage (exchangeBody page)))]
     pageTitle page = Text.concat (map content (elements ["title"] (parsePage (exchangeBody page))))
-    -- Whether a query has only these names without a value, a tag without a character that needs an encoding, and a page number in its shortest form, each at most once.
+    -- Whether a query has only these names without a value, a tag and a searched text without a character that needs an encoding, and a page number in its shortest form, each at most once.
     onlyView flags query = case ByteString.stripPrefix "?" query of
         Nothing -> ByteString.null query
         Just parameters ->
             let (numbers, others) = partition ("page=" `ByteString.isPrefixOf`) (Char8.split '&' parameters)
-                (tags, names) = partition ("tag=" `ByteString.isPrefixOf`) others
-             in all (`elem` flags) names && names == nub names && all ((<= 1) . length) [numbers, tags] && all (shortest . ByteString.drop 5) numbers && all (Char8.all (`elem` unreserved) . ByteString.drop 4) tags
+                (tags, untagged) = partition ("tag=" `ByteString.isPrefixOf`) others
+                (texts, names) = partition ("search=" `ByteString.isPrefixOf`) untagged
+             in all (`elem` flags) names && names == nub names && all ((<= 1) . length) [numbers, tags, texts] && all (shortest . ByteString.drop 5) numbers && all (Char8.all (`elem` unreserved)) (map (ByteString.drop 4) tags <> map (ByteString.drop 7) texts)
     unreserved = "%-._~" <> ['0' .. '9'] <> ['a' .. 'z'] <> ['A' .. 'Z']
     shortest number = Char8.all isDigit number && not (ByteString.null number) && Char8.take 1 number /= "0"
 
@@ -915,7 +926,7 @@ submitWith query verb logMessage host token fields = do
 
 -- | Queries of a view with other names and values, some of which would lead elsewhere if a redirect contained them.
 generatedQuery :: Gen Query
-generatedQuery = listOf ((,) <$> oneof [QuickCheck.elements ["all", "tag", "page"], hostile] <*> oneof [pure Nothing, Just <$> hostile, Just . Char8.pack . show <$> choose (0, 200 :: Int)])
+generatedQuery = listOf ((,) <$> oneof [QuickCheck.elements ["all", "tag", "search", "page"], hostile] <*> oneof [pure Nothing, Just <$> hostile, Just . Char8.pack . show <$> choose (0, 200 :: Int)])
   where
     hostile = oneof [QuickCheck.elements ["", "goto", "added", "https://evil.example/", "2&goto=//evil.example", "2#fragment", "2\r\nSet-Cookie: a=b", "\xff"], encodeUtf8 . Text.pack <$> arbitrary]
 

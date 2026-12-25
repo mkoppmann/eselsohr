@@ -1,6 +1,6 @@
 // Screenshots of the pages of eselsohr-v2 with invented articles, for pull requests.
 // It also fails if a page with extreme articles doesn’t fit a narrow phone, also with text of twice the size, if an article covers another one, if a link or control is covered or too small for a finger, if a line ends inside of a word of a button,
-// if the message about a stored URL doesn’t lead to its article, if a submission loses the place in its list or hides its message, if going back shows another tag than the list has, if a deletion or a revocation needs no confirmation, if the form for a link accepts a lifetime beyond the limits, if a new link doesn’t open its article, if a link that only adds shows one, if a deleted collection still opens,
+// if the message about a stored URL doesn’t lead to its article, if a submission loses the place in its list or hides its message, if going back shows another tag or text than the list has, if a deletion or a revocation needs no confirmation, if the form for a link accepts a lifetime beyond the limits, if a new link doesn’t open its article, if a link that only adds shows one, if a deleted collection still opens,
 // or if Chromium reports a problem, such as a style that the policy forbids.
 // Usage: node scripts/screenshots.js DIRECTORY
 // Needs Playwright with Chromium, which the cloud environment provides, and a build of the executable.
@@ -64,6 +64,9 @@ const states = {
   'tag-': async (page) => {
     await chooseTag(page, 'history')
   },
+  'search-': async (page) => {
+    await searchFor(page, 'BIRDS')
+  },
   'edit-': async (page) => {
     await article(page, 5).getByText('Edit').click()
   },
@@ -85,7 +88,7 @@ const states = {
   'full-': async (page, _, full) => {
     await page.goto(full)
     await page.getByText('Add an article').click()
-    await page.getByLabel('URL').fill('https://parks.example.org/benches')
+    await page.getByLabel('URL', { exact: true }).fill('https://parks.example.org/benches')
     await page.getByLabel('Title').first().fill('Who decides where a park bench goes')
     await page.getByRole('button', { name: 'Add', exact: true }).click()
     await page.getByText('This collection is full').waitFor()
@@ -124,7 +127,7 @@ const states = {
     await page.getByLabel('add articles').check()
     await createLink(page)
     await page.getByRole('link', { name: new URL(owner).origin }).click()
-    await page.getByLabel('URL').fill(articles[0][0])
+    await page.getByLabel('URL', { exact: true }).fill(articles[0][0])
     await page.getByLabel('Title').fill('A bell founder speaks')
     await page.getByRole('button', { name: 'Add', exact: true }).click()
     await page.getByText('Your article was submitted.').waitFor()
@@ -155,14 +158,21 @@ function listed(page, title) {
 
 async function chooseTag(page, tag) {
   await page.getByRole('combobox', { name: 'Tag' }).selectOption(tag)
-  await page.getByRole('button', { name: 'Filter' }).click()
-  await page.getByText(`Only articles with the tag ${tag} are listed.`).waitFor()
+  await page.getByRole('button', { name: 'Search' }).click()
+  await page.getByText(`Only articles with the tag ${tag} `).waitFor()
+}
+
+// Submit the text with the key that phones show for such a field.
+async function searchFor(page, text) {
+  await page.getByRole('searchbox', { name: 'Search titles and URLs' }).fill(text)
+  await page.keyboard.press('Enter')
+  await page.getByText(`with “${text}” in their title or URL`).waitFor()
 }
 
 // Submit the URL of a stored article, and return the link to this article in the message.
 async function addAgain(page, [url, title]) {
   await page.getByText('Add an article').click()
-  await page.getByLabel('URL').fill(url)
+  await page.getByLabel('URL', { exact: true }).fill(url)
   await page.getByLabel('Title').first().fill('Another title')
   await page.getByRole('button', { name: 'Add', exact: true }).click()
   await page.getByText('already contains').waitFor()
@@ -374,12 +384,26 @@ async function checkExtremes(browser, owner) {
     await chooseTag(page, tag)
     await checkLayout(page)
   }
-  // Going back must not show the last choice beside a list with another limit.
+  // Together with the tag that was chosen last, whose article contains none of these texts except the first one.
+  const texts = ['\u{1f468}\u200d', 'W'.repeat(100), `m${'\u0300'.repeat(24)}`.repeat(4), 'two \u2069\u202e reversed']
+  for (const text of texts) {
+    await searchFor(page, text)
+    await checkLayout(page)
+  }
+  // Going back must not show the last input beside a list with other limits.
+  await page.goBack()
+  const field = page.getByRole('searchbox', { name: 'Search titles and URLs' })
+  await page.getByText(`with “${texts[2]}” in their title or URL`).waitFor()
+  assert.equal(await field.inputValue(), texts[2], 'the form shows another text than the list has')
+  await page.getByRole('link', { name: 'Clear the search' }).click()
+  await field.waitFor()
+  assert.equal(await field.inputValue(), '', 'the form shows a text although the list has none')
+  for (const [, , [tag]] of extremes.slice(-2)) await chooseTag(page, tag)
   await page.goBack()
   const previous = extremes[extremes.length - 2][2][0]
   await page.getByText(`Only articles with the tag ${previous} are listed.`).waitFor()
   assert.equal(await page.getByRole('combobox', { name: 'Tag' }).inputValue(), previous, 'the form shows another tag than the list has')
-  await page.getByRole('link', { name: 'Remove the filter' }).click()
+  await page.getByRole('link', { name: 'Clear the search' }).click()
   await page.getByText(`Unread (${extremes.length - 1})`).waitFor()
   for (const fold of await page.getByText('Edit', { exact: true }).all()) await fold.click()
 

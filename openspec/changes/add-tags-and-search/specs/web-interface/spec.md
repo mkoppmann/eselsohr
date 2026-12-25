@@ -4,7 +4,8 @@
 
 ### Requirement: Escaped server-rendered HTML without scripts
 The web interface SHALL render HTML on the server, escaping all article, title, tag, URL, and other stored or submitted text.
-The characters of a title or a tag MUST NOT change how the text around it is shown.
+The characters of a title, a tag, or a searched text MUST NOT change how the text around it is shown.
+Nothing can prevent this in the title of a page, so there the searched text and the tag SHALL follow everything except the name of the application.
 Pages MUST work with plain HTML forms and MUST NOT include JavaScript, including third-party scripts.
 
 #### Scenario: Title containing markup
@@ -15,6 +16,10 @@ Pages MUST work with plain HTML forms and MUST NOT include JavaScript, including
 - **WHEN** an article with a tag that contains `<script>` and quote characters is listed
 - **THEN** the page shows the tag as text and contains no script element
 
+#### Scenario: Searched text containing markup
+- **WHEN** a holder searches for `"><script>`
+- **THEN** the field, the message about the search, and the title of the page show it as text, and the page contains no script element
+
 #### Scenario: Title that reverses the text direction
 - **WHEN** an article whose title contains U+202E, alone or after U+2069, is listed
 - **THEN** its read state and date are shown from left to right
@@ -22,6 +27,10 @@ Pages MUST work with plain HTML forms and MUST NOT include JavaScript, including
 #### Scenario: Tag that reverses the text direction
 - **WHEN** an article with several tags, of which one contains U+202E, alone or after U+2069, is listed
 - **THEN** the tags are shown from left to right in their order
+
+#### Scenario: Searched text that reverses the text direction
+- **WHEN** a holder searches for a text that contains U+202E, alone or after U+2069
+- **THEN** the rest of the message about the search is shown from left to right
 
 #### Scenario: Letters with many accents
 - **WHEN** an article whose title and tag have dozens of accents on one letter is listed

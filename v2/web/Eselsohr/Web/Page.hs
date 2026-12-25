@@ -8,10 +8,11 @@ Its heading names the grant's scope, a collection or an article.
 
 A grant with ReadArticles sees its articles, each with its title as a heading that links to its URL, its read state, the host of the URL, the day it was added, and its tags; titles, URLs, and tags are escaped text.
 A title also has a block of its own, because the effect of characters that reverse the direction ends only with a block; one title could otherwise reverse the text after it.
-Tags share a line, so the stylesheet gives each of them such a block inside of it, the element @bdi@, which leaves its direction open without an attribute.
+Tags share a line, and the message about a search is a sentence, so the stylesheet gives each tag and the searched text such a block inside of them, the element @bdi@, which leaves its direction open without an attribute.
 
 If this grant covers the whole collection, the page shows the t'Listing' that was read for it, which is one page of the unread or of all articles, with links to both lists and to the neighboring pages.
-A form above them limits both lists to the articles with one of the tags in use, unless there are none and no tag limits them yet.
+A form above them limits both lists to the articles whose title or URL contains a text and to those with one of the tags in use, and has no field for tags while there are none.
+An empty collection has no such form, unless a limit stands in the address.
 The links and the actions of the forms contain nothing except the t'View' of this listing and the bearer.
 The page of any other grant has no lists, counts, or page numbers.
 
@@ -65,7 +66,7 @@ import Control.Monad (forM_, unless, when, zipWithM_)
 import Data.ByteString.Lazy (LazyByteString)
 import Data.Foldable (toList)
 import Data.List (find, intersperse)
-import Data.Maybe (fromMaybe, isJust, isNothing)
+import Data.Maybe (fromMaybe, isJust)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -75,7 +76,7 @@ import Eselsohr.Article (Article (..), ArticleState (..), Tag, renderTag, render
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId, renderArticleId)
 import Eselsohr.Link (LinkScope (..))
-import Eselsohr.Listing (Filter (..), Limits (..), Listing (..), Sizes (..), View (..), listingPages, noLimits, withNeighbors)
+import Eselsohr.Listing (Filter (..), Limits (..), Listing (..), Sizes (..), View (..), listingPages, noLimits, renderSearchText, withNeighbors)
 import Eselsohr.Store (DescribedGrant (..), GrantView (..), Revised (..))
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditField (..), EditInput (..), EditProblem (..), LinkProblem (..), RejectedEdit (..), emptyAddInput, rejectedArticle, renderEdition, submittedText)
 import Eselsohr.Web.Html (ariaLabel, describedBy, document, invalidValue, pageLinks, pageTitle, unknownLanguage)
@@ -203,19 +204,19 @@ problemText = \case
 -- Listed articles
 ------------------------------------------------------------------------
 
--- | The filter of both lists of a collection, the links to them, one page of the selected list, and the links to its other pages.
+-- | The search in both lists of a collection, the links to them, one page of the selected list, and the links to its other pages.
 collectionList :: Text -> Maybe RejectedEdit -> GrantView -> Listing (Revised Article) -> Html ()
 collectionList presented rejected view listing = do
-    unless (null (listingTags listing) && isNothing limit) (tagFilter presented shown (listingTags listing))
+    when (listingTotal listing > 0 || limits /= noLimits) (searchForm presented shown (listingTags listing))
     nav_ [ariaLabel "Lists"] $ do
         listLink OnlyUnread "Unread" (sizeUnread sizes)
         listLink Everything "All" (sizeAll sizes)
     if null (listingArticles listing) && listingTotal listing > 0
-        then p_ ((if sizeAll sizes > 0 then "No unread articles" else "No articles") <> (if isJust limit then " with this tag." else "."))
+        then p_ ((if sizeAll sizes > 0 then "No unread articles" else "No articles") <> (if limits == noLimits then "." else " match your search."))
         else articleList presented rejected view [(places listed neighbor, listed) | (listed, neighbor) <- withNeighbors listing]
     pageLinks "Newer" "Older" (\number -> listAddress presented shown{viewPage = number}) page (listingPages listing)
   where
-    shown@(View chosen (Limits limit _) page) = listingView listing
+    shown@(View chosen limits page) = listingView listing
     sizes = listingSizes listing
     isTarget = case rejected of
         Just (StaleState _) -> False
@@ -229,35 +230,44 @@ collectionList presented rejected view listing = do
     listLink list name size =
         a_ (href_ (listAddress presented shown{viewFilter = list, viewPage = 1}) : [makeAttribute "aria-current" "true" | list == chosen]) (name <> " (" <> toHtml (Text.show size) <> ")")
 
-{- | The form that limits both lists to the articles with a tag, and the limit that is in effect.
-When the holder goes back to a page, a browser would show the last choice again beside a list with another limit, unless the form has @autocomplete="off"@.
-The page also states the limit as text, for browsers that ignore this and for holders who changed the choice without sending it.
+{- | The form that limits both lists to the articles that contain a text or have a tag, and the limits that are in effect.
+When the holder goes back to a page, a browser would show the last input again beside a list with other limits, unless the form has @autocomplete="off"@.
+The page also states the limits as text, for browsers that ignore this and for holders who changed a field without sending it.
 The form offers the current tag even if it is not among the given ones, because it would otherwise choose another limit.
 -}
-tagFilter :: Text -> View -> Set Tag -> Html ()
-tagFilter presented shown@(View _ (Limits limit _) _) tags = do
-    form_ [class_ "filter", method_ "get", action_ ("/b/" <> presented), autocomplete_ "off"] $ do
-        hiddenView unfiltered
+searchForm :: Text -> View -> Set Tag -> Html ()
+searchForm presented shown@(View _ limits@(Limits limit text) _) tags = do
+    form_ [class_ "search", role_ "search", method_ "get", action_ ("/b/" <> presented), autocomplete_ "off"] $ do
+        hiddenView unsearched
         label_ $ do
+            "Search titles and URLs "
+            input_ ([type_ "search", name_ "search", maxlength_ "100"] <> unknownLanguage <> [value_ (foldMap renderSearchText text)])
+        unless (null offered) . label_ $ do
             "Tag "
             select_ [name_ "tag", lang_ ""] $ do
                 option_ [value_ "", lang_ "en"] "Any"
-                forM_ (Set.toAscList (maybe id Set.insert limit tags)) $ \tag ->
+                forM_ (Set.toAscList offered) $ \tag ->
                     option_ [selected_ "" | Just tag == limit] (toHtml (renderTag tag))
-        button_ "Filter"
-    forM_ limit $ \tag -> div_ [class_ "notice"] $ do
-        "Only articles with the tag " <> tagText tag <> " are listed. "
-        a_ [href_ (listAddress presented unfiltered)] "Remove the filter"
+        button_ "Search"
+    unless (limits == noLimits) . div_ [class_ "notice"] $ do
+        "Only articles "
+        forM_ limit $ \tag -> "with the tag " <> isolated (renderTag tag) <> " "
+        when (isJust limit && isJust text) "and "
+        forM_ text $ \searched -> "with " <> isolated ("“" <> renderSearchText searched <> "”") <> " in their title or URL "
+        "are listed. "
+        a_ [href_ (listAddress presented unsearched)] "Clear the search"
   where
-    unfiltered = shown{viewLimits = noLimits, viewPage = 1}
+    offered = maybe id Set.insert limit tags
+    unsearched = shown{viewLimits = noLimits, viewPage = 1}
 
-{- | The name of the selected list, the page if it has more than one, and the tag that limits it.
+{- | The name of the selected list, the page if it has more than one, and the text and the tag that limit it.
 Only the name of the application follows the tag, because nothing in a title could keep its characters from changing the direction of the text after it.
+For the same reason, the searched text can change how the tag is shown.
 -}
 listTitle :: Listing article -> Text
-listTitle listing = pageTitle name page (listingPages listing) <> foldMap ((", tag " <>) . renderTag) limit
+listTitle listing = pageTitle name page (listingPages listing) <> foldMap ((", search " <>) . renderSearchText) text <> foldMap ((", tag " <>) . renderTag) tag
   where
-    View chosen (Limits limit _) page = listingView listing
+    View chosen (Limits tag text) page = listingView listing
     name = case chosen of
         OnlyUnread -> "Unread articles"
         Everything -> "All articles"
@@ -314,9 +324,9 @@ articleList presented rejected view = \case
         Just (RejectedInput input problem) | editedArticle input == articleId (revisedValue listed) -> Just (input, problem)
         _ -> Nothing
 
--- | A tag inside of a line, as text of unknown language and direction.
-tagText :: Tag -> Html ()
-tagText tag = term "bdi" [lang_ ""] (toHtml (renderTag tag))
+-- | A tag or a quoted text inside of a line, as text of unknown language and direction.
+isolated :: Text -> Html ()
+isolated text = term "bdi" [lang_ ""] (toHtml text)
 
 concerns :: RejectedEdit -> Revised Article -> Bool
 concerns rejected listed = rejectedArticle rejected == articleId (revisedValue listed)
@@ -331,7 +341,7 @@ articleItem presented places rejected view heading listed@(Revised article _) = 
         toHtml (stateText (articleState article) <> ", " <> urlHost (articleUrl article) <> ", added ")
         time_ (toHtml (formatTime defaultTimeLocale "%Y-%m-%d" (articleCreatedAt article)))
     unless (null tags) . p_ [class_ "quiet tags"] $
-        "Tags: " <> mconcat (intersperse ", " [wbr_ [] <> tagText tag | tag <- tags])
+        "Tags: " <> mconcat (intersperse ", " [wbr_ [] <> isolated (renderTag tag) | tag <- tags])
 
     when (mayChangeReadState view identifier) (stateForm presented (afterState places) heading listed)
     when (coversCollection view && mayShare view (LinkToArticle identifier)) $

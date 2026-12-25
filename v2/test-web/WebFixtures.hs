@@ -64,6 +64,7 @@ module WebFixtures
 
       -- * Values
     , only
+    , search
     , valid
     ) where
 
@@ -90,7 +91,7 @@ import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Permissions, Sc
 import Eselsohr.Config (PublicOrigin, parsePublicOrigin)
 import Eselsohr.Fetch (PublicWeb (..))
 import Eselsohr.Id (ArticleId, CapabilityId, CollectionId, parseArticleId, parseCapabilityId, renderArticleId)
-import Eselsohr.Listing (Focus (..), Limits (..), View)
+import Eselsohr.Listing (Focus (..), Limits (..), View, mkSearchText)
 import Eselsohr.Store (DescribedGrant (..), GrantView (..), Revised (..), grantView)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.SQLite.Bearer (bearerCollection, bearerHash, newBearer, parseBearer, renderBearer)
@@ -424,6 +425,10 @@ assertMissing html needle = assertBool ("unexpected " <> Char8.unpack needle) . 
 -- | The limits that contain only a tag with this name.
 only :: Text -> Limits
 only name = Limits (Just (valid (mkTag name))) Nothing
+
+-- | The limits that contain only a searched text.
+search :: Text -> Limits
+search = Limits Nothing . Just . valid . mkSearchText
 
 -- | The value of a constructor whose input the test wrote itself.
 valid :: (Show e) => Either e a -> a

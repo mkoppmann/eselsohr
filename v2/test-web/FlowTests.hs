@@ -17,7 +17,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
-import Eselsohr.Article (ArticleState (..), parseTags, retag, setReadState)
+import Eselsohr.Article (ArticleState (..), mkTitle, parseTags, rename, retag, setReadState)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Markup
@@ -42,7 +42,7 @@ flowTests =
             read' <- submit host "Mark as read" [] renamed
             links read' @?= []
             unread <- follow host "All (1)" read' >>= submit host "Mark as unread" []
-            map formButton (forms unread) @?= ["Add", "Share this collection", "Filter", "Mark as read", "Share", "Save", "Delete"]
+            map formButton (forms unread) @?= ["Add", "Share this collection", "Search", "Mark as read", "Share", "Save", "Delete"]
             map content (elements ["bdi"] unread) @?= ["haskell", "reading list"]
             untagged <- submit host "Save" [("tags", "")] unread
             (links untagged, elements ["bdi"] untagged) @?= (links renamed, [])
@@ -106,7 +106,7 @@ flowTests =
             owner <- newCollection host
             addArticles owner [(if even number then retag (valid (parseTags "c++ & co#1, science")) else id) (numberedArticle number) | number <- [1 .. 120]]
             let titleOf = map content . elements ["title"]
-            filtered <- open host ("/b/" <> ownerToken owner) >>= follow host "Older" >>= send host "Filter" [("tag", "c++ & co#1")]
+            filtered <- open host ("/b/" <> ownerToken owner) >>= follow host "Older" >>= send host "Search" [("tag", "c++ & co#1")]
             titleOf filtered @?= ["Unread articles, page 1 of 2, tag c++ & co#1 - Eselsohr"]
             start <- follow host "Older" filtered
             (titleOf start, map snd (links start)) @?= (["Unread articles, page 2 of 2, tag c++ & co#1 - Eselsohr"], ["Article " <> Text.show number | number <- [20, 18 .. 2 :: Int]])
@@ -124,10 +124,36 @@ flowTests =
             titleOf everything @?= ["All articles, page 1 of 2, tag c++ & co#1 - Eselsohr"]
             (_, invalid) <- submitExpecting 422 host "Add" [("url", "invalid"), ("title", "New")] everything
             titleOf invalid @?= ["Not saved: All articles, page 1 of 2, tag c++ & co#1 - Eselsohr"]
-            unfiltered <- follow host "Older" everything >>= follow host "Remove the filter"
+            unfiltered <- follow host "Older" everything >>= follow host "Clear the search"
             titleOf unfiltered @?= ["All articles, page 1 of 3 - Eselsohr"]
             added <- submit host "Add" [("url", "https://example.com/new"), ("title", "New")] everything
             (titleOf added, take 1 (links added)) @?= (["All articles, page 1 of 3 - Eselsohr"], [("https://example.com/new", "New")])
+        , testCase "a reader searches within a tag, works through what it finds, and clears the search" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            let title :: Int -> Text
+                title number = (if number > 20 then "Über 100% & <b>#" else "Other ") <> Text.show number
+            addArticles owner [rename (valid (mkTitle (title number))) ((if number <= 90 then retag (valid (parseTags "early")) else id) (numberedArticle number)) | number <- [1 .. 120]]
+            let titleOf = map content . elements ["title"]
+                shown page = map snd (links page)
+                fields page = [value "value" field | field <- elements ["input"] page, attribute "type" field == Just "search"] <> [content option | option <- elements ["option"] page, isJust (attribute "selected" option)]
+            found <- open host ("/b/" <> ownerToken owner) >>= follow host "All (120)" >>= send host "Search" [("search", " über  100% & <B>#")]
+            (titleOf found, fields found, shown found) @?= (["All articles, page 1 of 2, search über 100% & <B># - Eselsohr"], ["über 100% & <B>#"], map title [120, 119 .. 71])
+            both <- send host "Search" [("tag", "early")] found >>= follow host "Older"
+            (titleOf both, fields both, shown both) @?= (["All articles, page 2 of 2, search über 100% & <B>#, tag early - Eselsohr"], ["über 100% & <B>#", "early"], map title [40, 39 .. 21])
+
+            (read', afterRead) <- listed (title 36) both >>= submitAt host "Mark as read" []
+            (read', titleOf afterRead) @?= (Just (title 36), titleOf both)
+            (renamed, afterRename) <- listed (title 30) afterRead >>= submitAt host "Save" [("title", "Renamed")]
+            (renamed, titleOf afterRename, shown afterRename) @?= (Nothing, titleOf both, map title ([40, 39 .. 31] <> [29, 28 .. 21]))
+            (place, rejected) <- listed (title 24) afterRename >>= submitExpecting 422 host "Save" [("title", "")]
+            (place, titleOf rejected) @?= (Just (title 24), map ("Not saved: " <>) (titleOf both))
+            shared <- shareArticle host (title 24) afterRename >>= send host "Create link" [] >>= follow host "Back to your page"
+            titleOf shared @?= titleOf both
+
+            cleared <- follow host "Clear the search" shared
+            (titleOf cleared, fields cleared) @?= (["All articles, page 1 of 3 - Eselsohr"], [""])
+            added <- submit host "Add" [("url", "https://example.com/new"), ("title", "New")] shared
+            (titleOf added, take 1 (links added)) @?= (titleOf cleared, [("https://example.com/new", "New")])
         , testCase "a holder who deletes the last article of the last page continues on the page before it" . withCollections $ \_ host -> do
             owner <- newCollection host
             addArticles owner (map numberedArticle [1 .. 101])
@@ -151,7 +177,7 @@ flowTests =
         , testCase "a title that is rejected because the article lost the tag of the list is submitted again from the list of all articles" . withCollections $ \_ host -> do
             owner <- newCollection host
             addArticles owner [(if even number then retag (valid (parseTags "trains")) else id) (numberedArticle number) | number <- [1 .. 120]]
-            filtered <- open host ("/b/" <> ownerToken owner) >>= send host "Filter" [("tag", "trains")]
+            filtered <- open host ("/b/" <> ownerToken owner) >>= send host "Search" [("tag", "trains")]
             outdated <- listed "Article 30" filtered
             _ <- submit host "Save" [("tags", "")] outdated
 
@@ -198,7 +224,7 @@ flowTests =
             sharing <- open (at 0 host) ("/b/" <> ownerToken owner) >>= send host "Share this collection" []
             shared <- send (at 0 host) "Create link" [] sharing >>= newLink
             page <- open (at 6 host) shared
-            (map snd (links page), map formButton (forms page), expiration page) @?= (["Article 2", "Article 1"], [], ["This link expires in 1 day, on 2026-01-08 at 00:00 UTC."])
+            (map snd (links page), map formButton (forms page), expiration page) @?= (["Article 2", "Article 1"], ["Search"], ["This link expires in 1 day, on 2026-01-08 at 00:00 UTC."])
             assertInvalid (at 7 host) shared
         , testCase "the owner creates a link for a device, which does everything with articles for 90 days, but creates no links" . withCollections $ \_ host -> do
             owner <- newCollection host
@@ -206,18 +232,18 @@ flowTests =
             sharing <- open host ("/b/" <> ownerToken owner) >>= send host "Share this collection" []
             device <- send (at 0 host) "Create link for a device" [] sharing >>= newLink
             page <- open (at 89 host) device
-            map formButton (forms page) @?= ["Add", "Mark as read", "Save", "Delete"]
+            map formButton (forms page) @?= ["Add", "Search", "Mark as read", "Save", "Delete"]
             assertInvalid (at 90 host) device
 
             sharer <- send (at 0 host) "Create link for a device" [("permission", "delegate inspect revoke")] sharing >>= newLink >>= open (at 0 host)
-            map formButton (forms sharer) @?= ["Add", "Share this collection", "Mark as read", "Share", "Save", "Delete"]
+            map formButton (forms sharer) @?= ["Add", "Share this collection", "Search", "Mark as read", "Share", "Save", "Delete"]
         , testCase "a holder chooses permissions, a lifetime, and a name" . withCollections $ \_ host -> do
             owner <- newCollection host
             addArticles owner [numberedArticle 1]
             sharing <- open host ("/b/" <> ownerToken owner) >>= send host "Share this collection" []
             shared <- send (at 0 host) "Create link" [("permission", "add"), ("permission", "title"), ("days", "30"), ("name", "Book club")] sharing >>= newLink
             page <- open (at 29 host) shared
-            map formButton (forms page) @?= ["Add", "Save"]
+            map formButton (forms page) @?= ["Add", "Search", "Save"]
             assertInvalid (at 30 host) shared
         , testCase "a contributor and a friend add articles through links of which neither shows any" . withCollections $ \_ host -> do
             owner <- newCollection host

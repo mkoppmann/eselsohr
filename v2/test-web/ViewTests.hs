@@ -77,8 +77,13 @@ viewTests =
         , ("?page=2&tag=Long++Reads%20&all", tagged Everything "long reads" 2)
         , ("?tag=c%2B%2B%26all%3D%23&tag=other", tagged OnlyUnread "c++&all=#" 1)
         , ("?tag=" <> encodeUtf8 (Text.replicate 50 "x"), tagged OnlyUnread (Text.replicate 50 "x") 1)
+        , ("?search=+Long++Reads%20&search=other&page=2", View OnlyUnread (search "Long Reads") 2)
+        , ("?search=c%2B%2B%26all%3D%23%25&all", View Everything (search "c++&all=#%") 1)
+        , ("?search=" <> encodeUtf8 (Text.replicate 101 "x"), View OnlyUnread (search (Text.replicate 100 "x")) 1)
+        , ("?all=&search=%C3%BCber&tag=haskell", View Everything (search "über"){limitTag = limitTag (only "haskell")} 1)
         ]
             <> [("?page=" <> malformed, unlimited OnlyUnread 1) | malformed <- ["", "0", "-1", "%2B2", "+2", "2.0", "2x", "0x2", "1e3", "%D9%A2", "%FF", "2%00"]]
+            <> [("?search" <> malformed, unlimited OnlyUnread 1) | malformed <- ["", "=", "=+", "=&search=haskell", "=%FF", "=a%00", "=%E2%80%8B", "=" <> encodeUtf8 (Text.replicate 100 "+") <> "x"]]
             <> [("?tag" <> malformed, unlimited OnlyUnread 1) | malformed <- ["", "=", "=+", "=&tag=haskell", "=a,b", "=%FF", "=%00", "=" <> encodeUtf8 (Text.replicate 51 "x")]]
     tagged chosen = View chosen . only
 
@@ -87,14 +92,17 @@ viewTests =
 ------------------------------------------------------------------------
 
 views :: Gen View
-views = View <$> elements [minBound .. maxBound] <*> ((`Limits` Nothing) <$> oneof [pure Nothing, Just <$> tags]) <*> choose (1, 1000)
+views = View <$> elements [minBound .. maxBound] <*> (Limits <$> oneof [pure Nothing, Just <$> tags] <*> oneof [pure Nothing, Just <$> texts]) <*> choose (1, 1000)
 
 tags :: Gen Tag
 tags = oneof [elements ["c++ & co", "a=b#c?d%20", "\x1f392", "<br>", "all"], Text.pack <$> arbitrary] `suchThatMap` (either (const Nothing) Just . mkTag)
 
+texts :: Gen SearchText
+texts = oneof [elements ["c++ & Co", "a=b#c?d%20", "100%", "\"><script>", "\x1f392", "İ", Text.replicate 100 "é"], Text.pack <$> arbitrary] `suchThatMap` (either (const Nothing) Just . mkSearchText)
+
 -- | Queries of names and values that a view uses, and of similar ones.
 generatedQuery :: Gen Query
-generatedQuery = listOf ((,) <$> elements ["all", "tag", "page", "added", "PAGE", ""] <*> value)
+generatedQuery = listOf ((,) <$> elements ["all", "tag", "search", "page", "added", "PAGE", ""] <*> value)
   where
     value = oneof [pure Nothing, Just <$> elements ["", "0", "-1", "x", "9999999999999999999999"], Just . encodeUtf8 . Text.show <$> choose (1, 5 :: Int)]
 
