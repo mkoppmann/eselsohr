@@ -184,7 +184,7 @@ atMostOne = \case
     _ -> Left StoreCorrupt
 
 {- | Select the page of a view and the articles beside it.
-The inner query only selects the numbers of the rows, because the database would otherwise also read and sort the titles and URLs of articles that are on no returned page.
+The inner query only selects the numbers of the rows, because the database would otherwise also sort the titles and URLs of articles that are on no returned page.
 Any other number of rows than the sizes promise is corruption, and the outer limit keeps it small.
 -}
 selectWindow :: Sizes -> View -> ReadTx tx [ArticleRow]
