@@ -12,10 +12,6 @@ Its compatibility with the replacement still needs testing.
 The legacy [server](../../../src/Lib/Ui/Server.hs) trusts a forwarded client-IP header without a configured trusted-proxy boundary, and HTTPS and HSTS behavior needs an explicit proxy contract; see [AddHsts](../../../src/Network/Wai/Middleware/AddHsts.hs).
 [Config](../../../src/Config.hs) silently falls back for several malformed values, clears the entire process environment, and confuses file and directory paths.
 
-[flake.nix](../../../flake.nix) has only x86_64 Linux and Darwin outputs, an implicit nixpkgs input, global `allowBroken`, a project jailbreak, and a base32 override combining jailbreak, disabled tests, and unmarking broken.
-It includes flake-compat and [default.nix](../../../default.nix) for older Nix entry points.
-No Nix evaluation was performed, so the flake is not validated reproducibility.
-
 Under D4 the replacement compiles SQLite into the executable; Linux `ldd` and macOS `otool -L` of the SQLite test executable list no SQLite shared library.
 Collections live in the data directory as `data/collections/<collection-id>.sqlite`, and initial deployment supports one application process per data directory.
 
@@ -70,17 +66,11 @@ Proxy access logs need the same redaction contract.
 
 Shutdown is bounded and lets asynchronous cancellation unwind bracketed resources, so open transactions roll back and connections close.
 
-### Optional container and Nix
+### Optional container
 
-Optional Nix, container, release, and wider compatibility tasks follow the compiler, SQLite, and deployment choices they consume, and are expanded only when needed.
+Optional container, release, and wider compatibility tasks follow the compiler, SQLite, and deployment choices they consume, and are expanded only when needed.
 An optional container packages the same executable; it does not define the canonical development path.
-A small optional Nix flake should build the same package and support relevant Linux and macOS architectures without blanket broken-package overrides; no heavy framework is justified yet.
-
-| Choice | Alternatives | Recommendation and cost |
-| --- | --- | --- |
-| DX | Native Cabal/GHCup; optional small Nix flake; Nix-first/haskell.nix | Native path is canonical. Optional Nix must exercise the same package, not maintain a second architecture or mask broken bounds. |
-
-Remove the legacy flake's workarounds only after demonstrating a small replacement.
+The Nix flake and the NixOS module belong to [add-nix-flake](../add-nix-flake/design.md), whose module tests the restrictions of the service first.
 
 ### Optional release binaries
 
@@ -100,11 +90,10 @@ Binaries are offered for Linux only, because macOS blocks a downloaded one that 
 - [Documentation promises a static binary that the build does not produce] → List the actual dynamic libraries and CA-certificate requirements from the shipped executable.
 - [Proxy access logs record bearer URLs] → Apply the application's redaction contract to the documented proxy configuration and check the logs.
 - [Legacy systemd hardening may not suit the replacement] → Test each setting against the replacement before adopting it.
-- [Optional Nix masks broken bounds] → Build the same package without blanket overrides, and keep the native path tested independently.
 - [Restoring a backup restores revoked authority] → The restore guidance states it, following `add-offline-maintenance`.
 - [A rehearsal expands into production changes] → A tightly specified authorized rehearsal may use `/goal`, but cannot silently expand into external production changes.
 
 ## Open Questions
 
 - Which reverse proxy the documentation covers, and the bound for graceful shutdown.
-- Which Linux and macOS architectures the optional flake supports, and which platforms CI can affordably prove.
+- Which platforms CI can affordably prove.

@@ -33,7 +33,8 @@ context: |
   Protected operations use short transactions, read back important connection settings, and make no network requests while holding a transaction.
   Dependencies and abstractions must earn their complexity.
   Do not record unresolved alternatives as decisions or treat examples as approval.
-  Native GHCup and Cabal on Linux and macOS are the contributor path; Nix and containers stay optional.
+  Native GHCup and Cabal are the contributor path that always works on Linux and macOS, and what `gate` uses.
+  For those who have Nix, a flake with the same versions is planned as the main way to run, develop, and deploy Eselsohr; nothing requires Nix or a container.
 
   Writing:
   Write one sentence per line in every artifact, without hard wrapping to a fixed column.

@@ -108,10 +108,3 @@ CI MUST NOT publish a release or its binaries, which is left to the author.
 #### Scenario: Matching tag
 - **WHEN** the workflow for a version tag succeeds
 - **THEN** the author can download the binaries from its run, under a name that contains the commit, and CI creates no release
-
-### Requirement: Optional Nix flake
-An optional Nix flake SHALL build the same package as the native Cabal path and MUST NOT rely on blanket broken-package overrides.
-
-#### Scenario: Build with Nix
-- **WHEN** a contributor builds the package through the optional flake on a supported Linux or macOS architecture
-- **THEN** it builds the same package without marking broken packages as usable globally

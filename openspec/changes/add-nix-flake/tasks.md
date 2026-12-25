@@ -1,0 +1,47 @@
+# Tasks
+
+One pull request each.
+1.1 comes first; 1.2, 2.1, and 3.1 are independent of each other afterward.
+Only one pull request at a time may change the pins, since each change also writes `nix/hackage.nix` again.
+
+## 1. Package
+
+- [ ] 1.1 Build Eselsohr with a new flake.
+  - Goal: `nix run` and `nix build` use the same dependencies as Cabal; everything else builds on this package.
+  - Scope: `flake.nix` with the package, the checks, and the formatter for three platforms; the package set, the generated expressions, and their check in `nix/`; `scripts/update-nix.sh`, which writes these expressions; the removal of `default.nix`, `shell.nix`, `bin/`, and what refers to them in `.vscode/`, `scripts/check.sh`, and the specs; the section about Nix in the README, which no longer names `nix develop`; when an agent runs the script and updates `flake.lock` in `AGENTS.md`.
+  - Non-goals: the workflow, the shell, the module, a binary cache.
+  - Dependencies: none.
+  - Completion checks: `nix flake check` on x86-64 Linux; the packages for the other platforms evaluate there without a build; the check fails for a changed version, a changed flag, an unknown setting, and a changed manifest, each tried by hand; no dependency has a patch, a jailbreak, or a source outside of Hackage; `scripts/check.sh`.
+  - Security constraints: every download has a checksum in the repository; `crypton` is built without `support_rdrand`, which a test confirms only on a processor with RDRAND.
+- [ ] 1.2 Run this build in a workflow.
+  - Goal: someone notices when the flake and the rest of the repository no longer fit together, without a slower `gate`.
+  - Scope: `nix.yml` on three platforms with a pinned installer and a cache of the dependencies; the versions and checksums of the installer in `scripts/versions.env`; its result in `scripts/pull-request.sh list`; the paths in `rewrite.yml` that don’t start the legacy build; failed runs and the wait in a pull request in `AGENTS.md`.
+  - Non-goals: a binary cache for users, Nix in `gate`.
+  - Dependencies: 1.1.
+  - Completion checks: the first run on ARM Linux and macOS passes, which nobody has built before; two runs, of which the second builds no dependency, with their durations here and in the open decision `nix-gate`; a pull request that changes only Haskell code doesn’t start it.
+  - Security constraints: read-only permissions, no secret, and signatures still required for everything from the public cache of NixOS.
+
+## 2. Development shell
+
+- [ ] 2.1 Add the development shell.
+  - Goal: a contributor with Nix needs neither GHCup nor `cabal update`, and Cabal builds no dependency, since Nix has built them once.
+  - Scope: the shell in `flake.nix` with the tools of `scripts/versions.env`; a check that their versions agree with this file where they influence the result of `scripts/check.sh`; the README.
+  - Non-goals: direnv, editor settings, and the tools for screenshots.
+  - Dependencies: 1.1, and a nixpkgs with the final GHC 9.12.5; until then, the freeze file rejects its compiler.
+  - Settle first: OpenSpec and Cabal, whose versions in nixpkgs differ from `scripts/versions.env`; Fourmolu 0.20.1.0 has an attribute of its own there.
+  - Completion checks: `scripts/check.sh quality` and `build`, and HLS, in `nix develop --ignore-environment` with an empty Cabal directory on x86-64 Linux, where Cabal builds only `eselsohr-v2`; the shell for the other platforms at least in the workflow.
+
+## 3. NixOS module
+
+- [ ] 3.1 Add the NixOS module and its test.
+  - Goal: a server gets Eselsohr with an import and two options.
+  - Scope: `nixosModules.default` with the options of `design.md`, the service and its restrictions, the user, and the command `eselsohr-create-collection`; a NixOS test as a check of the flake on x86-64 Linux; access to the virtualization of the runner in `nix.yml`; an example in the README.
+  - Non-goals: a reverse proxy, backups, several instances, and a bound for the shutdown, which `add-native-deployment` settles.
+  - Dependencies: 1.1, and 1.2 for the test in CI.
+  - Completion checks: the test covers every scenario of the two requirements for NixOS and adds an article through HTTP; its duration in the workflow; `systemd-analyze security` as part of the review.
+  - Security constraints: the owner URL reaches neither the journal, the arguments of a process, nor the Nix store; the listener stays on loopback unless the operator changes it.
+  - Execution: a second reviewer tries to read or change the collections as another user, and to find the owner URL.
+
+## 4. Review
+
+- [ ] 4.1 Import the flake into a temporary NixOS configuration, build it with and without `follows`, compare the result with the spec, then sync the specs, archive the change, and update the status in `AGENTS.md`.

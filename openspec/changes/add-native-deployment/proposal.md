@@ -13,7 +13,7 @@ This change covers milestone M11 and the optional packaging that follows it: val
 - Document the actual runtime libraries and CA-certificate requirements instead of claiming a dependency-free binary.
 - Require HTTPS for deployed bearer URLs and apply the bearer redaction contract to proxy access logs.
 - Rehearse install, upgrade, and restore with the documented procedure.
-- Optionally package the same executable in a container, and optionally build the same package with a small Nix flake without blanket broken-package overrides.
+- Optionally package the same executable in a container.
 - Optionally let CI build binaries for a release, which the author publishes.
 
 ## Capabilities
@@ -28,7 +28,8 @@ None.
 
 ## Non-goals
 
-- Kubernetes, a mandatory container or Nix setup, automatic publication, or pushing.
+- The Nix flake and its NixOS module, which `add-nix-flake` covers.
+- Kubernetes, a mandatory container, automatic publication, or pushing.
 - A static or dependency-free binary as a goal in itself.
 - External production changes beyond an authorized rehearsal.
 - Defining configuration names and formats, which belong to `add-manual-bookmark-web` and `add-link-sharing-and-owner-lifecycle`.
@@ -36,12 +37,12 @@ None.
 ## Dependencies and approval gates
 
 Depends on the runnable replacement from `add-manual-bookmark-web` (M6) and `add-scoped-store-effects` (M5), and on the maintenance behavior of `add-offline-maintenance` (M9).
-Deployment configuration can be drafted before `cut-over-to-root-package` (M10); optional Nix, container, and release work follows the compiler, SQLite, and deployment choices it consumes.
+Deployment configuration can be drafted before `cut-over-to-root-package` (M10); optional container and release work follows the compiler, SQLite, and deployment choices it consumes.
 This change consumes D4: the bundled SQLite engine removes the need for a separate SQLite library at deployment.
 Operator choices that remain open are listed in design.md.
 
 ## Impact
 
 - New deployment documentation, a service definition, and reverse-proxy guidance, replacing the stale README deployment section and the legacy [systemd unit](../../../contrib/systemd/eselsohr.service).
-- Optional container and Nix files that replace the legacy [Dockerfile](../../../Dockerfile), [flake.nix](../../../flake.nix), and [default.nix](../../../default.nix) once a replacement is demonstrated, and an optional workflow for release binaries.
+- An optional container file that replaces the legacy [Dockerfile](../../../Dockerfile) once a replacement is demonstrated, and an optional workflow for release binaries.
 - Application changes are limited to the operator-facing configuration contract and graceful shutdown.

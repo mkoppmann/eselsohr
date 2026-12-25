@@ -6,7 +6,7 @@ The legacy [eselsohr.cabal](../../../eselsohr.cabal) targets GHC 9.8 with `base 
 With the GHC of the replacement, the root `cabal build` and `cabal test` dry runs exit 1 with Cabal-7107, because the base constraint excludes its `base`; the intended GHC 9.8 build is unverified.
 The replacement is the independent `eselsohr-v2` package in `v2/`, selected by `cabal-v2.project` and pinned by `cabal-v2.project.freeze`.
 The root [hie.yaml](../../../hie.yaml) maps the v2 components through `cabal-v2.project` and gives source outside `v2/` a `none` cradle.
-The legacy package also brings scripts such as [bin/format](../../../bin/format) and [bin/run](../../../bin/run), and [CI](../../../.github/workflows/ci.yml) and [code scanning](../../../.github/workflows/code-scanning.yml) workflows that build it.
+The legacy package also brings scripts such as [bin/format](../../../bin/format) and [bin/run](../../../bin/run), which `add-nix-flake` removes, and [CI](../../../.github/workflows/ci.yml) and [code scanning](../../../.github/workflows/code-scanning.yml) workflows that build it.
 
 ## Goals / Non-Goals
 
@@ -56,4 +56,4 @@ The specs, documentation, and later deployment name the executable, so the move 
 ## Open Questions
 
 - The accepted executable and package names.
-- Whether the legacy Dockerfile and Nix flake are removed at cutover or replaced in `add-native-deployment`; their workarounds should go only after a small replacement is demonstrated.
+- Whether the legacy Dockerfile is removed at cutover or replaced in `add-native-deployment`; its workarounds should go only after a small replacement is demonstrated.
