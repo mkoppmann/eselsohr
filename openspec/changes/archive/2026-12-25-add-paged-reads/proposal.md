@@ -4,7 +4,7 @@
 
 A page lists 50 articles, but the Store reads and checks the whole collection for it.
 The design of the pages accepted this, since it kept the filter, the order, and the counts in one pure function.
-Before links let others add articles, the work for a page should depend on the articles that it shows, and no longer on everything the collection stores.
+Before links let others add articles, the Store should load and check only the articles that a page needs, and no longer everything the collection stores.
 
 This change has no number among the milestones and comes before the links of `add-link-sharing-and-owner-lifecycle`.
 

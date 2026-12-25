@@ -26,14 +26,14 @@ It also searched this list for the article of a rejected edit, whose page it sho
 | Where the list is cut | in SQL; in a pure function over the identifiers, states, and times of all articles; in the page function as before | In SQL. The pure function would run inside the transaction and still receive a row for each article. The cost is that the order and the filter are now part of a statement, so their tests need a database. |
 | Position | page numbers; “older than this article” | Page numbers, as the pages show them already. |
 | Page size | a constant; an argument | A constant of 50 beside the arithmetic of the pages, since the only caller needs no other. |
-| Schema | unchanged; indexes for both lists | Unchanged. An index would save sorting the list for each page, but every addition would write more. Revisit this if a quota far above the default becomes common. |
+| Schema | unchanged; an index for the lists | Unchanged. An index that also contains the read state would save sorting the list for each page and reading past the URLs of other articles, which together take about 20 ms for 5,000 articles with URLs of 8,100 characters, but every addition would write more. Revisit this if a quota far above the default becomes common. |
 
 The new pure module `Eselsohr.Listing` holds the view, which consists of a filter and a page number, the arithmetic that turns a position into a page, and the listing.
 A listing can be traversed over its articles, so the adapter selects a listing of rows, validates each of them, and converts the result for the Store without another type.
 
 The statement orders by the time of creation, newest first, and then by the identifier.
 The bytes of a stored identifier have the same order as its text, so articles of the same time keep their places.
-An inner query selects the `rowid` of each article on the page, and the outer one the complete rows, because the database would otherwise also read and sort the titles and URLs of other articles.
+An inner query selects the `rowid` of each article on the page, and the outer one the complete rows, because the database would otherwise also sort the titles and URLs of other articles.
 SQLite keeps temporary data in memory, since the pages of a collection far above the default quota would otherwise need a writable directory for the file in which it sorts.
 
 ### Interface of the reads
