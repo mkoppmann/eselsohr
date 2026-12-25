@@ -4,12 +4,13 @@ Description : Opening existing collection databases
 
 A t'CollectionDirectory' identifies an existing directory resolved by 'mkCollectionDirectory', whose path is 'directoryPath', and 'collectionPath' names the file of a collection inside it.
 'withExistingCollection' opens the file named by a collection identifier, configures its connection, and checks its stored identity and schema version before invoking the callback.
+'withLockedCollection' does the same under one read lock, which it keeps until the callback has ended.
 'storedIdentity' reads this identity from a database whose collection isn’t known yet.
 Opening does not create or initialize missing databases; a missing collection file is reported as 'Missing', while links, other file types, and other filesystem failures are 'Unavailable'.
 
 'withExistingFile' provides the same connection setup and cleanup for a literal absolute path, without the collection identity check.
 Its connections have no busy timeout, because SQLite would sleep in a foreign call, which occupies an operating system thread and can’t be cancelled.
-'whileBlocked' waits in Haskell instead; opening and the transactions use it before they report a collection as busy.
+'whileBlocked' waits in Haskell instead; opening and the transactions use it for 'requestWait' before they report a collection as busy.
 Callbacks must finish their statements and leave connection closure to the opening function.
 The type t'Connection' is exported without its constructor, for the signatures of callers that don’t depend on @sqlite-simple@.
 -}
@@ -21,6 +22,7 @@ module Eselsohr.Store.SQLite.Open
     , directoryPath
     , collectionPath
     , withExistingCollection
+    , withLockedCollection
     , Connection
     , checkCollection
     , storedIdentity
@@ -29,7 +31,9 @@ module Eselsohr.Store.SQLite.Open
     , withExistingFile
 
       -- * Waiting for locks
+    , Wait (..)
     , whileBlocked
+    , requestWait
     ) where
 
 import Control.Concurrent (threadDelay)
@@ -77,12 +81,31 @@ collectionPath :: CollectionDirectory -> CollectionId -> FilePath
 collectionPath directory collection = directoryPath directory </> Text.unpack (renderCollectionId collection) <> ".sqlite"
 
 withExistingCollection :: CollectionDirectory -> CollectionId -> (Connection -> IO a) -> IO (Either OpenError a)
-withExistingCollection directory collection use = do
-    let path = collectionPath directory collection
+withExistingCollection directory collection = withCheckedFile (collectionPath directory collection) $ \connection ->
+    whileBlocked requestWait (== Left Busy) (checkCollection connection collection)
+
+{- | Open a collection for a callback that only reads, and keep the read lock of the checks until it has ended.
+This doesn’t wait for the lock, so the caller can repeat it without holding one in between.
+Beside writes that follow each other closely, one moment in which the collection is free is then enough.
+-}
+withLockedCollection :: CollectionDirectory -> CollectionId -> (Connection -> IO a) -> IO (Either OpenError a)
+withLockedCollection directory collection = withCheckedFile (collectionPath directory collection) $ \connection -> do
+    -- The first query of the transaction takes the lock, and closing the connection releases it.
+    begun <- databaseCheck (SQL.execute_ connection "BEGIN DEFERRED")
+    case begun of
+        Left err -> pure (Left err)
+        Right () -> checkCollection connection collection
+
+withCheckedFile :: FilePath -> (Connection -> IO (Either OpenError ())) -> (Connection -> IO a) -> IO (Either OpenError a)
+withCheckedFile path check use = do
     regular <- checkCollectionFile path
     case regular of
         Left err -> pure (Left err)
-        Right () -> join <$> withExistingFile path (\connection -> useCollection connection collection use)
+        Right () -> fmap join . withExistingFile path $ \connection -> do
+            checked <- check connection
+            case checked of
+                Left err -> pure (Left err)
+                Right () -> Right <$> use connection
 
 -- | Require a regular file at the collection path, distinguishing a missing file from other failures.
 checkCollectionFile :: FilePath -> IO (Either OpenError ())
@@ -92,13 +115,6 @@ checkCollectionFile path = check `catch` (pure . Left . classify)
         status <- getSymbolicLinkStatus path
         pure $ if isRegularFile status then Right () else Left Unavailable
     classify exception = if isDoesNotExistError exception then Missing else Unavailable
-
-useCollection :: Connection -> CollectionId -> (Connection -> IO a) -> IO (Either OpenError a)
-useCollection connection collection use = do
-    checked <- whileBlocked (== Left Busy) (checkCollection connection collection)
-    case checked of
-        Left err -> pure (Left err)
-        Right () -> Right <$> use connection
 
 checkCollection :: Connection -> CollectionId -> IO (Either OpenError ())
 checkCollection connection collection = do
@@ -227,17 +243,28 @@ databaseCheck action = (Right <$> action) `catch` \exception -> pure . Left . cl
 -- Waiting for locks
 ------------------------------------------------------------------------
 
-{- | Repeat an action while its result says that another connection blocks it, and return the last result after about half a second.
+-- | How long to wait for a lock.
+data Wait = Wait
+    { waitSeconds :: Double
+    , longestPause :: Int
+    -- ^ In microseconds. The pauses between two attempts start with one millisecond and grow up to this one.
+    }
+
+{- | Repeat an action while its result says that another connection blocks it, and return the last result once the wait is over.
 The time is measured instead of adding up the pauses, which last longer on a busy processor.
-The pauses grow from 1 to 50 milliseconds, so that many waiting threads don’t keep the processor busy themselves, and cancellation interrupts them even under 'mask'.
+Cancellation interrupts the pauses even under 'mask'.
 -}
-whileBlocked :: (a -> Bool) -> IO a -> IO a
-whileBlocked blocked action = do
+whileBlocked :: Wait -> (a -> Bool) -> IO a -> IO a
+whileBlocked wait blocked action = do
     start <- getMonotonicTime
     let go pause = do
             result <- action
             now <- getMonotonicTime
-            if blocked result && now - start < 0.5
-                then threadDelay pause >> go (min 50000 (2 * pause))
+            if blocked result && now - start < waitSeconds wait
+                then threadDelay pause >> go (min (longestPause wait) (2 * pause))
                 else pure result
     go 1000
+
+-- | Half a second, because somebody waits for the page, with long pauses, so that many waiting threads don’t keep the processor busy themselves.
+requestWait :: Wait
+requestWait = Wait{waitSeconds = 0.5, longestPause = 50000}

@@ -72,29 +72,40 @@ It doesn’t stop the `sqlite3` shell, a program that copies files, or a contain
 The argument is the identifier in the name of its file.
 
 1. It creates an empty file with mode 0600 and a new name, `backup….tmp`, in the collections directory, keeps its descriptor, opens it with SQLite, and removes the name.
-2. It opens the stored collection like the application does, which compares its identity with the argument, and copies it into this file through the [backup API](https://www.sqlite.org/backup.html), in one step.
-3. It closes the stored collection, checks the copy, closes SQLite’s connection to it, and writes the bytes from the descriptor to standard output.
+2. It opens the stored collection, locks it for reading, compares its identity with the argument and its length with the number of its pages, and copies it into this file through the [backup API](https://www.sqlite.org/backup.html), in one step.
+3. It closes the stored collection, checks the copy, rebuilds it with `VACUUM`, and checks the result.
+4. It closes SQLite’s connection to the copy, and writes the bytes from the descriptor to standard output.
 
 SQLite neither keeps a journal for the copy, which would need the name, nor synchronizes it, since nobody needs an unfinished copy after a power loss.
 `openBinaryTempFile` creates such a file, and its names let several backups run at once.
 
 The stored collection is locked for reading only during the second step, because writes wait for every read in progress, and the output can go to a slow disk or network.
-This step took less than 50 ms for 5,000 articles in a file of 44 MB.
+For 5,000 articles in a file of 33 MB, this step took about 25 ms, and page loads and additions beside a backup every half second took about as long as without one; for a file of 85 MB, it took 63 ms.
 Since the copy has no name, an interrupted backup leaves at most an empty file, and never the articles of a collection that is deleted later.
+
+The rebuild leaves behind whatever belongs to no row, because nobody verifies that a deletion erases everything from the stored file, and a backup gets copied to other places.
+It keeps the schema and the numbers of the rows, by which the list of links is ordered.
+The copy is checked before the rebuild as well, because `VACUUM` would run the definitions of a foreign schema, and repaired some of the files that were damaged for a trial without reporting it.
+The length has to be compared in the stored collection, because SQLite reads the missing end of a last page as zeros and writes complete pages.
+Without this comparison, a collection without its last byte gave a backup that passes every check, but changes the time of an article.
+The temporary file needs as much space as the collection, and the rebuild as much memory, since SQLite would otherwise need a writable directory for another file.
 
 | Choice | Alternatives | Reason and cost |
 | --- | --- | --- |
 | Destination | standard output; a file or directory as an argument | Standard output, like the owner URL. The service on NixOS and in a container can only write to its data directory, a pipe can encrypt the backup, and Eselsohr needs no rules for names and existing files. The cost is that the shell chooses the permissions of the file, and that `>` empties an existing file before the command runs. |
 | Copy | the backup API into a temporary file; the same into memory; `VACUUM INTO`; reading the file under a read lock | The backup API into a file. `direct-sqlite` can’t turn a database in memory into bytes, `VACUUM INTO` writes while it holds the lock, and closing a second descriptor of a database silently releases the locks of SQLite. |
+| Deleted contents | rebuild the copy; copy all pages as they are | Rebuild. The cost is the memory and a second check; the whole backup of the 85 MB took 0.4 seconds. |
 | Amount | one collection; all of them | One, since a restore also handles one, and a loop in the shell covers all. |
 | Unusable collection | fail without output; write it anyway | Fail, so that a damaged or deleted collection doesn’t replace the last good backup unnoticed. An operator can still copy a damaged file after stopping the application. |
 
 The command refuses to write to a terminal.
-It flushes its output before it reports a success.
+It closes its output before it reports a success, because some file systems report only then that something is missing.
 If the output fails, it ends with a failing status, and the incomplete file fails the check of a restore.
 
 Backup, export, and root reset wait up to ten seconds until they can open or read a blocked collection, instead of the half second of a request, because nobody waits for a page and a missing backup is worse than a late one.
-A command holds no lock of SQLite during this wait.
+They repeat opening and reading together, so they hold no lock of SQLite during this wait, and one free moment is enough.
+They look for it every millisecond, because additions that follow each other without a pause leave the collection free only between two commits.
+With a disk that was slowed down to 20 ms for each synchronization, the growing pauses of a request made a backup beside such additions wait for seconds, and these short ones for a tenth of a second.
 
 Backups contain grant hashes and metadata; article-only exports deliberately exclude them.
 Eselsohr stores no backup itself, so how long operators should keep them is guidance and the open decision [backup-retention](../../decisions/backup-retention.md).

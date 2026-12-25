@@ -7,6 +7,7 @@ The SQLite suite reports the engine version and compile options, verifies the ex
 module Main (main) where
 
 import AddTests (addTests, deletionTests, previewTests, quotaTests)
+import BackupTests (backupTests)
 import BearerTests (bearerTests)
 import CheckTests (checkTests)
 import CodecTests (codecTests)
@@ -44,4 +45,4 @@ main = do
         -- A build that ignores the flags of cabal-v2.project contains full-text search and other unused parts.
         [option | Only option <- options, any (`Text.isPrefixOf` option) ["ENABLE_", "USE_URI"]] @?= []
 
-    suiteMain . localOption (mkTimeout 5000000) $ testGroup "SQLite" [openingTests, metadataTests, lifetimeTests, lockTests, schemaTests, codecTests, bearerTests, createTests, grantTests, readTests, listingTests, addTests, quotaTests, previewTests, titleTests, stateTests, deletionTests, linkTests, descendantTests, collectionDeletionTests, checkTests, runtimeTests, fetchedAdditionTests]
+    suiteMain . localOption (mkTimeout 5000000) $ testGroup "SQLite" [openingTests, metadataTests, lifetimeTests, lockTests, schemaTests, codecTests, bearerTests, createTests, grantTests, readTests, listingTests, addTests, quotaTests, previewTests, titleTests, stateTests, deletionTests, linkTests, descendantTests, collectionDeletionTests, checkTests, backupTests, runtimeTests, fetchedAdditionTests]

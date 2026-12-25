@@ -55,6 +55,7 @@ library sqlite-internal
     visibility:       private
     exposed-modules:
         Eselsohr.Store.SQLite.Articles
+        Eselsohr.Store.SQLite.Backup
         Eselsohr.Store.SQLite.Bearer
         Eselsohr.Store.SQLite.Check
         Eselsohr.Store.SQLite.Codec
@@ -180,6 +181,7 @@ executable eselsohr-v2
     build-depends:
         base ^>=4.21.3.0,
         bluefin ^>=0.10.1.0,
+        bytestring ^>=0.12.2.0,
         crypton ^>=2.3.6,
         directory ^>=1.3.10.1,
         eselsohr-v2,
@@ -242,6 +244,7 @@ test-suite eselsohr-v2-sqlite-test
     ghc-options:      -Wall -threaded
     other-modules:
         AddTests
+        BackupTests
         BearerTests
         CheckTests
         CodecTests
