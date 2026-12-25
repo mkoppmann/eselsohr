@@ -11,7 +11,7 @@ This change covers milestone M9: make persisted data maintainable without underm
 - Add a lock of the collections directory, which the application and all commands share, and which a command that replaces or removes files holds alone.
 - Add backups of one collection while the application runs, and a restore, which also moves a collection to another server; backups include grant hashes and metadata.
 - Refuse collections and backups with another schema version, and backups that define anything other than a new collection.
-- Add an article-only export that excludes grant hashes and metadata.
+- Add an article-only export for browsers and bookmark managers, which excludes grant hashes and metadata.
 - Add a CLI root reset that revokes the old grant tree and issues a new one-time owner URL.
 - Add cleanup of deleted collection files.
 - State in operator guidance that restoring an old backup can restore revoked authority.
@@ -40,7 +40,7 @@ This change covers milestone M9: make persisted data maintainable without underm
 Depends on the grant and deletion semantics of `add-link-sharing-and-owner-lifecycle` (M7).
 This change keeps the agreed offline migrations possible and consumes the preferred per-collection SQLite files.
 Root reset and deleted-file cleanup rely on D5, by which a collection without grants and articles is deleted; see the design of [add-link-sharing-and-owner-lifecycle](../archive/2026-12-25-add-link-sharing-and-owner-lifecycle/design.md).
-Open decisions with assumptions: [first-migration](../../decisions/first-migration.md), [backup-retention](../../decisions/backup-retention.md), [owner-recovery](../../decisions/owner-recovery.md), and [export-format](../../decisions/export-format.md).
+Open decisions with assumptions: [first-migration](../../decisions/first-migration.md), [backup-retention](../../decisions/backup-retention.md), and [owner-recovery](../../decisions/owner-recovery.md).
 
 ## Impact
 
