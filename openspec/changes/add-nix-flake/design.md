@@ -68,6 +68,7 @@ An importing flake can replace it through `follows`, which changes GHC and the C
 ### A workflow beside `gate`
 
 `nix.yml` builds the checks of the flake on all three platforms every night, after a push to `rewrite` that changes their inputs, and for a pull request that does so.
+The code that fetches titles is one of these inputs, because only a test in virtual machines runs it with a real network.
 `scripts/pull-request.sh merge` waits for it in such a pull request, but `gate` doesn’t.
 A change of the code alone rarely breaks only Nix, because both builds have the same versions, and the next nightly run finds the rest.
 Whether `gate` should wait is the open decision [nix-gate](../../decisions/nix-gate.md).

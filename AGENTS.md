@@ -180,9 +180,10 @@ Dependency versions and the Hackage index state are pinned; machine-local overri
 The contributor workflow should support Linux and macOS without requiring Nix or a particular developer's container setup.
 For those who have Nix, a flake with the same dependencies becomes the main way to run, develop, and deploy Eselsohr; so far it contains the package, a NixOS module, and a container image, and the change `add-nix-flake` adds the development shell.
 After a change of `v2/eselsohr-v2.cabal`, `cabal-v2.project`, `cabal-v2.project.freeze`, or `flake.lock`, run `scripts/update-nix.sh` and then `nix flake check`, which builds and tests Eselsohr with Nix.
-On x86-64 Linux, this check also runs the NixOS module in a virtual machine, which takes about nine minutes without KVM, as in the cloud sessions.
+On x86-64 Linux, this check also runs the NixOS module in a virtual machine and the fetching of titles in two others, which takes about nine and four minutes without KVM, as in the cloud sessions.
+After a change of the code that fetches titles, `nix build .#checks.x86_64-linux.fetch` runs only the latter.
 `nix/test-image.sh` builds the container image and runs it with Docker, which takes a few seconds.
-The workflow `nix` does all of this for such a pull request, except for the virtual machine on ARM Linux and macOS and the container on macOS, and `scripts/pull-request.sh merge` waits for it, although `gate` doesn’t include it.
+The workflow `nix` does all of this for a pull request with one of these changes, except for the virtual machines on ARM Linux and macOS and the container on macOS, and `scripts/pull-request.sh merge` waits for it, although `gate` doesn’t include it.
 
 M1 to M7 and the design of the pages are implemented: CI on Linux for every pull request and on macOS every night, validated values, article transitions, grant validation, operation policy, a private SQLite adapter with protected operations, Bluefin capabilities, each bound to one presented bearer, to describe its grant, to read and write articles, to issue, list, and revoke links, and to delete the collection, and a web interface without JavaScript, designed for phones, keyboards, and screen readers, where the holder of a link lists, adds, edits, deletes, and shares articles, and sees and revokes the links created with it, and where only the owner deletes the collection.
 An operator creates collections, backs them up, and restores them with the executable.
