@@ -125,6 +125,7 @@ Operator guidance SHALL state what a backup contains and how long to keep it.
 The command `backup-all` SHALL store a backup of every collection in an existing directory that the operator names, in a new file that only its user can read.
 The name of this file consists of the identifier of the collection and the time in UTC at which the backup began.
 A file MUST NOT get this name before the backup is complete and synchronized, or replace another file.
+The command MUST NOT change or delete a path that a file in the collections directory names.
 
 #### Scenario: Backups of all collections
 - **WHEN** the operator runs `backup-all` twice while the application is running
@@ -143,6 +144,10 @@ It counts as deleted if its copy passes every other check and contains neither a
 #### Scenario: Damaged collection among others
 - **WHEN** one of the collections is damaged
 - **THEN** the others get a new backup, and the command names the damaged one and fails
+
+#### Scenario: Interrupted write
+- **WHEN** the application was killed while it wrote to a collection, or the journal of a collection names a stored backup
+- **THEN** all stored backups stay, and the command names this collection and fails until a browser or `backup` opens it
 
 #### Scenario: Missing collection
 - **WHEN** the directory contains the backup of a collection whose file is missing

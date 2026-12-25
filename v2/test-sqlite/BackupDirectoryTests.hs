@@ -11,11 +11,16 @@ module BackupDirectoryTests (backupDirectoryTests) where
 import BackupTests (withStoredFile)
 import Control.Exception (IOException, try)
 import Control.Monad (forM, forM_)
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as ByteString
+import Data.ByteString.Builder (byteString, toLazyByteString, word32BE)
 import Data.ByteString.Char8 qualified as Char8
+import Data.ByteString.Lazy qualified as Lazy
 import Data.Either (isLeft)
 import Data.List (isInfixOf, sort, sortOn)
 import Data.Set qualified as Set
 import Data.Text qualified as Text
+import Data.Text.Encoding (encodeUtf8)
 import Data.Time (UTCTime, addUTCTime, nominalDay)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Database.SQLite.Simple (Only (..))
@@ -168,6 +173,14 @@ runTests =
             runAt now root target >>= (@?= Just [(collection, NotBackedUp (Refused ForeignSchema))])
             remaining target >>= (@?= map daysAgo [33, 32, 31])
             remainingOf otherCollection target >>= (@?= [now])
+        , testCase "a journal that names a backup as part of the same write doesn’t delete it" . withCollections $ \root target -> do
+            place target [daysAgo 2, daysAgo 1]
+            let path = collectionPath root collection
+            Char8.readFile path >>= Char8.writeFile (path <> "-journal") . journalNaming (target </> backupFileName (daysAgo 1))
+            finished <- runAt now root target
+            remaining target >>= (@?= [daysAgo 2, daysAgo 1])
+            finished @?= Just [(collection, NotBackedUp Interrupted)]
+            remainingOf otherCollection target >>= (@?= [now])
         , testCase "a missing collection keeps all backups" . withCollections $ \root target -> do
             removeFile (collectionPath root collection)
             place target (map daysAgo [33, 32, 31])
@@ -249,6 +262,21 @@ withCollections use = withStoredFile $ \_ root -> do
     SQL.withConnection path $ \connection ->
         SQL.execute connection "UPDATE collection_meta SET collection_id = ?" (Only (valid (toCollectionBytes otherCollection)))
     withSystemTempDirectory "eselsohr-backups" (use root)
+
+{- | The journal of an interrupted write to this database and others, which names the file that lists their journals.
+SQLite deletes this file once no journal needs it anymore. The format is described at <https://www.sqlite.org/fileformat2.html#the_rollback_journal>.
+-}
+journalNaming :: FilePath -> ByteString -> ByteString
+journalNaming path database = Lazy.toStrict . toLazyByteString $ header <> padding <> trailer
+  where
+    magic = byteString (ByteString.pack [0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7])
+    pageSize = sum (zipWith (*) [256, 1] (map fromIntegral (ByteString.unpack (ByteString.take 2 (ByteString.drop 16 database)))))
+    pages = fromIntegral (ByteString.length database) `div` pageSize
+    -- No records, no nonce, the length of the database, and the lengths of a sector and a page.
+    header = magic <> foldMap word32BE [0, 0, pages, 512, pageSize]
+    padding = byteString (ByteString.replicate (512 - 28) 0)
+    name = encodeUtf8 (Text.pack path)
+    trailer = word32BE (0x40000000 `div` pageSize + 1) <> byteString name <> foldMap word32BE [fromIntegral (ByteString.length name), sum (map fromIntegral (ByteString.unpack name))] <> magic
 
 ------------------------------------------------------------------------
 -- Files and times

@@ -6,10 +6,12 @@ Description : Storing backups of all collections and deleting old ones
 A problem with one collection doesn’t keep it from continuing with the next one.
 
 The name of a file, given by 'backupFileName', says to which collection it belongs and when the backup began, and nothing else in the directory is ever changed.
-An incomplete file has another name, so a run that is killed leaves no file that looks like a backup, and a later one deletes what it left.
+An incomplete file has another name, so a run that is killed leaves no file that looks like a backup. A later one deletes the incomplete file, but not an empty one that 'withSeparateBackup' can leave.
 
 'outdated' decides which files are deleted, and keeps some that are old enough, because the clock can be wrong and the deletion of a collection a mistake.
 Nothing is deleted without a new backup, unless the owner deleted the collection.
+
+The application may be compromised and have written anything to the collections directory, so nothing there decides about a path in the other one, and SQLite opens none of its files.
 -}
 module Eselsohr.Store.SQLite.BackupDirectory
     ( BackupProblem (..)
@@ -38,12 +40,12 @@ import Data.Text qualified as Text
 import Data.Time (UTCTime, addUTCTime, defaultTimeLocale, formatTime, nominalDay, parseTimeM)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Eselsohr.Id (CollectionId, parseCollectionId, renderCollectionId)
-import Eselsohr.Store.SQLite.Backup (BackupError (..), withBackup)
+import Eselsohr.Store.SQLite.Backup (BackupError (..), withSeparateBackup)
 import Eselsohr.Store.SQLite.Check (CopyError (..))
 import Eselsohr.Store.SQLite.Internal.Files (createPrivate, exists, removeFiles, synchronize, synchronizeDirectory)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, collectionPath, storedCollections)
 import Numeric.Natural (Natural)
-import System.Directory (listDirectory, renameFile)
+import System.Directory (canonicalizePath, listDirectory, renameFile)
 import System.FilePath (takeDirectory, (</>))
 import System.IO (Handle, hClose)
 import System.Posix.Files (getSymbolicLinkStatus, modificationTimeHiRes)
@@ -62,25 +64,25 @@ data BackupProblem
 
 {- | Back up all collections into the directory at the path, and delete those of their backups that nobody needs to go back this number of days.
 The result is 'Nothing' if one of the two directories can’t be read, and otherwise contains the collections with a problem.
-The seconds are those of 'withBackup' for each collection.
+The seconds are those of 'withSeparateBackup' for each collection.
 -}
 backUpAll :: IO UTCTime -> Double -> Natural -> CollectionDirectory -> FilePath -> IO (Maybe [(CollectionId, BackupProblem)])
 backUpAll clock seconds days directory target = do
     stored <- storedCollections directory
-    listed <- try @IOException (mapMaybe parseBackupFileName <$> listDirectory target)
+    listed <- try @IOException ((,) <$> canonicalizePath target <*> (mapMaybe parseBackupFileName <$> listDirectory target))
     case (stored, listed) of
-        (Right collections, Right files) -> do
+        (Right collections, Right (temporary, files)) -> do
             let known = Set.toAscList . Set.fromList $ collections <> map backedUp files
-            results <- traverse (\collection -> (collection,) <$> backUp files collection) known
+            results <- traverse (\collection -> (collection,) <$> backUp temporary files collection) known
             pure (Just [(collection, problem) | (collection, Left problem) <- results])
         _ -> pure Nothing
   where
     -- The files were listed before the clock was read, so a run at the same time can’t add one that seems to be from the future.
-    backUp files collection = do
+    backUp temporary files collection = do
         now <- clock
         let new = BackupFile collection now Complete
             earlier = filter ((== collection) . backedUp) files
-        stored <- withBackup seconds directory collection (attempt FileNotWritten . storeFile (pathOf new) (pathOf new{completeness = Incomplete}))
+        stored <- withSeparateBackup temporary seconds directory collection (attempt FileNotWritten . storeFile (pathOf new) (pathOf new{completeness = Incomplete}))
         case stored of
             Right (Right ()) -> deleteOutdated (outdated now days Nothing (new : earlier))
             Right (Left problem) -> pure (Left problem)

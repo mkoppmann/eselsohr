@@ -118,7 +118,8 @@ Backups contain grant hashes and metadata; article-only exports deliberately exc
 `eselsohr-v2 backup-all [--days DAYS] DIRECTORY` stores a backup of every collection in a directory and deletes the old ones.
 The author chose such a command instead of a script that each operator copies, and 30 days are the default.
 
-For each collection, it makes a backup like `backup`, creates `COLLECTION.TIME.tmp`, writes and synchronizes it, renames it to `COLLECTION.TIME.sqlite`, and synchronizes the directory.
+For each collection, it copies the bytes of the file to a temporary one in this directory, under the same lock as a reader of SQLite, and checks and rebuilds the copy like `backup`.
+Then it creates `COLLECTION.TIME.tmp`, writes and synchronizes it, renames it to `COLLECTION.TIME.sqlite`, and synchronizes the directory.
 The time is the start of the backup in UTC, such as `2026-12-25T20-14-01Z`, without colons, because some file systems forbid them.
 If the second name already exists, the command stops before the rename, which would replace that file.
 So two runs at the same time don’t disturb each other.
@@ -133,7 +134,8 @@ After the last backup of a deleted collection comes the deletion, so it goes thi
 | New backups fail, and the last good one gets old | It deletes nothing of a collection without a new backup. This includes a collection whose file is missing, for example because a disk isn’t mounted. |
 | The clock is ahead, and every backup looks old | It deletes at most two backups of a collection in each run, the oldest first. One would not be enough to catch up after the number of days was lowered. |
 | The clock was wrong before, or is behind now | If a backup or the deletion is from the future, or a backup newer than the deletion, it deletes nothing of this collection and reports it. |
-| Another directory takes the place of this one during a run | It enters the directory first, and works in it until the end. |
+| Another directory takes the place of this one during a run | It enters the directory first, and stores and deletes the backups there until the end. |
+| The application is compromised, and its files make SQLite change others, such as a journal that names a stored backup | SQLite only opens the copy. A collection with an interrupted write is reported until something else opens it, such as a browser or `backup`. |
 | The directory contains other files | It only deletes files whose name is exactly one that it gives. |
 
 The time of a backup comes from its name, because copying a file can change the time of the file.
@@ -143,13 +145,14 @@ A collection counts as deleted if its copy passes all other checks and contains 
 Every problem is reported with the identifier of the collection and leads to a failing status, but doesn’t stop the backups of the other collections.
 A collection that has backups but no file is such a problem until the operator moves or deletes these backups.
 The command prints nothing else, so that a scheduler that mails its output stays silent.
-An interrupted run leaves its incomplete file, which contains articles, and which is deleted after the chosen number of days.
+An interrupted run leaves its incomplete file, which contains articles, and which is deleted after the chosen number of days, or an empty file `backup….tmp`, which stays.
 
 | Choice | Alternatives | Reason and cost |
 | --- | --- | --- |
 | Limit | age; number of backups | Age, so that it is known when deleted data is gone: after this number of days and the time between two backups. A number would need no clock, but its meaning would depend on the schedule. |
 | Schedule | a timer of the operating system; the server itself | A timer. The server would need write access to the backups, and a failure would have no status. |
 | Lowered number of days | delete gradually; delete all old ones at once | Gradually, because the command can’t tell this from a wrong clock. The operator can delete files by hand. |
+| Protection from the application | copying the bytes; a connection that only reads; a separate process without access to the backups | Copying. Even a connection that only reads creates and deletes files beside the collection, which a link can redirect, and a separate process needs a second unit or container. The cost is that additions fail while a slow directory receives a large copy. |
 | Directory | an argument; a variable `ESELSOHR_…` | An argument, because no other command uses it. |
 
 On NixOS, the option `services.eselsohr.backup.enable` starts the command every day as the user of the service, and stores the backups in `/var/lib/eselsohr-backup`.
