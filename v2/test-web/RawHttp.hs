@@ -4,17 +4,19 @@ Description : Raw HTTP exchanges with a local test listener
 
 'exchange' connects to a port on 127.0.0.1, sends the given bytes unchanged, closes its sending side, and reads the reply until its @Content-Length@ is complete, the server closes the connection, or five seconds pass.
 Because the bytes are sent unchanged, tests can send malformed request lines that no HTTP client library would produce.
-Warp keeps the connection open after its own error responses even when the request asked to close it, so the reply ends at its declared length rather than at the close.
-Well-formed requests carry @Connection: close@ so that replies without a length end too.
+Reading ends at the declared length, because a server that closes the connection before it has read the whole request can reset it.
+Requests don’t ask to close the connection, like those of a reverse proxy.
 
 The reply is split into its status code, its headers with case-insensitive names, and the bytes after the header block.
 'exchangeMaybe' returns 'Nothing' when the server closes without answering, and 'exchangeBytes' returns the raw reply, which is empty then.
+'exchangeAll' sends bytes that may hold several requests, reads until the server closes the connection, and returns the status codes of all replies.
 -}
 module RawHttp
     ( RawResponse (..)
     , exchange
     , exchangeMaybe
     , exchangeBytes
+    , exchangeAll
     , request
     , requestTo
     , header
@@ -47,7 +49,6 @@ requestTo host method path headers body =
     ByteString.concat
         [ method <> " " <> path <> " HTTP/1.1\r\n"
         , "Host: " <> host <> "\r\n"
-        , "Connection: close\r\n"
         , ByteString.concat (map (<> "\r\n") headers)
         , "\r\n"
         , body
@@ -62,7 +63,19 @@ exchangeMaybe port bytes = do
     if ByteString.null reply then pure Nothing else Just <$> either fail pure (parseResponse reply)
 
 exchangeBytes :: PortNumber -> ByteString -> IO ByteString
-exchangeBytes port bytes = do
+exchangeBytes = exchangeUntil complete
+
+exchangeAll :: PortNumber -> ByteString -> IO [Int]
+exchangeAll port bytes = statuses <$> exchangeUntil (const False) port bytes
+  where
+    -- Warp answers with HTTP/1.0 when it rejects a request itself.
+    statuses replies = case ByteString.breakSubstring "HTTP/1." replies of
+        (_, "") -> []
+        (_, reply) -> maybe [] (\(code, rest) -> code : statuses rest) (Char8.readInt (ByteString.drop 9 reply))
+
+-- | Send the bytes and read until the predicate holds for what was received or the server closes the connection.
+exchangeUntil :: (ByteString -> Bool) -> PortNumber -> ByteString -> IO ByteString
+exchangeUntil enough port bytes = do
     reply <- timeout 5000000 . bracket open close $ \socket' -> do
         sendAll socket' bytes
         shutdown socket' ShutdownSend
@@ -74,7 +87,7 @@ exchangeBytes port bytes = do
         connect socket' (SockAddrInet port (tupleToHostAddress (127, 0, 0, 1)))
         pure socket'
     receive socket' received
-        | complete received = pure received
+        | enough received = pure received
         | otherwise = do
             chunk <- recv socket' 65536
             if ByteString.null chunk then pure received else receive socket' (received <> chunk)

@@ -4,7 +4,7 @@ Description : HTTP tests of the application and the Warp settings
 
 Most tests start the application under Warp on an ephemeral port for the duration of the test and talk to it with raw requests; the body limit, the bearer boundary, and the operator messages of parallel requests are also checked by calling the application directly.
 Each test serves temporary collections directories of its own.
-The tests check the security headers on page and error responses, HEAD without a body, the declared body length and its limit, and that presented text on bearer routes creates no file.
+The tests check the security headers on page and error responses, HEAD without a body, the declared body length and its limit, that a connection ends with the first response, and that presented text on bearer routes creates no file.
 The tests of parallel requests present several bearers at once, for separate collections and for the same one, and hold the requests at the clock until all of them are inside a transaction.
 One of them makes these requests fail and checks that each operator message is written at once, since parts could mix with those of another request.
 Client and server run in the same process, whose single capability is checked here, because it shows that "Main" runs one test at a time.
@@ -49,7 +49,7 @@ import Test.Tasty.QuickCheck (Gen, arbitrary, choose, elements, forAll, ioProper
 import WebFixtures
 
 serverTests :: TestTree
-serverTests = testGroup "Server" [pageTests, limitTests, boundaryTests, parallelTests, secrecyTests, headerTests, serveTests]
+serverTests = testGroup "Server" [pageTests, limitTests, connectionTests, boundaryTests, parallelTests, secrecyTests, headerTests, serveTests]
 
 pageTests :: TestTree
 pageTests =
@@ -114,6 +114,25 @@ limitTests =
                 chunk : rest -> (rest, chunk)
                 [] -> ([], "")
         runEff $ \io -> readDeclaredBody declared (effIO io next)
+
+connectionTests :: TestTree
+connectionTests =
+    testGroup
+        "Two requests on one connection, of which only the first is answered"
+        [ testCase name . withCollections $ \_ host ->
+            testWithApplicationSettings (serverSettings loopback ignoreMessages) (pure (application ignoreMessages host)) $ \port -> do
+                replies <- exchangeAll (fromIntegral port) (first <> request "GET" "/deleted" [] "")
+                replies @?= [status]
+        | (name, first, status) <-
+            [ ("a page", request "GET" "/deleted" [] "", 200)
+            , ("a form", form ["Content-Length: 7"] "title=a", 404)
+            , ("a chunked form", form ["Transfer-Encoding: chunked"] "7\r\ntitle=a\r\n0\r\n\r\n", 411)
+            , ("a form with two declared lengths", form ["Content-Length: 7", "Content-Length: 0"] "title=a", 400)
+            , ("a chunked form with a declared length", form ["Transfer-Encoding: chunked", "Content-Length: 5"] "0\r\n\r\n", 400)
+            ]
+        ]
+  where
+    form = request "POST" ("/b/" <> encodeUtf8 wellFormed <> "/add")
 
 boundaryTests :: TestTree
 boundaryTests =

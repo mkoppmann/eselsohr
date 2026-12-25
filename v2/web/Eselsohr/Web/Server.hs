@@ -9,12 +9,15 @@ Every response carries 'securityHeaders'.
 They disable caching, send no referrer, disable content-type sniffing, ask crawlers not to index or follow the page, and set a content security policy.
 The policy allows no resources by default, so pages load no scripts, styles, images, or frames.
 It also forbids a base URL, allows form submissions only to the same origin, and forbids framing the page, because @default-src@ does not cover these three directives.
+The same headers close the connection after each response.
+A reverse proxy could otherwise send the requests of several holders over one connection, and the end of one request could be taken for the start of the next one.
+Warp then waits up to two seconds for the other side to close too, because closing while a rejected body still arrives resets the connection, and the response can get lost.
 
 'serve' runs 'application' with 'serverSettings' for a configuration and the collections of a host, and reports the listener and public origin to the operator once Warp has bound the listener.
 'serverSettings' configures Warp for a t'Listener' and an operator-message sink.
 Warp answers malformed requests and uncaught exceptions itself, outside the application, so its exception-response hook renders the error pages with the same headers.
 Its exception hook writes only a fixed message with the exception's type, never the exception's text or the request, and skips the exceptions that Warp's default hook skips, such as malformed requests and closed connections.
-HTTP/2 is disabled, because its threads let some exceptions escape both hooks, and GHC then prints their text.
+HTTP/2 is disabled, because the reverse proxy doesn’t need it, and its threads have let exceptions escape both hooks, whose text GHC then printed.
 
 'writeMessage' turns a handle into an operator-message sink that keeps messages of parallel requests apart.
 It writes each message at once, while @Text.hPutStrLn@ can write the characters one by one to an unbuffered handle such as standard error.
@@ -77,6 +80,7 @@ securityHeaders =
     , ("X-Content-Type-Options", "nosniff")
     , ("X-Robots-Tag", "noindex, nofollow")
     , ("Content-Security-Policy", "default-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+    , ("Connection", "close")
     ]
 
 -- | Add the security headers to every response, replacing headers of the same names.
@@ -107,6 +111,7 @@ serverSettings listener logMessage =
     setHost (fromString (Text.unpack (listenerHost listener)))
         . setPort (listenerPort listener)
         . setHTTP2Disabled
+        . setGracefulCloseTimeout1 2000
         . setOnException (const (logException logMessage))
         . setOnExceptionResponse exceptionResponse
         $ defaultSettings
