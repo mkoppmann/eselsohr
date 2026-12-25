@@ -2,8 +2,8 @@
 Module      : BackupTests
 Description : Tests of copying a collection for a backup
 
-The tests compare the bytes that 'withBackup' passes on with the stored collection, and look at the collections directory while they do and afterward.
-How the command writes a backup, and what a server can do meanwhile, is tested with the executable, in @ExecutableTests@ of the web suite.
+The tests compare the bytes that 'withBackup' and 'withSeparateBackup' pass on with the stored collection, and look at the collections directory while they do and afterward.
+How the command writes a backup, what a server can do meanwhile, and the lock of 'withSeparateBackup', which has no effect inside of one process, are tested with the executable, in @ExecutableTests@ of the web suite.
 -}
 module BackupTests
     ( backupTests
@@ -32,6 +32,7 @@ import SqliteFixtures
 import System.Directory (copyFile, createDirectoryIfMissing, doesFileExist, listDirectory, removeDirectory, removeFile)
 import System.FilePath (takeDirectory, (</>))
 import System.IO (Handle, IOMode (..), withBinaryFile)
+import System.IO.Temp (withSystemTempDirectory)
 import System.Posix.Files (fileMode, getFdStatus, linkCount)
 import System.Posix.IO (closeFd, handleToFd)
 import Test.Tasty (TestTree, testGroup)
@@ -85,24 +86,31 @@ copyTests =
         , testCase "an interrupted write is undone first" . withStored $ \directory root stored -> do
             fill stored
             expected <- rows stored
-            let path = collectionPath root collection
-                interrupted = directory </> "interrupted"
-            original <- ByteString.readFile path
-
-            -- With so little memory, SQLite writes changed pages to the file before the commit.
-            createDirectoryIfMissing False interrupted
-            other <- requireRight =<< mkCollectionDirectory interrupted
-            SQL.execute_ stored "PRAGMA cache_size = 1"
-            SQL.execute_ stored "BEGIN IMMEDIATE"
-            SQL.execute_ stored "UPDATE article SET title = 'Changed ' || title"
-            forM_ ["", "-journal"] $ \suffix -> copyFile (path <> suffix) (collectionPath other collection <> suffix)
-            SQL.execute_ stored "ROLLBACK"
-            changed <- ByteString.readFile (collectionPath other collection)
-            assertBool "the write changed nothing yet" (changed /= original)
-
-            backup <- withBackup 0 other collection ByteString.hGetContents >>= requireRight
-            withFile backup $ \copy -> SQL.withConnection copy rows >>= assertSame expected
-            contents interrupted >>= assertSame [(collectionPath other collection, original)]
+            original <- ByteString.readFile (collectionPath root collection)
+            withInterruptedWrite directory root stored $ \interrupted other -> do
+                backup <- withBackup 0 other collection ByteString.hGetContents >>= requireRight
+                withFile backup $ \copy -> SQL.withConnection copy rows >>= assertSame expected
+                contents interrupted >>= assertSame [(collectionPath other collection, original)]
+        , testCase "a separate one contains every row too, and changes neither directory" . withStored $ \directory root stored -> do
+            fill stored
+            expected <- rows stored
+            -- A write that ended before it changed anything can leave such a journal.
+            forM_ ["", ByteString.replicate 512 0] $ \journal -> withSystemTempDirectory "eselsohr-separate" $ \temporary -> do
+                ByteString.writeFile (collectionPath root collection <> "-journal") journal
+                before <- contents directory
+                backup <- withSeparateBackup temporary 0 root collection ByteString.hGetContents >>= requireRight
+                withFile backup $ \copy -> SQL.withConnection copy rows >>= assertSame expected
+                listDirectory temporary >>= (@?= [])
+                contents directory >>= assertSame before
+        , testCase "a separate one refuses an interrupted write until it is undone" . withStored $ \directory root stored -> do
+            fill stored
+            withInterruptedWrite directory root stored $ \interrupted other -> withSystemTempDirectory "eselsohr-separate" $ \temporary -> do
+                before <- contents interrupted
+                let separate = withSeparateBackup temporary 0 other collection (const (pure ()))
+                separate >>= (@?= Left Interrupted)
+                contents interrupted >>= assertSame before
+                withBackup 0 other collection (const (pure ())) >>= (@?= Right ())
+                separate >>= (@?= Right ())
         ]
 
 ------------------------------------------------------------------------
@@ -162,6 +170,8 @@ refusalTests =
                 before <- contents directory
                 withBackup 0 root collection unexpected >>= (@?= Left (Refused WrongLength))
                 contents directory >>= assertSame before
+                withSystemTempDirectory "eselsohr-separate" $ \temporary ->
+                    withSeparateBackup temporary 0 root collection unexpected >>= (@?= Left (Refused WrongLength))
         , -- The file is then shorter than the collection, which isn’t the reason for the refusal.
           testCase "a write-ahead log that contains the newest pages" . withStored $ \_ root stored -> do
             _ <- SQL.query_ stored "PRAGMA journal_mode = WAL" :: IO [[SQLData]]
@@ -176,6 +186,8 @@ refusalTests =
             removeDirectory directory
             withBackup 0 root collection unexpected >>= (@?= Left NotCopied)
             createDirectoryIfMissing False directory
+        , testCase "a missing directory for a separate copy" . withStored $ \directory root _ ->
+            withSeparateBackup (directory </> "missing") 0 root collection unexpected >>= (@?= Left NotCopied)
         , testCase "a path that is too long for SQLite, where no empty file stays behind" . withDirectory $ \directory _ -> do
             let long = foldl (</>) directory (replicate 3 (replicate 200 'x'))
             createDirectoryIfMissing True long
@@ -196,6 +208,15 @@ refusalTests =
         before <- contents directory
         withBackup 0 root collection unexpected >>= (@?= Left expected)
         contents directory >>= assertSame before
+        withSystemTempDirectory "eselsohr-separate" $ \temporary -> do
+            withSeparateBackup temporary 0 root collection unexpected >>= (@?= Left (inCopy expected))
+            listDirectory temporary >>= (@?= [])
+        contents directory >>= assertSame before
+
+    -- A separate backup only looks at the version in the copy.
+    inCopy = \case
+        NotOpened UnsupportedSchema -> Refused UnsupportedVersion
+        err -> err
 
     unexpected :: Handle -> IO ()
     unexpected _ = assertFailure "there is a backup"
@@ -218,6 +239,26 @@ withStoredFile use = do
     withDirectory $ \directory root -> do
         ByteString.writeFile (collectionPath root collection) bytes
         use directory root
+
+-- | Supply another directory with a copy of this collection from the middle of a write.
+withInterruptedWrite :: FilePath -> CollectionDirectory -> Connection -> (FilePath -> CollectionDirectory -> IO a) -> IO a
+withInterruptedWrite directory root stored use = do
+    let path = collectionPath root collection
+        interrupted = directory </> "interrupted"
+    original <- ByteString.readFile path
+    createDirectoryIfMissing False interrupted
+    other <- requireRight =<< mkCollectionDirectory interrupted
+
+    -- With so little memory, SQLite writes changed pages to the file before the commit.
+    SQL.execute_ stored "PRAGMA cache_size = 1"
+    SQL.execute_ stored "BEGIN IMMEDIATE"
+    SQL.execute_ stored "UPDATE article SET title = 'Changed ' || title"
+    forM_ ["", "-journal"] $ \suffix -> copyFile (path <> suffix) (collectionPath other collection <> suffix)
+    SQL.execute_ stored "ROLLBACK"
+
+    changed <- ByteString.readFile (collectionPath other collection)
+    assertBool "the write changed nothing yet" (changed /= original)
+    use interrupted other
 
 -- | Add enough valid articles for several pages, in another order than the one of their identifiers.
 fill :: Connection -> IO ()

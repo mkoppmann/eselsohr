@@ -1,26 +1,36 @@
 {- |
 Module      : Eselsohr.Store.SQLite.Internal.Files
-Description : Creating, synchronizing, and removing files
+Description : Opening, creating, synchronizing, and removing files
 
 A restored collection and a stored backup are first written to a file with another name, which 'synchronize' completes before it is renamed.
 -}
 module Eselsohr.Store.SQLite.Internal.Files
-    ( createPrivate
+    ( openRegular
+    , createPrivate
     , exists
     , removeFiles
     , synchronize
     , synchronizeDirectory
     ) where
 
-import Control.Exception (bracket, catch, throwIO, try)
+import Control.Exception (bracket, catch, onException, throwIO, try)
 import Control.Monad (unless)
 import GHC.IO.Exception (IOErrorType (..), IOException (..))
 import System.Directory (removeFile)
 import System.IO (Handle)
 import System.IO.Error (isDoesNotExistError)
-import System.Posix.Files (getSymbolicLinkStatus, ownerReadMode, ownerWriteMode, unionFileModes)
+import System.Posix.Files (getFdStatus, getSymbolicLinkStatus, isRegularFile, ownerReadMode, ownerWriteMode, unionFileModes)
 import System.Posix.IO (OpenFileFlags (..), OpenMode (..), closeFd, defaultFileFlags, fdToHandle, openFd)
+import System.Posix.Types (Fd)
 import System.Posix.Unistd (fileSynchronise)
+
+-- | Open a regular file and nothing else. The descriptor is the one of the handle, which closes it. Without 'nonBlock', a named pipe in its place would stop the command forever.
+openRegular :: FilePath -> OpenMode -> OpenFileFlags -> IO (Fd, Handle)
+openRegular path mode flags = do
+    descriptor <- openFd path mode flags{nofollow = True, cloexec = True, nonBlock = True}
+    (`onException` closeFd descriptor) $ do
+        status <- getFdStatus descriptor
+        if isRegularFile status then (descriptor,) <$> fdToHandle descriptor else ioError (userError "This is not a regular file.")
 
 -- | Create a file that only its owner can read and write, and fail if something is at the path.
 createPrivate :: FilePath -> IO Handle

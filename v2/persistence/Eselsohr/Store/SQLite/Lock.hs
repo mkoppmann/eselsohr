@@ -31,14 +31,15 @@ module Eselsohr.Store.SQLite.Lock
     ) where
 
 import Control.Exception (IOException, handle, onException, try)
+import Eselsohr.Store.SQLite.Internal.Files (openRegular)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, directoryPath)
 import Foreign.StablePtr (newStablePtr)
 import GHC.IO.Handle (LockMode (..), hTryLock)
 import System.FilePath ((</>))
 import System.IO (Handle, hClose)
 import System.IO.Error (isAlreadyInUseError)
-import System.Posix.Files (FileStatus, deviceID, fileID, fileOwner, getFdStatus, getFileStatus, getSymbolicLinkStatus, isRegularFile, ownerReadMode, ownerWriteMode, unionFileModes)
-import System.Posix.IO (OpenFileFlags (..), OpenMode (..), closeFd, defaultFileFlags, fdToHandle, openFd)
+import System.Posix.Files (FileStatus, deviceID, fileID, fileOwner, getFdStatus, getFileStatus, getSymbolicLinkStatus, ownerReadMode, ownerWriteMode, unionFileModes)
+import System.Posix.IO (OpenFileFlags (..), OpenMode (..), defaultFileFlags)
 import System.Posix.User (getEffectiveUserID)
 
 -- | 'ForeignDirectory' reports a directory of another user, 'LockHeld' a lock of another command, and 'LockUnavailable' a file that can’t be opened or locked.
@@ -91,13 +92,8 @@ acquire lockMode openMode directory = handle (pure . Left . classify) $ do
 lockPath :: CollectionDirectory -> FilePath
 lockPath directory = directoryPath directory </> "lock"
 
--- | Open the lock file, or create it with mode 0600. Without 'nonBlock', a named pipe in its place would stop the command forever.
+-- | Open the lock file, or create it with mode 0600.
 openLockFile :: OpenMode -> FilePath -> IO (FileStatus, Handle)
 openLockFile mode path = do
-    descriptor <- openFd path mode flags
-    ((,) <$> regularStatus descriptor <*> fdToHandle descriptor) `onException` closeFd descriptor
-  where
-    flags = defaultFileFlags{creat = Just (unionFileModes ownerReadMode ownerWriteMode), nofollow = True, cloexec = True, nonBlock = True}
-    regularStatus descriptor = do
-        status <- getFdStatus descriptor
-        if isRegularFile status then pure status else ioError (userError "The lock is not a regular file.")
+    (descriptor, file) <- openRegular path mode defaultFileFlags{creat = Just (unionFileModes ownerReadMode ownerWriteMode)}
+    (,file) <$> getFdStatus descriptor `onException` hClose file

@@ -293,6 +293,7 @@ creationFailure = \case
 backupFailure :: BackupError -> Text
 backupFailure = \case
     NotOpened err -> openFailure err
+    Interrupted -> "A change of the collection was interrupted. To undo it, open the collection in the browser or back it up with the command backup."
     NotCopied -> "The collection could not be copied. The command needs write access to the collections directory, space for a temporary copy there, and enough memory for another copy."
     Refused UnsupportedJournal -> "Another program has changed the collection to use a write-ahead log, which Eselsohr does not support."
     Refused UnsupportedVersion -> openFailure UnsupportedSchema
@@ -303,6 +304,7 @@ backupFailure = \case
 storingFailure :: CollectionId -> BackupProblem -> Text
 storingFailure collection = \case
     NotBackedUp (NotOpened Missing) -> "There are backups of collection " <> name <> ", but it has no file. If you removed it on purpose, move or delete its backups."
+    NotBackedUp NotCopied -> missing "It could not be copied. The command needs write access to the directory for the backups, space for two copies there, and enough memory for another one."
     NotBackedUp err -> missing (backupFailure err)
     FileNotWritten -> missing "It could not be written to the directory for the backups."
     WrongClock -> "The clock was wrong when collection " <> name <> " was backed up or deleted, or is wrong now, so no old backup was deleted. If it is right now, move or delete the backups with a wrong time."

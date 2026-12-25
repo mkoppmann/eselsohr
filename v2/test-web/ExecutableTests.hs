@@ -33,6 +33,7 @@ import Data.Text.Encoding (encodeUtf8)
 import Data.Time (addUTCTime, getCurrentTime, nominalDay)
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Id (parseCollectionId, renderCollectionId)
+import Eselsohr.Store.SQLite.Backup (lockShared)
 import Eselsohr.Store.SQLite.BackupDirectory (BackupFile (..), Completeness (..), backupFileName, parseBackupFileName)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, newBearer, parseBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec (fromTimestamp)
@@ -42,18 +43,19 @@ import Eselsohr.Version (version)
 import Network.Socket (PortNumber, close)
 import Network.Wai.Handler.Warp (openFreePort)
 import RawHttp (RawResponse, exchange, exchangeThrough, header, rawBody, rawStatus, request)
-import System.Directory (createDirectory, createDirectoryIfMissing, doesDirectoryExist, doesFileExist, findExecutable, listDirectory, removeDirectory, removeFile, renameDirectory)
+import System.Directory (copyFile, createDirectory, createDirectoryIfMissing, doesDirectoryExist, doesFileExist, findExecutable, listDirectory, removeDirectory, removeFile, renameDirectory, renameFile)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import System.IO (Handle, IOMode (..), hClose, hFlush, openFile)
 import System.IO.Temp (withSystemTempDirectory)
 import System.Info (os)
-import System.Posix.Files (accessModes, createNamedPipe, createSymbolicLink, fileMode, getFileStatus, intersectFileModes, ownerModes)
-import System.Posix.IO (FdOption (..), closeFd, dup, fdToHandle, setFdOption)
+import System.Posix.Files (accessModes, createNamedPipe, createSymbolicLink, fileMode, getFileStatus, intersectFileModes, ownerExecuteMode, ownerModes, ownerReadMode, setFileMode, unionFileModes)
+import System.Posix.IO (FdOption (..), closeFd, defaultFileFlags, dup, fdToHandle, openFd, setFdOption)
 import System.Posix.IO qualified as Posix
 import System.Posix.Signals (sigKILL, signalProcess)
 import System.Posix.Terminal (openPseudoTerminal)
 import System.Posix.Types (Fd)
+import System.Posix.User (getEffectiveUserID)
 import System.Process (CreateProcess (..), ProcessHandle, StdStream (..), createPipe, getPid, getProcessExitCode, proc, terminateProcess, waitForProcess, withCreateProcess)
 import System.Timeout (timeout)
 import Test.Tasty (TestTree, testGroup)
@@ -479,9 +481,13 @@ storedBackupTests =
             files <- listDirectory (backups directory)
             (length files, all ((`elem` files) . old) left) @?= (length left + 1, True)
         , testCase "a problem is an error that names the collection, and the others get a backup" . withBackups $ \directory -> do
-            [damaged, intact, ahead, stuck] <- replicateM 4 (createOwner directory)
+            [damaged, interrupted, piped, intact, ahead, stuck] <- replicateM 6 (createOwner directory)
             time <- getCurrentTime
             SQL.withConnection (directory </> "collections" </> collectionFile damaged) $ \connection -> SQL.execute_ connection "PRAGMA user_version = 2"
+            writeFile (directory </> "collections" </> collectionFile interrupted <> "-journal") "unfinished"
+            -- Nobody writes to this pipe, so the command must not wait for it.
+            removeFile (directory </> "collections" </> collectionFile piped)
+            createNamedPipe (directory </> "collections" </> collectionFile piped) ownerModes
             let file number owner = backups directory </> backupFileName (BackupFile (bearerCollection owner) (addUTCTime (number * nominalDay) time) Complete)
                 missing = backups directory </> someCollection <> ".2026-01-01T00-00-00Z.sqlite"
             mapM_ (`writeFile` "") [missing, file 1 ahead]
@@ -493,14 +499,52 @@ storedBackupTests =
             sort (Char8.lines (finishedErrors finished))
                 @?= sort
                     [ "There is no new backup of collection " <> name damaged <> ". This version of Eselsohr does not support the schema version of the collection."
+                    , "There is no new backup of collection " <> name interrupted <> ". A change of the collection was interrupted. To undo it, open the collection in the browser or back it up with the command backup."
+                    , "There is no new backup of collection " <> name piped <> ". The file of the collection cannot be opened or read."
                     , "There are backups of collection " <> Char8.pack someCollection <> ", but it has no file. If you removed it on purpose, move or delete its backups."
                     , "The clock was wrong when collection " <> name ahead <> " was backed up or deleted, or is wrong now, so no old backup was deleted. If it is right now, move or delete the backups with a wrong time."
                     , "The old backups of collection " <> name stuck <> " could not be deleted."
                     ]
             files <- listDirectory (backups directory)
             sort (nub (map (backedUp . snd) (parsed files))) @?= sort (map bearerCollection [intact, ahead, stuck] <> either (const []) pure (parseCollectionId (Text.pack someCollection)))
+
+            -- A backup of only this collection undoes the change.
+            run [dataDirectory directory, publicOrigin] ["backup", identifierOf interrupted] >>= (@?= ExitSuccess) . finishedStatus
+            again <- backUpAll directory []
+            filter (name interrupted `Char8.isInfixOf`) (Char8.lines (finishedErrors again)) @?= []
+        , testCase "a backup waits for the end of a write, and leaves it out" . withBackups $ \directory -> do
+            owner <- createOwner directory
+            SQL.withConnection (collectionOf directory owner) $ \connection -> do
+                changing connection
+                finished <- blockedUntil (SQL.execute_ connection "ROLLBACK") (backUpAll directory [])
+                finished @?= Finished ExitSuccess "" ""
+            stored <- listDirectory (backups directory)
+            mapM (fmap nub . titles . (backups directory </>)) stored >>= (@?= [[SQL.Only "stored"]])
+        , testCase "while a collection is locked for a backup, nobody reads an interrupted write" . withData $ \directory -> do
+            owner <- createOwner directory
+            let path = collectionOf directory owner
+            SQL.withConnection path $ \connection -> do
+                changing connection
+                forM_ ["", "-journal"] $ \suffix -> copyFile (path <> suffix) (directory </> "interrupted" <> suffix)
+            forM_ ["", "-journal"] $ \suffix -> renameFile (directory </> "interrupted" <> suffix) (path <> suffix)
+            ByteString.readFile path >>= assertBool "the write changed nothing yet" . ByteString.isInfixOf "changed"
+
+            reader <- openFd path Posix.ReadOnly defaultFileFlags
+            lockShared reader >>= (@?= Right ())
+            backup <- blockedUntil (closeFd reader) (backUp directory owner)
+            ByteString.writeFile (directory </> "backup") backup
+            titles (directory </> "backup") >>= (@?= [SQL.Only "stored"]) . nub
         , testCase "a directory that can’t hold the backups, and another number of days than a positive one" . withBackups $ \directory -> do
-            _ <- createOwner directory
+            owner <- createOwner directory
+            setFileMode (backups directory) (ownerReadMode `unionFileModes` ownerExecuteMode)
+            -- Root can write to it anyway.
+            user <- getEffectiveUserID
+            backUpAll directory []
+                >>= ( @?=
+                        if user == 0
+                            then Finished ExitSuccess "" ""
+                            else Finished (ExitFailure 1) "" ("There is no new backup of collection " <> name owner <> ". It could not be copied. The command needs write access to the directory for the backups, space for two copies there, and enough memory for another one.\n")
+                    )
             let refuses arguments message = run [dataDirectory directory, publicOrigin] ("backup-all" : arguments) >>= (@?= Finished (ExitFailure 1) "" (message <> "\n"))
             forM_ ["missing", "lock"] $ \name' ->
                 refuses [directory </> "collections" </> name'] "Nothing was backed up, because the directory for the backups or the one of the collections cannot be read."
@@ -513,6 +557,20 @@ storedBackupTests =
     backUpAll directory arguments = run [dataDirectory directory, publicOrigin] ("backup-all" : arguments <> [backups directory])
     parsed files = [(name', file) | name' <- files, Just file <- [parseBackupFileName name']]
     name = encodeUtf8 . renderCollectionId . bearerCollection
+    collectionOf directory owner = directory </> "collections" </> collectionFile owner
+
+    -- Store articles and begin to change them. With so little memory, SQLite writes changed pages to the file before the commit.
+    changing connection =
+        mapM_
+            (SQL.execute_ connection)
+            [ "WITH RECURSIVE numbered(n) AS (VALUES (1) UNION ALL SELECT n + 1 FROM numbered WHERE n < 200) INSERT INTO article (id, title, title_folded, url, state, created_at) SELECT randomblob(16), 'stored', 'stored', printf('https://example.com/%0*d', 300, n), 'unread', n FROM numbered"
+            , "PRAGMA cache_size = 1"
+            , "BEGIN IMMEDIATE"
+            , "UPDATE article SET title = 'changed'"
+            ]
+
+    -- Release a lock after more time than a request waits.
+    blockedUntil release = bracket (forkIO (threadDelay (ceiling (1.4 * waitSeconds requestWait * 1000000)) >> release)) killThread . const
 
 ------------------------------------------------------------------------
 -- Exporting the articles
