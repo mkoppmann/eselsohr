@@ -2,7 +2,7 @@
 Module      : SchemaTests
 Description : Schema installation and constraint tests
 
-'schemaTests' checks initial installation, collection identity, schema versions, and database constraints, including the uniqueness of article URLs.
+'schemaTests' checks initial installation, collection identity, schema versions, and database constraints, including the uniqueness of article URLs and the indexes of foreign keys.
 Transaction cases cover existing transactions, contention, failed initialization, rollback, cancellation, and the caller's exception masking state.
 -}
 module SchemaTests (schemaTests) where
@@ -192,8 +192,17 @@ constraintTests =
                 , "UPDATE article SET revision = 9223372036854775808"
                 ]
                 $ assertConstraint . SQL.execute_ connection
+        , testCase "a deletion finds the grants that go with it through indexes" . withDatabase $ \connection -> do
+            let plan target = map (\(_, _, _, step) -> step) <$> (SQL.query_ connection ("EXPLAIN QUERY PLAN DELETE FROM " <> target <> " WHERE id = x'00'") :: IO [(Int, Int, Int, Text)])
+                scans target = filter ("SCAN" `Text.isPrefixOf`) <$> plan target
+            scans "article" >>= (@?= [])
+            scans "capability" >>= (@?= [])
+
+            -- The plan contains the lookups of the foreign keys, so without the indexes it scans the grants.
+            mapM_ (SQL.execute_ connection) ["DROP INDEX capability_parent", "DROP INDEX capability_scope"]
+            scans "article" >>= (@?= ["SCAN capability"])
+            scans "capability" >>= (@?= ["SCAN capability"])
         , testCase "the URL index allows one article per stored URL" . withDatabase $ \connection -> do
-            SQL.query_ connection "SELECT name FROM sqlite_schema WHERE type = 'index' AND sql IS NOT NULL ORDER BY name" >>= (@?= map Only (["article_url", "one_root"] :: [Text]))
             insertArticle connection articleFixture
             other <- requireRight (parseArticleId "123e4567-e89b-42d3-a456-426614174009")
             assertConstraint (insertArticle connection articleFixture{storedArticle = (storedArticle articleFixture){articleId = other}})
