@@ -65,11 +65,11 @@ sharePageTests =
                 @?= [[Just "days", Just "1", Just "36500", Just "", Nothing], [Just "name", Nothing, Nothing, Nothing, Just "100"]]
         , testCase "the choice of reading is described by what the others do without it" $ do
             let deletion = "Deleting works without reading, for articles known from another link."
-            forM_ [(SharedCollection, [ChangeTitles, DeleteArticles], ["To change titles, the link also has to allow reading. " <> deletion]), (SharedCollection, [ChangeTitles, ChangeReadState], ["To mark articles as read or change titles, the link also has to allow reading."]), (SharedCollection, [AddArticles, DeleteArticles], [deletion]), (SharedCollection, [AddArticles], []), (SharedArticle article Nothing, [ChangeTitles, DeleteArticles], ["To change its title, the link also has to allow reading."]), (SharedArticle article Nothing, [DeleteArticles], [])] $ \(shared, others, expected) -> do
+            forM_ [(SharedCollection, [ChangeTitles, DeleteArticles], ["To change titles, the link also has to allow reading. " <> deletion]), (SharedCollection, [ChangeTitles, ChangeReadState], ["To mark articles as read or change titles, the link also has to allow reading."]), (SharedCollection, [ChangeTags, ChangeTitles, ChangeReadState], ["To mark articles as read, change titles, or change tags, the link also has to allow reading."]), (SharedCollection, [AddArticles, DeleteArticles], [deletion]), (SharedCollection, [AddArticles], []), (SharedArticle article Nothing, [ChangeTitles, DeleteArticles], ["To change its title, the link also has to allow reading."]), (SharedArticle article Nothing, [ChangeTags], ["To change its tags, the link also has to allow reading."]), (SharedArticle article Nothing, [DeleteArticles], [])] $ \(shared, others, expected) -> do
                 let page = render (viewAt 1 (Set.fromList (ReadArticles : Delegate : others)) whole (Just (day 9))) shared
                 [map content (described page box) | box <- elements ["input"] page, attribute "value" box == Just "read"] @?= [expected]
         , testCase "a grant whose links could do nothing gets no forms" $
-            forM_ [(1, [ReadArticles, AddArticles], LinkToCollection), (4, [minBound .. maxBound], LinkToCollection), (1, [Delegate, InspectLinks, RevokeLinks], LinkToCollection), (1, [ChangeTitles, ChangeReadState, DeleteArticles, Delegate], LinkToCollection), (1, [AddArticles, ChangeTitles, Delegate], LinkToArticle article)] $ \(depth, permissions, scope) ->
+            forM_ [(1, [ReadArticles, AddArticles], LinkToCollection), (4, [minBound .. maxBound], LinkToCollection), (1, [Delegate, InspectLinks, RevokeLinks], LinkToCollection), (1, [ChangeTitles, ChangeTags, ChangeReadState, DeleteArticles, Delegate], LinkToCollection), (1, [AddArticles, ChangeTitles, ChangeTags, Delegate], LinkToArticle article)] $ \(depth, permissions, scope) ->
                 (depth, permissions, mayShare (viewAt depth (Set.fromList permissions) whole Nothing) scope) @?= (depth, permissions, False)
         , testCase "only the owner gets a form for a device, and only for the collection" $ do
             let owner = viewAt 0 (Set.fromList [minBound .. maxBound]) whole Nothing
@@ -79,7 +79,7 @@ sharePageTests =
             shown (render owner (SharedArticle article (Just title))) @?= ([], ["Create link"])
             shown (render holder SharedCollection) @?= ([], ["Create link"])
             [(attribute "value" field, attribute "type" field, isJust (attribute "checked" field)) | form <- drop 1 (elements ["form"] (render owner SharedCollection)), field <- elements ["input"] [form], attribute "name" field == Just "permission"]
-                @?= [(Just "read add title state delete", Just "hidden", False), (Just "delegate inspect revoke", Just "checkbox", False)]
+                @?= [(Just "read add title tags state delete", Just "hidden", False), (Just "delegate inspect revoke", Just "checkbox", False)]
         , testCase "every form states its scope and lifetime once" . overEveryPage $ \shared page ->
             forM_ (elements ["form"] page) $ \form -> do
                 let values name = [attribute "value" field | field <- elements ["input"] [form], attribute "name" field == Just name]
@@ -157,14 +157,14 @@ choiceTable =
     , (1, [minBound .. maxBound], whole, oneShared, articleChoices <> [("delegate inspect revoke", furtherLinksTo)])
     , (3, [minBound .. maxBound], one, oneShared, articleChoices)
     , (2, [ReadArticles, Delegate, RevokeLinks], whole, SharedCollection, take 1 collectionChoices <> [("delegate revoke", furtherLinks)])
-    , (3, [AddArticles, ChangeTitles, ChangeReadState, DeleteArticles, Delegate], whole, SharedCollection, [("add", "add articles")])
-    , (3, [AddArticles, ChangeTitles, ChangeReadState, DeleteArticles, Delegate], one, SharedArticle article Nothing, [("delete", "delete the article permanently")])
+    , (3, filter (/= ReadArticles) [minBound .. maxBound], whole, SharedCollection, [("add", "add articles")])
+    , (3, filter (/= ReadArticles) [minBound .. maxBound], one, SharedArticle article Nothing, [("delete", "delete the article permanently")])
     , (1, [AddArticles, Delegate], whole, SharedCollection, [("add", "add articles"), ("delegate", furtherLinks)])
     ]
   where
     oneShared = SharedArticle article (Just title)
-    collectionChoices = [("read", "read all articles with their tags, also those added later"), ("add", "add articles"), ("state", "mark articles as read or unread, for everyone"), ("title", "change titles"), ("delete", "delete articles permanently")]
-    articleChoices = [("read", "read the article and its tags"), ("state", "mark the article as read or unread, for everyone"), ("title", "change the title of the article"), ("delete", "delete the article permanently")]
+    collectionChoices = [("read", "read all articles with their tags, also those added later"), ("add", "add articles"), ("state", "mark articles as read or unread, for everyone"), ("title", "change titles"), ("tags", "change tags"), ("delete", "delete articles permanently")]
+    articleChoices = [("read", "read the article and its tags"), ("state", "mark the article as read or unread, for everyone"), ("title", "change the title of the article"), ("tags", "change the tags of the article"), ("delete", "delete the article permanently")]
     furtherLinks = "create further links, which can’t do more than this one"
     furtherLinksTo = "create further links to the article, which can’t do more than this one"
 

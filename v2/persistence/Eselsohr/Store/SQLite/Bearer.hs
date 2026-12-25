@@ -134,7 +134,7 @@ findStoredGrant connection collection digest = do
     case rows of
         [] -> pure (Right Nothing)
         [row] -> do
-            permissions <- SQL.query connection "SELECT capability_id, permission FROM capability_permission WHERE capability_id = ? LIMIT 9" (Only (rowGrantId row))
+            permissions <- SQL.query connection "SELECT capability_id, permission FROM capability_permission WHERE capability_id = ? LIMIT 10" (Only (rowGrantId row))
             pure . fmap Just . first (const CorruptData) $ fromGrantRows collection row permissions
         _ -> pure (Left CorruptData)
 

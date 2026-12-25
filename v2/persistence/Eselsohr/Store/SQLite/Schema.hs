@@ -166,5 +166,5 @@ schema =
     , "CREATE UNIQUE INDEX article_url ON article(url)"
     , "CREATE TABLE article_tag (article_id BLOB NOT NULL REFERENCES article(id) ON DELETE CASCADE, tag TEXT NOT NULL CHECK (length(tag) > 0 AND instr(tag, ',') = 0), PRIMARY KEY (article_id, tag)) STRICT, WITHOUT ROWID"
     , "CREATE INDEX article_tag_tag ON article_tag(tag)"
-    , "CREATE TABLE capability_permission (capability_id BLOB NOT NULL REFERENCES capability(id) ON DELETE CASCADE, permission TEXT NOT NULL CHECK (permission IN ('read', 'add', 'title', 'state', 'delete', 'delegate', 'inspect', 'revoke')), PRIMARY KEY (capability_id, permission)) STRICT"
+    , "CREATE TABLE capability_permission (capability_id BLOB NOT NULL REFERENCES capability(id) ON DELETE CASCADE, permission TEXT NOT NULL CHECK (permission IN ('read', 'add', 'title', 'tags', 'state', 'delete', 'delegate', 'inspect', 'revoke')), PRIMARY KEY (capability_id, permission)) STRICT"
     ]

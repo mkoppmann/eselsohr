@@ -193,6 +193,7 @@ permissionName = \case
     ReadArticles -> "read"
     AddArticles -> "add"
     ChangeTitles -> "title"
+    ChangeTags -> "tags"
     ChangeReadState -> "state"
     DeleteArticles -> "delete"
     Delegate -> "delegate"

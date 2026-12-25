@@ -129,7 +129,7 @@ grantTests =
             rowScopeArticleId row @?= Nothing
             rowExpiresAt row @?= Nothing
             rowDepth row @?= 0
-            map rowPermission permissions @?= ["read", "add", "title", "state", "delete", "delegate", "inspect", "revoke"]
+            map rowPermission permissions @?= ["read", "add", "title", "tags", "state", "delete", "delegate", "inspect", "revoke"]
 
             assertSame (Right rootFixture) (fromGrantRows collection row permissions)
             assertSame (Right rootFixture) (fromGrantRows collection row (reverse permissions))
@@ -141,7 +141,7 @@ grantTests =
                 rowExpiresAt row @?= Just (-1)
                 rowPetname row @?= petname
                 assertSame (Right grant) (fromGrantRows collection row permissions)
-        , testCase "all 256 permission subsets including empty round trip" $
+        , testCase "every set of permissions round trips, also the empty one" $
             forM_ (subsequences [minBound .. maxBound]) $ \permissions -> do
                 let grant = childFixture{storedGrant = (storedGrant childFixture){grantPermissions = Set.fromList permissions}}
                 (row, rows) <- requireRight (toGrantRows collection grant)

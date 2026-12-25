@@ -167,9 +167,9 @@ pageTests =
                 (body, decodeStateForm body) @?= (body, Nothing)
         , testCase "link form decoding reads every permission, both scopes, and the days" $ do
             let request days permissions scope = LinkRequest (Set.fromList permissions) scope <$> either (const Nothing) Just (mkLifetime days) <*> pure Nothing
-            decodeLinkForm "permission=read&permission=add&permission=title&permission=state&permission=delete&permission=delegate&permission=inspect&permission=revoke&scope=collection&days=36500"
+            decodeLinkForm "permission=read&permission=add&permission=title&permission=tags&permission=state&permission=delete&permission=delegate&permission=inspect&permission=revoke&scope=collection&days=36500"
                 @?= request 36500 [minBound .. maxBound] LinkToCollection
-            forM_ (zip ["read", "add", "title", "state", "delete", "delegate", "inspect", "revoke"] [minBound .. maxBound]) $ \(name, permission) ->
+            forM_ (zip ["read", "add", "title", "tags", "state", "delete", "delegate", "inspect", "revoke"] [minBound .. maxBound]) $ \(name, permission) ->
                 decodeLinkForm ("days=1&scope=123e4567-e89b-42d3-a456-426614174002&permission=" <> name) @?= request 1 [permission] (LinkToArticle article)
             decodeLinkForm "scope=collection&days=7&_method=GET&permissions=read" @?= request 7 [] LinkToCollection
             decodeLinkForm "permission=read&permission=read&scope=collection&days=7" @?= request 7 [ReadArticles] LinkToCollection

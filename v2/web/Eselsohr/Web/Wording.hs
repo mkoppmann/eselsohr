@@ -65,7 +65,7 @@ aboutLinks = Set.fromList [Delegate, InspectLinks, RevokeLinks]
 
 -- | The permissions to change an article, which need ReadArticles in the same link.
 changes :: Permissions
-changes = Set.fromList [ChangeTitles, ChangeReadState]
+changes = Set.fromList [ChangeTitles, ChangeTags, ChangeReadState]
 
 -- | The texts for the effective ones of these permissions, each with those that it stands for.
 permissionTexts :: Subject -> Permissions -> [(Permissions, Text)]
@@ -78,6 +78,7 @@ permissionTexts subject permissions = [(named, text) | (group, text) <- texts, l
             , (only AddArticles, "add articles")
             , (only ChangeReadState, "mark articles as read or unread, for everyone")
             , (only ChangeTitles, "change titles")
+            , (only ChangeTags, "change tags")
             , (only DeleteArticles, "delete articles permanently")
             , (aboutLinks, "create further links, which can’t do more than this one")
             ]
@@ -85,6 +86,7 @@ permissionTexts subject permissions = [(named, text) | (group, text) <- texts, l
             [ (only ReadArticles, "read the article and its tags")
             , (only ChangeReadState, "mark the article as read or unread, for everyone")
             , (only ChangeTitles, "change the title of the article")
+            , (only ChangeTags, "change the tags of the article")
             , (only DeleteArticles, "delete the article permanently")
             , (aboutLinks, "create further links to the article, which can’t do more than this one")
             ]
@@ -93,13 +95,17 @@ permissionTexts subject permissions = [(named, text) | (group, text) <- texts, l
 withoutReading :: Subject -> Permissions -> [Text]
 withoutReading subject permissions = case subject of
     TheCollection ->
-        needed "mark articles as read" "change titles"
+        needed "mark articles as read" "change titles" "change tags"
             <> ["Deleting works without reading, for articles known from another link." | DeleteArticles `Set.member` permissions]
-    TheArticle -> needed "mark the article as read" "change its title"
+    TheArticle -> needed "mark the article as read" "change its title" "change its tags"
   where
-    needed state title = case [verb | (permission, verb) <- [(ChangeReadState, state), (ChangeTitles, title)], permission `Set.member` permissions] of
+    needed state title tags = case [verb | (permission, verb) <- [(ChangeReadState, state), (ChangeTitles, title), (ChangeTags, tags)], permission `Set.member` permissions] of
         [] -> []
-        verbs -> ["To " <> Text.intercalate " or " verbs <> ", the link also has to allow reading."]
+        verbs -> ["To " <> alternatives verbs <> ", the link also has to allow reading."]
+    alternatives = \case
+        [one, other] -> one <> " or " <> other
+        [one, other, last'] -> one <> ", " <> other <> ", or " <> last'
+        verbs -> Text.concat verbs
 
 -- | When a link with this deadline expires, or that it has expired, as of the time that comes first.
 expiration :: UTCTime -> UTCTime -> Text

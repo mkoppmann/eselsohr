@@ -57,12 +57,12 @@ linkPageTests =
                 page <- exchangeBody <$> runApplication (application ignoreMessages host) (pageRequest link)
                 assertContains page expected
                 assertMissing page "No articles yet."
-            storedGrants owner >>= (@?= [[], ["add"], ["add", "delegate", "delete", "inspect", "read", "revoke", "state", "title"]])
+            storedGrants owner >>= (@?= [[], ["add"], ["add", "delegate", "delete", "inspect", "read", "revoke", "state", "tags", "title"]])
         , testCase "the page with a new link says what it permits, in the words of the form" . withCollections $ \_ host -> do
             owner <- newCollection host
             target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Target" "https://example.com/target" (day 0)
             holder <- addGrant owner 1 (Set.fromList [minBound .. maxBound]) (WholeCollection (collectionIdentifier owner)) later
-            let everything = "read add title state delete delegate inspect revoke"
+            let everything = "read add title tags state delete delegate inspect revoke"
                 shown bearer scope permissions = do
                     response <- askForLink host bearer [("permission", permissions), ("scope", scope), ("days", "7")]
                     _ <- newLink bearer response
@@ -75,10 +75,11 @@ linkPageTests =
                 further = "create further links, which can’t do more than this one"
                 aboutCollection = ["New link to the collection - Eselsohr", "New link to the collection"]
                 aboutArticle = ["New link to one article - Eselsohr", "New link to one article"]
-            collection everything >>= (@?= (aboutCollection, ["read all articles with their tags, also those added later", "add articles", "mark articles as read or unread, for everyone", "change titles", "delete articles permanently", further], [can]))
-            oneArticle everything >>= (@?= (aboutArticle, ["read the article and its tags", "mark the article as read or unread, for everyone", "change the title of the article", "delete the article permanently", "create further links to the article, which can’t do more than this one"], [can]))
+            collection everything >>= (@?= (aboutCollection, ["read all articles with their tags, also those added later", "add articles", "mark articles as read or unread, for everyone", "change titles", "change tags", "delete articles permanently", further], [can]))
+            oneArticle everything >>= (@?= (aboutArticle, ["read the article and its tags", "mark the article as read or unread, for everyone", "change the title of the article", "change the tags of the article", "delete the article permanently", "create further links to the article, which can’t do more than this one"], [can]))
             forM_ [("read", ["read all articles with their tags, also those added later"], []), ("add", ["add articles"], []), ("add title state", ["add articles"], ["To mark articles as read or change titles, the link also has to allow reading."]), ("delete", ["delete articles permanently"], [deletion]), ("add delegate", ["add articles", further], [])] $ \(permission, texts, notes) ->
                 collection permission >>= (@?= (aboutCollection, texts, can : notes))
+            oneArticle "delete tags title state" >>= (@?= (aboutArticle, ["delete the article permanently"], [can, "To mark the article as read, change its title, or change its tags, the link also has to allow reading."]))
             oneArticle "delete state" >>= (@?= (aboutArticle, ["delete the article permanently"], [can, "To mark the article as read, the link also has to allow reading."]))
             forM_ [(collection "inspect revoke", []), (collection "delegate", []), (oneArticle "add delegate", []), (collection "title", ["To change titles, the link also has to allow reading."]), (collection "state", ["To mark articles as read, the link also has to allow reading."])] $ \(page, notes) ->
                 page >>= \(_, texts, shownNotes) -> (texts, shownNotes) @?= ([], "Whoever has the link can do nothing with it." : notes)
@@ -88,7 +89,7 @@ linkPageTests =
         , testCase "a new link can do nothing exactly if its own page offers nothing" . withCollections $ \_ host -> do
             owner <- newCollection host
             target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Target" "https://example.com/target" (day 0)
-            forM_ [(permissions, scope) | permissions <- subsequences ["read", "add", "title", "state", "delete", "delegate inspect revoke"], scope <- ["collection", encodeUtf8 (renderArticleId target)]] $ \(permissions, scope) -> do
+            forM_ [(permissions, scope) | permissions <- subsequences ["read", "add", "title", "tags", "state", "delete", "delegate inspect revoke"], scope <- ["collection", encodeUtf8 (renderArticleId target)]] $ \(permissions, scope) -> do
                 response <- askForLink host (ownerToken owner) ([("permission", permission) | permission <- permissions] <> [("scope", scope), ("days", "7")])
                 own <- newLink (ownerToken owner) response >>= runApplication (application ignoreMessages host) . pageRequest
                 let says text = ByteString.isInfixOf text . exchangeBody
@@ -145,7 +146,7 @@ linkPageTests =
             target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Target" "https://example.com/target" (day 0)
             unknown <- unknownPage host owner
             let article = encodeUtf8 (renderArticleId target)
-            forM_ [("delegate inspect revoke", "collection"), ("title state delegate", "collection"), ("add title state delegate", article)] $ \(permissions, scope) -> do
+            forM_ [("delegate inspect revoke", "collection"), ("title tags state delegate", "collection"), ("add title tags state delegate", article)] $ \(permissions, scope) -> do
                 useless <- askForLink host (ownerToken owner) [("permission", permissions), ("scope", scope), ("days", "7")]
                 assertContains (exchangeBody useless) "Whoever has the link can do nothing with it."
                 bearer <- newLink (ownerToken owner) useless

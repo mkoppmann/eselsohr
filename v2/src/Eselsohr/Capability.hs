@@ -57,6 +57,7 @@ data Permission
     = ReadArticles
     | AddArticles
     | ChangeTitles
+    | ChangeTags
     | ChangeReadState
     | DeleteArticles
     | Delegate

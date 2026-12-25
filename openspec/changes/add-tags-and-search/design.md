@@ -31,9 +31,10 @@ The bundled SQLite is built without full-text search, and its `lower`, `LIKE`, a
 | Case | lower case; as typed | Lower case. Phones capitalize the first letter of a field, and two tags for one topic would have to be merged by hand in each article. The cost is `ios` instead of `iOS`. |
 | Other characters | the rules of a title; letters and digits only | The rules of a title, since they already deal with whitespace, control characters, and texts that show nothing, and a tag can be an emoji. |
 | Limits | 10 tags of 50 characters for an article; none | The limits, because the quota of articles then also bounds the tags. The length counts after the change to lower case, which can lengthen a text. Only the domain knows the numbers, so another limit needs no new schema. |
-| Edit | one form and one operation for title and tags; an own form for tags | One form. Another one for each of 50 articles would add about 25 KB to a page, and two operations would need two revisions for one submission. |
+| Permission | its own; the one for titles; only links to the whole collection | Its own, ChangeTags, so that someone can order a collection without changing how its articles are called, or the other way around. The cost is a seventh choice in the form for links. Links to one article can have it too, like every other permission to change something. |
+| Edit | one form and one operation for title and tags; an own form for tags | One form. Another one for each of 50 articles would add about 25 KB to a page, and two operations would need two revisions for one submission. A holder with only one of the two permissions sees and sends only its field, and an edit leaves what it doesn’t name as it is. |
 | Addition | without tags; with them | Without. An add-only holder doesn’t learn whether the collection already stores a URL, and each tag of a new article would be a row that a stored one doesn’t write, so the time of the response would tell. A field that only readers get would need its own rule in the policy. A new article is the first one of the list, with its form for tags. |
-| Visibility | everyone who may read the article; only holders of the whole collection | Everyone who may read it. Part of the open decision [tag-permission](../../decisions/tag-permission.md). |
+| Visibility | everyone who may read the article; only holders of the whole collection | Everyone who may read it, like the read state, which also tells something about the owner. A tag like `gift ideas` can tell the recipient of a link more than intended, so the form for links names the tags. |
 
 A stored tag has to be in the form that validation gives it, like a title.
 
@@ -109,12 +110,12 @@ The task of the search therefore measures the whole page and, if needed, selects
 
 ## Risks / Trade-offs
 
-- [A holder with ChangeTitles fills the collection with useless tags] → The limits bound them, and the same holder can already overwrite every title.
+- [A holder with ChangeTags fills the collection with useless tags] → The limits bound them, and the owner can revoke the link, but not restore the old tags. The same is true for ChangeTitles.
 - [Composed and decomposed letters look alike but differ, so a tag can exist twice, and `über` doesn’t find a decomposed title] → Accepted. Keyboards and nearly all web pages produce composed letters, and normalizing them would need another dependency. The folded title is derived from the title, so a later version can compute it in another way without losing anything.
 - [The lower case of a letter ignores its place in the word, so `ΟΔΟΣ` becomes `οδοσ` and not `οδος`] → Accepted, because it needs a tag in capital letters that ends with a sigma.
 - [A later version of Unicode gives a character in a stored tag another lower case] → Every page with this article would fail until the tag is corrected in the file. Accepted, because this concerns characters that were unknown when the tag was stored. Case folding, which Unicode keeps stable, would turn `straße` into `strasse`.
 - [Tags and searched texts stand in addresses] → They reach the history of the browser, like the bearer. The proxy of `add-native-deployment` keeps queries out of its logs.
-- [Someone shares an article and doesn’t think of its tags] → The form for links names them. The open decision [tag-permission](../../decisions/tag-permission.md) covers the alternative.
+- [Someone shares an article and doesn’t think of its tags] → The form for links names them. This can’t be taken back, but hiding tags later costs only a condition in the policy and in the pages.
 - [The longest tag and text, in emoji, stand in up to 150 addresses of a page and make it several times larger] → Accepted; the limit of 100 KB applies to a page with an ordinary tag and text.
 - [More than 200 tags in use hide the rarest from the form] → Accepted until someone has as many. The address still accepts each of them.
 - [The folded title and the title disagree] → Every statement that writes one writes both, and a test compares them. A mistake would hide an article from the search, and from nothing else.

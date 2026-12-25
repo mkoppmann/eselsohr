@@ -23,18 +23,28 @@ Slice 4 is outlined; expand it into bounded tasks before `/opsx:apply`.
   - Scope: the tags of each listed article; the words for ReadArticles on every page that describes a link; markup that the page can do without, such as `noopener` beside `noreferrer`.
   - Non-goals: a change of tags, and links at them.
   - Likely files: `v2/web/Eselsohr/Web/Page.hs`, `v2/web/Eselsohr/Web/Wording.hs`, `v2/web/Eselsohr/Web/Style.hs`, `v2/test-web/`, `scripts/screenshots.js`.
-  - Dependencies: 1.1, the review of `add-link-sharing-and-owner-lifecycle`, and the open decision [tag-permission](../../decisions/tag-permission.md).
+  - Dependencies: 1.1, and the review of `add-link-sharing-and-owner-lifecycle`.
   - Completion checks: `scripts/check.sh` with HTTP tests of the tags for each kind of holder, and of tags with markup and with characters that reverse the direction; the size of a page of 50 articles before and after; screenshots on a phone and a desktop.
   - Security constraints: a holder without ReadArticles sees no tag; a tag never changes how the text around it is shown.
   - Verified on x86-64 Linux: `scripts/check.sh` and `node scripts/screenshots.js` passed.
-- [ ] 2.2 Edit the tags together with the title.
+- [x] 2.2 Add a permission to change tags.
+  - Goal: a link can allow changing tags without allowing changes to titles.
+  - Scope: ChangeTags in the grants, the operation policy, the schema, and the codec; its value and its words on every page that offers or describes permissions.
+  - Non-goals: the edit itself, so the permission has no effect yet.
+  - Likely files: `v2/src/Eselsohr/Capability.hs`, `v2/src/Eselsohr/Authorization.hs`, `v2/persistence/Eselsohr/Store/SQLite/`, `v2/web/Eselsohr/Web/Form.hs`, `v2/web/Eselsohr/Web/Wording.hs`, `v2/test/`, `v2/test-sqlite/`, `v2/test-web/`, `scripts/screenshots.js`.
+  - Dependencies: none.
+  - Completion checks: `scripts/check.sh` with the properties of grants and the table of the policy over all 512 sets of permissions, a stored grant with every permission, and one with an unknown permission beside them; screenshots of the form for links.
+  - Security constraints: no existing permission implies the new one, and a link never gets it from a holder without it.
+  - Execution: changes the schema and the stored grant of every owner, so no other pull request may change the schema at the same time.
+  - Verified on x86-64 Linux: `scripts/check.sh` and `node scripts/screenshots.js` passed.
+- [ ] 2.3 Edit the tags in the form for the title.
   - Goal: a holder can organize articles, even before the filter exists.
-  - Scope: the edit of title and tags as one operation in the adapter, the Store, and the runtime; the field, its message, and the words for ChangeTitles.
+  - Scope: the edit of the title, the tags, or both as one operation in the adapter, the Store, and the runtime; the field and its message; a form with only the fields that the holder may change.
   - Non-goals: the filter, and tags in the add form.
   - Likely files: `v2/src/Eselsohr/Store.hs`, `v2/persistence/Eselsohr/Store/SQLite/Articles.hs`, `v2/runtime/Eselsohr/Store/Runtime.hs`, `v2/web/Eselsohr/Web/Form.hs`, `v2/web/Eselsohr/Web/Handler.hs`, `v2/web/Eselsohr/Web/Page.hs`, `v2/web/Eselsohr/Web/Wording.hs`, `v2/test-sqlite/TitleTests.hs`, `v2/test-web/`, `scripts/screenshots.js`.
-  - Dependencies: 2.1.
+  - Dependencies: 2.1 and 2.2.
   - Completion checks: `scripts/check.sh` with SQLite tests of changed tags with and without another title, of a no-op, a conflict, the last revision, and a cancellation between the statements; HTTP tests of valid, invalid, and stale tags, for grants with and without each permission and for one article; the size of a page of 50 articles with two tags each; screenshots on a phone and a desktop.
-  - Security constraints: a denied holder receives the same response for valid and invalid tags.
+  - Security constraints: a holder who may not change everything that an edit names receives the same response for valid and invalid values, and nothing is changed.
   - Execution: a second reviewer tries to change or read tags without the permission.
 
 ## 3. Filter
@@ -52,7 +62,7 @@ Slice 4 is outlined; expand it into bounded tasks before `/opsx:apply`.
   - Scope: the form with the tags in use, the tag in the address, in the actions of forms, and in redirects, the messages about the filter, and the title of the page; the number on the page that deletes the collection, the message about an empty one, and the fold of the add form, which must not depend on the filter; the deltas for `web-interface`.
   - Non-goals: the search field, which slice 4 adds to the same form.
   - Likely files: `v2/web/Eselsohr/Web/View.hs`, `v2/web/Eselsohr/Web/Page.hs`, `v2/web/Eselsohr/Web/Handler.hs`, `v2/web/Eselsohr/Web/Answer.hs`, `v2/web/Eselsohr/Web/Style.hs`, `v2/test-web/`, `scripts/screenshots.js`.
-  - Dependencies: 2.2, 3.1, and the archived `add-link-sharing-and-owner-lifecycle`, whose deltas change the same requirements of `web-interface`.
+  - Dependencies: 2.3, 3.1, and the archived `add-link-sharing-and-owner-lifecycle`, whose deltas change the same requirements of `web-interface`.
   - Completion checks: `scripts/check.sh` with properties that an address gives back every view, also with tags that contain `&`, `#`, `%`, `+`, and emoji; HTTP tests of each form and redirect from a filtered list, of a tag without articles and one that is not among the most used, of malformed tags in the address, and of holders without ReadArticles or for one article, whose page doesn’t depend on the tag; the size of a page of 50 articles from a filtered list; screenshots on a phone and a desktop.
   - Security constraints: a redirect contains the tag only in the form that the server renders; the page of an add-only holder is byte for byte the same with a tag in its address.
 
