@@ -6,13 +6,21 @@
 - modules:
   # Some of their functions run IO without evaluating the IOE that they take, and whoever holds a file handle of Bluefin.System.IO can run any IO with it.
   - name: [Bluefin.CloneableHandle, Bluefin.IO, Bluefin.System.IO]
-    within: &adapters [Main, Eselsohr.Store.Runtime.**, Eselsohr.Store.SQLite.**, Eselsohr.Web.Server]
+    within: &adapters [Main, Eselsohr.Fetch.Connect, Eselsohr.Fetch.Network, Eselsohr.Store.Runtime.**, Eselsohr.Store.SQLite.**, Eselsohr.Web.Server]
     message: Only the executable and the adapters may use unrestricted IO.
 
   # Warp’s settings contain hooks in IO.
   - name: Network.Wai.Handler.Warp
     within: *adapters
     message: Only the executable and the adapters may use unrestricted IO.
+
+  - name: [Network.HTTP.Client, Network.HTTP.Client.Internal, Network.Socket, Network.Socket.Address, Network.Socket.ByteString, Network.Socket.ByteString.Lazy, Network.Socket.Internal, Network.TLS, Network.TLS.Extra, Network.TLS.Extra.Cipher, Network.TLS.Internal, Network.TLS.QUIC]
+    within: [Eselsohr.Fetch.Connect, Eselsohr.Fetch.Network]
+    message: Only the network handler may use connections.
+
+  - name: [Data.X509.CertificateStore, Data.X509.File]
+    within: [Main, Eselsohr.Fetch.Connect]
+    message: The executable passes the trusted certificates to the network handler.
 
   # They let a capability outlive its scope.
   - name: [Bluefin.Capability.AskCapability, Bluefin.GadtEffect, Bluefin.HandleReader, Type.Reflection.Unsafe, Unsafe.Coerce]
@@ -71,7 +79,7 @@
     within: []
     message: Pure code must not hide effects.
 
-  - name: [epochTime, getCurrentTime, getCurrentTimeZone, getPOSIXTime, getSystemTime, getTimeZone, getZonedTime, taiClock, utcToLocalZonedTime]
+  - name: [dateCurrent, epochTime, getCurrentTime, getCurrentTimeZone, getPOSIXTime, getSystemTime, getTimeZone, getZonedTime, localDateCurrent, localDateCurrentAt, taiClock, timeCurrent, timeCurrentP, timezoneCurrent, utcToLocalZonedTime, validate, validateDefault]
     within: Main
     message: The executable chooses the clock.
 
@@ -100,6 +108,29 @@
   - name: mkCollectionDirectory
     within: [Main, Eselsohr.Store.SQLite.Open]
     message: The executable chooses the directories.
+
+  - name: [connect, getAddrInfo, openSocket, socket]
+    within: Eselsohr.Fetch.Network
+    message: Lookups and connections go through the network that the executable passes.
+
+  # It connects to every address, for which only tests have a use.
+  - name: openAddress
+    within: Eselsohr.Fetch.Network
+    message: Only the addresses that Eselsohr.Fetch.Address accepted may be connected to.
+
+  # They let http-client resolve names, connect, and read the proxies from the environment by itself.
+  - name: [defaultManagerSettings, managerRawConnection, newManager, openSocketConnection, openSocketConnectionSize, rawConnectionModifySocket, rawConnectionModifySocketSize, withManager, withSocket]
+    within: []
+    message: Only the addresses that Eselsohr.Fetch.Address accepted may be connected to.
+
+  # They add a finalizer that can close a connection during its last read.
+  - name: [makeConnection, socketConnection]
+    within: []
+    message: Eselsohr.Fetch.Connect makes the connections.
+
+  - name: [defaultKeyLogger, readCertificates, readCertificateStore]
+    within: Main
+    message: The executable chooses the environment.
 
   - name: [die, interact, print, putChar, putStr, putStrLn, stdError, stdOutput, stderr, stdout]
     within: Main

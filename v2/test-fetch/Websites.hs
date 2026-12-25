@@ -1,0 +1,125 @@
+{- |
+Module      : Websites
+Description : Invented websites on local ports
+
+'withListener' runs a function for each connection to a port on 127.0.0.1, one after the other, for which 'unencrypted' and 'encrypted' make one from a t'Conversation'.
+'withWebsite' and 'withTlsWebsite' send a greeting to each connection.
+The latter also records the server names that its clients ask for.
+
+No test can start a listener with a public address, so in an 'internet', every connection to a public address leads to the port of such a website, and lookups are answered from a table.
+Everything between the lookup and the connection is the code that production uses.
+'recording' adds a record of the addresses that were connected to, which also works for the network of the system.
+
+'openDescriptors' counts the open descriptors of the process, which only makes sense while no other test runs.
+-}
+module Websites
+    ( -- * Websites
+      greeting
+    , withListener
+    , withWebsite
+    , withTlsWebsite
+    , Conversation
+    , unencrypted
+    , encrypted
+
+      -- * The way to them
+    , internet
+    , recording
+
+      -- * Descriptors
+    , openDescriptors
+    ) where
+
+import Control.Concurrent.Async (withAsync)
+import Control.Exception (Handler (..), IOException, bracket, catches)
+import Control.Monad (forever)
+import Data.ByteString (ByteString)
+import Data.ByteString.Lazy qualified as Lazy
+import Data.IORef (atomicModifyIORef', newIORef, readIORef)
+import Data.Text (Text)
+import Eselsohr.Fetch.Address (Address (..), publicAddress)
+import Eselsohr.Fetch.Network (Network (..), openAddress)
+import Network.Socket
+import Network.Socket.ByteString (recv, sendAll)
+import Network.TLS qualified as TLS
+import System.Directory (listDirectory)
+
+------------------------------------------------------------------------
+-- Websites
+------------------------------------------------------------------------
+
+greeting :: ByteString
+greeting = "welcome"
+
+-- | An error of a connection, for example because the client closed it, only ends this connection.
+withListener :: (Socket -> IO ()) -> (PortNumber -> IO a) -> IO a
+withListener handler use =
+    bracket (socket AF_INET Stream defaultProtocol) close $ \listener -> do
+        bind listener (SockAddrInet 0 (tupleToHostAddress (127, 0, 0, 1)))
+        listen listener 16
+        port <- socketPort listener
+        withAsync (accepting listener) (const (use port))
+  where
+    accepting listener = forever $ bracket (accepted listener) close handler `catches` [Handler (ignore @IOException), Handler (ignore @TLS.TLSException)]
+    accepted listener = fst <$> accept listener
+    ignore :: e -> IO ()
+    ignore = const (pure ())
+
+withWebsite :: (PortNumber -> IO a) -> IO a
+withWebsite = withListener (unencrypted (\_ send -> send greeting))
+
+-- | The function also gets the server names that clients asked for so far, with 'Nothing' for a client that sent none.
+withTlsWebsite :: TLS.Credential -> (PortNumber -> IO [Maybe String] -> IO a) -> IO a
+withTlsWebsite credential use = do
+    names <- newIORef []
+    let record name = atomicModifyIORef' names (\seen -> (name : seen, ()))
+    withListener (encrypted credential record (\_ send -> send greeting)) (\port -> use port (reverse <$> readIORef names))
+
+-- | What a website does with the actions that receive and send a chunk.
+type Conversation = IO ByteString -> (ByteString -> IO ()) -> IO ()
+
+unencrypted :: Conversation -> Socket -> IO ()
+unencrypted talk connection = talk (recv connection 4096) (sendAll connection)
+
+-- | The function runs with the server name that the client asks for.
+encrypted :: TLS.Credential -> (Maybe String -> IO ()) -> Conversation -> Socket -> IO ()
+encrypted credential named talk connection = do
+    context <- TLS.contextNew connection parameters
+    TLS.handshake context
+    talk (TLS.recvData context) (TLS.sendData context . Lazy.fromStrict)
+    TLS.bye context
+  where
+    parameters =
+        TLS.defaultParamsServer
+            { TLS.serverShared = TLS.defaultShared{TLS.sharedCredentials = TLS.Credentials [credential]}
+            , TLS.serverHooks = TLS.defaultServerHooks{TLS.onServerNameIndication = \name -> mempty <$ named name}
+            , TLS.serverDebug = TLS.defaultDebugParams{TLS.debugKeyLogger = const (pure ())}
+            }
+
+------------------------------------------------------------------------
+-- The way to them
+------------------------------------------------------------------------
+
+internet :: [(Text, [Address])] -> PortNumber -> Network
+internet answers port =
+    Network
+        { resolveHost = \host -> maybe (ioError (userError "unknown host")) pure (lookup host answers)
+        , serverAddressesFor = const (pure [])
+        , openConnection = \_ _ -> openAddress (IPv4 127 0 0 1) port
+        }
+
+-- | The network and an action that returns the addresses and ports to which connections were attempted, in their order.
+recording :: Network -> IO (Network, IO [(Address, PortNumber)])
+recording network = do
+    attempts <- newIORef []
+    let open address port = do
+            atomicModifyIORef' attempts (\seen -> ((publicAddress address, port) : seen, ()))
+            openConnection network address port
+    pure (network{openConnection = open}, reverse <$> readIORef attempts)
+
+------------------------------------------------------------------------
+-- Descriptors
+------------------------------------------------------------------------
+
+openDescriptors :: IO Int
+openDescriptors = length <$> listDirectory "/dev/fd"

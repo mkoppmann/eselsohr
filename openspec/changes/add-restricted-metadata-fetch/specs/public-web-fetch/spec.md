@@ -34,8 +34,9 @@ URL syntax validation alone does not establish that a destination is safe to fet
 The fetch handler SHALL resolve the host and classify every IPv4 and IPv6 address before connecting.
 It MUST NOT connect to loopback, private, link-local, multicast, reserved, cloud metadata, or other special-purpose addresses, whether the URL names them literally, in any notation that the resolver accepts, or through DNS.
 Of IPv6, only global unicast addresses outside the special-purpose blocks count as public.
-It also MUST NOT connect to an address of an interface of the server on which it runs, to another address in the same IPv6 `/64`, or to an address of the host in the configured public origin.
-It can’t recognize other public addresses of the operator’s network, nor the public address of a server behind NAT if the public origin leads elsewhere.
+It also MUST NOT connect to an address of an interface of the server on which it runs, to another address in the IPv6 `/64` from which it would connect, or to an address of the host in the configured public origin.
+If it can’t determine these addresses, the fetch MUST fail.
+It can’t recognize other public addresses of the operator’s network, nor a public address of a server behind NAT to which the public origin doesn’t lead.
 
 #### Scenario: Name resolving to loopback
 - **WHEN** a URL's hostname resolves only to a loopback address
@@ -55,6 +56,10 @@ It can’t recognize other public addresses of the operator’s network, nor the
 
 #### Scenario: Public address of the server
 - **WHEN** the host of a URL resolves to a public address of an interface of the server
+- **THEN** the fetch fails without a connection
+
+#### Scenario: Unknown address of the public origin
+- **WHEN** the host in the configured public origin can’t be resolved
 - **THEN** the fetch fails without a connection
 
 ### Requirement: Mixed answers and embedded addresses

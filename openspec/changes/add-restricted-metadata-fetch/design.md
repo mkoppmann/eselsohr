@@ -48,10 +48,12 @@ Application code never receives a connection manager or arbitrary `IO`.
 | --- | --- |
 | `Eselsohr.Fetch` | the capability, `Metadata`, and `FetchFailure` |
 | `Eselsohr.Fetch.Address` and `Eselsohr.Fetch.Visit` | the pure policy of the next two sections, in the main library like the operation policy |
-| `Eselsohr.Fetch.Http` | the network handler, in a private library of its own, which the web component doesn’t depend on |
+| `Eselsohr.Fetch.Network` | the three actions of the operating system that reach the network, in a private library of its own, which the web component doesn’t depend on |
+| `Eselsohr.Fetch.Connect` | connections to checked addresses, in the same library |
+| `Eselsohr.Fetch.Http` | requests and redirects, in the same library |
 
-The network handler is an adapter in the sense of the module rules, so it gets an entry in `v2/.hlint.yaml`, which also restricts `Network.Socket` and the modules of the HTTP and TLS libraries to it.
-The executable constructs the handler and gives it the certificates of the trusted authorities, since reading them takes the environment and the file system.
+The modules of the private library are adapters in the sense of the module rules, so they have entries in `v2/.hlint.yaml`, which also restricts `Network.Socket` and the modules of the HTTP and TLS libraries to them.
+The executable constructs the handler and gives it the network, the clock, and the certificates of the trusted authorities, since reading these takes the environment and the file system.
 It also gives the web component the resulting capability, or none as long as automatic fetching is off.
 
 Use `Either` and a small ADT for expected fetch failures.
@@ -111,21 +113,44 @@ These requirements are informed by the [OWASP SSRF guidance](https://cheatsheets
 The addresses of the server come from three sources:
 
 - The address from which the operating system would connect to a destination. Connecting a UDP socket tells it and sends nothing.
-- A destination to which a UDP socket can be bound, which works for every address of the server, also for one that isn’t the source of a connection.
+- The destination itself, if a UDP socket can be bound to it. This works for every address of the server, also for one that isn’t the source of a connection.
 - The addresses of the host in the public origin. Behind NAT, the server itself doesn’t have its public address, and this name usually leads to it.
 
 `network` can’t list the interfaces of the server, and the package that can hasn’t been updated for years and doesn’t return the size of a network.
-The public address of a server behind NAT stays unknown if the public origin leads to a proxy elsewhere.
+The first source therefore covers the `/64` of the interface from which the server would connect.
+This is the one of the destination if it is beside the server, unless the address of the server in this network is deprecated or a route prescribes another source.
+A network that is only routed to the server itself (AnyIP) isn’t recognized for IPv6.
+A public address of a server behind NAT stays unknown if the public origin doesn’t lead to it.
+
 If the public origin can’t be resolved, the fetch fails.
-An address to which the operating system has no route, such as an IPv6 address on a server without IPv6, is left out, since no connection could reach it either.
+The resolver doesn’t tell if it got only the IPv4 or only the IPv6 addresses because a name server failed.
+The handler therefore remembers every address that the public origin had since the start of Eselsohr.
+Asking for each kind on its own would show a failure, but only in the text of the error message.
+A destination to which the operating system has no route, such as an IPv6 address on a server without IPv6, adds no address of the server, since no connection could reach it either.
+Any other error, for example because the process has no descriptors left, fails the fetch instead of leaving an address out.
+On Linux, the settings `net.ipv4.ip_nonlocal_bind` and `net.ipv6.ip_nonlocal_bind` make every address of their kind look like one of the server, so a fetch from it fails.
 
 The lookup of a name is a call into the C library, which nothing can interrupt, and with an unresponsive name server it can take half a minute.
 It therefore runs in a thread of its own, and the handler gives up waiting for it at the end of the time limit.
-Until the call returns, it still counts as one of the simultaneous fetches, so whoever controls a slow name server can keep others from fetching titles for a while, but not start any number of threads.
+At most eight lookups run at once, including those that nobody waits for anymore, and a further fetch fails.
+So whoever controls a slow name server can keep others from fetching titles for a while, but not start any number of threads.
 A resolver written in Haskell could be interrupted, but it would parse the answers of foreign name servers itself and ignore the configuration of the system.
 
+An answer with more than 32 addresses is refused, since every one of them is compared with those of the server and can cost an attempt to connect.
+The handler tries the accepted addresses in the order of the answer and gives each one except the last a second.
+Otherwise, a single address that doesn’t answer would use up the time limit, for example on a server whose IPv6 network is broken.
+Trying them at the same time would be faster, but takes more code and several connections per fetch.
+
 SNI and the verification of the certificate use the host name without a dot at its end.
-A literal address is verified as an address, without its brackets and without SNI, which only allows names.
+A host that is an address, in any notation, is verified as the address that the resolver returned, without SNI, which only allows names.
+The standard for URLs reads a host as an IPv4 address if its last part is a decimal or hexadecimal number, and the handler does the same.
+
+`tls` takes two things from its environment that the handler replaces.
+Its defaults write the keys of every connection to the file that the variable `SSLKEYLOGFILE` names, and compare the validity of a certificate with the clock of the system instead of the one that the executable passes.
+
+Two mistakes of the libraries need a workaround, and a test for each shows whether it still works.
+`crypton-x509` evaluates the certificates of the authorities during a handshake, and if this handshake is cancelled, it stores the cancellation in their place, so every later one fails until a restart; the handler evaluates them at its start.
+The connections of `http-client` have a finalizer that can close the socket while the last chunk is still awaited, so the handler makes the connections itself.
 
 The HTTP and TLS libraries are the open decision [fetch-libraries](../../decisions/fetch-libraries.md).
 Its assumption is `http-client` with connections that the handler opens itself, and `tls`.
@@ -188,6 +213,10 @@ Tests of forbidden destinations use all three, with a record of each attempt to 
 They expect that no attempt was made and that the destination was refused, not that its name was unknown.
 The other tests replace the actions, so that a connection to a public address reaches a local listener; the policy, TLS, HTTP, and the limits stay those of production.
 A flag that turns the policy off would be simpler, but it could be set in production.
+
+The tests of the suite can’t cover an answer of a real name server or a second address of an interface, because both need a network of their own.
+Two virtual machines offer one: a server, and a website with a name server that answers as a hostile one could.
+This ran by hand for task 2.2, and the exit review makes it a part of the Nix checks, since the release gate asks for the real resolver.
 
 ## Risks / Trade-offs
 

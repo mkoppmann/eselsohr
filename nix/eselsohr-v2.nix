@@ -1,5 +1,6 @@
 {
   mkDerivation,
+  async,
   base,
   base64-bytestring,
   bluefin,
@@ -8,9 +9,13 @@
   containers,
   cryptohash-sha256,
   crypton,
+  crypton-x509,
+  crypton-x509-store,
+  crypton-x509-validation,
   direct-sqlite,
   directory,
   filepath,
+  http-client,
   http-types,
   idna2008,
   lib,
@@ -18,6 +23,7 @@
   network,
   network-uri,
   process,
+  ram,
   sqlite-simple,
   tasty,
   tasty-hunit,
@@ -25,6 +31,8 @@
   temporary,
   text,
   time,
+  time-hourglass,
+  tls,
   unix,
   uuid-types,
   wai,
@@ -43,17 +51,23 @@ mkDerivation {
     bytestring
     containers
     cryptohash-sha256
+    crypton-x509-store
+    crypton-x509-validation
     direct-sqlite
     directory
     filepath
+    http-client
     http-types
     idna2008
     lucid
+    network
     network-uri
     sqlite-simple
     tasty
     text
     time
+    time-hourglass
+    tls
     unix
     uuid-types
     wai
@@ -69,6 +83,7 @@ mkDerivation {
     unix
   ];
   testHaskellDepends = [
+    async
     base
     base64-bytestring
     bluefin
@@ -77,12 +92,16 @@ mkDerivation {
     containers
     cryptohash-sha256
     crypton
+    crypton-x509
+    crypton-x509-store
     direct-sqlite
     directory
     filepath
+    http-client
     http-types
     network
     process
+    ram
     sqlite-simple
     tasty
     tasty-hunit
@@ -90,6 +109,8 @@ mkDerivation {
     temporary
     text
     time
+    time-hourglass
+    tls
     unix
     wai
     warp
