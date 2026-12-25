@@ -29,7 +29,8 @@ This change covers milestone M7: make delegated access and its limits observable
 - `article-management`: a quota of articles per collection.
 - `runtime-configuration`: a variable for this quota.
 - `application-store` and `protected-article-operations`: an addition reports a full collection, and an operation that returns a deadline also returns the time of its transaction. The delta for this time follows with its task.
-- `application-store` and `protected-article-operations`: issuing a link is a protected operation with a capability of its own, and the description of a grant names what a link below it can permit.
+- `application-store` and `protected-article-operations`: issuing a link, listing links, and revoking one are protected operations with capabilities of their own, and the description of a grant names what a link below it can permit.
+- `operation-policy`: whether a grant can inspect links at all is a decision of its own.
 - `web-interface`: a request that issues a link is answered with the new link instead of a redirect.
 - `module-authority`: the executable chooses the quota like the rest of the host.
 

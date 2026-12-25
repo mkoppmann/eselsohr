@@ -68,7 +68,7 @@ The purpose isn’t stored and has no effect after issuance, unlike the legacy `
 A delegated holder only gets the form to share, and a default never exceeds the deadline of the presenting link.
 The attenuation validator knows none of these defaults and accepts any finite deadline no later than the parent’s.
 
-The owner can manage descendants and inspect its own root metadata; root revocation and replacement belong to the future CLI reset, which revokes the old tree and issues a new one-time owner URL.
+The owner can manage descendants; root revocation and replacement belong to the future CLI reset, which revokes the old tree and issues a new one-time owner URL.
 
 ### The page with the forms
 
@@ -211,6 +211,18 @@ InspectLinks permits viewing grant metadata, and neither it nor RevokeLinks gran
 The legacy pages list shared links without their permissions, so nobody can tell from the list what a link allows.
 The list therefore names the permissions, the scope, and the deadline of each link.
 A link to one article is shown with the title of this article only if the presenting link may read it, and otherwise as a link to one article.
+
+| Choice | Alternatives | Reason and cost |
+| --- | --- | --- |
+| Shape | a tree, each link above those issued below it; a flat list that names the parents | A tree. It shows what a revocation removes, and since its top level consists of the links issued with the presenting link, nothing has to name this link. |
+| Order | the newest first, by the order of the stored rows; by a stored time; by deadline | The newest first, so that a link whose URL never arrived is easy to find. A column for the time would only serve this order. |
+| Owner link | left out; the first entry | Left out. The owner’s page already describes it, and it can’t be revoked. The policy lets the owner inspect it, but no operation does. |
+| Amount | all links at once; one page from the database | All, because there are at most 999 of them, and the policy needs their paths and the page their numbers. The page shows 50 at a time. |
+| Malformed link | fail the list as corrupt; leave the link out | Fail, as with a malformed article. Its chain is invalid, so nobody can use the link, but leaving it out would hide that it takes a place. |
+
+The policy decides about every link that the query returns, so a link outside the subtree would fail the list instead of appearing in it.
+It doesn’t know the titles of articles, so only the query and its tests ensure that each one belongs to its link and that the presenting link may read it.
+Whether the presenting link can inspect links at all is a separate decision, which comes before the query, and which denies a link without Delegate or at depth four, in whose description InspectLinks doesn’t appear either.
 
 ### Time left
 

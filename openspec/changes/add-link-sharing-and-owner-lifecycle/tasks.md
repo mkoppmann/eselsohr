@@ -1,6 +1,6 @@
 # Tasks
 
-Slices 4 to 7 are outlined; before `/opsx:apply`, expand the next slice into bounded tasks as the project's task rules require.
+Slices 4, 6, and 7 are outlined; before `/opsx:apply`, expand the next slice into bounded tasks as the project's task rules require.
 Coordinate the Store and web interfaces on one feature branch; separate experiments must not both define the grant API.
 
 ## 1. Collection quota
@@ -106,8 +106,42 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
 
 ## 5. Descendant metadata and revocation
 
-- [ ] 5.1 Add descendant link inspection for holders with InspectLinks, with the permissions, scope, deadline, and time left of each link and the link below which it was issued, including expired descendants and the owner’s root metadata; verified by tests that lists contain no bearer URLs and no ancestor, sibling, or self grants for delegated holders, that they name each of the eight permissions and both scopes, and that the title of an article appears only for a holder who may read it.
-- [ ] 5.2 Add transactional subtree revocation for holders with RevokeLinks, and let the message about the limit of links tell that revoking others makes room; verified by SQLite tests with barriers showing that operations authorized after revocation commits fail while earlier ones may finish, that parents never change, and that the root cannot be revoked, and by HTTP tests of denied revocation attempts.
+- [ ] 5.1 List the links below a grant in a protected operation.
+  - Goal: a holder with InspectLinks can get what the links below its own permit, before any page shows it.
+  - Scope: a pure function that arranges the links as a tree and lets the policy decide about each of them; the query for the links below the presented grant, with their names, and with the titles of their articles only if this grant may read them; a Store capability of its own, whose result contains the time of its transaction; the deltas for `application-store`, `operation-policy`, `protected-article-operations`, and `link-sharing`.
+  - Non-goals: a route or a page.
+  - Likely files: `v2/src/Eselsohr/Authorization.hs`, `v2/src/Eselsohr/Store.hs`, `v2/persistence/Eselsohr/Store/SQLite/Descendants.hs` (new), `v2/persistence/Eselsohr/Store/SQLite/Internal/Authority.hs`, `v2/runtime/Eselsohr/Store/Runtime.hs`, `v2/test/`, `v2/test-sqlite/`.
+  - Dependencies: 3.1.
+  - Completion checks: `scripts/check.sh` with a property test that the arranged links are the subtree of the acting grant and that any other grant among them denies the whole result; SQLite tests that list one tree with the bearer of each of its grants, with expired links, each permission, and both scopes, that the title of an article appears only for a grant that may read it, that a grant that can’t inspect links and an expired or revoked one are denied before any link is loaded, that a malformed link fails every list that would contain it, also at a fifth level, and that a list with 999 links is complete.
+  - Security constraints: a result contains no bearer, no hash, and nothing about the presented grant, its ancestors, or its siblings, not even an identifier.
+  - Execution: no change to the manifests except for the new modules, and none to the schema.
+- [ ] 5.2 Revoke a link in a protected operation.
+  - Goal: a holder with RevokeLinks can end a link below its own together with everything below that link.
+  - Scope: the policy check with the stored path of the selected link, and the deletion in the same write transaction; the result for a link that no longer exists; a Store capability of its own; the deltas for `application-store` and `protected-article-operations`.
+  - Non-goals: a route or a page, the revocation of the owner link, and undoing a revocation.
+  - Likely files: as for 5.1.
+  - Dependencies: 5.1, which adds the module.
+  - Completion checks: `scripts/check.sh` with SQLite tests that a revocation removes exactly the subtree and changes no other grant or parent, that a holder can revoke neither its own link nor an ancestor, a sibling, or the owner link, also in place of a missing one, that a denied holder learns nothing about a link, of rollback after a failure and a cancellation, and with real connections and barriers, that an edit, an issuance, and a list that wait for the revocation are denied, and that those that began before it finish.
+  - Security constraints: the policy decides with the path that this transaction has loaded, and only the selected link reaches the deletion.
+  - Execution: no change to the manifests or the schema.
+- [ ] 5.3 Show the list of links.
+  - Goal: a holder sees what each link below its own allows, on a phone as well.
+  - Scope: the page at `/b/<bearer>/links` with 50 links at a time, each with its name, permissions, scope, deadline, and time left, the link below which it was issued, and the number of links below it; the link to this page for a holder with InspectLinks; the delta for `web-interface`; the page in `scripts/screenshots.js`.
+  - Non-goals: a filter, a search, and the revocation of 5.4.
+  - Likely files: `v2/web/Eselsohr/Web/`, `v2/test-web/`, `scripts/screenshots.js`.
+  - Dependencies: 5.1, and slice 3 with its texts for permissions, scopes, and the time left.
+  - Completion checks: `scripts/check.sh` with HTTP tests that the list contains no bearer except the presented one, that a delegated holder finds no identifier or name of an ancestor, a sibling, or itself, that each permission and both scopes are named, that a title appears only for a holder who may read it, that a holder without InspectLinks receives the invalid-link response, and of a list with several pages and the numbers before and after them; a check of the size of a page with 50 links; screenshots, and a walk with a keyboard and a screen reader.
+  - Security constraints: the page shows only what the Store returned for this bearer.
+  - Execution: no change to the schema.
+- [ ] 5.4 Revoke links from the list.
+  - Goal: a holder ends links without the help of the operator, and an owner whose collection has no place for another link can make room.
+  - Scope: the POST route for a revocation, its form at each listed link for a holder with RevokeLinks, which says how many links end with it and what a revocation can’t take back, and the redirect to the list; the sentence in the message about the limit of links that revoking others makes room; the delta for `web-interface`; the end of the sentence in `design.md` that revocation is still missing.
+  - Non-goals: the selection of several links at once.
+  - Likely files: as for 5.3.
+  - Dependencies: 5.2 and 5.3.
+  - Completion checks: `scripts/check.sh` with HTTP tests of a revocation and of its repetition, of the bearers of the revoked links afterward, of a holder without RevokeLinks, of its own link, an ancestor, a sibling, and the owner link, of a missing, repeated, or malformed identifier, and of a holder with RevokeLinks but without InspectLinks; screenshots of the form.
+  - Security constraints: a denied revocation receives the invalid-link response for every input.
+  - Execution: no change to the manifests or the schema.
 
 ## 6. Root-only collection deletion
 

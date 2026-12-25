@@ -132,10 +132,10 @@ Copying an existing bearer URL remains possible without Delegate and grants exac
 - **THEN** issuance is denied
 
 ### Requirement: Descendant metadata inspection
-Inspecting links SHALL require InspectLinks and SHALL show metadata only for proper descendants of the presenting grant, including expired ones; the owner may also see its own root metadata.
-For each of these links, the list SHALL name the permissions, the scope, and the deadline if there is one, and show below which link it was issued, so the holder can decide which links to revoke.
+Inspecting links SHALL require InspectLinks and SHALL show metadata only for proper descendants of the presenting grant, including expired ones.
+For each of these links, the list SHALL show its name, if any, name the permissions, the scope, and the deadline, and show below which link it was issued, so the holder can decide which links to revoke.
 The title of an article to which a link is limited MUST appear only if the holder may read this article.
-Inspection MUST NOT reconstruct bearer URLs or return ancestor or sibling grants.
+Inspection MUST NOT reconstruct bearer URLs or return the presenting grant, its ancestors, or its siblings.
 
 #### Scenario: Delegated holder inspects links
 - **WHEN** a delegated holder with InspectLinks opens its link list
