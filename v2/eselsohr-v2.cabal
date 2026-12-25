@@ -82,6 +82,7 @@ library store-runtime
     exposed-modules:
         Eselsohr.Store.Runtime
         Eselsohr.Store.Runtime.Host
+        Eselsohr.Store.Runtime.Result
     hs-source-dirs:   runtime
     ghc-options:      -Wall
     build-depends:

@@ -39,6 +39,7 @@ import Eselsohr.Id
 import Eselsohr.Store
 import Eselsohr.Store.Runtime
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
+import Eselsohr.Store.Runtime.Result
 import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer (renderBearer)
 import Eselsohr.Store.SQLite.Codec (StoredArticle (..), StoredGrant (..), fromTimestamp, toCapabilityBytes)
