@@ -401,13 +401,13 @@ servedRequests =
     , Served "POST" "/add" "url=https%3A%2F%2Fexample.com%2Fnew&title=New" 303
     , Served "POST" "/add" "url=https%3A%2F%2Fexample.com%2Fstored&title=New" 409
     , Served "POST" "/add" "url=&title=" 422
-    , Served "POST" "/title" ("article=" <> encodeUtf8 storedArticle <> "&revision=0&title=New") 303
-    , Served "POST" "/title" ("article=" <> encodeUtf8 storedArticle <> "&revision=0&title=") 422
-    , Served "POST" "/title" ("article=" <> encodeUtf8 storedArticle <> "&revision=1&title=New") 409
-    , Served "POST" "/title" ("article=" <> encodeUtf8 storedArticle <> "&revision=9223372036854775808&title=New") 400
-    , Served "POST" "/state" ("article=" <> encodeUtf8 otherStoredArticle <> "&revision=0&state=read") 303
-    , Served "POST" "/state" ("article=" <> encodeUtf8 otherStoredArticle <> "&revision=1&state=read") 409
-    , Served "POST" "/state" ("article=" <> encodeUtf8 otherStoredArticle <> "&revision=9223372036854775808&state=read") 400
+    , Served "POST" "/title" ("edition=" <> encodeUtf8 storedArticle <> ".0&title=New") 303
+    , Served "POST" "/title" ("edition=" <> encodeUtf8 storedArticle <> ".0&title=") 422
+    , Served "POST" "/title" ("edition=" <> encodeUtf8 storedArticle <> ".1&title=New") 409
+    , Served "POST" "/title" ("edition=" <> encodeUtf8 storedArticle <> ".9223372036854775808&title=New") 400
+    , Served "POST" "/state" ("read=" <> encodeUtf8 otherStoredArticle <> ".0") 303
+    , Served "POST" "/state" ("read=" <> encodeUtf8 otherStoredArticle <> ".1") 409
+    , Served "POST" "/state" ("read=" <> encodeUtf8 otherStoredArticle <> ".9223372036854775808") 400
     , Served "POST" "/link" ("permission=read&scope=" <> encodeUtf8 storedArticle <> "&days=7") 200
     , Served "POST" "/link" "permission=read&scope=123e4567-e89b-42d3-a456-426614174009&days=7" 409
     , Served "POST" "/delete" ("article=" <> encodeUtf8 otherStoredArticle) 303

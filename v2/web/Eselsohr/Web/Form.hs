@@ -9,8 +9,10 @@ Only @&@ separates fields, a missing field counts as empty, other fields such as
 'validateAdd' checks both values with the domain constructors, after trimming the whitespace around the URL, and reports every field that fails as a t'AddProblem'.
 An t'AddInput' keeps the submitted text and its problems, which also include a URL that the collection already contains and a full collection, so that the add form can show them again; 'emptyAddInput' is the form before any submission.
 
-'decodeTitleForm' reads the @article@, @revision@, and @title@ fields of an edit, and 'decodeStateForm' reads @article@, @revision@, and @state@, which is @read@ or @unread@.
-The server renders all of them except the title into the form, so a body in which one of these is malformed is undecodable, whereas the title stays the text that the holder typed.
+The button of an edit sends what 'renderEdition' writes, an article with the revision that the page shows, because every article repeats its buttons, and hidden fields would make the page larger.
+'decodeTitleForm' reads it from the field @edition@, and the new title from @title@.
+'decodeStateForm' reads it from the field @read@ or @unread@, whose name is the new state.
+A body without exactly one well-formed edition is undecodable, because the server rendered it, whereas the title stays the text that the holder typed.
 A t'RejectedEdit' is an edit that was not applied, so that the page can show the reason, and the title form a submitted title again.
 
 'decodeDeleteForm' reads only the @article@ field, because a deletion applies to any revision.
@@ -34,6 +36,7 @@ module Eselsohr.Web.Form
     , validateAdd
 
       -- * Editing articles
+    , renderEdition
     , TitleInput (..)
     , decodeTitleForm
     , StateInput (..)
@@ -105,6 +108,15 @@ validateAdd url title = case (parseWebUrl (Text.strip url), mkTitle title) of
 -- Editing articles
 ------------------------------------------------------------------------
 
+-- | An article and the revision at which the holder sees it.
+renderEdition :: ArticleId -> Revision -> Text
+renderEdition article (Revision number) = renderArticleId article <> "." <> Text.show number
+
+parseEdition :: Text -> Maybe (ArticleId, Revision)
+parseEdition text = case Text.splitOn "." text of
+    [article, number] -> (,) <$> either (const Nothing) Just (parseArticleId article) <*> (Revision <$> parseNumber number)
+    _ -> Nothing
+
 -- | A submitted title for an article that the holder saw at a revision.
 data TitleInput = TitleInput
     { titleArticle :: ArticleId
@@ -113,9 +125,9 @@ data TitleInput = TitleInput
     }
     deriving stock (Eq, Show)
 
--- | The fields of a title edit, or 'Nothing' when one is not UTF-8 text or the article or revision is malformed.
+-- | The fields of a title edit, or 'Nothing' when one is not UTF-8 text or the edition is missing, repeated, or malformed.
 decodeTitleForm :: ByteString -> Maybe TitleInput
-decodeTitleForm body = TitleInput <$> articleField body <*> revisionField body <*> textField "title" body
+decodeTitleForm body = uncurry TitleInput <$> (singleField "edition" body >>= parseEdition) <*> textField "title" body
 
 -- | A submitted read state for an article that the holder saw at a revision.
 data StateInput = StateInput
@@ -125,13 +137,13 @@ data StateInput = StateInput
     }
     deriving stock (Eq, Show)
 
--- | The fields of a read-state edit, or 'Nothing' when one is malformed.
+-- | The new state and the edition, or 'Nothing' when the edition is missing, repeated, or malformed.
 decodeStateForm :: ByteString -> Maybe StateInput
-decodeStateForm body = StateInput <$> articleField body <*> revisionField body <*> (textField "state" body >>= parseState)
-  where
-    parseState = \case
-        "read" -> Just Read
-        "unread" -> Just Unread
+decodeStateForm body = do
+    read' <- textFields "read" body
+    unread <- textFields "unread" body
+    case map (Read,) read' <> map (Unread,) unread of
+        [(state, edition)] -> (\(article, revision) -> StateInput article revision state) <$> parseEdition edition
         _ -> Nothing
 
 -- | An edit that was not applied; a submitted read state is always valid, so it can only be stale.
@@ -146,9 +158,6 @@ rejectedArticle :: RejectedEdit -> ArticleId
 rejectedArticle = \case
     RejectedTitle input _ -> titleArticle input
     StaleState article -> article
-
-revisionField :: ByteString -> Maybe Revision
-revisionField body = Revision <$> (textField "revision" body >>= parseNumber)
 
 ------------------------------------------------------------------------
 -- Deleting articles and collections

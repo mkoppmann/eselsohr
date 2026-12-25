@@ -383,7 +383,7 @@ titleFormTests =
             assertForm (exchangeBody rejected) other "0" "Other"
             assertMissing (exchangeBody rejected) "<script"
 
-            empty <- submitTitle host (ownerToken owner) [("article", renderArticleId target), ("revision", "1")]
+            empty <- submitTitle host (ownerToken owner) [("edition", renderArticleId target <> ".1")]
             exchangeStatus empty @?= 422
             assertMessage (exchangeBody empty) target "The title must contain text"
             assertMissing (formOf "title" (exchangeBody empty) target) "Second"
@@ -448,7 +448,7 @@ stateFormTests =
                 exchangeStatus stale @?= 409
                 assertContains (exchangeBody stale) "The article below changed after you opened the page, so your last change was not saved. It is now marked as unread."
                 assertForm (exchangeBody stale) target "1" "Second"
-                assertContains (formOf "state" (exchangeBody stale) target) "name=\"revision\" value=\"1\""
+                assertContains (formOf "state" (exchangeBody stale) target) (editionOf target "1")
                 assertState host owner target "1" "read" "Mark as read"
         , testCase "an unknown read state gives 400" . withCollections $ \_ host -> do
             owner <- newCollection host
@@ -474,7 +474,7 @@ data EditForm = EditForm
 
 titleForm, stateForm :: EditForm
 titleForm = EditForm "title" ChangeTitles (\article expected -> edit article expected "New") "value=\"New\"" (\article -> [edit article "1" "New", edit article "0" ""])
-stateForm = EditForm "state" ChangeReadState (\article expected -> mark article expected "read") "value=\"unread\"" (\article -> [mark article "1" "read", mark article "0" "unread"])
+stateForm = EditForm "state" ChangeReadState (\article expected -> mark article expected "read") "name=\"unread\"" (\article -> [mark article "1" "read", mark article "0" "unread"])
 
 sharedFormTests :: EditForm -> TestTree
 sharedFormTests form =
@@ -544,8 +544,8 @@ sharedFormTests form =
                 forM_ ["", "-1", "1.0", "x", "9223372036854775808", "99999999999999999999"] $ \number -> do
                     response <- submit host (ownerToken owner) (formEdit form target number)
                     (number, exchangeStatus response) @?= (number, 400)
-                malformed <- submit host (ownerToken owner) (("article", "not-an-article") : formEdit form target "0")
-                exchangeStatus malformed @?= 400
+                let malformed = Text.replace (renderArticleId target) "not-an-article"
+                submit host (ownerToken owner) (map (fmap malformed) (formEdit form target "0")) >>= (@?= 400) . exchangeStatus
                 assertDenied form host reader [formEdit form target "9223372036854775808"]
         , testCase "unknown, expired, and revoked bearers get the invalid-link page" . withCollections $ \_ host -> do
             owner <- newCollection host
@@ -613,7 +613,7 @@ sharedFormTests form =
     assertEdited host owner article = do
         page <- ownerPage host owner
         assertContains (formOf (encodeUtf8 (formVerb form)) page article) (formEdited form)
-        forM_ ["title", "state"] $ \verb -> assertContains (formOf verb page article) "name=\"revision\" value=\"1\""
+        forM_ ["title", "state"] $ \verb -> assertContains (formOf verb page article) (editionOf article "1")
 
 deletionFormTests :: TestTree
 deletionFormTests =
@@ -763,11 +763,11 @@ articleB = "123e4567-e89b-42d3-a456-426614174003"
 
 -- | The fields of the title form for an article, an expected revision, and a new title.
 edit :: ArticleId -> Text -> Text -> [(ByteString, Text)]
-edit article expected title = [("article", renderArticleId article), ("revision", expected), ("title", title)]
+edit article expected title = [("edition", renderArticleId article <> "." <> expected), ("title", title)]
 
 -- | The fields of the read-state form for an article, an expected revision, and a new state.
 mark :: ArticleId -> Text -> Text -> [(ByteString, Text)]
-mark article expected state = [("article", renderArticleId article), ("revision", expected), ("state", state)]
+mark article expected state = [(encodeUtf8 state, renderArticleId article <> "." <> expected)]
 
 missingArticle :: ArticleId
 missingArticle = either (error . show) id (parseArticleId "123e4567-e89b-42d3-a456-426614174009")
@@ -810,23 +810,24 @@ assertDeletionDenied host token article = do
 assertForm :: ByteString -> ArticleId -> ByteString -> ByteString -> Assertion
 assertForm html article expected title = do
     assertContains (formOf "title" html article) "method=\"post\""
-    assertContains (formOf "title" html article) ("name=\"revision\" value=\"" <> expected <> "\"")
+    assertContains (formOf "title" html article) ("name=\"edition\" " <> editionOf article expected)
     assertContains (formOf "title" html article) ("value=\"" <> title <> "\"")
 
 -- | The owner’s page has a read-state form for the article with the revision, the state it submits, and the text of its button.
 assertState :: CollectionHost -> Collection -> ArticleId -> ByteString -> ByteString -> ByteString -> Assertion
 assertState host owner article expected state label = do
     form <- flip (formOf "state") article <$> ownerPage host owner
-    mapM_ (assertContains form) ["method=\"post\"", "name=\"revision\" value=\"" <> expected <> "\"", "name=\"state\" value=\"" <> state <> "\"", ">" <> label <> "<"]
+    mapM_ (assertContains form) ["method=\"post\"", "name=\"" <> state <> "\" " <> editionOf article expected, ">" <> label <> "<"]
 
 -- | The form of the article with the class of this verb, or nothing if the page has none.
 formOf :: ByteString -> ByteString -> ArticleId -> ByteString
 formOf verb html article = encodeUtf8 . Text.concat . take 1 . filter matches . map (fst . Text.breakOn "</form>") . drop 1 $ Text.splitOn "<form" (decodeUtf8 html)
   where
-    matches form = all ((`Text.isInfixOf` form) . decodeUtf8) ["class=\"" <> verb <> "\"", articleField article]
+    matches form = all (`Text.isInfixOf` form) ["class=\"" <> decodeUtf8 verb <> "\"", "value=\"" <> renderArticleId article]
 
-articleField :: ArticleId -> ByteString
-articleField article = "name=\"article\" value=\"" <> encodeUtf8 (renderArticleId article) <> "\""
+-- | The value of a button that sends an article with this revision.
+editionOf :: ArticleId -> ByteString -> ByteString
+editionOf article expected = "value=\"" <> encodeUtf8 (renderArticleId article) <> "." <> expected <> "\""
 
 assertOrder :: ByteString -> ByteString -> ByteString -> Assertion
 assertOrder html first' second' =
