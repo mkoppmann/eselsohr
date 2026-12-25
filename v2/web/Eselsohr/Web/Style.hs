@@ -32,10 +32,14 @@ stylesheet =
     """
     :root {
       color-scheme: light dark;
-      --back: #fff; --text: #222; --quiet: #595959; --line: #767676; --link: #2458b3;
+      --back: #fff; --text: #222; --quiet: #595959; --line: #767676;
+      --link: #2458b3; --error: #a8201a; --fold: #c9d8f2;
     }
     @media (prefers-color-scheme: dark) {
-      :root { --back: #1a1a1a; --text: #e2e2e2; --quiet: #a8a8a8; --line: #858585; --link: #92b8f5; }
+      :root {
+        --back: #1a1a1a; --text: #e2e2e2; --quiet: #a8a8a8; --line: #858585;
+        --link: #92b8f5; --error: #ff9d94; --fold: #3c5580;
+      }
     }
     * { box-sizing: border-box; }
     body {
@@ -48,16 +52,42 @@ stylesheet =
     p { margin: .5rem 0; }
     a { color: var(--link); }
     :focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
-    header { color: var(--quiet); font-size: .875rem; }
+    header, .quiet { color: var(--quiet); font-size: .875rem; }
+    .notice, .error { padding: .5rem .75rem; border: 1px solid; border-left-width: .375rem; }
+    .error { color: var(--error); }
+
     ul { margin: 0; padding: 0; list-style: none; }
-    li { margin-bottom: .75rem; padding: .5rem .75rem; border: 1px dotted var(--line); }
+    li { margin-bottom: .75rem; padding: .5rem .75rem .375rem; border: 1px dotted var(--line); }
+    li h2, li .quiet { margin: 0; }
+    li a { display: block; padding: .125rem 0; font-weight: normal; text-decoration: none; }
+    li a:hover { text-decoration: underline; }
+    .unread {
+      background: linear-gradient(to bottom left, transparent 50%, var(--fold) 50%) top right / 1.5rem 1.5rem no-repeat;
+      clip-path: polygon(0 0, calc(100% - 1.5rem) 0, 100% 1.5rem, 100% 100%, 0 100%);
+    }
+    .unread h2 { padding-right: 1.25rem; }
+    .unread a { font-weight: bold; }
+
+    summary { width: fit-content; padding: .625rem .25rem .625rem 0; overflow: hidden; color: var(--link); cursor: pointer; }
+    details form { clear: both; padding-bottom: .75rem; }
     label { display: block; margin-bottom: .5rem; }
     input {
       display: block; width: 100%; min-height: 2.75rem; padding: .5rem;
       border: 1px solid var(--line); background: var(--back); color: inherit; font: inherit;
     }
+    [aria-invalid] { border: 2px solid var(--error); }
+    [type=checkbox] {
+      display: inline-block; width: 1.5rem; height: 1.5rem; min-height: 0; margin: 0 .25rem 0 0;
+      vertical-align: middle; accent-color: var(--link);
+    }
     button {
       min-height: 2.75rem; padding: .5rem .75rem;
       border: 1px solid; background: var(--back); color: var(--link); font: inherit; cursor: pointer;
     }
+    .main { background: var(--link); color: var(--back); }
+    .state:not(:last-child) { float: left; margin-right: 1.5rem; }
+    .state button { padding: .5rem 0; border: 0; text-decoration: underline; }
+    .title + .delete { padding-top: .75rem; border-top: 1px dotted var(--line); }
+    .delete button { color: var(--error); }
+    time { white-space: nowrap; }
     """

@@ -417,13 +417,13 @@ servedRequest host headers bearer served =
 bearerPath :: Text -> ByteString
 bearerPath bearer = "/b/" <> encodeUtf8 bearer
 
--- | A collection with two articles, on a host with a fixed clock.
+-- | A collection with two articles, on a host with a fixed clock and a fixed identifier for one more article.
 withStored :: (CollectionHost -> Collection -> IO a) -> IO a
 withStored use = withCollections $ \_ host -> do
     owner <- newCollection host
     _ <- addArticle owner storedArticle "Stored" "https://example.com/stored" (day 0)
     _ <- addArticle owner otherStoredArticle "Other" "https://example.com/other" (day 0)
-    use host{hostClock = pure (day 1)} owner
+    use host{hostClock = pure (day 1), hostRandomBytes = \size -> pure (ByteString.replicate size 1)} owner
 
 storedArticle, otherStoredArticle :: Text
 storedArticle = "123e4567-e89b-42d3-a456-426614174002"

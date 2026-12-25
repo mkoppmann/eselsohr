@@ -18,7 +18,7 @@ No task changes the Store, the runtime, the storage adapter, or the schema.
   - Verified on x86-64 Linux: `scripts/check.sh` passed, and the freeze file is unchanged.
     Chromium applied the stylesheet to the owner page, the deletion notice, and the invalid-link page in both color schemes without a violation, and ignored a second `style` element, a `style` attribute, and a stylesheet that differs from the digest.
   - Unverified: Safari and Firefox.
-- [ ] 1.2 Give articles and forms their structure.
+- [x] 1.2 Give articles and forms their structure.
   - Goal: the page has the markup of `design.md`, with folded forms and problems that are announced.
   - Scope: the colors for errors and for the folded corner; a heading, the line of details with the host, and an identifier per article; `details` for the add form and for the title and deletion forms; the checkbox before a deletion; `aria-describedby` for repeated controls; `aria-invalid` and a reference to the message for rejected fields; a page title that starts with the problem.
   - Non-goals: filter, pages, and fragments.
@@ -26,6 +26,10 @@ No task changes the Store, the runtime, the storage adapter, or the schema.
   - Dependencies: 1.1.
   - Completion checks: `scripts/check.sh` with tests over the grant table of the web design: which forms are folded, open, or absent, and what the fold is called, every reference points to an identifier that exists once in the page, every field has a label, every element that shows a stored title declares its language as unknown and has a direction and a block of its own, and a title with markup stays text in each place that shows it; `scripts/screenshots.js`, extended to fail if a page with the longest title and URL needs horizontal scrolling at a width of 320 pixels, if a link or control is smaller than 24 by 24 pixels, also with a title of one character, or if the console is not empty; Chromium asks for the confirmation of a deletion.
   - Security constraints: a page without ReadArticles contains no title, URL, host, or state, also not in an attribute.
+  - Verified on x86-64 Linux: `scripts/check.sh` and `scripts/screenshots.js` passed.
+    The checks of the script failed as intended when the page lost the wrapping of long words, the block of a title, or the required confirmation, when it got a `style` attribute, and when the button for the read state was clipped.
+    Chromium also needed no horizontal scrolling at a width of 320 pixels on the pages of an add-only holder, a reader, a holder who may also change the read state, a holder of one article, and a delete-only holder.
+  - Unverified: Safari, Firefox, and screen readers.
 
 ## 2. Long lists
 
