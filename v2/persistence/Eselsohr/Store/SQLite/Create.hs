@@ -26,11 +26,11 @@ import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.Set qualified as Set
 import Database.SQLite.Simple (Connection)
-import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Capability (GrantSnapshot (..), Scope (..))
 import Eselsohr.Id (CapabilityId, CollectionId)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerHash, newBearer)
 import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromCapabilityBytes, fromCollectionBytes, toGrantRows)
+import Eselsohr.Store.SQLite.Internal.GrantRows (insertGrantRows)
 import Eselsohr.Store.SQLite.Internal.Random (randomUuidBytes)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, collectionPath, withExistingFile)
 import Eselsohr.Store.SQLite.Schema (SchemaError (..), installSchema, withSchemaTransaction)
@@ -117,7 +117,4 @@ initialize path collection root = do
 insertRoot :: Connection -> CollectionId -> StoredGrant -> IO (Either SchemaError ())
 insertRoot connection collection root = case toGrantRows collection root of
     Left _ -> pure (Left SchemaFault)
-    Right (row, permissions) -> do
-        SQL.execute connection "INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname) VALUES (?, ?, ?, ?, ?, ?, ?)" row
-        SQL.executeMany connection "INSERT INTO capability_permission (capability_id, permission) VALUES (?, ?)" permissions
-        pure (Right ())
+    Right rows -> Right <$> insertGrantRows connection rows

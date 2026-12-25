@@ -71,7 +71,7 @@ import Data.ByteString (ByteString)
 import Data.Foldable (toList)
 import Data.Int (Int64)
 import Data.Set qualified as Set
-import Data.Time (UTCTime (..), diffTimeToPicoseconds, picosecondsToDiffTime)
+import Data.Time (UTCTime)
 import Data.Traversable (for)
 import Database.SQLite.Simple (Connection, Only (..))
 import Database.SQLite.Simple qualified as SQL
@@ -245,10 +245,6 @@ writeArticle generate (AddRequest url title instant disclosure) = do
     pure $ case disclosure of
         Disclosed | stored /= [Only (rowArticleId row)] -> AlreadyStored
         _ -> Accepted
-
--- | Drop the fraction of a microsecond that storage cannot represent.
-wholeMicroseconds :: UTCTime -> UTCTime
-wholeMicroseconds (UTCTime day time) = UTCTime day (picosecondsToDiffTime (diffTimeToPicoseconds time `div` 1000000 * 1000000))
 
 -- | A UUIDv4 article identifier from the bytes of a random generator.
 randomArticleId :: (Int -> IO ByteString) -> IO ArticleId

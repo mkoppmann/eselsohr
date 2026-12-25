@@ -8,7 +8,7 @@ Both helpers keep temporary files and connections within the test callback's lif
 A t'Holder' is a bearer text and the host it is presented to, and 'withPresented' runs an application function with the capabilities that the host yields for it, as the web server does.
 
 Shared article and grant values, insertion helpers, result assertions, and bounded waits support the SQLite test groups.
-'blockedUntil' and 'awaitBlocked' test how operations wait for the locks of other connections.
+'blockedUntil' and 'awaitBlocked' test how operations wait for the locks of other connections, and 'failingOnSecondUse' interrupts a transaction after its first operation.
 -}
 module SqliteFixtures
     ( -- * Fixture values
@@ -38,7 +38,9 @@ module SqliteFixtures
     , assertSame
     , assertLeft
     , await
+    , assertAutocommit
     , CallbackFailure (..)
+    , failingOnSecondUse
 
       -- * Blocked operations
     , blockedUntil
@@ -49,13 +51,16 @@ import Bluefin.Eff (Eff, type (<:))
 import Bluefin.IO (effIO, runEff)
 import Control.Concurrent (forkFinally, isEmptyMVar, killThread, newEmptyMVar, putMVar, takeMVar, threadDelay)
 import Control.Exception (Exception, bracket, throwIO, try)
-import Control.Monad (unless)
+import Control.Monad (unless, when)
 import Data.ByteString qualified as ByteString
+import Data.IORef (atomicModifyIORef', newIORef)
 import Data.Set qualified as Set
 import Data.Text qualified as Text
-import Database.SQLite.Simple (Connection, SQLData)
+import Data.Time (UTCTime)
+import Database.SQLite.Simple (Connection (..), SQLData)
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite3 qualified as SQLite
+import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Article
 import Eselsohr.Capability
 import Eselsohr.Id
@@ -154,8 +159,21 @@ assertLeft expected = either (@?= expected) (const (assertFailure "unexpected su
 await :: IO a -> IO a
 await action = timeout 2000000 action >>= maybe (assertFailure "timed out") pure
 
+-- | The connection has no open transaction.
+assertAutocommit :: Connection -> Assertion
+assertAutocommit connection = Direct.getAutoCommit (connectionHandle connection) >>= (@?= True)
+
 data CallbackFailure = CallbackFailure deriving stock (Eq, Show)
 instance Exception CallbackFailure
+
+-- | A clock with a fixed time that also runs the action when it is used for the second time.
+failingOnSecondUse :: UTCTime -> IO () -> IO (IO UTCTime)
+failingOnSecondUse instant action = do
+    uses <- newIORef (0 :: Int)
+    pure $ do
+        use <- atomicModifyIORef' uses (\count -> (count + 1, count + 1))
+        when (use == 2) action
+        pure instant
 
 ------------------------------------------------------------------------
 -- Blocked operations

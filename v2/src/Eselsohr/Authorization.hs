@@ -66,9 +66,7 @@ decide instant chain operation = do
   where
     grants = NonEmpty.toList (chainGrants chain)
     actor = NonEmpty.head (chainGrants chain)
-    collection = case grantScope actor of
-        WholeCollection identifier -> identifier
-        OneArticle identifier _ -> identifier
+    collection = scopeCollection (grantScope actor)
     owner = case grants of
         [_] -> True
         _ -> False

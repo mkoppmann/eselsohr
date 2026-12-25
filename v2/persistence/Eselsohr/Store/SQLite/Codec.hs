@@ -8,7 +8,7 @@ t'ArticleRow', t'GrantRow', and t'PermissionRow' describe SQL columns and provid
 Separate conversions validate their contents: 'fromArticleRow' produces a t'StoredArticle', and 'fromGrantRows' assembles a t'StoredGrant' from a grant row and its permissions.
 
 Stored values retain revision metadata, token hashes, and petnames outside the domain records.
-Encoding converts identifiers to UUID bytes and timestamps to exact signed 64-bit Unix microseconds, rejecting values that cannot be represented.
+Encoding converts identifiers to UUID bytes and timestamps to exact signed 64-bit Unix microseconds, rejecting values that cannot be represented; 'wholeMicroseconds' makes the time of a clock representable first.
 
 'catchConversionErrors' replaces row conversion exception details with a t'CodecError', so callers do not expose stored values through error messages.
 -}
@@ -35,6 +35,7 @@ module Eselsohr.Store.SQLite.Codec
     , fromArticleBytes
 
       -- * Timestamp encoding
+    , wholeMicroseconds
     , toTimestamp
     , fromTimestamp
 
@@ -241,6 +242,10 @@ fromUuidBytes parse bytes = do
 ------------------------------------------------------------------------
 -- Timestamp encoding
 ------------------------------------------------------------------------
+
+-- | Drop the fraction of a microsecond that a timestamp cannot represent.
+wholeMicroseconds :: UTCTime -> UTCTime
+wholeMicroseconds (UTCTime day time) = UTCTime day (picosecondsToDiffTime (diffTimeToPicoseconds time `div` 1000000 * 1000000))
 
 -- | Encode Unix microseconds, rejecting leap seconds, finer precision, and values outside Int64.
 toTimestamp :: UTCTime -> Either CodecError Int64
