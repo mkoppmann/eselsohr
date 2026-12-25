@@ -2,7 +2,7 @@
 Module      : ConfigTests
 Description : Tests for parsing configuration values
 
-The tests supply variable values through a lookup function and check required values, the defaults of the listener and the quota, the formats of the listener, the public origin with its host, and the quota, the loopback rule for plain HTTP, and the operator messages for each error.
+The tests supply lists of variables and check unknown variables, required values, the defaults of the listener and the quota, the formats of the listener, the public origin with its host, and the quota, the loopback rule for plain HTTP, and the operator messages for each error.
 Loading tests check that the data and collections directories must exist, mostly with a function that names the existing ones.
 With @doesDirectoryExist@, which the executable passes, regular files in a temporary directory count as missing.
 -}
@@ -27,26 +27,32 @@ variableTests =
     testGroup
         "Variables"
         [ testCase "all values set" $
-            fmap summary (parseConfig (values [dataDir, listen "[::1]:8080", origin "https://example.org", quota "20000"]))
+            fmap summary (parseConfig [dataDir, listen "[::1]:8080", origin "https://example.org", quota "20000"])
                 @?= Right ("/srv/eselsohr", Listener "::1" 8080, "https://example.org", 20000)
         , testCase "an unset listener and an unset quota use the defaults" $
-            fmap summary (parseConfig (values [dataDir, origin "http://localhost:6979"]))
+            fmap summary (parseConfig [dataDir, origin "http://localhost:6979"])
                 @?= Right ("/srv/eselsohr", Listener "127.0.0.1" 6979, "http://localhost:6979", 5000)
         , testCase "a missing data directory" $
-            parseConfig (values [origin "https://example.org"]) @?= Left (MissingValue DataDirectoryVariable)
+            parseConfig [origin "https://example.org"] @?= Left (MissingValue DataDirectoryVariable)
         , testCase "a missing public origin" $
-            parseConfig (values [dataDir]) @?= Left (MissingValue PublicOriginVariable)
+            parseConfig [dataDir] @?= Left (MissingValue PublicOriginVariable)
         , testCase "an empty data directory" $
-            parseConfig (values [("ESELSOHR_DATA_DIR", ""), origin "https://example.org"])
+            parseConfig [("ESELSOHR_DATA_DIR", ""), origin "https://example.org"]
                 @?= Left (MalformedValue DataDirectoryVariable)
         , testCase "an empty listener does not fall back to the default" $
-            parseConfig (values [dataDir, listen "", origin "https://example.org"])
+            parseConfig [dataDir, listen "", origin "https://example.org"]
                 @?= Left (MalformedValue ListenVariable)
         , testCase "an empty quota does not fall back to the default" $
-            parseConfig (values [dataDir, origin "https://example.org", quota ""])
+            parseConfig [dataDir, origin "https://example.org", quota ""]
                 @?= Left (MalformedValue QuotaVariable)
         , testCase "an empty public origin" $
-            parseConfig (values [dataDir, origin ""]) @?= Left (MalformedValue PublicOriginVariable)
+            parseConfig [dataDir, origin ""] @?= Left (MalformedValue PublicOriginVariable)
+        , testCase "an unknown variable, whatever its value is" $
+            mapM_
+                (\name -> parseConfig [dataDir, origin "https://example.org", quota "20000", (name, "")] @?= Left (UnknownVariable (Text.pack name)))
+                ["ESELSOHR_COLECTION_QUOTA", "ESELSOHR_COLLECTION_QUOTA_", "ESELSOHR_LISTEN ", "ESELSOHR_Listen", "ESELSOHR_"]
+        , testCase "a misspelled variable is named instead of the missing one" $
+            parseConfig [dataDir, ("ESELSOHR_ORIGIN", "https://example.org")] @?= Left (UnknownVariable "ESELSOHR_ORIGIN")
         ]
   where
     summary config = (configDataDirectory config, configListener config, renderPublicOrigin (configPublicOrigin config), configQuota config)
@@ -164,34 +170,29 @@ loadingTests =
         "Loading"
         [ testCase "existing data and collections directories" $
             fmap collectionsDirectory (load ["/srv/eselsohr", "/srv/eselsohr/collections"]) @?= Right "/srv/eselsohr/collections"
-        , testCase "every variable is read" $ do
-            let chosen = [("ESELSOHR_LISTEN", "localhost:1"), ("ESELSOHR_COLLECTION_QUOTA", "7")] <> required "/srv/eselsohr"
-                loaded = runPureEff (loadConfig (pure . values chosen) (const (pure True)))
-            loaded @?= parseConfig (values chosen)
-            fmap configQuota loaded @?= Right 7
-        , testCase "a quota that isn’t set is loaded as the default" $
-            fmap configQuota (load ["/srv/eselsohr", "/srv/eselsohr/collections"]) @?= Right 5000
         , testCase "a missing data directory" $
             load [] @?= Left MissingDataDirectory
         , testCase "a missing collections directory" $
             load ["/srv/eselsohr"] @?= Left MissingCollectionsDirectory
         , testCase "a malformed listener stops before the directory checks" $
-            runPureEff (loadConfig (pure . values (("ESELSOHR_LISTEN", "") : required "/srv/eselsohr")) (error "a directory was checked"))
+            runPureEff (loadConfig (("ESELSOHR_LISTEN", "") : required "/srv/eselsohr") (error "a directory was checked"))
                 @?= Left (MalformedValue ListenVariable)
         , testCase "regular files are not directories" . withSystemTempDirectory "eselsohr-config" $ \root -> do
-            let loadExisting dataDirectory = runEff $ \io -> loadConfig (pure . values (required dataDirectory)) (effIO io . doesDirectoryExist)
+            let loadExisting dataDirectory = runEff $ \io -> loadConfig (required dataDirectory) (effIO io . doesDirectoryExist)
             writeFile (root </> "collections") ""
 
             loadExisting root >>= (@?= Left MissingCollectionsDirectory)
             loadExisting (root </> "collections") >>= (@?= Left MissingDataDirectory)
         ]
   where
-    load directories = runPureEff (loadConfig (pure . values (required "/srv/eselsohr")) (pure . (`elem` directories)))
+    load directories = runPureEff (loadConfig (required "/srv/eselsohr") (pure . (`elem` directories)))
     required dataDirectory = [("ESELSOHR_DATA_DIR", dataDirectory), ("ESELSOHR_PUBLIC_ORIGIN", "https://example.org")]
 
 messageTests :: TestTree
 messageTests =
-    testCase "operator messages name the variable" $
+    testCase "operator messages name the variable" $ do
+        let unknown = renderConfigError (UnknownVariable "ESELSOHR_COLECTION_QUOTA")
+        mapM_ (\name -> assertBool (Text.unpack name) (name `Text.isInfixOf` unknown)) ("ESELSOHR_COLECTION_QUOTA" : map variableName [minBound .. maxBound])
         mapM_
             (\(err, variable) -> assertBool (show err) (variableName variable `Text.isPrefixOf` renderConfigError err))
             [ (MissingValue DataDirectoryVariable, DataDirectoryVariable)
@@ -206,6 +207,3 @@ messageTests =
             , (MissingDataDirectory, DataDirectoryVariable)
             , (MissingCollectionsDirectory, DataDirectoryVariable)
             ]
-
-values :: [(String, String)] -> String -> Maybe String
-values pairs name = lookup name pairs

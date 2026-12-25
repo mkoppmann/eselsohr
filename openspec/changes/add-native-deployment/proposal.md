@@ -27,6 +27,7 @@ This change covers milestone M11.
 
 - `runtime-configuration`: unknown variables fail, and the listener can be a Unix socket.
 - `application-store`: a missing collections directory is a storage fault instead of a denial.
+- `module-authority`: the code that validates the configuration receives only the variables of Eselsohr.
 
 ## Non-goals
 
