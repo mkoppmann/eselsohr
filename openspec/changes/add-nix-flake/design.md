@@ -68,7 +68,7 @@ An importing flake can replace it through `follows`, which changes GHC and the C
 ### A workflow beside `gate`
 
 `nix.yml` builds the checks of the flake on all three platforms every night, after a push to `rewrite` that changes their inputs, and for a pull request that does so.
-The code that fetches titles is one of these inputs, because only a test in virtual machines runs it with a real network.
+The code that fetches titles and the executable are among these inputs, because only the tests in virtual machines and with a container run them with a real network.
 `scripts/pull-request.sh merge` waits for it in such a pull request, but `gate` doesn’t.
 A change of the code alone rarely breaks only Nix, because both builds have the same versions, and the next nightly run finds the rest.
 Whether `gate` should wait is the open decision [nix-gate](../../decisions/nix-gate.md).
@@ -125,7 +125,7 @@ If the operator mounts a directory of the host instead, it needs the same conten
 `nix build` writes an archive for `docker load`.
 nixpkgs also offers a script that streams the image without storing it, but this script never ends if `docker load` fails, for example because the user may not talk to Docker.
 
-The image sets two variables: the data directory, and a listener on all addresses, because nobody outside of a container can reach its loopback address.
+The image sets three variables: the data directory, the file with the certificates of nixpkgs, with which Eselsohr verifies the websites whose titles it fetches, and a listener on all addresses, because nobody outside of a container can reach its loopback address.
 The documented command publishes the port on the loopback address of the host instead, since Docker opens a port without an address to the network, past the rules of a firewall such as ufw.
 The container also gets a Docker network of its own.
 In the default network, every other container could send requests to Eselsohr, and one with a root user could redirect the traffic of the reverse proxy to itself, including the paths with bearers.
@@ -153,8 +153,7 @@ It isn’t published; see the open decision [image-registry](../../decisions/ima
 - [A failure that only Nix shows reaches `rewrite` and stays until the next night] → `scripts/pull-request.sh list` shows failed nightly runs, and repairing them comes before other tasks.
 - [The generated files add work to each change of the pins] → One script writes them, and the check names what is missing.
 - [A setting in `cabal-v2.project` that isn’t a flag, such as an option for the C compiler, doesn’t reach Nix] → The check fails for a setting it doesn’t know.
-- [The image keeps its C libraries until someone builds and loads it again] → The README says so; without a registry, no tool can do this for the operator.
-- [Fetching titles needs the certificates of the trusted authorities, which the image doesn’t contain] → `add-restricted-metadata-fetch` adds them before it enables fetching.
+- [The image keeps its C libraries and certificates until someone builds and loads it again] → The README says so; without a registry, no tool can do this for the operator.
 - [Tests with time limits can fail while a busy server builds the package] → An importing flake can turn them off with `haskell.lib.dontCheck`.
 
 ## Open Questions

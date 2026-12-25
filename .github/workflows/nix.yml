@@ -14,7 +14,8 @@ on:
       - v2/eselsohr-v2.cabal
       - scripts/versions.env
       - .github/workflows/nix.yml
-      # Only the test in virtual machines runs the fetching of titles with a real network.
+      # Only the tests in virtual machines and with a container run the fetching of titles with a real network.
+      - v2/app/**
       - v2/fetch/**
       - v2/src/Eselsohr/Fetch.hs
       - v2/src/Eselsohr/Fetch/**
@@ -31,7 +32,8 @@ on:
       - v2/eselsohr-v2.cabal
       - scripts/versions.env
       - .github/workflows/nix.yml
-      # Only the test in virtual machines runs the fetching of titles with a real network.
+      # Only the tests in virtual machines and with a container run the fetching of titles with a real network.
+      - v2/app/**
       - v2/fetch/**
       - v2/src/Eselsohr/Fetch.hs
       - v2/src/Eselsohr/Fetch/**

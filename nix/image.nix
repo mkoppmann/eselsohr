@@ -26,6 +26,8 @@ pkgs.dockerTools.buildLayeredImage {
       "ESELSOHR_DATA_DIR=/data"
       # The loopback address of a container can’t be reached from outside.
       "ESELSOHR_LISTEN=0.0.0.0:6979"
+      # Eselsohr looks for the certificates of a system in directories that the image doesn’t have.
+      "SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
     ];
     ExposedPorts."6979/tcp" = { };
     Volumes."/data" = { };

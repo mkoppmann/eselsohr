@@ -13,16 +13,17 @@ die() {
 
 backup=$(mktemp)
 output=$(mktemp)
+pages=$(mktemp -d)
 clean() {
-    docker rm --force --volumes "$name" || true
+    docker rm --force --volumes "$name" "$name-website" || true
     docker volume rm --force "$name" || true
     docker network rm --force "$name" || true
 } >/dev/null 2>&1
-trap 'clean; rm "$backup" "$output"' EXIT
+trap 'clean; rm -r "$backup" "$output" "$pages"' EXIT
 
 start() {
     docker run --detach --name "$name" --read-only --ulimit core=0 \
-        --network "$name" --publish 127.0.0.1::6979 --volume "$name:/data" \
+        --network "$name" --network-alias "${origin#https://}" --publish 127.0.0.1::6979 --volume "$name:/data" \
         --env ESELSOHR_PUBLIC_ORIGIN="$origin" eselsohr-v2 >/dev/null
     # Any answer will do, but Docker already accepts connections before Eselsohr listens.
     address=http://$(docker port "$name" 6979/tcp) &&
@@ -48,7 +49,8 @@ if message=$(timeout --signal KILL 20 docker run --name "$name" eselsohr-v2 2>&1
 clean
 
 echo "The container opens a new collection and stores an article"
-docker network create "$name" >/dev/null
+# Eselsohr fetches nothing from the private addresses that Docker chooses by itself.
+docker network create --subnet 1.2.3.0/24 "$name" >/dev/null
 start
 owner=$(docker exec "$name" eselsohr-v2 create-collection | grep "^$origin")
 owner=${owner#"$origin"}
@@ -106,6 +108,18 @@ second restore <"$backup" >/dev/null
 docker rm "$name" >/dev/null
 start
 [[ $(request "$owner") == *'Migratory birds'* ]] || die "The article is missing."
+
+echo "The container fetches the title of a page"
+chmod 755 "$pages"
+echo '<!doctype html><title>Sleeping birds</title>' >"$pages/index.html"
+# The image contains no web server. This one uses the C library of the image.
+busybox=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#busybox)
+docker run --detach --name "$name-website" --network "$name" --network-alias website.test \
+    --volume "$busybox:$busybox:ro" --volume "$pages:/pages:ro" --entrypoint "$busybox/bin/httpd" \
+    eselsohr-v2 -f -p 80 -h /pages >/dev/null
+docker exec "$name-website" "$busybox/bin/timeout" 20 "$busybox/bin/sh" -c "until $busybox/bin/nc -z 127.0.0.1 80; do $busybox/bin/sleep 0.1; done"
+request "$owner/add" --data-urlencode url=http://website.test/ --data title=
+[[ $(request "$owner") == *'Sleeping birds'* ]] || die "The title is missing."
 
 echo "The user can only write to the volume, the shared memory, and the message queues, and finds no shell or setuid program"
 # The image contains no program that could look for this. This one uses the C library of the image, and leaves out the files of its own process.

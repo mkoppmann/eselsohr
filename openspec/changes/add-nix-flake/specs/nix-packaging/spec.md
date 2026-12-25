@@ -37,13 +37,13 @@ The Nix build of Eselsohr SHALL run its three test suites, and fail if one of th
 - **THEN** the build fails and installs nothing
 
 ### Requirement: Nix workflow outside of the gate
-A workflow SHALL build the checks of the flake for its platform on x86-64 Linux, ARM Linux, and Apple Silicon macOS every night, whenever it is started manually, and for a pull request or a push to `rewrite` that changes the Nix files, the pins, the manifest, the tool versions, the code that fetches titles, or the workflow itself.
+A workflow SHALL build the checks of the flake for its platform on x86-64 Linux, ARM Linux, and Apple Silicon macOS every night, whenever it is started manually, and for a pull request or a push to `rewrite` that changes the Nix files, the pins, the manifest, the tool versions, the executable, the code that fetches titles, or the workflow itself.
 On Linux, it also runs the container image.
 `gate` does not wait for it.
 It keeps built dependencies only in the cache of the repository’s workflows, and publishes nothing.
 
 #### Scenario: A pull request changes only Haskell code
-- **WHEN** a pull request changes modules in `v2/` that don’t fetch titles, but neither the manifest nor the pins
+- **WHEN** a pull request changes modules in `v2/` that neither belong to the executable nor fetch titles, and neither the manifest nor the pins
 - **THEN** the Nix workflow doesn’t run for it
 
 #### Scenario: Run with unchanged inputs
@@ -111,6 +111,11 @@ The image SHALL run Eselsohr under an unprivileged user that can change no file 
 It MUST NOT contain a shell or a program that runs with the rights of another user.
 It listens on all addresses of the container, because its loopback address can’t be reached from outside, so the operator decides where the port is published.
 The public origin MUST be the only setting that the operator has to supply.
+The image SHALL contain the certificates of the authorities that nixpkgs trusts, so that Eselsohr can fetch titles.
+
+#### Scenario: Title of a page
+- **WHEN** a holder adds an article without a title through a container that can reach its website
+- **THEN** the article gets the title of the page
 
 #### Scenario: Container on a new host
 - **WHEN** an operator starts the image with a public origin, a new volume, and a read-only root file system
