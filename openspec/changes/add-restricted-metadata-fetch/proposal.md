@@ -50,5 +50,5 @@ Automatic fetching stays off until the exit review of slice 6.
 
 - New `Eselsohr.Fetch` interface with its policy, and a network handler in a private library, which only the executable supplies with network access.
 - The Add operation and its web form gain an optional fetch path; manual adding keeps working without it.
-- New HTTP and TLS dependencies in slice 2, which also need `crypton` 2, and an HTML parser in slice 3; the resolver is the one of the operating system.
+- New HTTP and TLS dependencies in slice 2, for which `crypton` moves to version 2, and an HTML parser in slice 3; the resolver is the one of the operating system.
 - Outbound TLS verification needs trusted CA certificates at runtime, and the service needs outgoing connections and DNS; `add-native-deployment` states the actual requirements, also for the restrictions of the NixOS module.

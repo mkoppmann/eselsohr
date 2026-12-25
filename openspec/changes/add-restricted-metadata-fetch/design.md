@@ -130,6 +130,20 @@ A literal address is verified as an address, without its brackets and without SN
 The HTTP and TLS libraries are the open decision [fetch-libraries](../../decisions/fetch-libraries.md).
 Its assumption is `http-client` with connections that the handler opens itself, and `tls`.
 
+### Random bytes
+
+`tls` needs `crypton`, which also supplies the secrets of all links.
+Its usual function, `getRandomBytes`, doesn’t return the bytes of the operating system unchanged: it expands a fresh key with ChaCha20, and any library can switch the whole process to a generator that stays in memory.
+The executable therefore uses `getEntropy`, and `v2/.hlint.yaml` forbids the modules with other generators.
+
+In version 2.3.6, `getEntropy` returns what the system call `getrandom` on Linux or `getentropy` on macOS writes.
+Without this call, it reads `/dev/random` and `/dev/urandom`, and without any of them, it throws an exception instead of returning fewer bytes.
+It doesn’t check that these files are devices, which only matters where `/dev` is wrong and the call is missing too, and Eselsohr trusts the operating system.
+It never asks the processor itself, as version 1 did unless a flag turned this off.
+
+No test can tell where random bytes come from, so an update of `crypton` needs another look at `Crypto.Random.Entropy` and its C code.
+On Linux, `strace -xx -s 64 -e trace=getrandom` shows the secret of a new owner URL as the result of a single call.
+
 ### Limits
 
 The numbers are the open decision [fetch-limits](../../decisions/fetch-limits.md): five redirects, five seconds in total including DNS and body reading, 100 response headers of up to 16 KiB, one MiB each for encoded and decoded response bodies, and eight fetches at once.

@@ -12,7 +12,7 @@ Only one pull request at a time may change the pins, since each change also writ
   - Non-goals: the workflow, the shell, the module, a binary cache.
   - Dependencies: none.
   - Completion checks: `nix flake check` on x86-64 Linux; the packages for the other platforms evaluate there without a build; the check fails for a changed version, a changed flag, an unknown setting, another index state, a dependency without a pin, and a changed manifest, each tried by hand; no dependency has a patch, a jailbreak, or a source outside of Hackage; `scripts/check.sh`.
-  - Security constraints: every download has a checksum in the repository; `crypton` is built without `support_rdrand`, which a test confirms only on a processor with RDRAND.
+  - Security constraints: every download has a checksum in the repository.
   - Verified on x86-64 Linux: `nix flake check` passed, with the three suites in the sandbox of Nix.
     The packages for ARM Linux and macOS evaluate without a build.
     The check named the cause for a changed version, also of a package that comes with GHC, a changed or missing flag, a missing pin, a pin without an expression, another index state in one of the files, an unknown setting or a second local package in `cabal-v2.project`, a changed manifest, and a new dependency without a pin.

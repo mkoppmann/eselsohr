@@ -32,15 +32,19 @@ Automatic fetching stays off until 6.2, so no earlier task gives the web compone
 
 ## 2. Address-pinned connector
 
-- [ ] 2.1 Update `crypton` to version 2.
+- [x] 2.1 Update `crypton` to version 2.
   - Goal: the TLS library can be added, whose supported versions need it; a task of its own, because it changes the random generator of the bearer secrets.
-  - Scope: the pins and bounds; the removal of the flag `support_rdrand` from `cabal-v2.project` and of its test, because version 2.3 no longer has it; `scripts/update-nix.sh`.
+  - Scope: the pins and bounds; the removal of the flag `support_rdrand` from `cabal-v2.project` and of its test, because version 2.3 no longer has it; `getEntropy` instead of `getRandomBytes`; `scripts/update-nix.sh`.
   - Non-goals: `tls` itself.
   - Likely files: `v2/eselsohr-v2.cabal`, `cabal-v2.project`, `cabal-v2.project.freeze`, `nix/`, `v2/test-sqlite/CreateTests.hs`, and the specs that mention the flag.
   - Dependencies: none.
-  - Completion checks: `scripts/check.sh`, `scripts/check-advisories.sh`, `nix flake check`, and `scripts/pull-request.sh macos`; the source of the new version shows that `getRandomBytes` takes its bytes from the operating system only.
+  - Completion checks: `scripts/check.sh`, `scripts/check-advisories.sh`, `nix flake check`, and `scripts/pull-request.sh macos`; the source of the new version shows that the bytes of a secret come from the operating system only.
   - Security constraints: owner secrets keep coming from the generator of the operating system.
   - Execution: no other open pull request may change the pins.
+  - Verified on x86-64 Linux: `scripts/check.sh` passed, and so did `scripts/check-advisories.sh`, also with the pins that the solver adds for `http-client` and `tls`.
+    A trace of `create-collection` contained the secret of the printed URL as the result of a single `getrandom`.
+    The package that Nix builds passed its tests and showed the same trace.
+  - Unverified: a trace on macOS, where only the tests ran.
 - [ ] 2.2 Connect to checked addresses only.
   - Goal: a TCP or TLS connection to a public website, and to nothing else; before HTTP, because this is the part that keeps requests away from internal hosts.
   - Scope: a private library with the handler; the three actions of `design.md` that resolve a host, name the addresses of the server, and open a TCP connection, and their versions for the operating system; the conversion between addresses and those of `network`, and the removal of the brackets around a literal IPv6 address; TLS with SNI and verification; the trusted certificates from the executable; a time limit that also ends the wait for a lookup, and the count of lookups that are still running; the entries in `v2/.hlint.yaml` and `hie.yaml`; the pins of the libraries from the open decision `fetch-libraries`.
