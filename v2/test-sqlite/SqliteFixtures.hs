@@ -123,8 +123,9 @@ insertArticle connection article = do
 insertGrant :: Connection -> CollectionId -> StoredGrant -> IO ()
 insertGrant connection owner grant = do
     (row, permissions) <- requireRight (toGrantRows owner grant)
-    SQL.execute connection "INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname) VALUES (?, ?, ?, ?, ?, ?, ?)" row
-    SQL.executeMany connection "INSERT INTO capability_permission (capability_id, permission) VALUES (?, ?)" permissions
+    SQL.withTransaction connection $ do
+        SQL.execute connection "INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname) VALUES (?, ?, ?, ?, ?, ?, ?)" row
+        SQL.executeMany connection "INSERT INTO capability_permission (capability_id, permission) VALUES (?, ?)" permissions
 
 ------------------------------------------------------------------------
 -- Presented bearers
