@@ -7,7 +7,8 @@ Cabal builds it for this suite and puts it into the search path, so the suite ha
 
 'commandTests' check what a run prints without a command that can start, and that it leaves the data directory as it was.
 'creationTests' do the same for @create-collection@, also when it fails or nobody can read its output.
-'serveTests' add articles to a created collection through the running server, also up to a configured quota.
+'serveTests' add articles to a created collection through the running server, also up to a configured quota, and without a title.
+Their only trusted authority is one of this module, so that the result doesn’t depend on the certificates of the system.
 'backupTests' back up a collection beside a running server, and try outputs and collections that make this fail.
 'restoreTests' restore such a backup in the same and in another data directory, and try inputs that are no backup.
 'lockTests' try which commands go together, where this process takes the exclusive lock, because no command holds it for long.
@@ -37,7 +38,7 @@ import Eselsohr.Version (version)
 import Network.Socket (PortNumber, close)
 import Network.Wai.Handler.Warp (openFreePort)
 import RawHttp (RawResponse, exchange, header, rawBody, rawStatus, request)
-import System.Directory (createDirectory, createDirectoryIfMissing, doesDirectoryExist, doesFileExist, findExecutable, listDirectory)
+import System.Directory (createDirectory, createDirectoryIfMissing, doesDirectoryExist, doesFileExist, findExecutable, listDirectory, removeFile)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import System.IO (Handle, IOMode (..), hClose, hFlush, openFile)
@@ -199,9 +200,28 @@ serveTests =
             port <- freePort
             (statuses, _) <- serving [quota "2"] directory port $ mapM (fmap rawStatus . add port owner) ["first", "second", "third"]
             statuses @?= [303, 303, 409]
+        , testCase "an article gets the host of its URL if no title is found" . withData $ \directory -> do
+            owner <- createOwner directory
+            port <- freePort
+            (page, reported) <- serving [] directory port $ do
+                added <- post port (ownerPage owner <> "/add") "url=http%3A%2F%2F127.0.0.1%2Fpage&title="
+                (rawStatus added, header "Location" added) @?= (303, [ownerPage owner <> "?added"])
+                exchange port (request "GET" (ownerPage owner) [] "")
+            assertBool (Char8.unpack (rawBody page)) (">127.0.0.1</a>" `ByteString.isInfixOf` rawBody page)
+            reported @?= ("", "")
+        , testCase "without certificates, the server reports this and requires a title" . withData $ \directory -> do
+            removeFile (snd (authority directory))
+            owner <- createOwner directory
+            port <- freePort
+            let report = "No certificates of trusted authorities were found, so no titles are fetched, and every new article needs one. Install them, or name their file in SSL_CERT_FILE, and start Eselsohr again. If SSL_CERT_FILE or SSL_CERT_DIR is set, the server reads only what it names."
+            (statuses, _) <- servingAfter [report] terminateProcess [] directory port $ do
+                untitled <- post port (ownerPage owner <> "/add") "url=http%3A%2F%2F127.0.0.1%2Fpage&title="
+                titled <- add port owner "first"
+                pure (map rawStatus [untitled, titled])
+            statuses @?= [422, 303]
         , testCase "an occupied address stops the server" . withData $ \directory ->
             bracket openFreePort (close . snd) $ \(port, _) -> do
-                finished <- run [dataDirectory directory, publicOrigin, listener (fromIntegral port)] ["serve"]
+                finished <- run [dataDirectory directory, publicOrigin, listener (fromIntegral port), authority directory] ["serve"]
                 finishedStatus finished @?= ExitFailure 1
                 finishedOutput finished @?= ""
                 assertBool (show finished) ("The server stopped: " `ByteString.isPrefixOf` finishedErrors finished)
@@ -220,16 +240,16 @@ post port target body = exchange port (request "POST" target ["Content-Length: "
 
 -- | Start the server with these additional variables, use it, and return what it wrote to standard output and standard error after its start message.
 serving :: [(String, String)] -> FilePath -> PortNumber -> IO a -> IO (a, (ByteString, ByteString))
-serving = servingUntil terminateProcess
+serving = servingAfter [] terminateProcess
 
--- | The same with another way to end the server.
-servingUntil :: (ProcessHandle -> IO ()) -> [(String, String)] -> FilePath -> PortNumber -> IO a -> IO (a, (ByteString, ByteString))
-servingUntil end variables directory port use = do
-    command <- executable ([dataDirectory directory, publicOrigin, listener port] <> variables) ["serve"]
+-- | The same with lines that the server writes to standard error before its start message, and with another way to end it.
+servingAfter :: [ByteString] -> (ProcessHandle -> IO ()) -> [(String, String)] -> FilePath -> PortNumber -> IO a -> IO (a, (ByteString, ByteString))
+servingAfter reports end variables directory port use = do
+    command <- executable ([dataDirectory directory, publicOrigin, listener port, authority directory] <> variables) ["serve"]
     within "the server did not end in time" . withCreateProcess command $ \_ output errors process -> case (output, errors) of
         (Just output', Just errors') -> do
-            started <- within "the server did not start in time" (Char8.hGetLine errors')
-            started @?= "Eselsohr listens on 127.0.0.1:" <> Char8.pack (show port) <> " for https://example.org."
+            forM_ (reports <> ["Eselsohr listens on 127.0.0.1:" <> Char8.pack (show port) <> " for https://example.org."]) $ \expected ->
+                within "the server did not start in time" (Char8.hGetLine errors') >>= (@?= expected)
             result <- use
             end process
             _ <- waitForProcess process
@@ -500,7 +520,7 @@ lockTests =
         , testCase "a server lets other commands share the lock until it is killed" . withData $ \directory -> do
             owner <- createOwner directory
             port <- freePort
-            _ <- servingUntil kill [] directory port $ do
+            _ <- servingAfter [] kill [] directory port $ do
                 second <- createOwner directory
                 another <- freePort
                 (statuses, _) <- serving [] directory another $ mapM (fmap rawStatus . uncurry visit) [(port, second), (another, owner)]
@@ -580,10 +600,11 @@ within message action = timeout limit action >>= maybe (assertFailure message) p
 limit :: Int
 limit = 10000000
 
--- | Run a test with a data directory that contains an empty collections directory.
+-- | Run a test with a data directory that contains an empty collections directory and the file of 'authority'.
 withData :: (FilePath -> IO a) -> IO a
 withData use = withSystemTempDirectory "eselsohr-executable" $ \directory -> do
     createDirectory (directory </> "collections")
+    writeFile (snd (authority directory)) testAuthority
     use directory
 
 -- | Create a collection with the command and return the bearer in the owner URL that it prints.
@@ -623,3 +644,22 @@ quota = ("ESELSOHR_COLLECTION_QUOTA",)
 
 listener :: PortNumber -> (String, String)
 listener port = ("ESELSOHR_LISTEN", "127.0.0.1:" <> show port)
+
+-- | The file with the only certificate that the server trusts.
+authority :: FilePath -> (String, String)
+authority directory = ("SSL_CERT_FILE", directory </> "authority.pem")
+
+-- | A certificate of an authority that has issued no other one.
+testAuthority :: String
+testAuthority =
+    unlines
+        [ "-----BEGIN CERTIFICATE-----"
+        , "MIIBSDCB+6ADAgECAhQ2eHvDGiAK7+wzeCsSkfFm3yqtfzAFBgMrZXAwGTEXMBUG"
+        , "A1UEAwwOVGVzdCBhdXRob3JpdHkwIBcNMjYxMjI1MTgxMTIxWhgPMjEyNjEyMDEx"
+        , "ODExMjFaMBkxFzAVBgNVBAMMDlRlc3QgYXV0aG9yaXR5MCowBQYDK2VwAyEA4K2b"
+        , "Klz3ZwvLCnf9nM+c7j677SiHJXqrcRH05FGHIzajUzBRMB0GA1UdDgQWBBQ9Enxu"
+        , "O3y3QywIyWJI24TF9e5IrzAfBgNVHSMEGDAWgBQ9EnxuO3y3QywIyWJI24TF9e5I"
+        , "rzAPBgNVHRMBAf8EBTADAQH/MAUGAytlcANBANK9py+APuGbuKhsuYS5qGXZzy0E"
+        , "WrCCYv08+Thx/NaS8Sconc6aHxbmrjuvsSoIFO0xnAR5AUiTv7ZSLbBOmwo="
+        , "-----END CERTIFICATE-----"
+        ]

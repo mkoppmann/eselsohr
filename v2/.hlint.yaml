@@ -26,6 +26,10 @@
     within: [Main, Eselsohr.Fetch.Connect]
     message: The executable passes the trusted certificates to the network handler.
 
+  - name: [System.X509, System.X509.Common, System.X509.MacOS, System.X509.Unix]
+    within: Main
+    message: The executable chooses the environment.
+
   # They let a capability outlive its scope.
   - name: [Bluefin.Capability.AskCapability, Bluefin.GadtEffect, Bluefin.HandleReader, Type.Reflection.Unsafe, Unsafe.Coerce]
     within: []
@@ -116,6 +120,10 @@
   - name: [connect, getAddrInfo, openSocket, socket]
     within: Eselsohr.Fetch.Network
     message: Lookups and connections go through the network that the executable passes.
+
+  - name: systemNetwork
+    within: [Main, Eselsohr.Fetch.Network]
+    message: The executable chooses the network.
 
   # It connects to every address, for which only tests have a use.
   - name: openAddress

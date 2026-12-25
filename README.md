@@ -132,9 +132,24 @@ Keep the address in `--publish`, because Docker otherwise opens the port to the 
 Before version 28, Docker lets neighbors in the same network reach it anyway.
 The container has a Docker network of its own, because the others in the default one could read the requests.
 
-The image isn’t in any registry, so an update, also of its C libraries, means to build and load it again, and then to replace the container.
+The image isn’t in any registry, so an update, also of its C libraries and certificates, means to build and load it again, and then to replace the container.
 The collections stay in the volume `eselsohr`.
 To use the directory `/srv/eselsohr` instead, prepare it with `install -d -m 700 -o 65532 -g 65532 /srv/eselsohr /srv/eselsohr/collections`.
+
+### Titles of articles
+
+If an article is added without a title, the rewrite in `v2/` fetches its page and takes the title from there.
+If it finds none, the article gets the host of its URL, such as `example.org`.
+The server needs outgoing connections to the ports 80 and 443, DNS, and the certificates of trusted authorities, which the container image already contains.
+It reads those of the system at its start, or instead those in the file that `SSL_CERT_FILE` names.
+Without any certificate, it says so, and every new article needs a title.
+
+The server also has to be able to resolve the host of its public origin.
+Otherwise, it can’t tell which addresses are its own, and doesn’t fetch any title.
+
+It never connects to a private address, but takes a host in your network with a public address for a website.
+Behind NAT, as in a container, this also applies to public addresses of the server to which the public origin doesn’t lead.
+If they offer something that isn’t public, block the connections to them with a firewall.
 
 ### Backups
 

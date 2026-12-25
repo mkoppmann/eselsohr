@@ -15,7 +15,7 @@ This change covers milestone M8: add metadata without broadening application cod
 - Forward no cookies, authorization, referrers, environment proxy settings, or bearer URLs.
 - Check Add permission and the collection quota before fetching outside the transaction, and again in the insertion transaction, so that revocation during a fetch prevents the insert.
 - Keep manual bookmarking: a supplied title avoids fetching, and an article whose page has no title gets the host of its URL as one.
-- Enable automatic fetching only after real connector tests show that forbidden destinations are rejected.
+- Enable automatic fetching only after real connector tests show that forbidden destinations are rejected, and only on a server that has the certificates of trusted authorities.
 
 ## Capabilities
 
@@ -27,6 +27,8 @@ This change covers milestone M8: add metadata without broadening application cod
 
 - `protected-article-operations` and `application-store`: application code can preview an addition, before anything is fetched.
 - `article-management`: a holder can leave the title empty once automatic fetching is enabled, and the quota then also applies before the fetch.
+- `runtime-configuration`: the server reads the certificates of trusted authorities, and the public origin needs a host that the URL of an article could have.
+- `module-authority`: the executable also chooses the network and the certificates.
 
 ## Non-goals
 
@@ -43,13 +45,13 @@ Integration into adding articles needs `add-scoped-store-effects` (M5), `add-man
 This change consumes D2, which keeps automatic fetching from blocking manual bookmarking, and D3, whose sealed requests apply to the final insert.
 It doesn’t consume D5.
 
-Three decisions of the author are open and have assumptions: [fetch-libraries](../../decisions/fetch-libraries.md), on which slices 2 and 3 rely, [fetch-limits](../../decisions/fetch-limits.md), whose numbers slices 1 to 3 and 5 use, and [missing-title](../../decisions/missing-title.md), on which slice 5 relies.
+Three decisions of the author are open and have assumptions: [fetch-libraries](../../decisions/fetch-libraries.md), on which slices 2, 3, and 6 rely, [fetch-limits](../../decisions/fetch-limits.md), whose numbers slices 1 to 3 and 5 use, and [missing-title](../../decisions/missing-title.md), on which slice 5 relies.
 The design settles the others that this change left open: connections aren’t reused, and there is no fetch permit.
-Automatic fetching stays off until the exit review of slice 6.
+The exit review of slice 6 preceded the task that enables automatic fetching.
 
 ## Impact
 
 - New `Eselsohr.Fetch` interface with its policy, and a network handler in a private library, which only the executable supplies with network access.
 - The Add operation and its web form gain an optional fetch path; manual adding keeps working without it.
-- New HTTP and TLS dependencies in slice 2, for which `crypton` moves to version 2; the resolver is the one of the operating system, and the search for the title needs no library.
-- Outbound TLS verification needs trusted CA certificates at runtime, and the service needs outgoing connections and DNS; `add-native-deployment` states the actual requirements, also for the restrictions of the NixOS module.
+- New HTTP and TLS dependencies in slice 2, for which `crypton` moves to version 2, and one for the certificates of the system in slice 6; the resolver is the one of the operating system, and the search for the title needs no library.
+- Fetching needs the certificates of trusted authorities, outgoing connections, and DNS at runtime; the container image contains the certificates, and the restrictions of the NixOS module allow the rest.

@@ -56,7 +56,6 @@
           };
           fetch = import ./nix/test-fetch.nix {
             inherit pkgs;
-            haskellPackages = import ./nix/haskell-packages.nix { inherit pkgs; };
             module = self.nixosModules.default;
           };
         }

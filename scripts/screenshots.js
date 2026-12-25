@@ -67,6 +67,12 @@ const states = {
   'search-': async (page) => {
     await searchFor(page, 'BIRDS')
   },
+  // The server fetches titles because the system has certificates, so this one is optional.
+  'add-': async (page) => {
+    await page.getByText('Add an article').click()
+    await page.getByLabel('URL', { exact: true }).fill('https://parks.example.org/benches')
+    assert.equal(await page.getByLabel('Title').first().getAttribute('required'), null, 'the form requires a title')
+  },
   'edit-': async (page) => {
     await article(page, 5).getByText('Edit').click()
   },

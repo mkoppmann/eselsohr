@@ -11,6 +11,7 @@
   crypton,
   crypton-x509,
   crypton-x509-store,
+  crypton-x509-system,
   crypton-x509-validation,
   direct-sqlite,
   directory,
@@ -78,6 +79,8 @@ mkDerivation {
     bluefin
     bytestring
     crypton
+    crypton-x509-store
+    crypton-x509-system
     directory
     text
     time
