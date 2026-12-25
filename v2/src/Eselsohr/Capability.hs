@@ -8,6 +8,11 @@ Grants associate permission sets with a collection or article and, for delegated
 'attenuates' checks the delegation limits for one parent and child.
 'validateChain' checks a supplied path from a grant back to its root, including every ancestor's expiration, and returns a t'ValidChain'.
 'validateGrantStructure' performs ancestry validation while allowing expired grants for link management.
+
+A grant can hold permissions that it can’t use: Delegate, InspectLinks, and RevokeLinks are about the links below a grant, and a grant without Delegate or at the last depth has none.
+'effectivePermissions' leaves them out, and 'issuablePermissions' are those that a child of a grant could hold, without the ones that it couldn’t use for this reason.
+Whether a child can use the others depends on its scope and on each other.
+Both functions serve to describe a grant to its holder; validation and the operation policy look at the held permissions.
 -}
 module Eselsohr.Capability
     ( -- * Permissions and scopes
@@ -23,6 +28,8 @@ module Eselsohr.Capability
     , AttenuationError (..)
     , maxDelegationDepth
     , attenuates
+    , effectivePermissions
+    , issuablePermissions
 
       -- * Grant chains
     , ValidChain
@@ -164,6 +171,20 @@ validChildShape grant = case (grantParentId grant, grantExpiresAt grant) of
             && grantDepth grant >= 1
             && grantDepth grant <= maxDelegationDepth
     _ -> False
+
+-- | The permissions of a grant without those about links below it if it can’t have any.
+effectivePermissions :: GrantSnapshot -> Permissions
+effectivePermissions grant
+    | Delegate `Set.member` permissions && grantDepth grant < maxDelegationDepth = permissions
+    | otherwise = permissions `Set.difference` Set.fromList [Delegate, InspectLinks, RevokeLinks]
+  where
+    permissions = grantPermissions grant
+
+-- | The effective permissions of a child that gets as many as possible, which are none if the grant can’t have one.
+issuablePermissions :: GrantSnapshot -> Permissions
+issuablePermissions grant
+    | Delegate `Set.member` effectivePermissions grant = effectivePermissions grant{grantDepth = grantDepth grant + 1}
+    | otherwise = Set.empty
 
 ------------------------------------------------------------------------
 -- Grant chains

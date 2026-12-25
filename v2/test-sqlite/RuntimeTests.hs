@@ -160,7 +160,7 @@ operationTests =
             addWith limited url title >>= (@?= Right Accepted)
         , testCase "an issued link is presented like any other" . withCollections $ \_ root -> do
             let stored = storedArticle articleFixture
-                view = GrantView (Set.singleton ReadArticles) (OneArticle collection articleIdentifier) (Just (addUTCTime nominalDay instant))
+                view = GrantView (Set.singleton ReadArticles) (OneArticle collection articleIdentifier) (Just (addUTCTime nominalDay instant)) Set.empty
             request <- LinkRequest (Set.singleton ReadArticles) (LinkToArticle articleIdentifier) <$> requireRight (mkLifetime 1)
             issued <- issueWith (holderOf root goldenToken) request >>= requireRight
             text <- case issued of
@@ -519,7 +519,7 @@ retitled :: Title -> Integer -> StoredArticle -> StoredArticle
 retitled title number stored = StoredArticle (rename title (storedArticle stored)) number
 
 ownerView :: GrantView
-ownerView = GrantView (Set.fromList [minBound .. maxBound]) (WholeCollection collection) Nothing
+ownerView = GrantView (Set.fromList [minBound .. maxBound]) (WholeCollection collection) Nothing (Set.fromList [minBound .. maxBound])
 
 instant, deadline, afterDeadline :: UTCTime
 instant = fromTimestamp 1000000

@@ -5,7 +5,7 @@ Description : Protected description of the presented grant
 'describeGrant' tells the holder of a presented bearer what its grant permits.
 It runs in a deferred read transaction, loads the bearer's grant and ancestry, samples the clock once, and requires only a valid chain, so expired, revoked, and unknown bearers are denied like any other operation.
 
-The result is a t'GrantView' of permissions, scope, and expiration.
+The result is a t'GrantView' of effective permissions, scope, expiration, and what a link below the grant can permit.
 It omits the grant's identifier, parent, depth, and petname, because the petname is the issuer's note about the holder and the ancestry describes other grants.
 -}
 module Eselsohr.Store.SQLite.Grants (describeGrant) where

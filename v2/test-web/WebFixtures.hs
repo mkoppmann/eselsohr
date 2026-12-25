@@ -11,7 +11,7 @@ Description : Real collections, in-process requests, and assertions for web test
 'application' is the one of the server with the public origin @https:\/\/eselsohr.example@, and 'runApplication' calls a WAI application in process and collects its status, headers, and body, so tests can exercise the whole application, including its middleware, without a listener.
 'capturingMessages' supplies a sink for operator messages, while 'capturingStandardError' returns whatever the process writes there, also past this sink.
 
-'renderedPage' renders a page without a Store, from the articles in the scope of its grant.
+'viewOf' describes a grant without a Store, and 'renderedPage' renders a page for such a description from the articles in the scope of the grant.
 'ownerPage' returns the page of the owner with all articles, 'withUnchangedPage' checks that an action doesn’t change it, and 'assertSameResponse', 'assertContains', and 'assertMissing' compare whole responses or search the HTML of a page.
 -}
 module WebFixtures
@@ -50,6 +50,7 @@ module WebFixtures
     , capturingStandardError
 
       -- * Pages
+    , viewOf
     , renderedPage
     , ownerPage
     , withUnchangedPage
@@ -81,9 +82,9 @@ import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Article (Article (..), mkTitle, newArticle)
 import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Permissions, Scope (..))
 import Eselsohr.Config (parsePublicOrigin)
-import Eselsohr.Id (ArticleId, CollectionId, parseArticleId)
+import Eselsohr.Id (ArticleId, CollectionId, parseArticleId, parseCapabilityId)
 import Eselsohr.Listing (Focus (..), View)
-import Eselsohr.Store (GrantView (..), Revised (..))
+import Eselsohr.Store (GrantView (..), Revised (..), grantView)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.SQLite.Bearer (bearerCollection, bearerHash, newBearer, parseBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec
@@ -340,6 +341,12 @@ capturingStandardError action = withSystemTempFile "eselsohr-stderr" $ \_ file -
 ------------------------------------------------------------------------
 -- Pages
 ------------------------------------------------------------------------
+
+-- | The description of a grant with these permissions, scope, and expiration at depth one, below which are three more.
+viewOf :: Permissions -> Scope -> Maybe UTCTime -> GrantView
+viewOf permissions scope deadline = grantView (GrantSnapshot identifier Nothing scope permissions deadline 1)
+  where
+    identifier = valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174001")
 
 {- | The page of the bearer @token@ with this grant, whose scope contains the articles.
 Like the handler, it lists the page of a rejected edit’s article instead of the view, and names the article of a stored URL.
