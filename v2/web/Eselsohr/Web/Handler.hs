@@ -59,7 +59,8 @@ import Eselsohr.Link (LinkName, LinkRequest (..), LinkScope (..))
 import Eselsohr.Listing (Focus (..), Listing (..), Sizes (..), View)
 import Eselsohr.Store
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), LinkProblem (..), RejectedEdit (..), StateInput (..), TitleInput (..), TitleProblem (..), rejectedArticle, validateAdd)
-import Eselsohr.Web.Page (Readable (..), mayAddArticles, mayChangeReadState, mayChangeTitle, mayDeleteArticle, mayDeleteCollection, mayInspectLinks, mayIssueLinks, mayRevokeLinks, mayShare, ownScope)
+import Eselsohr.Web.Offer
+import Eselsohr.Web.Page (Readable (..))
 import Eselsohr.Web.SharePage (Shared (..))
 
 -- | What the bound grant permits, and what it lets its holder read.

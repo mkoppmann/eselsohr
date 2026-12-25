@@ -25,7 +25,7 @@ import Eselsohr.Link (LinkScope (..))
 import Eselsohr.Listing (Filter (..), View (..))
 import Eselsohr.Store (DescribedGrant (..), GrantView (..))
 import Eselsohr.Store.Runtime (CollectionHost)
-import Eselsohr.Web.Page (mayShare, ownScope)
+import Eselsohr.Web.Offer (mayShare, ownScope)
 import Eselsohr.Web.SharePage (Shared (..), renderSharePage)
 import Markup
 import Network.HTTP.Types (Query)

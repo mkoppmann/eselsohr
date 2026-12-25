@@ -116,6 +116,7 @@ library web
         Eselsohr.Web.Form
         Eselsohr.Web.Html
         Eselsohr.Web.LinksPage
+        Eselsohr.Web.Offer
         Eselsohr.Web.Page
         Eselsohr.Web.Route
         Eselsohr.Web.Server
