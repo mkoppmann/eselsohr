@@ -29,7 +29,7 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
 
 ## 2. Bounded child issuance
 
-- [ ] 2.1 Index the parents and scopes of grants.
+- [x] 2.1 Index the parents and scopes of grants.
   - Goal: deleting an article or a grant finds the grants that go with it without reading all grants for each one that it removes; this comes first, because the next task lets the number of grants grow.
   - Scope: an index on `parent_id` and one on `scope_article_id` in the schema, which keeps version 1.
   - Non-goals: a migration of collections that exist already, whose consequences `design.md` states.
@@ -38,6 +38,7 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
   - Completion checks: `scripts/check.sh` with an SQLite test that each foreign key of the schema has an index that starts with its column.
   - Security constraints: none, since an index changes no result.
   - Execution: changes the schema, so no other open pull request may change it.
+  - Verified on x86-64 Linux: `scripts/check.sh` passed.
 - [ ] 2.2 Issue a child link in a protected operation.
   - Goal: a holder with Delegate can get a new bearer that never carries more than its own link, before any page offers this.
   - Scope: a pure function that proposes the child from the request, the acting grant, and the time; the policy check of the whole proposed chain; the identifier, the secret, and the hash in the write transaction; the limit on the number of links, with its open decision; a Store capability of its own for issuing, whose results are the new bearer with its deadline, a missing article, and a reached limit; the deltas for `application-store` and `protected-article-operations`.
