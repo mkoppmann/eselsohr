@@ -6,9 +6,9 @@ The decoders read the fields of an @application/x-www-form-urlencoded@ body.
 Only @&@ separates fields, a missing field counts as empty, other fields such as @_method@ or @goto@ are ignored, and a field that is not UTF-8 text makes the whole body undecodable.
 
 'decodeAddForm' reads the @url@ and @title@ fields.
-'validateAdd' checks both values with the domain constructors and reports every field that fails as a t'FieldProblem'.
+'validateAdd' checks both values with the domain constructors and reports every field that fails as a t'AddProblem'.
 'parseSubmittedUrl' is its check of the URL, which trims surrounding whitespace first.
-An t'AddInput' keeps the submitted text and its problems, which also include a URL that the collection already contains, so that the add form can show them again; 'emptyAddInput' is the form before any submission.
+An t'AddInput' keeps the submitted text and its problems, which also include a URL that the collection already contains and a full collection, so that the add form can show them again; 'emptyAddInput' is the form before any submission.
 
 'decodeTitleForm' reads the @article@, @revision@, and @title@ fields of an edit, and 'decodeStateForm' reads @article@, @revision@, and @state@, which is @read@ or @unread@.
 The server renders all of them except the title into the form, so a body in which one of these is malformed is undecodable, whereas the title stays the text that the holder typed.
@@ -19,7 +19,7 @@ A t'RejectedEdit' is an edit that was not applied, so that the forms of its arti
 module Eselsohr.Web.Form
     ( -- * Adding articles
       AddInput (..)
-    , FieldProblem (..)
+    , AddProblem (..)
     , emptyAddInput
     , decodeAddForm
     , validateAdd
@@ -56,14 +56,14 @@ import Network.HTTP.Types (SimpleQuery, urlDecode)
 -- Adding articles
 ------------------------------------------------------------------------
 
--- | A field is not valid, or the collection already contains the submitted URL.
-data FieldProblem = InvalidUrl | InvalidTitle | StoredUrl
+-- | A field is not valid, or the collection already contains the submitted URL or is full.
+data AddProblem = InvalidUrl | InvalidTitle | StoredUrl | FullCollection
     deriving stock (Eq, Show)
 
 data AddInput = AddInput
     { inputUrl :: Text
     , inputTitle :: Text
-    , inputProblems :: [FieldProblem]
+    , inputProblems :: [AddProblem]
     }
     deriving stock (Eq, Show)
 
@@ -74,7 +74,7 @@ emptyAddInput = AddInput "" "" []
 decodeAddForm :: ByteString -> Maybe (Text, Text)
 decodeAddForm body = (,) <$> textField "url" body <*> textField "title" body
 
-validateAdd :: Text -> Text -> Either [FieldProblem] (WebUrl, Title)
+validateAdd :: Text -> Text -> Either [AddProblem] (WebUrl, Title)
 validateAdd url title = case (parseSubmittedUrl url, mkTitle title) of
     (Right validUrl, Right validTitle) -> Right (validUrl, validTitle)
     (urlResult, titleResult) -> Left ([InvalidUrl | isLeft urlResult] <> [InvalidTitle | isLeft titleResult])

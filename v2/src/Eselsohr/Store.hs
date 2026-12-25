@@ -13,8 +13,9 @@ Code that receives only an t'ArticleReader' and a t'GrantReader' cannot change a
 The type parameter is the scope of the computation that a capability was made for, which keeps cooperating code without unrestricted IO from returning or storing the capability beyond it.
 
 'listArticles' selects all articles or one article of the bound collection; an authorized selection of a missing article returns an empty list.
-'addArticle' adds a validated URL and title to the bound collection, unless it already stores the URL.
-Its t'AddResult' says so only to a grant with ReadArticles; an add-only holder receives the same result for a new and a stored URL, and learns nothing else about the collection.
+'addArticle' adds a validated URL and title to the bound collection, unless it is full or already stores the URL.
+Its t'AddResult' names a stored URL only to a grant with ReadArticles; an add-only holder receives the same result for a new and a stored URL, and one result tells it nothing else about the collection than whether it is full.
+Many additions can tell it more: how many places are free, roughly how many articles there are, and at the last free place which URLs are stored.
 'changeTitle' and 'changeReadState' take the t'Revision' the caller last read and return the stored article with its resulting revision.
 'deleteArticle' takes no revision and returns the same result whether or not the article existed; it also removes the grants scoped to the article, so a bearer limited to it is denied from then on.
 Results pair each article with its stored revision as t'Revised', outside the article value.
@@ -171,15 +172,17 @@ data ArticleWriter e = ArticleWriter
 instance (e <: es) => OneWayCoercible (ArticleWriter e) (ArticleWriter es) where
     oneWayCoercibleImpl = gOneWayCoercible
 
--- | What an addition tells its caller, which depends on whether the bound grant has ReadArticles.
+-- | What an addition tells its caller, which for a stored URL depends on whether the bound grant has ReadArticles.
 data AddResult
     = -- | The article was added or, for a grant without ReadArticles, the collection may already have stored its URL.
       Accepted
     | -- | The collection already stored the URL, so nothing was added; only a grant with ReadArticles receives this.
       AlreadyStored
+    | -- | The collection has as many articles as the operator allows, or more, so nothing was added, whether it stores the URL or not.
+      CollectionFull
     deriving stock (Eq, Show)
 
--- | Add an article with a URL and title, unless the collection already stores the URL.
+-- | Add an article with a URL and title, unless the collection is full or already stores the URL.
 addArticle :: (e <: es) => ArticleWriter e -> WebUrl -> Title -> Eff es (Either Failure AddResult)
 addArticle = addArticleImpl . mapHandle
 

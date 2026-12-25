@@ -6,6 +6,7 @@ Each test submits the add form to the application, in process except for a form 
 Every bearer that may not add must receive the invalid-link page for valid and invalid input.
 A holder with ReadArticles must receive 409 with its page for a stored URL.
 For any other holder, receipts for new and stored URLs must be identical, and its receipt page must show no stored article, count, or other bearer URL.
+A full collection must answer every holder with AddArticles with 409 and its page, which differs between a new and a stored URL only in the submitted one.
 -}
 module AdditionTests (additionTests) where
 
@@ -16,7 +17,7 @@ import Data.ByteString.Char8 qualified as Char8
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (encodeUtf8)
+import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Config (Listener (..))
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
@@ -77,6 +78,26 @@ additionTests =
             assertContains remaining "Stored article"
             assertMissing remaining "Another title"
             assertContains remaining "Fresh"
+        , testCase "a full collection rejects new and stored URLs alike and keeps the submitted values" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Stored article" "https://example.com/stored" (day 1)
+            contributor <- addGrant owner 1 (Set.singleton AddArticles) (WholeCollection (collectionIdentifier owner)) later
+            blind <- addGrant owner 2 (Set.delete AddArticles (Set.fromList [minBound .. maxBound])) (WholeCollection (collectionIdentifier owner)) later
+            let full = host{hostQuota = 1}
+                addition url = [("url", url), ("title", "\"><script>alert(1)</script>")]
+
+            withUnchangedPage host owner $ do
+                forM_ [(ownerToken owner, assertContains), (contributor, assertMissing)] $ \(holder, assertListed) -> do
+                    stored <- submit full holder (addition "https://example.com/stored")
+                    (exchangeStatus stored, lookup "Location" (exchangeHeaders stored)) @?= (409, Nothing)
+                    mapM_ (assertContains (exchangeBody stored)) ["This collection is full, so nothing was added.", "value=\"https://example.com/stored\"", "value=\"&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;\""]
+                    mapM_ (assertMissing (exchangeBody stored)) ["<script", "already contains", "Your article was submitted."]
+                    assertListed (exchangeBody stored) "Stored article"
+                    assertSingleBearer (exchangeBody stored) holder
+
+                    fresh <- submit full holder (addition "https://example.com/unseen")
+                    assertSameResponse stored fresh{exchangeBody = replaceValue "unseen" "stored" (exchangeBody fresh)}
+                assertDenied full blind [validAddition, invalidAddition]
         , testCase "invalid and empty fields give 422 with escaped values and store nothing" . withCollections $ \_ host -> do
             owner <- newCollection host
             rejected <- submit host (ownerToken owner) [("url", "\"><script>alert(1)</script>"), ("title", "")]
@@ -180,6 +201,12 @@ submit :: CollectionHost -> Text -> [(ByteString, ByteString)] -> IO Exchange
 submit host token fields = do
     form <- formRequest token "add" (renderSimpleQuery False fields)
     runApplication (application ignoreMessages host) form
+
+-- | Replace the end of the submitted URL in the form.
+replaceValue :: Text -> Text -> ByteString -> ByteString
+replaceValue before after = encodeUtf8 . Text.replace (value before) (value after) . decodeUtf8
+  where
+    value name = "value=\"https://example.com/" <> name <> "\""
 
 validAddition, invalidAddition :: [(ByteString, ByteString)]
 validAddition = [("url", "https://example.com/new"), ("title", "New")]

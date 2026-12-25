@@ -103,7 +103,7 @@ data Collection = Collection
 withCollections :: (FilePath -> CollectionHost -> IO a) -> IO a
 withCollections use = withSystemTempDirectory "eselsohr-web" $ \path -> do
     directory <- mkCollectionDirectory path >>= requireRight
-    use path (CollectionHost directory getCurrentTime getRandomBytes)
+    use path (CollectionHost directory getCurrentTime getRandomBytes 5000)
 
 newCollection :: CollectionHost -> IO Collection
 newCollection host = do

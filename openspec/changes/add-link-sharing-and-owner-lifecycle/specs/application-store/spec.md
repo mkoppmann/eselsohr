@@ -1,0 +1,40 @@
+## MODIFIED Requirements
+
+### Requirement: Bindings for one presented bearer
+Each Store binding SHALL hold one presented bearer, the collections directory, the trusted clock, the random generator for article identifiers, and the quota of articles, and its operations MUST act only on the collection that the bearer names.
+Application code selects articles and never names a collection.
+A binding proves no current authority, because every operation authorizes its bearer in a transaction of its own.
+
+#### Scenario: Two collections with repeated article IDs
+- **WHEN** a binding for a bearer of collection A reads or changes the title of an article ID that also exists in collection B
+- **THEN** the operation reads or changes only collection A
+
+#### Scenario: Bound bearer lacks the permission
+- **WHEN** application code changes a title through a binding whose bearer lacks ChangeTitles for that article
+- **THEN** the operation is denied and nothing changes
+
+#### Scenario: Revocation or expiry between two calls
+- **WHEN** an ancestor of the bound bearer is revoked, or its deadline passes, between two calls through one binding
+- **THEN** the later call is denied
+
+### Requirement: Results of additions and deletions
+An addition SHALL tell every caller that may add whether the collection was full, and compare the URL with the stored ones only if it was not.
+It SHALL tell whether the collection already stored the URL only if the bound grant has ReadArticles, and otherwise return the same result for a new and a stored URL.
+A deletion that succeeds SHALL return the same result whether or not the article still existed.
+Neither returns an article or a revision.
+
+#### Scenario: Reader adds a stored URL
+- **WHEN** application code adds a URL that the collection already stores through a bearer with ReadArticles
+- **THEN** the result says that the URL was already stored
+
+#### Scenario: Add-only holder adds a stored URL
+- **WHEN** application code adds a URL that the collection already stores through a bearer without ReadArticles
+- **THEN** it receives the same result as for a new URL
+
+#### Scenario: Add to a full collection
+- **WHEN** application code adds a new or a stored URL to a collection that has reached the quota of the binding
+- **THEN** the result says that the collection is full, whether the bearer has ReadArticles or not
+
+#### Scenario: Delete a missing article
+- **WHEN** application code with DeleteArticles on the whole collection deletes an article that does not exist
+- **THEN** it receives the same result as for an existing article

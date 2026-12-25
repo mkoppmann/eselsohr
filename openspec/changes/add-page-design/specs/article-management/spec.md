@@ -27,7 +27,7 @@ A holder without ReadArticles MUST see no article title, URL, read state, or cou
 ### Requirement: Pages of a long list
 The page of a whole-collection reader SHALL list at most 50 articles, and name the page number, the number of pages, and the neighboring pages if there is more than one.
 A missing or malformed page number SHALL show the first page, and a number after the last page the last one.
-When a reader adds a URL that the collection already contains, the message SHALL name the stored article and link to its place in the list of all articles.
+When a reader adds a URL that the collection already contains, the message SHALL name the stored article and link to its place in the list of all articles, unless the collection is full.
 
 #### Scenario: Collection with several pages
 - **WHEN** a reader opens the list of all articles of a collection with 120 articles
@@ -38,7 +38,7 @@ When a reader adds a URL that the collection already contains, the message SHALL
 - **THEN** it returns to the page before it
 
 #### Scenario: Stored URL on another page
-- **WHEN** a reader with AddArticles submits the URL of an article on the third page of all articles
+- **WHEN** a reader with AddArticles submits the URL of an article on the third page of all articles, and the collection is not full
 - **THEN** the message contains the title of this article as a link to this page
 
 ### Requirement: Unread articles first

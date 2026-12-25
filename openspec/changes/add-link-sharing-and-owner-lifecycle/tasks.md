@@ -5,7 +5,7 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
 
 ## 1. Collection quota
 
-- [ ] 1.1 Reject additions to a full collection.
+- [x] 1.1 Reject additions to a full collection.
   - Goal: additions can neither fill the disk nor slow down the pages of a collection without a limit; this comes first, because the links of the next slices let others add articles.
   - Scope: the count in the write transaction of an addition, after the authorization and before the insertion; the quota in the `CollectionHost`, which the executable sets to 5,000 for now; the result in the Store; the 409 of `design.md` with its message above the fields; the deltas for `application-store` and `protected-article-operations`.
   - Non-goals: the variable of 1.2, and a limit on links, which 2.2 decides.
@@ -14,6 +14,8 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
   - Completion checks: `scripts/check.sh` with SQLite tests of a quota below, at, and above the number of articles, of one that doesn’t fit into 64 bits, of a new and a stored URL in a full collection, which both write nothing, of two connections that compete for the last place, of an addition after a deletion, and of a grant without AddArticles, which is denied before the count; HTTP tests of the responses to the owner, an add-only holder, and a holder without AddArticles; screenshots of the message.
   - Security constraints: in a full collection, the response to a stored URL differs from that to a new one only in the submitted values, whatever the holder may read.
   - Execution: no change to the manifests or the schema.
+  - Verified on x86-64 Linux: `scripts/check.sh` passed, and Chromium showed the message with the submitted values, from a build with a smaller quota.
+  - Unverified: a collection that was filled up to 5,000 articles through the forms.
 - [ ] 1.2 Let the operator set the quota.
   - Goal: the operator can adapt the limit to the machine and to the owners.
   - Scope: `ESELSOHR_COLLECTION_QUOTA` in `Eselsohr.Config`, with 5,000 as the default, and its way into the `CollectionHost`; a full collection in `scripts/screenshots.js`.

@@ -27,6 +27,7 @@ Every control in the list refers to the title of its article, because its own te
 
 t'PageExtras' adds the view and what a submission led to: the fixed notice that an article was submitted, after the redirect of an addition, or the submitted values with a message for each problem, after a submission that was not applied.
 The title of the page then starts by saying that nothing was saved, and a field refers to the message about it.
+The message about a full collection stands above the fields of the add form, because it is about neither of them.
 The submitted values appear only as escaped text in the form they came from, which is unfolded.
 The message about a stored URL contains the title of its article, with a link to the place of this article in the list of all articles.
 A rejected edit is shown at the form of its article, on the page that lists it, or as a notice when the article no longer exists.
@@ -57,7 +58,7 @@ import Eselsohr.Article (Article (..), ArticleState (..), renderTitle)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId, renderArticleId)
 import Eselsohr.Store (GrantView (..), Revised (..), Revision (..))
-import Eselsohr.Web.Form (AddInput (..), FieldProblem (..), RejectedEdit (..), TitleInput (..), TitleProblem (..), emptyAddInput, parseSubmittedUrl, rejectedArticle)
+import Eselsohr.Web.Form (AddInput (..), AddProblem (..), RejectedEdit (..), TitleInput (..), TitleProblem (..), emptyAddInput, parseSubmittedUrl, rejectedArticle)
 import Eselsohr.Web.Html (document)
 import Eselsohr.Web.View (Filter (..), Listing (..), View (..), cutList, pageWith, renderView)
 import Eselsohr.WebUrl (renderWebUrl, urlHost)
@@ -155,6 +156,7 @@ addForm presented input articles
         form
   where
     form = form_ [method_ "post", action_ ("/b/" <> presented <> "/add")] $ do
+        when (FullCollection `elem` inputProblems input) $ p_ [class_ "error"] (problemText FullCollection)
         field "url-problem" "URL" [InvalidUrl, StoredUrl] [type_ "url", name_ "url", maxlength_ "8192", value_ (inputUrl input)]
         field "title-problem" "Title" [InvalidTitle] (titleField (inputTitle input))
         button_ [class_ "main"] "Add"
@@ -172,11 +174,12 @@ storedArticle presented url articles = sequence_ $ do
     place <- pageWith Everything (articleId article) articles
     pure . p_ $ a_ [lang_ "", dir_ "auto", href_ (listAddress presented place <> "#" <> renderArticleId (articleId article))] (toHtml (renderTitle (articleTitle article)))
 
-problemText :: FieldProblem -> Html ()
+problemText :: AddProblem -> Html ()
 problemText = \case
     InvalidUrl -> "The URL must be a complete http or https address, such as https://example.org/article, without a user name or a port other than the default."
     InvalidTitle -> "The title must contain text, at most 500 characters once spaces are joined, and no control characters."
     StoredUrl -> "This collection already contains an article with this URL, so nothing was added. The article keeps its title."
+    FullCollection -> "This collection is full, so nothing was added. It accepts articles again once enough others have been deleted."
 
 ------------------------------------------------------------------------
 -- Listed articles

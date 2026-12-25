@@ -9,7 +9,7 @@ It receives only the capabilities to describe the grant and to read articles, so
 'submitDeletion' deletes an article, and its outcome has no place for the contents of one.
 Each first checks with 'mayAddArticles', 'mayChangeTitle', 'mayChangeReadState', or 'mayDeleteArticle' that the bound grant permits the submission, so a grant that doesn’t is denied for every input and never starts a write transaction.
 This check grants nothing, because the protected operation authorizes the submission again.
-When the input is invalid, the collection already contains the submitted URL, or the edited article changed or no longer exists, the first three call 'showPage', so that the holder can correct the submission on the current page.
+When the input is invalid, the collection is full or already contains the submitted URL, or the edited article changed or no longer exists, the first three call 'showPage', so that the holder can correct the submission on the current page.
 The Store names an already stored URL only to a grant with ReadArticles, so the outcome of an addition through any other grant is the same for a new and a stored URL.
 The outcome of a deletion is the same for a stored and a missing article.
 
@@ -34,7 +34,7 @@ import Eselsohr.Article (Article, mkTitle)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId)
 import Eselsohr.Store
-import Eselsohr.Web.Form (AddInput (..), FieldProblem (..), RejectedEdit (..), StateInput (..), TitleInput (..), TitleProblem (..), validateAdd)
+import Eselsohr.Web.Form (AddInput (..), AddProblem (..), RejectedEdit (..), StateInput (..), TitleInput (..), TitleProblem (..), validateAdd)
 import Eselsohr.Web.Page (mayAddArticles, mayChangeReadState, mayChangeTitle, mayDeleteArticle)
 
 -- | What the bound grant permits and, if it has ReadArticles, the articles of its scope.
@@ -81,6 +81,7 @@ submitArticle grants reader writer url title =
                 Left failure -> pure (Left failure)
                 Right Accepted -> pure (Right Submitted)
                 Right AlreadyStored -> reject [StoredUrl]
+                Right CollectionFull -> reject [FullCollection]
   where
     reject problems = fmap (SubmitRejected (AddInput url title problems)) <$> showPage grants reader
 
