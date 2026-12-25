@@ -176,7 +176,7 @@ The identity in the backup determines the collection.
 If this collection already has a file, the restore MUST refuse and name the collection, unless the operator explicitly asks to replace the collection with this identifier.
 With this request, it MUST refuse the backup of any other collection, and a missing file is no error.
 The restored links keep their secrets, permissions, and deadlines, and work with the public origin of the new server.
-Operator guidance SHALL state that the old copy keeps accepting these links until the operator deletes it, also after they are revoked on the new server.
+Operator guidance SHALL state that the old server keeps accepting these links until the operator takes the file out of its collections directory, also after they are revoked on the new server.
 
 #### Scenario: Restore on another server
 - **WHEN** the operator restores a backup in the data directory of another server and opens the owner URL with the public origin of this server
@@ -193,6 +193,33 @@ Operator guidance SHALL state that the old copy keeps accepting these links unti
 #### Scenario: Revocation after a move
 - **WHEN** a link is revoked on the new server while the old server still has its copy
 - **THEN** the old server still accepts the link, as the operator guidance states
+
+### Requirement: Restores of a deployed application
+The NixOS module SHALL install a command with which root restores a backup as the user of the service, with its configuration and restrictions, and the container image SHALL allow an operator to do this in a second container with the same volume.
+Both work before the application has started for the first time, and are refused while it runs.
+The restored file MUST belong to the user of the application, and the backup MUST NOT appear in the journal or the log of a container.
+A failure MUST reach the operator with its message and a failing status.
+Operator guidance SHALL show how to stop the application, back up the present collection, replace it, and start the application again, and how to move a collection to another server, where the old application stays stopped from the backup until its file is out of the collections directory.
+
+#### Scenario: Restore on NixOS
+- **WHEN** root stops the service, restores a backup with the command, and starts the service again
+- **THEN** the owner URL shows the articles of the backup, and the journal contains none of them
+
+#### Scenario: Restore in a second container
+- **WHEN** the operator stops the container, restores a backup with a second one that uses the same volume, and starts the application again
+- **THEN** the owner URL shows the articles of the backup, and none that were added afterward
+
+#### Scenario: Restore beside the running application
+- **WHEN** the operator restores a backup while the service or the first container runs
+- **THEN** the command fails with a message that the application has to be stopped, and the collection is unchanged
+
+#### Scenario: Restore on a new server
+- **WHEN** the operator restores a backup before the application has started there for the first time
+- **THEN** the owner URL shows the articles of the backup after the start
+
+#### Scenario: Unprivileged user
+- **WHEN** another user of the server runs the command of the module
+- **THEN** the command fails, and every collection is unchanged
 
 ### Requirement: Article-only export
 An article-only export SHALL write the articles of one collection to standard output and MUST exclude grant hashes and grant metadata.

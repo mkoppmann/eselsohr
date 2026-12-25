@@ -73,14 +73,19 @@ A migration has no task; see the open decision [first-migration](../../decisions
     By hand on Linux, the command was ended at each of its system calls, and each of those that read, write, or change files failed once, over four states of a collection; it was the previous or the restored one every time.
     The second reviewer ended about 1,100 restores with signals, tried about 2,000 with full disks, foreign permissions, other journal modes, or programs that died while writing, and forged about 300 backups.
     One of these contained a chain of links so long that the owner couldn’t delete the collection, which the check of a copy refuses since then.
-- [ ] 2.2 Let operators restore on NixOS and in a container.
+- [x] 2.2 Let operators restore on NixOS and in a container.
   - Goal: an operator who lost a collection, or moves to another server, finds the commands and their consequences in one place.
-  - Scope: the command `eselsohr-restore` of the NixOS module, which runs like `eselsohr-backup` with the file as its standard input; a restore in `nix/test-module.nix` and in `nix/test-image.sh`, where a second container with the same volume runs it while the first one is stopped; the guidance in the README: stop the application and everything else that uses the directory, restore, and start it again; a restore brings back deleted articles and revoked links; deleting a collection doesn’t erase its backups; a move stops the old application before the backup, and deletes the old copy with its journal before starting it again, because the old server otherwise accepts every link, also after its revocation on the new one.
+  - Scope: the command `eselsohr-restore` of the NixOS module, which runs like `eselsohr-backup` with the file as its standard input; a restore in `nix/test-module.nix` and in `nix/test-image.sh`, where a second container with the same volume runs it while the first one is stopped; the guidance in the README: stop the application and everything else that uses the directory, restore, and start it again; a restore brings back deleted articles and revoked links; deleting a collection doesn’t erase its backups; a move stops the old application before the backup, and takes the old file with its journal out of the collections directory before starting it again, because the old server otherwise accepts every link, also after its revocation on the new one.
   - Non-goals: a command that stops and starts the service by itself, a restore of all collections, and the cleanup of deleted collections.
   - Likely files: `nix/module.nix`, `nix/test-module.nix`, `nix/test-image.sh`, `README.md`.
   - Dependencies: 2.1.
   - Completion checks: `nix flake check` and `nix/test-image.sh`, with a refused restore beside the running service, one after it was stopped, and a page with the articles of the backup afterward; the guidance followed by hand for a replacement and for a move between two data directories.
   - Security constraints: only root can run the command on NixOS, neither the articles nor a bearer reach the journal or the log of the container, and the restored file belongs to the user of the service.
+  - Verified on x86-64 Linux: `nix flake check` and `nix/test-image.sh` passed.
+    The test of the module runs the commands of the README for a replacement on NixOS.
+    By hand, those for the container were taken from the README too, and after a move between two containers, the old one accepted a link that was revoked on the new one until its file was gone.
+    On NixOS, a pipe, a terminal, a closed input, and an incomplete backup were tried by hand, and a restore continued after `systemd-run` had been ended.
+    A reviewer who followed an earlier text with small slips lost changes without a message and revived the collection on the old server, so the text now keeps a backup of the present collection and names the way back after a move.
 
 ## 3. Article-only export
 

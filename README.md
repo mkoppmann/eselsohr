@@ -195,17 +195,67 @@ Whoever can read a backup can read all articles in it, so only root has access t
 It doesn’t contain the links to the collection, only their hashes, names, and permissions.
 The script keeps the latest backup of each collection, and a backup program can save this directory to go back further.
 Deleted articles, deleted collections, and revoked links stay in earlier backups and come back when one is restored.
-So delete every backup after 30 days, also the last one of a deleted collection.
+So delete every backup after 30 days, also the last one of a deleted or moved collection.
 
-To restore a backup, stop Eselsohr first, and then run the executable as the user and with the variables of the server:
+### Restoring a backup
+
+A restore checks a backup and then puts it in the place of the collection.
+Eselsohr has to be stopped for this, which pauses all collections, and so has everything else that uses the directory `collections`, because a program that still has the previous file open could damage the new one.
+
+On NixOS, run these commands as root, where `PREVIOUS` is a new file for a backup of the present collection:
 
 ```shell
-eselsohr-v2 restore < BACKUP
+umask 077
+systemctl stop eselsohr
+eselsohr-backup COLLECTION > PREVIOUS &&
+  eselsohr-restore --replace COLLECTION < BACKUP
+systemctl start eselsohr
 ```
 
-If the server still has the collection, add `--replace COLLECTION`, which discards everything that changed in it since the backup.
-The backup is checked before anything is replaced.
-There is no command for this on NixOS and no guidance for the container yet.
+`docker exec` needs a running container, so with Docker, a second one with the same volume does this while the first one is stopped:
+
+```shell
+offline() {
+  docker run --rm --interactive --read-only --ulimit core=0 --network none --log-driver none \
+    --volumes-from eselsohr --env ESELSOHR_PUBLIC_ORIGIN=https://bookmarks.example.org eselsohr-v2 "$@"
+}
+
+umask 077
+docker stop eselsohr
+offline backup COLLECTION > PREVIOUS &&
+  offline restore --replace COLLECTION < BACKUP
+docker start eselsohr
+```
+
+The option `--log-driver none` keeps the new backup out of Docker’s log.
+With the executable, use `eselsohr-v2 backup` and `eselsohr-v2 restore` in the same way, as the user and with the variables of the server.
+
+If the present collection is damaged, deleted, or missing, its backup fails, and the restore has to run alone.
+A failed restore leaves the collection as it was, unless the message says that it was restored.
+An interrupted one leaves either the previous collection or the complete backup, and on NixOS, it continues in the background after Ctrl+C.
+Start over then, with another file as `PREVIOUS`.
+
+A restore discards every change since the backup.
+Links that were created since then stop working, and links that were revoked since then work again, so ask the owner to look through the list of links afterward.
+A collection that its owner deleted comes back with its links too.
+
+As long as the rewrite is in development, an update can change the format of the collections, and a restore then refuses earlier backups.
+
+### Moving a collection
+
+A backup also moves a collection to another server, where its links keep their permissions and deadlines.
+If the origin changes, replace it at the start of each link.
+
+1. Stop Eselsohr on the old server, and then back up the collection to a new file, like `PREVIOUS` above.
+   A backup also succeeds while Eselsohr runs, but lacks what changes afterward.
+2. If the backup succeeded, move `COLLECTION.sqlite` and, if it exists, `COLLECTION.sqlite-journal` from the directory `collections` to one that only root can open.
+   Then start Eselsohr again if the old server has other collections.
+3. Copy the backup to the new server, stop Eselsohr there, and restore the backup without `--replace COLLECTION`, so that it can’t replace anything.
+4. Once the owner can open the collection on the new server, delete the moved files, and after 30 days the backups on the old server.
+
+Never let both servers have the collection, because each accepts all of its links, even those that are revoked on the other one.
+If the new server already has the collection, an earlier attempt succeeded, or its copy is older and has to be replaced.
+If it refuses the backup for another reason, restore it on the old server again.
 
 ### Docker-based
 

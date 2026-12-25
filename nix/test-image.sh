@@ -12,12 +12,13 @@ die() {
 }
 
 backup=$(mktemp)
+output=$(mktemp)
 clean() {
     docker rm --force --volumes "$name" || true
     docker volume rm --force "$name" || true
     docker network rm --force "$name" || true
 } >/dev/null 2>&1
-trap 'clean; rm "$backup"' EXIT
+trap 'clean; rm "$backup" "$output"' EXIT
 
 start() {
     docker run --detach --name "$name" --read-only --ulimit core=0 \
@@ -31,6 +32,12 @@ start() {
 
 request() { # PATH [ARGUMENT...]
     curl --silent --show-error --fail --max-time 10 "$address$1" "${@:2}"
+}
+
+# Runs a command in a second container with the volume of the first one, which can be stopped.
+second() { # COMMAND [ARGUMENT...]
+    timeout --signal KILL 20 docker run --rm --interactive --read-only --ulimit core=0 --network none --log-driver none \
+        --volumes-from "$name" --env ESELSOHR_PUBLIC_ORIGIN="$origin" eselsohr-v2 "$@"
 }
 
 docker load --input "$(nix build --no-link --print-out-paths .#image)"
@@ -53,9 +60,15 @@ collection=$(docker cp "$name:/data/collections" - | tar --list | sed -n 's|.*/\
 docker exec "$name" eselsohr-v2 backup "$collection" >"$backup"
 titles=$(nix run --inputs-from . nixpkgs#sqlite -- "$backup" 'SELECT title FROM article')
 [ "$titles" = 'Migratory birds' ] || die "The backup contains: $titles"
-if message=$(docker exec "$name" eselsohr-v2 backup 00000000-0000-4000-8000-000000000000 2>&1 >"$backup"); then die "It ended without a failure."; fi
+if message=$(docker exec "$name" eselsohr-v2 backup 00000000-0000-4000-8000-000000000000 2>&1 >"$output"); then die "It ended without a failure."; fi
 [[ $message == *'There is no collection with this identifier.'* ]] || die "It says: $message"
-[ ! -s "$backup" ] || die "It wrote something."
+[ ! -s "$output" ] || die "It wrote something."
+
+echo "A restore beside the running container changes nothing"
+request "$owner/add" --data-urlencode url=https://example.org/fish --data-urlencode title='Freshwater fish'
+if message=$(second restore --replace "$collection" 2>&1 <"$backup"); then die "It ended without a failure."; fi
+[[ $message == *'Eselsohr or one of its commands is using the collections.'* ]] || die "It says: $message"
+[[ $(request "$owner") == *'Freshwater fish'* ]] || die "The article is missing."
 
 echo "Neither the owner URL nor the backup reaches the log"
 log=$(docker logs "$name" 2>&1 | tr -d '\0')
@@ -69,6 +82,27 @@ code=$(docker inspect --format '{{.State.ExitCode}}' "$name")
 [ "$code" != 137 ] || die "Docker had to kill it."
 
 echo "Another container opens the collection"
+docker rm "$name" >/dev/null
+start
+[[ $(request "$owner") == *'Freshwater fish'* ]] || die "The article is missing."
+
+echo "A second container replaces the collection by its backup while the first one is stopped"
+docker stop --timeout 5 "$name" >/dev/null
+message=$(second restore --replace "$collection" <"$backup")
+[[ $message == *"$collection"* ]] || die "It says: $message"
+docker rm "$name" >/dev/null
+start
+page=$(request "$owner")
+[[ $page == *'Migratory birds'* ]] || die "The article of the backup is missing."
+[[ $page != *'Freshwater fish'* ]] || die "The article added after the backup is still there."
+
+echo "A backup of the stopped container moves the collection to a new volume"
+docker stop --timeout 5 "$name" >/dev/null
+second backup "$collection" >"$backup"
+docker rm "$name" >/dev/null
+docker volume rm "$name" >/dev/null
+docker create --name "$name" --volume "$name:/data" eselsohr-v2 >/dev/null
+second restore <"$backup" >/dev/null
 docker rm "$name" >/dev/null
 start
 [[ $(request "$owner") == *'Migratory birds'* ]] || die "The article is missing."
