@@ -53,7 +53,7 @@ Permission to create such links therefore carries indirect article authority; de
 Keep a long-lived, bookmarkable owner link for management and for issuing the links that are used every day.
 The root has all eight permissions and no expiration; every child has a finite deadline, with equality to that deadline already expired.
 
-The owner’s page offers two forms, one for a link to a device of the owner and one for a link to share.
+The owner gets two forms, one for a link to a device of the owner and one for a link to share.
 Both issue a link through the same operation and accept the same lifetimes, but they start with different values:
 
 | Form | Lifetime | Permissions and scope |
@@ -69,6 +69,55 @@ A delegated holder only gets the form to share, and a default never exceeds the 
 The attenuation validator knows none of these defaults and accepts any finite deadline no later than the parent’s.
 
 The owner can manage descendants and inspect its own root metadata; root revocation and replacement belong to the future CLI reset, which revokes the old tree and issues a new one-time owner URL.
+
+### The page with the forms
+
+`GET /b/<bearer>/link` shows the forms, and with the parameter `article` the form for a link to one article.
+Browsers keep this address after a link was issued, so opening it again leads to the forms and not to the new URL.
+
+| Choice | Alternatives | Reason and cost |
+| --- | --- | --- |
+| Place | a page of its own; folded forms on the holder’s page | A page of its own. A form for each listed article would add about 1 KB for each of 50 articles, and the link list of slice 5 needs a page anyway. It costs one more tap. |
+| Selection of an article | a button at each article; a list of titles in the form | A button, because the form can then use words for one article, and nobody has to find a title twice. |
+| Markup of this button | a button that belongs to one form for the whole page; a link | One form, whose buttons only contain the identifier of their article. A link would repeat the bearer and exceed the size that the design of the pages allows. |
+| Permissions in the share form | a checkbox for each article permission, and one for the three about links; eight checkboxes; presets such as “read only” | A checkbox for each article permission, since every combination of them can make sense. InspectLinks and RevokeLinks only reach links below the holder’s own, so they add nothing to what Delegate already exposes, and three checkboxes would need three explanations. A request can still name them separately. |
+| Permissions that need another one | an explanation in the form; a rejection | An explanation. Changing titles or the read state needs reading too, but the policy accepts a link that has one without the other, and the page of the new link shows what it permits. |
+| Permissions that no new link could use | leave them out; show them disabled | Leave them out: AddArticles in the form for one article, and the changes that need reading if the holder can’t pass on ReadArticles. |
+| Lifetime | a number field with a minimum and maximum; a list of lifetimes | A number field, which allows every lifetime and shows the default. The browser checks the value, so a value beyond the limits reaches the server only from other clients, which get the page for an undecodable form. |
+
+The words of the form complete the sentence “Whoever has the link can …”, because a link works for everyone who has it, and that is what a holder has to understand before sharing one.
+They say that the read state is the same for everyone, since readers of other applications expect one of their own.
+
+A holder whose own link is limited to one article gets the form for this article, whatever the address says.
+A holder without ReadArticles sees no articles and therefore no buttons at them, but can share the whole scope of its link.
+If the article in the address no longer exists, or the identifier is malformed, the page says so and has no form, because a form for the collection in its place would share more than the holder chose.
+Without ReadArticles, the page can’t know whether the article exists, so it shows the form, and the request then fails.
+A holder who can’t issue links, or whose links would allow nothing, gets its own page at this address, like at the targets of the other forms.
+
+The address also contains the list and its page, so that the way back leads to the same place.
+A request that creates no link, because the article is gone or the limit is reached, still leads to the holder’s page with a message and not back to the form, since no other input would help.
+
+### Permissions without effect
+
+A grant without Delegate, or at depth four, can’t have links below it, so Delegate, InspectLinks, and RevokeLinks have no effect there.
+The description of a grant leaves them out, and it also names the permissions that a link below this grant could use, from which the forms take their choices.
+
+| Alternative | Reason against it |
+| --- | --- |
+| Return the depth | The page would have to know the rule about the depth, which belongs to the policy. |
+| Reject such permissions during issuance | The policy would depend on more than the bounds of the parent, and a request for all permissions would fail only at the last depth. |
+| Offer them and explain that they have no effect | Every holder would have to read about a limit that hardly anyone reaches. |
+
+With this, a holder with Delegate can tell whether it is at depth four or three.
+This is accepted, because it could already find out its depth by issuing links below each other.
+Holders without Delegate learn nothing new.
+
+### Names of links
+
+Two links with the same settings look alike in the link list, so a holder can give each one a name, such as “Phone” or “Book club”.
+It follows the rules of a title, so it has a visible character and no control characters, but it is limited to 100 characters, because it stands beside the permissions on a phone.
+The name goes into the `petname` column, and no operation returns it to the holder of the link, for whom it could be an unwelcome surprise.
+A link without a name stays valid, because a required one would only be filled with something meaningless.
 
 ### Collection quota
 
@@ -111,7 +160,7 @@ Issuance follows D3 with its own sealed request, and the policy validates the co
 
 | Choice | Alternatives | Reason and cost |
 | --- | --- | --- |
-| Input | permissions, the whole collection or one article, and a lifetime; a complete grant | The caller can’t choose what only the transaction knows: the parent, the depth, the deadline, the identifier, and the secret. The policy still checks the finished grant, so a mistake in the proposal can’t store a wider one. |
+| Input | permissions, the whole collection or one article, a lifetime, and an optional name; a complete grant | The caller can’t choose what only the transaction knows: the parent, the depth, the deadline, the identifier, and the secret. The policy still checks the finished grant, so a mistake in the proposal can’t store a wider one. |
 | Lifetime | whole days from 1 to 36,500; a deadline | Days, because the web component has no clock, and a date would need a timezone. The upper bound keeps the year of each deadline at four digits. The deadline counts from the time of the transaction in whole microseconds, since storage can’t represent a finer one and the checked grant has to be the stored one. |
 | Lifetime beyond the presenting link | shorten it; reject it | Shorten it to the deadline of the presenting link, and show the resulting deadline. A holder with a link of seven days would otherwise be rejected with the default of seven days, because its own link is always a little older. Permissions and scope aren’t reduced silently: a request beyond them is denied. |
 | Scope in the request | a required choice between the collection and one article; an article or nothing | A required choice, because a lost or malformed article would otherwise widen the link to the collection. |
@@ -130,7 +179,7 @@ The link list therefore shows below which link each one was issued, because this
 
 Like the quota of articles, the limit is checked after the authorization in the transaction that stores the link, and before the lookup of the article.
 A holder who reaches it can tell from the number of its own links how many others there are, and notices whenever one of them is revoked.
-By issuing links below each other until this is denied, a holder also learns the depth of its own link, which its description doesn’t reveal.
+By issuing links below each other until this is denied, a holder also learns the depth of its own link.
 Both are accepted, because they tell nothing about the holders or the permissions of other links.
 
 ### The page with the new link
@@ -155,7 +204,6 @@ The contribution uses the protected add and add-only receipt from `add-manual-bo
 
 Link lists return only permitted target metadata, without reconstructing bearers or returning ancestor or sibling grants as reusable alternatives.
 InspectLinks permits viewing grant metadata, and neither it nor RevokeLinks grants article Read or recovery of the original URL.
-Petnames are optional labels stored unchanged.
 
 The legacy pages list shared links without their permissions, so nobody can tell from the list what a link allows.
 The list therefore names the permissions, the scope, and the deadline of each link.
@@ -168,6 +216,7 @@ Pages therefore show “expires in 3 days” beside the exact deadline.
 The time left is rounded down, since a link that ends earlier than announced is worse than one that lasts longer.
 
 Every Store operation that returns a deadline also returns the time of its transaction, from which the page computes the time left.
+For a new link, this is the time in whole microseconds from which its deadline was computed, since the time left would otherwise be a fraction of a microsecond below the chosen days and round down to one day less.
 A clock for the web component was rejected, because this component has no other use for one, and a later reading would show a new link of seven days with six days left.
 
 ### Revocation
