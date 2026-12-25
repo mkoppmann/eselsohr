@@ -1,7 +1,7 @@
 # Tasks
 
-Slices 5 and 6 are outlined; before `/opsx:apply`, expand the next slice into bounded tasks as the project’s task rules require.
-Automatic fetching stays off until 6.2, so no earlier task gives the web component of the running server the capability to fetch.
+Slice 6 is outlined; before `/opsx:apply`, expand the next slice into bounded tasks as the project’s task rules require.
+Automatic fetching stays off until 6.2, so no earlier task gives the web component of the running server the handler that fetches.
 
 ## 1. Address and redirect policy
 
@@ -134,7 +134,7 @@ Automatic fetching stays off until 6.2, so no earlier task gives the web compone
 - [x] 4.2 Add an article with the title of its page.
   - Goal: no unauthorized request reaches the network, and no authority that ended during a fetch stores an article.
   - Scope: one application function that previews the addition, fetches the title, and adds the article, with the capability to write articles and `PublicWeb` as its only authority.
-  - Non-goals: the form, the title that a holder enters, and what follows if there is no title, which are part of 5.1.
+  - Non-goals: the form, the title that a holder enters, and what follows if there is no title, which are part of 5.2.
   - Likely files: `v2/src/Eselsohr/Fetch/Addition.hs` and `v2/test-sqlite/FetchedAdditionTests.hs`, both new.
   - Dependencies: 4.1 and 3.2.
   - Completion checks: `scripts/check.sh` with tests over real databases, in which a replaced `PublicWeb` records each requested URL and can act while the fetch runs.
@@ -150,11 +150,30 @@ Automatic fetching stays off until 6.2, so no earlier task gives the web compone
     After the file of the collection had been removed, damaged, or locked during a fetch, the addition ended with a denial or a fault, and the next one caused no request.
   - Unverified: a revocation by another process, and an almost full disk.
 
-## 5. Failure and manual fallback integration
+## 5. Additions without a title
 
-- [ ] 5.1 Integrate fetching into the add form so that a supplied title skips fetching and a failure allows manual entry or the hostname fallback, with bounded fetch concurrency, and write the deltas for `article-management`, whose quota then also applies before a fetch, and `web-interface`; verified by HTTP tests of both paths and of a concurrent burst.
+- [ ] 5.1 Run at most eight fetches at once.
+  - Goal: a burst of additions can’t take all memory or connections of the server; this comes before the form, because the form makes fetches reachable.
+  - Scope: a count of the running fetches beside the one of the lookups, and a failure for a further one.
+  - Non-goals: a limit for each link or client, and waiting for a free place.
+  - Likely files: `v2/fetch/Eselsohr/Fetch/Connect.hs`, `v2/fetch/Eselsohr/Fetch/Http.hs`, `v2/test-fetch/HttpTests.hs`.
+  - Dependencies: 3.2, and the open decision `fetch-limits`.
+  - Completion checks: `scripts/check.sh` with a burst of twenty fetches, of which eight connect and the others fail before one of these ends; a fetch that succeeds after eight others have been cancelled, have failed, or have exceeded their memory; `scripts/pull-request.sh macos`.
+  - Security constraints: every end of a fetch frees its place, also a cancellation, and the count doesn’t mask the fetch, whose limits arrive as asynchronous exceptions.
+  - Execution: no change to the pins; a second reviewer tries to run more fetches at once or to lose a place.
+- [ ] 5.2 Add an article without a title.
+  - Goal: a holder only has to submit a URL.
+  - Scope: the host as the title of an article whose page has none; the decision between an entered and a fetched title; the handler of `PublicWeb`, or none, from the caller of the server, which makes the capability of each request from it; the field for the title, its text, and its messages.
+    Only the submission of the add form receives the capability, and the pages learn as a plain value that a title is optional.
+  - Non-goals: the handler in the executable, which stays without it until 6.2, a title for edits, whose field stays required, and a notice about a title that wasn’t found.
+  - Likely files: `v2/src/Eselsohr/Article.hs`, `v2/src/Eselsohr/Fetch/Addition.hs`, `v2/web/Eselsohr/Web/Form.hs`, `Handler.hs`, `Page.hs`, `Answer.hs`, and `Server.hs`, `v2/app/Main.hs`, `v2/test/Values.hs`, `v2/test-sqlite/FetchedAdditionTests.hs`, `v2/test-web/`.
+  - Dependencies: 5.1, 4.2, the form for title and tags of `add-tags-and-search`, which changes the same modules, and the open decision `missing-title`.
+  - Completion checks: `scripts/check.sh` with a property that the host of every URL is a valid title; SQLite tests that a revocation and an expiration during a fetch without a result store nothing; HTTP tests of an empty and an invisible title, a page with and without a title, an entered title, which causes no request, an invalid URL, a stored one, and a full collection, for a holder with and without ReadArticles; a comparison of the response for a page with a title, one without a title, and a stored URL for a holder without ReadArticles; a burst of additions whose articles are all stored; the same pages and responses as before without the capability; screenshots on a phone and a desktop.
+    By hand, a server with the real handler and local websites in a browser without JavaScript, at 320 pixels, with a keyboard, and with a screen reader.
+  - Security constraints: nobody without the permission to add causes a request, and the response reveals neither to a holder without ReadArticles that a URL is stored nor to any holder why a page has no title, except by its time.
+  - Execution: no change to the pins or the cabal file; a second reviewer tries to get a request, an article, or a difference between responses that these constraints exclude.
 
 ## 6. Exit review
 
 - [ ] 6.1 Review the real forbidden-destination, redirect, rebinding, size, timeout, and cancellation tests before enabling automatic fetching, make the test of 2.2 in virtual machines a check of the flake, compare the blocks of 1.1 with the current registries, and keep manual bookmarking if any fails; verified by Build, Test, Quality, HLS, Specs, and Diff checks.
-- [ ] 6.2 Enable automatic fetching: the executable reads the certificates of the system, for example with `crypton-x509-system`, takes the host of Eselsohr from the public origin, and passes the capability to the web component; the container image of `add-nix-flake` contains the certificates of the trusted authorities; verified by a fetch under the NixOS module and one from a container; then sync the specs, archive the change, and update the status in `AGENTS.md`.
+- [ ] 6.2 Enable automatic fetching: the executable reads the certificates of the system, for example with `crypton-x509-system`, takes the host of Eselsohr from the public origin, and passes the handler to the web component; the container image of `add-nix-flake` contains the certificates of the trusted authorities; verified by a fetch under the NixOS module and one from a container; then sync the specs, whose purpose of `article-management` only speaks of adding manually, archive the change, and update the status in `AGENTS.md`.

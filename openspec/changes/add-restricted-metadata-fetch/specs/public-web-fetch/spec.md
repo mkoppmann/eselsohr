@@ -185,11 +185,12 @@ A holder can still submit a URL of another site that contains a secret, for exam
 - **THEN** the outbound request contains no part of that bearer
 
 ### Requirement: Bounded fetch concurrency
-The application SHALL bound the number of metadata fetches in progress at once.
+At most eight fetches SHALL be in progress at once on the whole server.
+A further one MUST fail at once instead of waiting.
 
 #### Scenario: Many simultaneous add requests
-- **WHEN** more add requests with fetching arrive than the concurrency bound allows
-- **THEN** no more fetches than the bound are in progress at any time
+- **WHEN** twenty holders submit additions without a title at the same time
+- **THEN** no more than eight fetches are in progress at any time, and each article whose fetch found no place gets the host of its URL as its title
 
 ### Requirement: Authorization before and after fetching
 Adding an article with fetched metadata SHALL check Add permission and the collection quota before fetching, perform the fetch outside any database transaction, and repeat both checks in the insertion transaction.
@@ -232,11 +233,16 @@ When the holder supplies a title, adding an article SHALL NOT fetch metadata.
 - **THEN** the article is stored with that title and no outbound request is made
 
 ### Requirement: Fetch failure does not prevent bookmarking
-A fetch failure SHALL leave the holder able to add the article, either by entering a title manually or with a title derived from the URL's hostname.
+If a fetch ends without a title, the article SHALL be added with the host of the submitted URL as its title, whether the page has none, the site can’t be reached, or a limit ended the fetch.
+The addition MUST still repeat the checks of its insertion transaction.
 
 #### Scenario: Unreachable site
-- **WHEN** fetching metadata for a submitted URL fails
-- **THEN** the holder can still add the article through manual entry or the hostname fallback
+- **WHEN** a holder submits a URL without a title, and the site doesn’t answer
+- **THEN** the article is stored with the host of the URL as its title
+
+#### Scenario: Grant revoked while the site doesn’t answer
+- **WHEN** the presented grant is revoked during a fetch that finds no title
+- **THEN** the request is denied, and no article is stored
 
 ### Requirement: Release gate for automatic fetching
 Automatic fetching SHALL be enabled only after tests against the real resolver and connector show that forbidden destinations are rejected, including through redirects and changed DNS answers.
