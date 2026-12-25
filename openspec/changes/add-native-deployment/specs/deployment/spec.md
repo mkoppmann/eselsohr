@@ -53,7 +53,7 @@ The message MUST NOT contain the URL of an article or a bearer.
 
 #### Scenario: Several additions
 - **WHEN** holders add several articles without a title while the host of the public origin can’t be resolved
-- **THEN** each article gets the host of its URL as title, and the server writes one message
+- **THEN** each article gets its URL as title, and the server writes one message
 
 ### Requirement: Documented reverse proxy
 The documentation SHALL contain a complete configuration of a reverse proxy on the same host as the server, which offers HTTPS with HSTS and limits the connections and requests of each client.

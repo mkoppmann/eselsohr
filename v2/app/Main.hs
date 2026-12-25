@@ -158,7 +158,7 @@ serve config directory = do
 
 {- | The connector to public websites, or 'Nothing' without a certificate of an authority.
 
-Almost every website uses TLS, so nearly all fetches would fail then, and their articles would get the host as a title.
+Almost every website uses TLS, so nearly all fetches would fail then, and their articles would get the URL as a title.
 With 'Nothing', the add form asks for a title instead.
 -}
 openWeb :: IO (Maybe Connector)

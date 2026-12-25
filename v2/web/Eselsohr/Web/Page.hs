@@ -180,7 +180,7 @@ addForm presented titleOptional input listing
         if titleOptional
             then do
                 field "title-problem" [InvalidTitle] ["title-hint"] "Title (optional)" title
-                p_ [id_ "title-hint", class_ "quiet"] "Leave this empty to use the title of the web page, which can take a few seconds to find. If there is none, the article is named after its website, such as example.org."
+                p_ [id_ "title-hint", class_ "quiet"] "Leave this empty to use the title of the web page, which can take a few seconds to find. If there is none, the title is the URL."
             else field "title-problem" [InvalidTitle] [] "Title" (required_ "" : title)
         button_ [class_ "main"] "Add"
     title = titleField (inputTitle input)

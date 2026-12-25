@@ -208,14 +208,14 @@ serveTests =
             port <- freePort
             (statuses, _) <- serving [quota "2"] directory port $ mapM (fmap rawStatus . add port owner) ["first", "second", "third"]
             statuses @?= [303, 303, 409]
-        , testCase "an article gets the host of its URL if no title is found" . withData $ \directory -> do
+        , testCase "an article gets its URL as a title if no other one is found" . withData $ \directory -> do
             owner <- createOwner directory
             port <- freePort
             (page, reported) <- serving [] directory port $ do
                 added <- post port (ownerPage owner <> "/add") "url=http%3A%2F%2F127.0.0.1%2Fpage&title="
                 (rawStatus added, header "Location" added) @?= (303, [ownerPage owner <> "?added"])
                 exchange port (request "GET" (ownerPage owner) [] "")
-            assertBool (Char8.unpack (rawBody page)) (">127.0.0.1</a>" `ByteString.isInfixOf` rawBody page)
+            assertBool (Char8.unpack (rawBody page)) (">http://127.0.0.1/page</a>" `ByteString.isInfixOf` rawBody page)
             reported @?= ("", "")
         , testCase "without certificates, the server reports this and requires a title" . withData $ \directory -> do
             removeFile (snd (authority directory))

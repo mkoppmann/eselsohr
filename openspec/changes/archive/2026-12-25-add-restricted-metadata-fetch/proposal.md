@@ -47,8 +47,7 @@ Integration into adding articles needs `add-scoped-store-effects` (M5), `add-man
 This change consumes D2, which keeps automatic fetching from blocking manual bookmarking, and D3, whose sealed requests apply to the final insert.
 It doesn’t consume D5.
 
-The decision [missing-title](../../../decisions/missing-title.md), on which slice 5 relies, is open and has an assumption.
-The design settles the others: connections aren’t reused, and there is no fetch permit.
+The design settles what this change left open: connections aren’t reused, and there is no fetch permit.
 The exit review of slice 6 preceded the task that enables automatic fetching.
 
 ## Impact

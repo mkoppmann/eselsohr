@@ -343,7 +343,7 @@ second' = newArticle (valid (parseArticleId "123e4567-e89b-42d3-a456-42661417400
 
 -- | Whether an input refers to the text about an empty title.
 hinted :: [Node] -> Node -> Bool
-hinted page input = or [all (`Text.isInfixOf` content text) ["Leave this empty", "a few seconds", "such as example.org"] | text <- described page input]
+hinted page input = or [all (`Text.isInfixOf` content text) ["Leave this empty", "a few seconds", "the title is the URL"] | text <- described page input]
 
 titleOf :: Article -> Text
 titleOf = renderTitle . articleTitle

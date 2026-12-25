@@ -15,6 +15,7 @@ const { chromium } = require('playwright')
 // Enough articles for three pages, older than the others.
 const letters = Array.from({ length: 104 }, (_, index) => [`https://letters.example.net/${index + 1}`, `Letters from a mountain hut, part ${index + 1}`])
 
+// The page of the soup had no title.
 const articles = [
   ['https://example.org/bells', 'An interview with a bell founder', ['craft', 'music']],
   ['https://maps.example.net/reading', 'Learning to read old maps'],
@@ -22,6 +23,7 @@ const articles = [
   ['https://birds.example.com/lighthouse', 'The lighthouse keepers who counted birds', ['birds', 'history', 'the sea']],
   ['https://example.org/bread', 'Baking bread at high altitude'],
   ['https://trains.example.net/essays/night-train', 'Why the night train is slower than it was in 1970, and what it would take to change that', ['public transport', 'railways']],
+  ['https://recipes.example.net/winter/pumpkin-soup?print=1', 'https://recipes.example.net/winter/pumpkin-soup?print=1'],
   ['https://example.com/history/paper-clip', 'A short history of the paper clip', ['history']],
   ['https://magazine.example.org/2026/rooftop-gardens', 'How rooftop gardens cool a city', ['cities', 'climate', 'gardens']],
 ]

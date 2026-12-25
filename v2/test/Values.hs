@@ -2,7 +2,7 @@
 Module      : Values
 Description : Identifier, title, tag, URL, and lifetime validation tests
 
-'valueTests' covers accepted input, normalization, rejection, and rendering for identifiers, titles, tags, and bookmark URLs, the host of a URL, also as a title, references that are resolved against one, the bounds of a lifetime, names of links, and searched texts.
+'valueTests' covers accepted input, normalization, rejection, and rendering for identifiers, titles, tags, and bookmark URLs, a URL as a title, the host of a URL, references that are resolved against one, the bounds of a lifetime, names of links, and searched texts.
 Examples exercise format and length boundaries; generated inputs check round trips and stable normalization.
 -}
 module Values (valueTests) where
@@ -209,10 +209,10 @@ urlTests =
             ]
         , testCase "the host is the normalized one without the rest of the URL" $
             mapM_ (\(input, host) -> (input, urlHost <$> parseWebUrl input) @?= (input, Right host)) urlHosts
-        , testProperty "every host is a title" . checkCoverage . forAll genHost $ \host ->
-            let result = parseWebUrl ("https://" <> host)
-             in cover 20 (isRight result) "accepted" . cover 1 (either (const False) ((> 200) . Text.length . urlHost) result) "long" $
-                    either (const True) (\url -> mkTitle (urlHost url) == Right (hostTitle url)) result
+        , testProperty "the first 500 characters of every URL are a title" . checkCoverage . forAll genAnyUrl $ \input ->
+            let result = parseWebUrl input
+             in cover 20 (isRight result) "accepted" . cover 5 (either (const False) ((> 500) . Text.length . renderWebUrl) result) "long" $
+                    either (const True) (\url -> mkTitle (Text.take 500 (renderWebUrl url)) == Right (urlTitle url)) result
         , testCase "the target is the path and the query, and starts with a slash" $
             mapM_ (\(input, target) -> (input, urlTarget <$> parseWebUrl input) @?= (input, Right target)) urlTargets
         , testCase "reject malformed URLs" $
@@ -479,6 +479,13 @@ genUrl = do
     scheme <- elements ["http://", "https://"]
     suffix <- Text.concat <$> resize 30 (listOf (elements ["a", "字", "😀", "%2f", "%26", "/", "?", "=", "&", "+"]))
     pure (scheme <> host <> "/" <> suffix <> "#fragment")
+
+-- | URLs with unusual hosts, paths, or lengths, some of them invalid.
+genAnyUrl :: Gen Text
+genAnyUrl = do
+    start <- oneof [("https://" <>) <$> genHost, genUrl]
+    count <- frequency [(1, pure 0), (1, chooseInt (400, 600)), (1, chooseInt (4000, 8200))]
+    pure (start <> "/" <> Text.replicate count "a")
 
 -- | Names from parts of which some are invalid, names around the limits of their length, and addresses.
 genHost :: Gen Text

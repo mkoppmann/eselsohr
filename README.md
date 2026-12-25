@@ -179,7 +179,7 @@ Run only one server for each data directory, and disable core dumps, because the
 ### Titles of articles
 
 If an article is added without a title, the rewrite in `v2/` fetches its page and takes the title from there.
-If it finds none, the article gets the host of its URL, such as `example.org`.
+If it finds none, the URL becomes the title.
 The server needs outgoing connections to the ports 80 and 443, DNS, and the certificates of trusted authorities, which the container image already contains.
 It reads those of the system at its start, or instead those that `SSL_CERT_FILE` or `SSL_CERT_DIR` names.
 Without any certificate, it says so, and every new article needs a title.

@@ -188,11 +188,11 @@ A holder can still submit a URL of another site that contains a secret, for exam
 ### Requirement: Bounded fetch concurrency
 At most eight fetches SHALL be in progress at once on the whole server.
 A further one MUST fail at once instead of waiting.
-No limit applies to a single link, so its holder can cause any number of requests and take all places, and other articles without a title then get the host of their URL.
+No limit applies to a single link, so its holder can cause any number of requests and take all places, and other articles without a title then get their URL as one.
 
 #### Scenario: Many simultaneous add requests
 - **WHEN** twenty holders submit additions without a title at the same time
-- **THEN** no more than eight fetches are in progress at any time, and each article whose fetch found no place gets the host of its URL as its title
+- **THEN** no more than eight fetches are in progress at any time, and each article whose fetch found no place gets its URL as its title
 
 ### Requirement: Authorization before and after fetching
 Adding an article with fetched metadata SHALL check Add permission and the collection quota before fetching, perform the fetch outside any database transaction, and repeat both checks in the insertion transaction.
@@ -235,12 +235,12 @@ When the holder supplies a title, adding an article SHALL NOT fetch metadata.
 - **THEN** the article is stored with that title and no outbound request is made
 
 ### Requirement: Fetch failure does not prevent bookmarking
-If a fetch ends without a title, the article SHALL be added with the host of the submitted URL as its title, whether the page has none, the site can’t be reached, or a limit ended the fetch.
+If a fetch ends without a title, the article SHALL be added with its URL as the title, as the [article-management spec](../article-management/spec.md) defines it, whether the page has none, the site can’t be reached, or a limit ended the fetch.
 The addition MUST still repeat the checks of its insertion transaction.
 
 #### Scenario: Unreachable site
 - **WHEN** a holder submits a URL without a title, and the site doesn’t answer
-- **THEN** the article is stored with the host of the URL as its title
+- **THEN** the article is stored with the URL as its title
 
 #### Scenario: Grant revoked while the site doesn’t answer
 - **WHEN** the presented grant is revoked during a fetch that finds no title

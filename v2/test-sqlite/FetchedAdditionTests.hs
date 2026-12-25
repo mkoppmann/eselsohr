@@ -22,7 +22,7 @@ import Data.Text (Text)
 import Data.Tree (Tree (..))
 import Database.SQLite.Simple (Connection)
 import Database.SQLite.Simple qualified as SQL
-import Eselsohr.Article (Article (..), Title, hostTitle, mkTitle, renderTitle)
+import Eselsohr.Article (Article (..), Title, mkTitle, renderTitle, urlTitle)
 import Eselsohr.Capability
 import Eselsohr.Fetch (PublicWeb (..))
 import Eselsohr.Fetch.Addition (addWithFetchedTitle)
@@ -54,9 +54,9 @@ requestTests :: TestTree
 requestTests =
     testGroup
         "Requests"
-        [ testCase "an article whose page has no title gets its host as one" . withHolder [AddArticles] whole $ \connection host -> do
+        [ testCase "an article whose page has no title gets its URL as one" . withHolder [AddArticles] whole $ \connection host -> do
             forM_ [storedUrl, freshUrl] $ \url -> add host holder (pure Nothing) url >>= (@?= (Right Accepted, [renderWebUrl url]))
-            assertArticles connection [(freshUrl, hostTitle freshUrl)]
+            assertArticles connection [(freshUrl, urlTitle freshUrl)]
         , testCase "a link that may not add causes no request" $
             forM_ (([minBound .. maxBound], OneArticle collection articleIdentifier) : [(permissions, whole) | permissions <- everythingElse : [] : map pure everythingElse]) $ \(permissions, scope) ->
                 withHolder permissions scope $ \_ host -> do
@@ -115,7 +115,7 @@ eventTests =
         ]
   where
     -- Each event happens during two requests, one that finds a title and one that finds none.
-    event name act expected remaining = testCase name . forM_ [(Just fetchedTitle, fetchedTitle), (Nothing, hostTitle freshUrl)] $ \(answer, title) -> withHolder [AddArticles] whole $ \connection host -> do
+    event name act expected remaining = testCase name . forM_ [(Just fetchedTitle, fetchedTitle), (Nothing, urlTitle freshUrl)] $ \(answer, title) -> withHolder [AddArticles] whole $ \connection host -> do
         now <- newIORef instant
         add host{hostClock = readIORef now} holder (answer <$ act connection (writeIORef now (later 60))) freshUrl >>= (@?= (expected, [renderWebUrl freshUrl]))
         assertArticles connection (remaining title)
