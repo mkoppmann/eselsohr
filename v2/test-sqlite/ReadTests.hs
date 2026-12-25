@@ -396,9 +396,6 @@ listAt = listWithClock (pure instant)
 listWithClock :: IO UTCTime -> Connection -> Bearer -> IO (Either StoreError [StoredArticle])
 listWithClock clock connection bearer = fmap listingArticles <$> listArticles connection bearer clock (View Everything 1) Nothing
 
-assertAutocommit :: Connection -> IO ()
-assertAutocommit connection = Direct.getAutoCommit (connectionHandle connection) >>= (@?= True)
-
 chainId :: Int -> CapabilityId
 chainId depth = either (error . show) id . parseCapabilityId $ "123e4567-e89b-42d3-a456-42661417401" <> Text.pack (show depth)
 

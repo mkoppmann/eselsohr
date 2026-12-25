@@ -17,10 +17,10 @@ module AddTests (addTests, quotaTests, deletionTests) where
 import BearerTests (goldenDigest, goldenToken, zeroDigest, zeroToken)
 import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (AsyncException (..), ErrorCall (..), bracket, fromException, throwIO, try)
-import Control.Monad (filterM, forM_, when, (>=>))
+import Control.Monad (filterM, forM_, (>=>))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
-import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
+import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Int (Int64)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -41,7 +41,7 @@ import Eselsohr.WebUrl (WebUrl, parseWebUrl, renderWebUrl)
 import Numeric.Natural (Natural)
 import SqliteFixtures
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, testCase, (@?=))
+import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 
 addTests :: TestTree
 addTests =
@@ -285,7 +285,7 @@ deletionTests =
             storedArticles connection >>= assertSame [otherArticle]
         , testCase "an exception after the deletion restores the article and its grants" . withDeletionDatabase $ \_ connection owner -> do
             installTree connection
-            clock <- failingOnSecondUse (throwIO CallbackFailure)
+            clock <- failingOnSecondUse instant (throwIO CallbackFailure)
             result <- try @CallbackFailure (deleteBoth connection owner clock)
             result @?= Left CallbackFailure
             assertNothingDeleted connection
@@ -294,7 +294,7 @@ deletionTests =
             entered <- newEmptyMVar
             blocked <- newEmptyMVar
             finished <- newEmptyMVar
-            clock <- failingOnSecondUse (putMVar entered () >> takeMVar blocked)
+            clock <- failingOnSecondUse instant (putMVar entered () >> takeMVar blocked)
 
             bracket (forkFinally (deleteBoth connection owner clock) (putMVar finished)) killThread $ \worker -> do
                 await (takeMVar entered)
@@ -317,12 +317,6 @@ deletionTests =
         runWriteTransaction connection owner clock $ do
             checkDeletion articleIdentifier >>= removeArticle
             checkDeletion newIdentifier >>= removeArticle
-    failingOnSecondUse action = do
-        uses <- newIORef (0 :: Int)
-        pure $ do
-            use <- atomicModifyIORef' uses (\n -> (n + 1, n + 1))
-            when (use == 2) action
-            pure instant
     assertNothingDeleted connection = do
         storedArticles connection >>= assertSame [articleFixture, otherArticle]
         storedGrants connection >>= (@?= [rootIdentifier, wholeGrant, scopedGrant, scopedChild, otherGrant])
@@ -412,6 +406,3 @@ storedArticles :: Connection -> IO [StoredArticle]
 storedArticles connection = do
     rows <- SQL.query_ connection "SELECT id, title, url, state, created_at, revision FROM article ORDER BY id"
     traverse (requireRight . fromArticleRow) rows
-
-assertAutocommit :: Connection -> Assertion
-assertAutocommit connection = Direct.getAutoCommit (connectionHandle connection) >>= (@?= True)

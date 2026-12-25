@@ -705,9 +705,6 @@ assertStored connection expected = do
     articles <- requireRight (traverse fromArticleRow rows)
     assertSame [expected] articles
 
-assertAutocommit :: Connection -> IO ()
-assertAutocommit connection = Direct.getAutoCommit (connectionHandle connection) >>= (@?= True)
-
 settings :: Connection -> IO [Int64]
 settings connection = do
     values <- mapM (SQL.query_ connection) ["PRAGMA main.synchronous", "PRAGMA main.secure_delete"]

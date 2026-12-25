@@ -3,7 +3,7 @@ Module      : Eselsohr.Capability
 Description : Grant permissions, delegation limits, and ancestry validation
 
 Grants associate permission sets with a collection or article and, for delegated grants, an expiration time.
-'permissionsSubsetOf' and 'scopeSubsetOf' compare a candidate permission set or scope with its containing parent.
+'permissionsSubsetOf' and 'scopeSubsetOf' compare a candidate permission set or scope with its containing parent, and 'scopeCollection' names the collection of either kind of scope.
 
 'attenuates' checks the delegation limits for one parent and child.
 'validateChain' checks a supplied path from a grant back to its root, including every ancestor's expiration, and returns a t'ValidChain'.
@@ -14,6 +14,7 @@ module Eselsohr.Capability
       Permission (..)
     , Permissions
     , Scope (..)
+    , scopeCollection
     , permissionsSubsetOf
     , scopeSubsetOf
 
@@ -64,6 +65,11 @@ data Scope
     = WholeCollection CollectionId
     | OneArticle CollectionId ArticleId
     deriving stock (Eq, Show)
+
+scopeCollection :: Scope -> CollectionId
+scopeCollection = \case
+    WholeCollection collection -> collection
+    OneArticle collection _ -> collection
 
 -- | Check whether every candidate permission belongs to the parent set.
 permissionsSubsetOf :: Permissions -> Permissions -> Bool

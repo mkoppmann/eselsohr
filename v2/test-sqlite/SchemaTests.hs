@@ -262,9 +262,6 @@ assertConstraint action = do
         Left err -> SQL.sqlError err @?= SQLite.ErrorConstraint
         Right () -> assertFailure "constraint accepted invalid input"
 
-assertAutocommit :: Connection -> Assertion
-assertAutocommit connection = Direct.getAutoCommit (connectionHandle connection) >>= (@?= True)
-
 assertEmpty :: Connection -> Assertion
 assertEmpty connection = do
     assertAutocommit connection
