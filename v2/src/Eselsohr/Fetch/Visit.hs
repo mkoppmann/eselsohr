@@ -39,7 +39,7 @@ import Eselsohr.WebUrl (WebUrl, WebUrlError, parseWebUrl, resolveReference, urlH
 
 -- | The host of Eselsohr itself.
 newtype OwnHost = OwnHost Text
-    deriving stock (Eq)
+    deriving stock (Eq, Show)
 
 {- | Take the host of the public origin, without its scheme and its port.
 
