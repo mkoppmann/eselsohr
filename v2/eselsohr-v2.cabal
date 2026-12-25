@@ -25,6 +25,7 @@ library
         Eselsohr.Authorization
         Eselsohr.Capability
         Eselsohr.Id
+        Eselsohr.Listing
         Eselsohr.Store
         Eselsohr.Version
         Eselsohr.WebUrl
@@ -195,6 +196,7 @@ test-suite eselsohr-v2-sqlite-test
         CodecTests
         CreateTests
         GrantTests
+        ListingTests
         ReadTests
         RuntimeTests
         SchemaTests
