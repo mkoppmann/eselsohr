@@ -6,7 +6,7 @@ Permissions, scopes, and grants, with the checks that keep delegated authority f
 ## Requirements
 
 ### Requirement: Permission vocabulary
-A grant SHALL hold any subset of eight permissions: ReadArticles, AddArticles, ChangeTitles, ChangeReadState, DeleteArticles, Delegate, InspectLinks, and RevokeLinks.
+A grant SHALL hold any subset of nine permissions: ReadArticles, AddArticles, ChangeTitles, ChangeTags, ChangeReadState, DeleteArticles, Delegate, InspectLinks, and RevokeLinks.
 No permission implies another.
 
 #### Scenario: An add-only set excludes Read
@@ -22,7 +22,7 @@ A whole-collection scope includes every article of that collection, and scopes f
 - **THEN** neither includes the other
 
 ### Requirement: Root and child grants
-A root grant SHALL have no parent, whole-collection scope, all eight permissions, no expiration, and depth zero.
+A root grant SHALL have no parent, whole-collection scope, every permission, no expiration, and depth zero.
 Every other grant is a child, which names another grant as its parent, has an expiration, and has a depth of one through four.
 
 #### Scenario: A narrowed root is invalid

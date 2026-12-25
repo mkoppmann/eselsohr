@@ -14,7 +14,7 @@ This authority MUST NOT be delegable: no child link, even with every permission,
 - **THEN** the collection is deleted and the response is a receipt that does not depend on the now-invalid owner URL
 
 #### Scenario: Delegated holder with every permission
-- **WHEN** a holder of a child link with all eight permissions requests deletion
+- **WHEN** a holder of a child link with every permission requests deletion
 - **THEN** the request is denied and the collection is unchanged
 
 ### Requirement: Page that deletes the collection
@@ -28,7 +28,7 @@ Any other holder receives its own page at this address, which has no link to it.
 - **THEN** the collection is unchanged, and the page says that nothing was deleted and why
 
 #### Scenario: Holder with every permission
-- **WHEN** a holder of a child link with all eight permissions opens the address of the deletion form
+- **WHEN** a holder of a child link with every permission opens the address of the deletion form
 - **THEN** it receives its own page, which has no link to this address
 
 #### Scenario: Collection without a name

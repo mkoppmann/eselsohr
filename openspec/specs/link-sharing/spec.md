@@ -94,7 +94,7 @@ The holder can issue another link, and a holder who may inspect and revoke links
 - **THEN** the stored grant has only its hash, and the owner can revoke it through the link list
 
 ### Requirement: Link defaults and deadlines
-A link that the owner issues for one of their own devices SHALL by default expire 90 days after issuance and have the five article permissions on the whole collection, but not Delegate, InspectLinks, or RevokeLinks.
+A link that the owner issues for one of their own devices SHALL by default expire 90 days after issuance and have every permission on the whole collection except Delegate, InspectLinks, and RevokeLinks.
 A link to share SHALL by default expire seven days after issuance and have only ReadArticles, or no permission if the presenting link lacks it.
 Holders MAY choose other values within the limits of the presenting link, and a default MUST NOT exceed its deadline.
 Every child link MUST have a finite deadline, and a link is expired when the current time equals or passes its deadline.
