@@ -161,7 +161,7 @@ operationTests =
         , testCase "an issued link is presented like any other" . withCollections $ \_ root -> do
             let stored = storedArticle articleFixture
                 view = GrantView (Set.singleton ReadArticles) (OneArticle collection articleIdentifier) (Just (addUTCTime nominalDay instant)) Set.empty
-            request <- LinkRequest (Set.singleton ReadArticles) (LinkToArticle articleIdentifier) <$> requireRight (mkLifetime 1)
+            request <- LinkRequest (Set.singleton ReadArticles) (LinkToArticle articleIdentifier) <$> requireRight (mkLifetime 1) <*> pure Nothing
             issued <- issueWith (holderOf root goldenToken) request >>= requireRight
             text <- case issued of
                 Issued (IssuedLink text described) -> text <$ (described @?= view)
@@ -184,7 +184,7 @@ operationTests =
                 owner = flip drawing goldenToken
                 inserted grant = requireRight =<< withExistingFile path (\connection -> insertGrant connection collection grant)
             inserted (StoredGrant (GrantSnapshot childIdentifier (Just rootIdentifier) (WholeCollection collection) (Set.singleton Delegate) (Just deadline) 1) zeroDigest Nothing)
-            request <- LinkRequest Set.empty LinkToCollection <$> requireRight (mkLifetime 1)
+            request <- LinkRequest Set.empty LinkToCollection <$> requireRight (mkLifetime 1) <*> pure Nothing
             let assertIssued bearer =
                     issueWith bearer request >>= requireRight >>= \case
                         Issued _ -> pure ()
@@ -451,7 +451,7 @@ issueWith holder request = withPresented holder $ \presented -> issueLink (prese
 
 -- | A link that reads the collection for one day.
 readRequest :: IO LinkRequest
-readRequest = LinkRequest (Set.singleton ReadArticles) LinkToCollection <$> requireRight (mkLifetime 1)
+readRequest = LinkRequest (Set.singleton ReadArticles) LinkToCollection <$> requireRight (mkLifetime 1) <*> pure Nothing
 
 assertRevision :: Integer -> Either EditFailure (Revised Article) -> Assertion
 assertRevision expected result = fmap revision result @?= Right (Revision expected)

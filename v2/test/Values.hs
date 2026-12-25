@@ -2,18 +2,19 @@
 Module      : Values
 Description : Identifier, title, URL, and lifetime validation tests
 
-'valueTests' covers accepted input, normalization, rejection, and rendering for identifiers, titles, and bookmark URLs, the host of a URL, references that are resolved against one, and the bounds of a lifetime.
+'valueTests' covers accepted input, normalization, rejection, and rendering for identifiers, titles, and bookmark URLs, the host of a URL, references that are resolved against one, the bounds of a lifetime, and names of links.
 Examples exercise format and length boundaries; generated inputs check round trips and stable normalization.
 -}
 module Values (valueTests) where
 
+import Control.Monad (forM_)
 import Data.Char (chr)
 import Data.Either (isLeft, isRight)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Eselsohr.Article
 import Eselsohr.Id
-import Eselsohr.Link (LifetimeError (..), mkLifetime)
+import Eselsohr.Link (LifetimeError (..), LinkNameError (..), mkLifetime, mkLinkName, renderLinkName)
 import Eselsohr.WebUrl
 import Test.Tasty (TestTree, localOption, testGroup)
 import Test.Tasty.HUnit (assertBool, testCase, (@?=))
@@ -34,7 +35,7 @@ import Test.Tasty.QuickCheck
     )
 
 valueTests :: TestTree
-valueTests = localOption (QuickCheckTests 500) $ testGroup "Values" [idTests, titleTests, urlTests, lifetimeTests]
+valueTests = localOption (QuickCheckTests 500) $ testGroup "Values" [idTests, titleTests, urlTests, lifetimeTests, linkNameTests]
 
 ------------------------------------------------------------------------
 -- IDs
@@ -200,6 +201,23 @@ lifetimeTests =
         [ testCase "accept 1 to 36,500 days" $ mapM_ (\days -> assertBool (show days) (isRight (mkLifetime days))) [1, 2, 36499, 36500]
         , testCase "reject fewer or more days" $
             mapM_ (\days -> (days, mkLifetime days) @?= (days, Left InvalidLifetime)) [-1, 0, 36501, 2 ^ (64 :: Int) + 1]
+        ]
+
+------------------------------------------------------------------------
+-- Names of links
+------------------------------------------------------------------------
+
+linkNameTests :: TestTree
+linkNameTests =
+    testGroup
+        "Link name"
+        [ testCase "accept up to 100 characters after joining spaces" $ do
+            let hundred = Text.replicate 100 "😀"
+            forM_ [("Phone", "Phone"), ("  Book \t club\n", "Book club"), (hundred, hundred), (" " <> hundred <> " ", hundred), (Text.replicate 50 "a  ", Text.stripEnd (Text.replicate 50 "a "))] $ \(input, name) ->
+                (renderLinkName <$> mkLinkName input) @?= Right name
+        , testCase "reject names without a visible character, with control characters, or with more characters" $ do
+            mapM_ (\input -> mkLinkName input @?= Left EmptyLinkName) ["", " ", "\x85", "\x200b"]
+            mapM_ (\input -> mkLinkName input @?= Left InvalidLinkName) ["a\NUL", "\NUL", Text.replicate 101 "a", Text.replicate 5000 " "]
         ]
 
 ------------------------------------------------------------------------

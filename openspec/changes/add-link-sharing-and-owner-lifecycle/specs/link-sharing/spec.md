@@ -6,7 +6,7 @@ Defines how holders share access by issuing bounded child links, how long those 
 
 ### Requirement: Child link issuance
 Issuing a child link SHALL validate the presenting grant, its ancestors, and the child in the write transaction that stores the child’s metadata, permissions, and hash.
-The holder chooses the permissions, the whole collection or one article, and a lifetime in whole days, from 1 to 36,500.
+The holder chooses the permissions, the whole collection or one article, a lifetime in whole days, from 1 to 36,500, and maybe a name.
 The child MUST NOT gain permissions, widen its scope, outlive its parent, or exceed the delegation depth.
 A request beyond the permissions, the scope, or the depth is denied, while a lifetime beyond the deadline of the presenting link ends at this deadline.
 An authorized request for an article that no longer exists MUST store nothing, and its response SHALL say so, which also tells a holder without ReadArticles whether an article exists whose random identifier it already knows.
@@ -30,6 +30,16 @@ An authorized request for an article that no longer exists MUST store nothing, a
 #### Scenario: Article deleted before issuance
 - **WHEN** a holder requests a child for an article within its scope that no longer exists
 - **THEN** no child is stored, and the response says that the article is gone
+
+### Requirement: Names of links
+A link MAY have a name of at most 100 characters, so that the holders who manage it can tell it apart from others with the same settings.
+Issuing the link checks and normalizes the name like the title of an article.
+The name has no effect on what the link permits, and is stored in clear text.
+Whoever presents the link MUST NOT receive its name.
+
+#### Scenario: Link with a name
+- **WHEN** a holder issues a link with the name “Book club”
+- **THEN** the name is stored with the link, and the holder of the link doesn’t see it
 
 ### Requirement: Limit of links
 A collection SHALL store at most 1,000 links, including the owner link and expired links, and only the owner can issue one if there are 900 or more.

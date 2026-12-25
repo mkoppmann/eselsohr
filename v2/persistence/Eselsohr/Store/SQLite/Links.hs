@@ -31,7 +31,7 @@ import Data.Time (UTCTime)
 import Database.SQLite.Simple (Connection, Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Capability (GrantSnapshot (..), Scope (..))
-import Eselsohr.Link (LinkRequest, proposeChild)
+import Eselsohr.Link (LinkRequest (..), proposeChild, renderLinkName)
 import Eselsohr.Store (IssueResult (..), IssuedLink (..), grantView)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, newBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromCapabilityBytes, toArticleBytes, toGrantRows, wholeMicroseconds)
@@ -69,7 +69,7 @@ checkIssuance randomBytes request = do
     child <- authorizeChild $ \instant acting -> proposeChild (wholeMicroseconds instant) acting identifier request
 
     issued <- liftTxIO (randomBytes 32) >>= generated . newBearer (bearerCollection bearer)
-    pure (IssuanceRequest (StoredGrant child (bearerHash issued) Nothing) issued)
+    pure (IssuanceRequest (StoredGrant child (bearerHash issued) (renderLinkName <$> requestedName request)) issued)
   where
     -- Only a generator that returns a wrong number of bytes gives malformed values.
     generated :: Either e a -> WriteTx tx a

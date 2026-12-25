@@ -74,8 +74,8 @@ An unknown, expired, or revoked bearer and a bearer for a missing collection MUS
 ## ADDED Requirements
 
 ### Requirement: Results of issuing links
-Issuing a link SHALL take its permissions, the whole collection or one article, and its lifetime from application code, and nothing else.
-It returns the new bearer with the permissions, the scope, and the deadline of the link, or tells that the article is missing or that the limit of links is reached.
+Issuing a link SHALL take its permissions, the whole collection or one article, its lifetime, and maybe a name from application code, and nothing else.
+It returns the new bearer with the description of the link, which doesn’t contain the name, or tells that the article is missing or that the limit of links is reached.
 No other Store operation returns a bearer, and only this result contains the new one.
 
 #### Scenario: Present an issued link

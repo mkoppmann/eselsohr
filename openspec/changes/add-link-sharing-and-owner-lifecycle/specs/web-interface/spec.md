@@ -1,8 +1,9 @@
 ## ADDED Requirements
 
 ### Requirement: Requests for links
-A request for a link SHALL name the permissions of the new link, its scope, and its lifetime explicitly.
-If the scope or the lifetime is missing, repeated, or malformed, or a permission is unknown, the request receives the response of an undecodable form and stores nothing, instead of a default that could give the link more than the holder chose.
+A request for a link SHALL name the permissions of the new link, its scope, and its lifetime explicitly, and MAY contain a name; one without a visible character counts as none.
+Several permissions can share one field, separated by spaces, because one control of a form can stand for all of them.
+If the scope or the lifetime is missing, repeated, or malformed, a permission is unknown, or the name is malformed or repeated, the request receives the response of an undecodable form and stores nothing, instead of a default that could give the link more than the holder chose.
 A request without permissions is valid, and its link permits nothing.
 The response to a successful request SHALL be the only one that contains the new URL, and it also shows the deadline of the link.
 If the article of the new link no longer exists, or the collection has no place for another link, the response is 409 with the holder’s page and a message with this reason.

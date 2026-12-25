@@ -15,9 +15,10 @@ A t'RejectedEdit' is an edit that was not applied, so that the page can show the
 
 'decodeDeleteForm' reads only the @article@ field, because a deletion applies to any revision.
 
-'decodeLinkForm' reads a request for a link: one @permission@ field for each of its permissions, @scope@, which is @collection@ or the identifier of an article, and @days@, its lifetime.
+'decodeLinkForm' reads a request for a link: any number of @permission@ fields, @scope@, which is @collection@ or the identifier of an article, @days@, its lifetime, and @name@, which can be missing or blank.
+Each @permission@ field names one or more permissions, separated by single spaces, because one checkbox can stand for several.
 Without exactly one valid scope and lifetime the body is undecodable, because a default, or the first of two values, could give the link more than the holder chose.
-The same holds for an unknown permission, while a request without permissions is a valid choice.
+The same holds for an unknown permission and for an invalid or repeated name, while a request without permissions is a valid choice.
 A t'LinkProblem' is the reason why a permitted request created no link.
 -}
 module Eselsohr.Web.Form
@@ -57,7 +58,7 @@ import Data.Text.Read (decimal)
 import Eselsohr.Article (ArticleState (..), Title, mkTitle)
 import Eselsohr.Capability (Permission (..))
 import Eselsohr.Id (ArticleId, parseArticleId)
-import Eselsohr.Link (Lifetime, LinkRequest (..), LinkScope (..), mkLifetime)
+import Eselsohr.Link (Lifetime, LinkName, LinkNameError (..), LinkRequest (..), LinkScope (..), mkLifetime, mkLinkName)
 import Eselsohr.Store (Revision (..))
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)
 import Network.HTTP.Types (SimpleQuery, urlDecode)
@@ -150,16 +151,22 @@ decodeDeleteForm = articleField
 -- Issuing links
 ------------------------------------------------------------------------
 
--- | The permissions, the scope, and the lifetime of a link, or 'Nothing' when one of them is malformed or one of the last two is repeated.
+-- | The permissions, the scope, the lifetime, and the name of a link, or 'Nothing' when one of them is malformed, one of the last three is repeated, or the scope or the lifetime is missing.
 decodeLinkForm :: ByteString -> Maybe LinkRequest
-decodeLinkForm body = LinkRequest . Set.fromList <$> traverse parsePermission (values "permission") <*> (single "scope" >>= parseScope) <*> (single "days" >>= parseLifetime)
+decodeLinkForm body = do
+    permissions <- values "permission" >>= traverse parsePermission . concatMap (Text.splitOn " ")
+    scope <- single "scope" >>= parseScope
+    lifetime <- single "days" >>= parseLifetime
+    name <- values "name" >>= parseName
+    pure (LinkRequest (Set.fromList permissions) scope lifetime name)
   where
-    values name = [value | (found, value) <- formFields body, found == name]
-    single name = case values name of
-        [value] -> either (const Nothing) Just (decodeUtf8' value)
-        _ -> Nothing
+    values name = traverse (either (const Nothing) Just . decodeUtf8') [value | (found, value) <- formFields body, found == name]
+    single name =
+        values name >>= \case
+            [value] -> Just value
+            _ -> Nothing
 
-parsePermission :: ByteString -> Maybe Permission
+parsePermission :: Text -> Maybe Permission
 parsePermission = \case
     "read" -> Just ReadArticles
     "add" -> Just AddArticles
@@ -178,6 +185,16 @@ parseScope = \case
 
 parseLifetime :: Text -> Maybe Lifetime
 parseLifetime text = parseNumber text >>= either (const Nothing) Just . mkLifetime
+
+-- | The name in the values of its field, or 'Nothing' inside if there is none.
+parseName :: [Text] -> Maybe (Maybe LinkName)
+parseName = \case
+    [] -> Just Nothing
+    [value] -> case mkLinkName value of
+        Right name -> Just (Just name)
+        Left EmptyLinkName -> Just Nothing
+        Left InvalidLinkName -> Nothing
+    _ -> Nothing
 
 -- | The article of the new link is gone, or the collection has as many links as the holder may fill it up to.
 data LinkProblem = LinkArticleGone | NoPlaceForLink
