@@ -62,13 +62,13 @@ This replaces the legacy scraper’s broad network authority, classified REPLACE
 
 A visit starts with the submitted URL and continues with each redirect target, and both have to be a `WebUrl`.
 This type already excludes other schemes, userinfo, and every port except the default one of the scheme, so there is no second parser whose rules could differ from the first.
-A redirect target is resolved against the URL that answered with it and then parsed like a submitted URL.
+A relative redirect target is resolved against the URL that answered with it, and every target is parsed like a submitted URL.
 
 | Choice | Alternatives | Reason and cost |
 | --- | --- | --- |
 | Ports | 80 for HTTP and 443 for HTTPS; both for each scheme; any | The default of the scheme, because a `WebUrl` can’t express another one. A site on another port can’t be bookmarked either. |
 | Redirect from HTTPS to HTTP | follow; fail | Follow. The title is untrusted text either way, and the site itself discloses the target. |
-| The host of Eselsohr | refuse; fetch | Refuse it in the submitted URL and in redirects, compared with the host of the public origin. Such a URL usually contains a bearer, which must not leave the application. A URL that contains a bearer for another installation can’t be recognized. |
+| The host of Eselsohr | refuse; fetch | Refuse it in the submitted URL and in redirects, compared with the host of the public origin. Such a URL usually contains a bearer, which must not leave the application. Another notation of the same IPv6 address is only refused after the lookup, as an address of the public origin. A URL that contains a bearer for another installation can’t be recognized. |
 
 ### Which addresses are public
 

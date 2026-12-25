@@ -2,7 +2,7 @@
 Module      : Values
 Description : Identifier, title, URL, and lifetime validation tests
 
-'valueTests' covers accepted input, normalization, rejection, and rendering for identifiers, titles, and bookmark URLs, the host of a URL, and the bounds of a lifetime.
+'valueTests' covers accepted input, normalization, rejection, and rendering for identifiers, titles, and bookmark URLs, the host of a URL, references that are resolved against one, and the bounds of a lifetime.
 Examples exercise format and length boundaries; generated inputs check round trips and stable normalization.
 -}
 module Values (valueTests) where
@@ -20,10 +20,13 @@ import Test.Tasty.HUnit (assertBool, testCase, (@?=))
 import Test.Tasty.QuickCheck
     ( Gen
     , QuickCheckTests (..)
+    , checkCoverage
     , chooseInt
+    , cover
     , elements
     , forAll
     , listOf
+    , oneof
     , resize
     , testProperty
     , vectorOf
@@ -152,7 +155,39 @@ urlTests =
             case parseWebUrl input of
                 Left _ -> True
                 Right url -> parseWebUrl (renderWebUrl url) == Right url
+        , referenceTests
         ]
+
+referenceTests :: TestTree
+referenceTests =
+    testGroup
+        "references"
+        [ testCase "resolved" $
+            mapM_ (\(reference, expected) -> (reference, resolved "https://example.com/a/b?q=1#f" reference) @?= (reference, Right expected)) references
+        , testCase "resolved against a URL without a path" $ do
+            resolved "https://example.com" "a" @?= Right "https://example.com/a"
+            resolved "https://example.com?q=1" "../a" @?= Right "https://example.com/a"
+            resolved "https://example.com" "?q=2" @?= Right "https://example.com?q=2"
+        , testCase "rejected" $
+            mapM_ (\(reference, problem) -> (reference, resolved "https://example.com/a/b" reference) @?= (reference, Left problem)) invalidReferences
+        , testCase "input length boundary" $ do
+            let path = "/" <> Text.replicate 8172 "a"
+            resolved "https://example.com" path @?= Right ("https://example.com" <> path)
+            resolved "https://example.com" (path <> "a") @?= Left UrlTooLong
+            resolved "https://example.com" (Text.replicate 4097 "./") @?= Left UrlTooLong
+        , testProperty "a reference with a scheme doesn’t depend on the other URL" . forAll (oneof [genUrl, genWithoutHost]) $ \input ->
+            case parseWebUrl "https://example.org/a/b?q#f" of
+                Left _ -> False
+                Right base -> resolveReference base input == parseWebUrl input
+        , testProperty "a generated reference is rejected or resolves to a valid URL" . checkCoverage . forAll ((,) <$> genUrl <*> genReference) $ \(base, reference) ->
+            let result = parseWebUrl base >>= (`resolveReference` reference)
+             in cover 5 (isLeft result) "rejected" . cover 10 (isRight result) "resolved" $
+                    either (const True) (\url -> parseWebUrl (renderWebUrl url) == Right url) result
+        ]
+  where
+    resolved base reference = renderWebUrl <$> (parseWebUrl base >>= (`resolveReference` reference))
+    genWithoutHost = Text.concat . ("http:" :) <$> resize 8 (listOf (elements ["a", "/", "//", "..", "."]))
+    genReference = Text.concat <$> resize 12 (listOf (elements ["a", "é", "/", "//", "..", ".", ":", "?", "#", "@", "%2e", "%", "http:", "https://", "example.com", "[::1]", ":80", "\\", " "]))
 
 ------------------------------------------------------------------------
 -- Lifetime
@@ -250,6 +285,55 @@ invalidUrls =
     , "https://[::1%25lo]/"
     , "https://" <> Text.replicate 64 "a" <> ".example/"
     , "https://" <> Text.intercalate "." (replicate 4 (Text.replicate 63 "a")) <> "/"
+    ]
+
+-- | References and the URLs that they mean on the page of the test.
+references :: [(Text, Text)]
+references =
+    [ ("", "https://example.com/a/b?q=1")
+    , ("c", "https://example.com/a/c")
+    , ("c/", "https://example.com/a/c/")
+    , ("/c", "https://example.com/c")
+    , ("./c/../d", "https://example.com/a/d")
+    , ("../../../c", "https://example.com/c")
+    , ("?r=2", "https://example.com/a/b?r=2")
+    , ("#g", "https://example.com/a/b?q=1#g")
+    , ("/c?u=//example.org/", "https://example.com/c?u=//example.org/")
+    , ("/c//d", "https://example.com/c//d")
+    , ("/%2e%2e/c", "https://example.com/%2e%2e/c")
+    , ("/c:d", "https://example.com/c:d")
+    , ("/é", "https://example.com/%C3%A9")
+    , ("//example.org", "https://example.org")
+    , ("//EXAMPLE.org:443/c", "https://example.org/c")
+    , ("//bücher.example/", "https://xn--bcher-kva.example/")
+    , ("//[::1]/", "https://[::1]/")
+    , ("http://example.org/c", "http://example.org/c")
+    , ("http://example.org/c/../d", "http://example.org/c/../d")
+    , ("HTTP://example.org:80/c", "http://example.org/c")
+    ]
+
+invalidReferences :: [(Text, WebUrlError)]
+invalidReferences =
+    [ ("ftp://example.org/", UnsupportedScheme)
+    , ("javascript:alert(1)", UnsupportedScheme)
+    , ("c:d", UnsupportedScheme)
+    , ("https:c", InvalidHost)
+    , ("https:/c", InvalidHost)
+    , ("https:/..//c", InvalidHost)
+    , ("//", InvalidHost)
+    , ("///c", InvalidHost)
+    , ("//a_b.example/", InvalidHost)
+    , ("//example.org:80/", NonstandardPort)
+    , ("http://example.org:443/", NonstandardPort)
+    , ("//example.org:8443/", NonstandardPort)
+    , ("//user@example.org/", UserInfoNotAllowed)
+    , ("//example.com@example.org/", UserInfoNotAllowed)
+    , ("/\\example.org/", InvalidUrlSyntax)
+    , ("/c d", InvalidUrlSyntax)
+    , (" /c", InvalidUrlSyntax)
+    , ("/c\r\n", InvalidUrlSyntax)
+    , ("/c\x2028", InvalidUrlSyntax)
+    , ("/%", InvalidUrlSyntax)
     ]
 
 unicodeWhitespace :: [Char]
