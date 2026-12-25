@@ -39,7 +39,7 @@ This change covers milestone M9: make persisted data maintainable without underm
 
 Depends on a stable schema and on the grant and deletion semantics of `add-link-sharing-and-owner-lifecycle` (M7).
 This change keeps the agreed offline migrations possible and consumes the preferred per-collection SQLite files.
-Root reset and deleted-file cleanup rely on D5, by which a collection without grants and articles is deleted; see the design of [add-link-sharing-and-owner-lifecycle](../add-link-sharing-and-owner-lifecycle/design.md).
+Root reset and deleted-file cleanup rely on D5, by which a collection without grants and articles is deleted; see the design of [add-link-sharing-and-owner-lifecycle](../archive/2026-12-25-add-link-sharing-and-owner-lifecycle/design.md).
 Open decisions with assumptions: [first-migration](../../decisions/first-migration.md), [backup-retention](../../decisions/backup-retention.md), [owner-recovery](../../decisions/owner-recovery.md), and [export-format](../../decisions/export-format.md).
 
 ## Impact
