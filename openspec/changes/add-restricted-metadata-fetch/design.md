@@ -81,7 +81,7 @@ IPv4 has no such range, so there every address is public that isn’t in a speci
 
 The blocks are those of the IANA registries for [IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry/) and [IPv6](https://www.iana.org/assignments/iana-ipv6-special-registry/), including the few that these call globally reachable.
 None of them is meant for websites, and `192.0.0.9`, for example, reaches the nearest router that opens ports.
-The metadata services of cloud platforms are in these blocks or in `fc00::/7`, with one exception that needs an entry of its own: Azure uses the public address [`168.63.129.16`](https://learn.microsoft.com/en-us/azure/virtual-network/what-is-ip-address-168-63-129-16).
+The metadata services of cloud platforms are in these blocks or in `fc00::/7`, with one known exception that needs an entry of its own: Azure uses the public address [`168.63.129.16`](https://learn.microsoft.com/en-us/azure/virtual-network/what-is-ip-address-168-63-129-16).
 
 | Choice | Alternatives | Reason and cost |
 | --- | --- | --- |
@@ -90,13 +90,15 @@ The metadata services of cloud platforms are in these blocks or in `fc00::/7`, w
 | Source of the blocks | a table in the code; a library | A table of about 25 entries. `iproute` offers prefixes but no classification, and a new special-purpose block appears every few years. |
 | Representation | a separate type; the one of `network` | A separate type, so that the policy needs no library that opens connections. The handler connects only to the value that the policy returns, whose constructor is private. |
 
-The addresses of the server are refused too, and for IPv6 all others in the same `/64`, because services on the server or beside it may trust it, or be reachable for it without passing a firewall.
+The addresses of the server are refused too, and for IPv6 all others in the same `/64` as one of its interfaces, because services on the server or beside it may trust it, or be reachable for it without passing a firewall.
 A redirect can name them easily, since every website learns the public address from which the server connects.
+Of the public origin, only the addresses themselves are refused, since it can lead to a proxy elsewhere whose network contains unrelated websites.
 The policy receives these addresses as an argument, so that one pure function makes the whole decision and the type of its result means that nothing is left to check.
 
 This can’t recognize other public addresses in the operator’s own network.
 For IPv4, these are all hosts beside the server.
 For IPv6, these are other subnets, and the prefix of a NAT64 gateway if it isn’t one of the standard ones; such a gateway can translate it to private IPv4 addresses.
+The same applies to services that a cloud platform offers only to its own servers under a public address, such as the [endpoints of Google Cloud](https://docs.cloud.google.com/vpc/docs/configure-private-google-access) for its APIs, but a fetch sends them no credentials.
 Where this matters, the operator has to restrict outgoing connections.
 
 ### Enforce restrictions at the actual connection
