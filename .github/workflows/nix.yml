@@ -1,0 +1,117 @@
+name: nix
+
+# gate doesn’t include this workflow; openspec/decisions/nix-gate.md explains why.
+# scripts/pull-request.sh still waits for it in the pull requests that start it.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - flake.nix
+      - flake.lock
+      - nix/**
+      - cabal-v2.project
+      - cabal-v2.project.freeze
+      - v2/eselsohr-v2.cabal
+      - scripts/versions.env
+      - .github/workflows/nix.yml
+  # A branch only finds its own caches and those of rewrite.
+  push:
+    branches: [rewrite]
+    paths:
+      - flake.nix
+      - flake.lock
+      - nix/**
+      - cabal-v2.project
+      - cabal-v2.project.freeze
+      - v2/eselsohr-v2.cabal
+      - scripts/versions.env
+      - .github/workflows/nix.yml
+  schedule:
+    - cron: "7 3 * * *"
+
+permissions:
+  contents: read
+
+# With this setting, a failure inside of a pipeline fails the step.
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: nix (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            system: x86_64-linux
+          - runner: ubuntu-24.04-arm
+            system: aarch64-linux
+          - runner: macos-26
+            system: aarch64-darwin
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      PACKAGE: .#packages.${{ matrix.system }}.default
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Nix
+        run: |
+          . scripts/versions.env
+          checksum=NIX_SHA256_$(tr '[:lower:]' '[:upper:]' <<<'${{ matrix.system }}' | tr - _)
+          curl -fsSL --retry 3 --retry-all-errors --max-time 120 -o "$RUNNER_TEMP/nix-installer" \
+            "https://artifacts.nixos.org/nix-installer/tag/$NIX_VERSION/nix-installer-${{ matrix.system }}"
+          echo "${!checksum}  $RUNNER_TEMP/nix-installer" | shasum -a 256 --check
+          chmod +x "$RUNNER_TEMP/nix-installer"
+          "$RUNNER_TEMP/nix-installer" install --no-confirm \
+            --extra-conf "experimental-features = nix-command flakes" --extra-conf "trusted-users = root $USER"
+          echo /nix/var/nix/profiles/default/bin >> "$GITHUB_PATH"
+
+      # The cache contains the dependencies that this workflow has built, but not GHC and the C libraries,
+      # which the public cache of NixOS delivers.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        with:
+          path: ~/dependencies
+          key: nix-${{ matrix.system }}-${{ hashFiles('flake.lock', 'nix/hackage.nix', 'nix/haskell-packages.nix') }}
+
+      - name: Import the dependencies
+        if: steps.cache.outputs.cache-hit == 'true'
+        run: |
+          xargs nix-store --realise < ~/dependencies/references > "$RUNNER_TEMP/realised"
+          zstd --decompress --stdout ~/dependencies/dependencies.zst | nix-store --import | wc -l
+
+      - name: Build the dependencies
+        run: nix build --no-link --print-build-logs "$PACKAGE.inputDerivation"
+
+      - name: Export the dependencies
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/dependencies
+          nix path-info --json --json-format 1 --recursive "$PACKAGE.inputDerivation" > "$RUNNER_TEMP/paths.json"
+          jq -r 'to_entries[] | select(.value.ultimate) | .key' "$RUNNER_TEMP/paths.json" |
+            grep -v eselsohr > "$RUNNER_TEMP/built"
+          xargs nix-store --query --references < "$RUNNER_TEMP/built" | sort -u |
+            grep -vxFf "$RUNNER_TEMP/built" > ~/dependencies/references
+          xargs nix-store --export < "$RUNNER_TEMP/built" | zstd > ~/dependencies/dependencies.zst
+
+      # Saved before the tests, so a failing test doesn’t cost the next run its cache.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: ~/dependencies
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - name: Build and test Eselsohr, and check the generated files
+        run: nix flake check --print-build-logs
+
+      - name: Check the formatting of the Nix files
+        run: nix fmt -- --ci

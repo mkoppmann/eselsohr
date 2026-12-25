@@ -33,22 +33,32 @@ pulls() {
 }
 
 # The gate job only appears after the jobs it needs have ended.
+# It doesn't include the workflow nix, but a pull request that started this one also waits for it.
 gate() { # COMMIT
-    gh api "repos/$repo/commits/$1/check-runs?per_page=100" --jq '
+    local gate nix
+    gate=$(gh api "repos/$repo/commits/$1/check-runs?per_page=100" --jq '
         [.check_runs[] | select(.app.slug == "github-actions")]
         | length as $checks
         | map(select(.name == "gate")) | max_by(.started_at)
         | if $checks == 0 then "missing"
           elif .status != "completed" then "running"
           elif .conclusion == "success" then "green"
-          else "red" end'
+          else "red" end')
+    if [ "$gate" = green ]; then
+        nix=$(gh api "repos/$repo/actions/workflows/nix.yml/runs?head_sha=$1" --jq '
+            [.workflow_runs[] | select(.event != "workflow_dispatch")] | max_by(.created_at) // empty
+            | if .status != "completed" then "running"
+              elif .conclusion == "success" then "green"
+              else "red" end')
+    fi
+    echo "${nix:-$gate}"
 }
 
 # Print the last run on rewrite of each workflow outside of gate if it failed.
 # A pull request from a fork can also come from a branch named rewrite.
 nightly() {
     local workflow
-    for workflow in advisories macos; do
+    for workflow in advisories macos nix; do
         gh api "repos/$repo/actions/workflows/$workflow.yml/runs?branch=$base&status=completed&per_page=20" --jq '
             [.workflow_runs[] | select(.event != "pull_request")][0] // empty
             | select(.conclusion | IN("success", "cancelled") | not)
