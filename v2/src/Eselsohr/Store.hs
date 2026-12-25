@@ -29,8 +29,8 @@ A submitted revision is untrusted concurrency metadata: it is compared with stor
 >         Right [Revised _ current] -> Just <$> changeTitle writer identifier title current
 >         _ -> pure Nothing
 
-Expected failures are t'ReadFailure' for reads and descriptions, and t'EditFailure' for additions, revision-checked edits, and deletions; an addition or a deletion fails only with 'EditDenied' or 'EditFault'.
-A t'StoreFault' reports contention, corruption, or unavailable storage and is never a denial.
+Every operation can fail with a t'Failure', either a denial or a t'StoreFault', which reports contention, corruption, or unavailable storage and is never a denial.
+A revision-checked edit can also fail for the reasons in t'EditFailure'.
 No failure value contains submitted or stored data.
 -}
 module Eselsohr.Store
@@ -40,7 +40,7 @@ module Eselsohr.Store
 
       -- * Failures
     , StoreFault (..)
-    , ReadFailure (..)
+    , Failure (..)
     , EditFailure (..)
 
       -- * Describing grants
@@ -93,16 +93,17 @@ data Revised a = Revised
 data StoreFault = Busy | Corrupt | Unavailable
     deriving stock (Eq, Show)
 
-data ReadFailure = ReadDenied | ReadFault StoreFault
+-- | Why any operation can fail: the bound bearer doesn’t permit it, or its collection can’t be used.
+data Failure = Denied | Fault StoreFault
     deriving stock (Eq, Show)
 
+-- | Why an edit at an expected revision can fail.
 data EditFailure
-    = EditDenied
+    = OperationFailed Failure
     | EditNotFound
     | EditConflict
     | EditInvalidRevision
     | EditRevisionExhausted
-    | EditFault StoreFault
     deriving stock (Eq, Show)
 
 ------------------------------------------------------------------------
@@ -111,7 +112,7 @@ data EditFailure
 
 -- | The authority to describe the bound grant.
 newtype GrantReader e = GrantReader
-    { describeGrantImpl :: Eff e (Either ReadFailure GrantView)
+    { describeGrantImpl :: Eff e (Either Failure GrantView)
     }
     deriving stock (Generic)
     deriving (Handle) via OneWayCoercibleHandle GrantReader
@@ -128,7 +129,7 @@ data GrantView = GrantView
     deriving stock (Eq, Show)
 
 -- | Describe the bound grant.
-describeGrant :: (e <: es) => GrantReader e -> Eff es (Either ReadFailure GrantView)
+describeGrant :: (e <: es) => GrantReader e -> Eff es (Either Failure GrantView)
 describeGrant = describeGrantImpl . mapHandle
 
 ------------------------------------------------------------------------
@@ -137,7 +138,7 @@ describeGrant = describeGrantImpl . mapHandle
 
 -- | The authority to read articles of the bound collection.
 newtype ArticleReader e = ArticleReader
-    { listArticlesImpl :: ArticleSelection -> Eff e (Either ReadFailure [Revised Article])
+    { listArticlesImpl :: ArticleSelection -> Eff e (Either Failure [Revised Article])
     }
     deriving stock (Generic)
     deriving (Handle) via OneWayCoercibleHandle ArticleReader
@@ -150,7 +151,7 @@ data ArticleSelection = AllArticles | SingleArticle ArticleId
     deriving stock (Eq, Show)
 
 -- | Read the selected articles with their stored revisions.
-listArticles :: (e <: es) => ArticleReader e -> ArticleSelection -> Eff es (Either ReadFailure [Revised Article])
+listArticles :: (e <: es) => ArticleReader e -> ArticleSelection -> Eff es (Either Failure [Revised Article])
 listArticles = listArticlesImpl . mapHandle
 
 ------------------------------------------------------------------------
@@ -159,10 +160,10 @@ listArticles = listArticlesImpl . mapHandle
 
 -- | The authority to change articles of the bound collection.
 data ArticleWriter e = ArticleWriter
-    { addArticleImpl :: WebUrl -> Title -> Eff e (Either EditFailure AddResult)
+    { addArticleImpl :: WebUrl -> Title -> Eff e (Either Failure AddResult)
     , changeTitleImpl :: ArticleId -> Title -> Revision -> Eff e (Either EditFailure (Revised Article))
     , changeReadStateImpl :: ArticleId -> ArticleState -> Revision -> Eff e (Either EditFailure (Revised Article))
-    , deleteArticleImpl :: ArticleId -> Eff e (Either EditFailure ())
+    , deleteArticleImpl :: ArticleId -> Eff e (Either Failure ())
     }
     deriving stock (Generic)
     deriving (Handle) via OneWayCoercibleHandle ArticleWriter
@@ -179,7 +180,7 @@ data AddResult
     deriving stock (Eq, Show)
 
 -- | Add an article with a URL and title, unless the collection already stores the URL.
-addArticle :: (e <: es) => ArticleWriter e -> WebUrl -> Title -> Eff es (Either EditFailure AddResult)
+addArticle :: (e <: es) => ArticleWriter e -> WebUrl -> Title -> Eff es (Either Failure AddResult)
 addArticle = addArticleImpl . mapHandle
 
 -- | Change the title of an article read at the expected revision.
@@ -191,5 +192,5 @@ changeReadState :: (e <: es) => ArticleWriter e -> ArticleId -> ArticleState -> 
 changeReadState = changeReadStateImpl . mapHandle
 
 -- | Delete an article, if it still exists, and the grants scoped to it.
-deleteArticle :: (e <: es) => ArticleWriter e -> ArticleId -> Eff es (Either EditFailure ())
+deleteArticle :: (e <: es) => ArticleWriter e -> ArticleId -> Eff es (Either Failure ())
 deleteArticle = deleteArticleImpl . mapHandle

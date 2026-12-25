@@ -67,63 +67,42 @@ translationTests :: TestTree
 translationTests =
     testGroup
         "Result translation"
-        [ testCase "opening errors become denials or faults" . forM_ openingRows $ \(err, readExpected, editExpected) -> do
-            assertLeft readExpected (readResult (Left err))
-            describeResult (Left err) @?= Left readExpected
-            assertLeft editExpected (editResult (Left err))
-        , testCase "operation errors become denials, edit failures, or faults" . forM_ operationRows $ \(err, readExpected, editExpected) -> do
-            assertLeft readExpected (readResult (Right (Left err)))
-            describeResult (Right (Left err)) @?= Left readExpected
-            assertLeft editExpected (editResult (Right (Left err)))
-        , testCase "errors of additions and deletions become denials or faults" $ do
-            forM_ openingRows $ \(err, _, editExpected) -> unrevisedResult @AddResult (Left err) @?= Left editExpected
-            forM_ unrevisedRows $ \(err, expected) -> unrevisedResult @AddResult (Right (Left err)) @?= Left expected
-            unrevisedResult (Right (Right AlreadyStored)) @?= Right AlreadyStored
-        , testCase "a grant view passes through unchanged" $
-            describeResult (Right (Right ownerView)) @?= Right ownerView
+        [ testCase "opening errors become denials or faults" . forM_ openingRows $ \(err, expected) -> do
+            operationResult @AddResult (Left err) @?= Left expected
+            editResult @AddResult (Left err) @?= Left (OperationFailed expected)
+        , testCase "operation errors become denials, edit failures, or faults" . forM_ operationRows $ \(err, expected, editExpected) -> do
+            operationResult @AddResult (Right (Left err)) @?= Left expected
+            editResult @AddResult (Right (Left err)) @?= Left editExpected
+        , testCase "values pass through unchanged" $ do
+            operationResult (Right (Right ownerView)) @?= Right ownerView
+            editResult (Right (Right AlreadyStored)) @?= Right AlreadyStored
         , testCase "stored articles keep their revisions" $ do
             let stored = articleFixture{storedRevision = 7}
-                expected = Revised (storedArticle stored) (Revision 7)
-            assertSame (Right [expected]) (readResult (Right (Right [stored])))
-            assertSame (Right expected) (editResult (Right (Right stored)))
+            assertBool "article or revision changed" (revised stored == Revised (storedArticle stored) (Revision 7))
         ]
 
-openingRows :: [(OpenError, ReadFailure, EditFailure)]
+openingRows :: [(OpenError, Failure)]
 openingRows =
-    [ (Open.Missing, ReadDenied, EditDenied)
-    , (Open.Busy, ReadFault Busy, EditFault Busy)
-    , (Open.InvalidMetadata, ReadFault Corrupt, EditFault Corrupt)
-    , (Open.Unavailable, ReadFault Unavailable, EditFault Unavailable)
-    , (Open.UnsupportedSchema, ReadFault Unavailable, EditFault Unavailable)
-    , (Open.DatabaseFault, ReadFault Unavailable, EditFault Unavailable)
+    [ (Open.Missing, Denied)
+    , (Open.Busy, Fault Busy)
+    , (Open.InvalidMetadata, Fault Corrupt)
+    , (Open.Unavailable, Fault Unavailable)
+    , (Open.UnsupportedSchema, Fault Unavailable)
+    , (Open.DatabaseFault, Fault Unavailable)
     ]
 
--- Additions and deletions compare no revision and report no missing article, so those errors become faults.
-unrevisedRows :: [(StoreError, EditFailure)]
-unrevisedRows =
-    [ (StoreDenied, EditDenied)
-    , (StoreBusy, EditFault Busy)
-    , (StoreCorrupt, EditFault Corrupt)
-    , (StoreFault, EditFault Unavailable)
-    , (StoreTransactionActive, EditFault Unavailable)
-    , (StoreNotFound, EditFault Unavailable)
-    , (StoreInvalidRevision, EditFault Unavailable)
-    , (StoreConflict, EditFault Unavailable)
-    , (StoreRevisionExhausted, EditFault Unavailable)
-    ]
-
--- Reads cannot produce absence, revision, or conflict errors, so those become faults.
-operationRows :: [(StoreError, ReadFailure, EditFailure)]
+-- Only an edit can report absence, revision, or conflict errors, so those become faults for every other operation.
+operationRows :: [(StoreError, Failure, EditFailure)]
 operationRows =
-    [ (StoreDenied, ReadDenied, EditDenied)
-    , (StoreNotFound, ReadFault Unavailable, EditNotFound)
-    , (StoreInvalidRevision, ReadFault Unavailable, EditInvalidRevision)
-    , (StoreConflict, ReadFault Unavailable, EditConflict)
-    , (StoreRevisionExhausted, ReadFault Unavailable, EditRevisionExhausted)
-    , (StoreBusy, ReadFault Busy, EditFault Busy)
-    , (StoreCorrupt, ReadFault Corrupt, EditFault Corrupt)
-    , (StoreFault, ReadFault Unavailable, EditFault Unavailable)
-    , (StoreTransactionActive, ReadFault Unavailable, EditFault Unavailable)
+    [ (StoreDenied, Denied, OperationFailed Denied)
+    , (StoreNotFound, Fault Unavailable, EditNotFound)
+    , (StoreInvalidRevision, Fault Unavailable, EditInvalidRevision)
+    , (StoreConflict, Fault Unavailable, EditConflict)
+    , (StoreRevisionExhausted, Fault Unavailable, EditRevisionExhausted)
+    , (StoreBusy, Fault Busy, OperationFailed (Fault Busy))
+    , (StoreCorrupt, Fault Corrupt, OperationFailed (Fault Corrupt))
+    , (StoreFault, Fault Unavailable, OperationFailed (Fault Unavailable))
+    , (StoreTransactionActive, Fault Unavailable, OperationFailed (Fault Unavailable))
     ]
 
 ------------------------------------------------------------------------
@@ -169,10 +148,10 @@ operationTests =
             let other = holderOf root otherToken
             before <- listDirectory directory
 
-            withPresented other (describeGrant . presentedGrant) >>= (@?= Left ReadDenied)
-            readWith other AllArticles >>= assertLeft ReadDenied
-            changeWith other articleIdentifier (articleTitle (storedArticle articleFixture)) (Revision 0) >>= assertLeft EditDenied
-            deleteWith other articleIdentifier >>= (@?= Left EditDenied)
+            withPresented other (describeGrant . presentedGrant) >>= (@?= Left Denied)
+            readWith other AllArticles >>= assertLeft Denied
+            changeWith other articleIdentifier (articleTitle (storedArticle articleFixture)) (Revision 0) >>= assertLeft (OperationFailed Denied)
+            deleteWith other articleIdentifier >>= (@?= Left Denied)
             listDirectory directory >>= (@?= before)
         , testCase "a symlinked collection file is a fault, not a denial" . withSystemTempDirectory "eselsohr-runtime" $ \directory -> do
             root <- requireRight =<< mkCollectionDirectory directory
@@ -181,16 +160,16 @@ operationTests =
             createSymbolicLink target (collectionFile directory collection)
             let owner = holderOf root goldenToken
 
-            readWith owner AllArticles >>= assertLeft (ReadFault Unavailable)
+            readWith owner AllArticles >>= assertLeft (Fault Unavailable)
         , testCase "a read-only bearer can neither change nor delete an article" . withCollections $ \directory root -> do
             addDelegatedReader (collectionFile directory collection)
             let reader = holderOf root zeroToken
                 owner = holderOf root goldenToken
             newTitle <- requireRight (mkTitle "Not allowed")
 
-            changeWith reader articleIdentifier newTitle (Revision 0) >>= assertLeft EditDenied
-            markWith reader articleIdentifier Read (Revision 0) >>= assertLeft EditDenied
-            deleteWith reader articleIdentifier >>= (@?= Left EditDenied)
+            changeWith reader articleIdentifier newTitle (Revision 0) >>= assertLeft (OperationFailed Denied)
+            markWith reader articleIdentifier Read (Revision 0) >>= assertLeft (OperationFailed Denied)
+            deleteWith reader articleIdentifier >>= (@?= Left Denied)
             readWith owner AllArticles >>= assertSame (Right [revised articleFixture])
         , testCase "a read-state change is listed afterwards and conflicts when repeated" . withCollections $ \_ root -> do
             let owner = holderOf root goldenToken
@@ -205,7 +184,7 @@ operationTests =
 
             readWith reader AllArticles >>= assertSame (Right [revised articleFixture])
             requireRight =<< withExistingFile path revokeChild
-            readWith reader AllArticles >>= assertLeft ReadDenied
+            readWith reader AllArticles >>= assertLeft Denied
         , testCase "expiry between calls through an advancing clock denies the later call" . withCollections $ \directory root -> do
             addDelegatedReader (collectionFile directory collection)
             now <- newIORef instant
@@ -213,12 +192,12 @@ operationTests =
 
             readWith reader AllArticles >>= assertSame (Right [revised articleFixture])
             writeIORef now afterDeadline
-            readWith reader AllArticles >>= assertLeft ReadDenied
+            readWith reader AllArticles >>= assertLeft Denied
         , testCase "a malformed stored row is corruption" . withCollections $ \directory root -> do
             requireRight =<< withExistingFile (collectionFile directory collection) (`SQL.execute_` "UPDATE article SET url = 'invalid'")
             let owner = holderOf root goldenToken
 
-            readWith owner AllArticles >>= assertLeft (ReadFault Corrupt)
+            readWith owner AllArticles >>= assertLeft (Fault Corrupt)
         , testCase "a held write lock is a retryable fault" . withCollections $ \directory root -> do
             let owner = holderOf root goldenToken
             newTitle <- requireRight (mkTitle "Blocked")
@@ -226,7 +205,7 @@ operationTests =
             SQL.withConnection (collectionFile directory collection) $ \holder -> do
                 SQL.execute_ holder "BEGIN IMMEDIATE"
                 result <- await (changeWith owner articleIdentifier newTitle (Revision 0))
-                assertLeft (EditFault Busy) result
+                assertLeft (OperationFailed (Fault Busy)) result
                 SQL.execute_ holder "ROLLBACK"
             readWith owner AllArticles >>= assertSame (Right [revised articleFixture])
         , testCase "each operation opens the current collection file" . withCollections $ \directory root -> do
@@ -303,10 +282,10 @@ applicationTests =
         ]
 
 -- | A route that receives only the reader, which admits no write, whatever the bearer permits.
-readOnlyRoute :: (e <: es) => ArticleReader e -> Eff es (Either ReadFailure [Title])
+readOnlyRoute :: (e <: es) => ArticleReader e -> Eff es (Either Failure [Title])
 readOnlyRoute reader = fmap (map (articleTitle . revisedValue)) <$> listArticles reader AllArticles
 
-data RetitleFailure = ReadFailed ReadFailure | NoSingleArticle | EditFailed EditFailure
+data RetitleFailure = ReadFailed Failure | NoSingleArticle | EditFailed EditFailure
     deriving stock (Eq, Show)
 
 -- | Read one article and change its title at the revision just read.
@@ -371,7 +350,7 @@ assertUnchangedAndReleased directory root = do
 -- Presentation fixtures
 ------------------------------------------------------------------------
 
-readWith :: Holder -> ArticleSelection -> IO (Either ReadFailure [Revised Article])
+readWith :: Holder -> ArticleSelection -> IO (Either Failure [Revised Article])
 readWith holder selection = withPresented holder $ \presented -> listArticles (presentedReader presented) selection
 
 changeWith :: Holder -> ArticleId -> Title -> Revision -> IO (Either EditFailure (Revised Article))
@@ -382,7 +361,7 @@ markWith :: Holder -> ArticleId -> ArticleState -> Revision -> IO (Either EditFa
 markWith holder identifier state expected = withPresented holder $ \presented ->
     changeReadState (presentedWriter presented) identifier state expected
 
-deleteWith :: Holder -> ArticleId -> IO (Either EditFailure ())
+deleteWith :: Holder -> ArticleId -> IO (Either Failure ())
 deleteWith holder identifier = withPresented holder $ \presented -> deleteArticle (presentedWriter presented) identifier
 
 holderOf :: CollectionDirectory -> Text.Text -> Holder

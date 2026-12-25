@@ -53,10 +53,10 @@ import Data.Text.Encoding (encodeUtf8)
 import Data.Word (Word64)
 import Eselsohr.Capability (Scope (..))
 import Eselsohr.Id (CollectionId, renderCollectionId)
-import Eselsohr.Store (StoreFault (..))
+import Eselsohr.Store (Failure (..), StoreFault (..))
 import Eselsohr.Store.Runtime (Collections, Presented (..), present)
 import Eselsohr.Web.Form (AddInput (..), FieldProblem (..), RejectedEdit (..), TitleProblem (..), decodeAddForm, decodeDeleteForm, decodeStateForm, decodeTitleForm)
-import Eselsohr.Web.Handler (ChangeOutcome (..), DeleteOutcome (..), PageOutcome (..), SubmitOutcome (..), showPage, submitArticle, submitDeletion, submitState, submitTitle)
+import Eselsohr.Web.Handler (ChangeOutcome (..), PageContent (..), SubmitOutcome (..), showPage, submitArticle, submitDeletion, submitState, submitTitle)
 import Eselsohr.Web.Html (Page (..), renderPage)
 import Eselsohr.Web.Page (PageExtras (..), plainPage, renderBearerPage)
 import Eselsohr.Web.Route (Action (..), Route (..), route)
@@ -68,25 +68,21 @@ import Network.Wai (Request, RequestBodyLength (..), Response, mapResponseHeader
 ------------------------------------------------------------------------
 
 -- | Answer a request, whose body is read only with the given action.
-answer :: (e1 <: es, e2 <: es) => Collections e1 -> Yield Text e2 -> Eff es ByteString -> Request -> Eff es Response
+answer :: forall e1 e2 es. (e1 <: es, e2 <: es) => Collections e1 -> Yield Text e2 -> Eff es ByteString -> Request -> Eff es Response
 answer collections messages nextChunk request
     | tooLarge size = pure (pageResponse status413 BodyTooLargePage)
     | otherwise = case route (requestMethod request) (pathInfo request) of
         Just DeletionNotice -> pure (pageResponse status200 DeletionNoticePage)
         Just (BearerPage bearer) -> withPresented bearer $ \(Presented collection grants reader _) ->
-            showPage grants reader >>= respondWith messages . pageResult collection bearer (extrasFor request)
-        Just (BearerAction bearer AddArticle) -> withPresented bearer $ \(Presented collection grants reader writer) ->
-            withForm size nextChunk decodeAddForm $ \(url, title) ->
-                submitArticle grants reader writer url title >>= respondWith messages . submitResult collection bearer
-        Just (BearerAction bearer ChangeTitle) -> withPresented bearer $ \(Presented collection grants reader writer) ->
-            withForm size nextChunk decodeTitleForm $
-                submitTitle grants reader writer >=> respondWith messages . changeResult collection bearer
-        Just (BearerAction bearer ChangeReadState) -> withPresented bearer $ \(Presented collection grants reader writer) ->
-            withForm size nextChunk decodeStateForm $
-                submitState grants reader writer >=> respondWith messages . changeResult collection bearer
-        Just (BearerAction bearer DeleteArticle) -> withPresented bearer $ \(Presented collection grants _ writer) ->
-            withForm size nextChunk decodeDeleteForm $
-                submitDeletion grants writer >=> respondWith messages . deleteResult collection bearer
+            showPage grants reader >>= respondWith messages collection (contentResponse status200 bearer (extrasFor request))
+        Just (BearerAction bearer action) -> withPresented bearer $ \(Presented collection grants reader writer) -> do
+            let submission :: (ByteString -> Maybe form) -> (form -> Eff es (Either Failure outcome)) -> (outcome -> Response) -> Eff es Response
+                submission decode submit result = withForm size nextChunk decode (submit >=> respondWith messages collection result)
+            case action of
+                AddArticle -> submission decodeAddForm (uncurry (submitArticle grants reader writer)) (submitResult bearer)
+                ChangeTitle -> submission decodeTitleForm (submitTitle grants reader writer) (changeResult bearer)
+                ChangeReadState -> submission decodeStateForm (submitState grants reader writer) (changeResult bearer)
+                DeleteArticle -> submission decodeDeleteForm (submitDeletion grants writer) (deleteResult bearer)
         Nothing -> pure invalidLink
   where
     size = requestBodyLength request
@@ -131,59 +127,52 @@ readDeclaredBody declared nextChunk = go 0 []
 -- Responses
 ------------------------------------------------------------------------
 
-respondWith :: (e <: es) => Yield Text e -> (Maybe Text, Response) -> Eff es Response
-respondWith messages (message, response) = mapM_ (yield messages) message >> pure response
+-- | Respond to an outcome of a route or to its failure, and send the operator message for a failure that needs one.
+respondWith :: (e <: es) => Yield Text e -> CollectionId -> (outcome -> Response) -> Either Failure outcome -> Eff es Response
+respondWith messages collection result = \case
+    Right outcome -> pure (result outcome)
+    Left failure -> do
+        let (message, response) = failureResult collection failure
+        mapM_ (yield messages) message
+        pure response
 
--- | The operator message, if any, and the response for a page outcome.
-pageResult :: CollectionId -> Text -> PageExtras -> PageOutcome -> (Maybe Text, Response)
-pageResult collection bearer extras = \case
-    PageShown view articles -> (Nothing, htmlResponse status200 (renderBearerPage bearer extras view articles))
-    PageDenied -> (Nothing, invalidLink)
-    PageFault fault -> faultResult collection fault
+-- | The operator message, if any, and the response for a denial or a fault, which every route answers alike.
+failureResult :: CollectionId -> Failure -> (Maybe Text, Response)
+failureResult collection = \case
+    Denied -> (Nothing, invalidLink)
+    Fault Busy -> (Nothing, mapResponseHeaders (("Retry-After", "1") :) (pageResponse status503 BusyPage))
+    Fault Corrupt -> serverError "has corrupt data"
+    Fault Unavailable -> serverError "is unavailable"
+  where
+    serverError problem = (Just ("Collection " <> renderCollectionId collection <> " " <> problem <> "."), pageResponse status500 ServerErrorPage)
 
--- | The redirect to the page with the submission notice, or the response to an addition that was not applied.
-submitResult :: CollectionId -> Text -> SubmitOutcome -> (Maybe Text, Response)
-submitResult collection bearer = \case
-    Submitted -> (Nothing, redirect ("/b/" <> bearer <> "?added"))
-    SubmitRejected input (PageShown view articles) -> (Nothing, htmlResponse (inputStatus input) (renderBearerPage bearer plainPage{extrasInput = input} view articles))
-    SubmitRejected _ outcome -> pageResult collection bearer plainPage outcome
-    SubmitDenied -> (Nothing, invalidLink)
-    SubmitFault fault -> faultResult collection fault
+-- | The redirect to the page with the submission notice, or the page with the addition that was not applied.
+submitResult :: Text -> SubmitOutcome -> Response
+submitResult bearer = \case
+    Submitted -> redirect ("/b/" <> bearer <> "?added")
+    SubmitRejected input content -> contentResponse (inputStatus input) bearer plainPage{extrasInput = input} content
   where
     inputStatus input
         | StoredUrl `elem` inputProblems input = status409
         | otherwise = status422
 
 -- | The redirect to the page, or the response to an edit that was not applied.
-changeResult :: CollectionId -> Text -> ChangeOutcome -> (Maybe Text, Response)
-changeResult collection bearer = \case
-    Changed -> (Nothing, redirect ("/b/" <> bearer))
-    ChangeRejected rejected (PageShown view articles) -> (Nothing, htmlResponse (rejectedStatus rejected) (renderBearerPage bearer plainPage{extrasRejected = Just rejected} view articles))
-    ChangeRejected _ outcome -> pageResult collection bearer plainPage outcome
-    ChangeDenied -> (Nothing, invalidLink)
-    ChangeMalformed -> (Nothing, badRequest)
-    ChangeFault fault -> faultResult collection fault
+changeResult :: Text -> ChangeOutcome -> Response
+changeResult bearer = \case
+    Changed -> redirect ("/b/" <> bearer)
+    ChangeRejected rejected content -> contentResponse (rejectedStatus rejected) bearer plainPage{extrasRejected = Just rejected} content
+    ChangeMalformed -> badRequest
   where
     rejectedStatus = \case
         RejectedTitle _ TitleInvalid -> status422
         RejectedTitle _ TitleStale -> status409
         StaleState _ -> status409
 
--- | The redirect to the page, or to the deletion notice if the grant ended with its article, or the response to a failed deletion.
-deleteResult :: CollectionId -> Text -> DeleteOutcome -> (Maybe Text, Response)
-deleteResult collection bearer = \case
-    Deleted (WholeCollection _) -> (Nothing, redirect ("/b/" <> bearer))
-    Deleted (OneArticle _ _) -> (Nothing, redirect "/deleted")
-    DeleteDenied -> (Nothing, invalidLink)
-    DeleteFault fault -> faultResult collection fault
-
-faultResult :: CollectionId -> StoreFault -> (Maybe Text, Response)
-faultResult collection = \case
-    Busy -> (Nothing, mapResponseHeaders (("Retry-After", "1") :) (pageResponse status503 BusyPage))
-    Corrupt -> (Just (faultMessage "has corrupt data"), pageResponse status500 ServerErrorPage)
-    Unavailable -> (Just (faultMessage "is unavailable"), pageResponse status500 ServerErrorPage)
-  where
-    faultMessage problem = "Collection " <> renderCollectionId collection <> " " <> problem <> "."
+-- | The redirect to the page, or to the deletion notice if the grant ended with its article.
+deleteResult :: Text -> Scope -> Response
+deleteResult bearer = \case
+    WholeCollection _ -> redirect ("/b/" <> bearer)
+    OneArticle _ _ -> redirect "/deleted"
 
 invalidLink :: Response
 invalidLink = pageResponse status404 InvalidLinkPage
@@ -198,6 +187,10 @@ badRequest = pageResponse status400 BadRequestPage
 -- | A fixed page with its content type and length, without the security headers.
 pageResponse :: Status -> Page -> Response
 pageResponse status = htmlResponse status . renderPage
+
+-- | The page of a bearer with its content and extras.
+contentResponse :: Status -> Text -> PageExtras -> PageContent -> Response
+contentResponse status bearer extras (PageContent view articles) = htmlResponse status (renderBearerPage bearer extras view articles)
 
 htmlResponse :: Status -> LazyByteString.LazyByteString -> Response
 htmlResponse status body = responseLBS status headers body
