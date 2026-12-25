@@ -52,6 +52,7 @@ The modules of the handler return a small ADT for the expected failures, on whic
 | `Eselsohr.Fetch` | the capability |
 | `Eselsohr.Fetch.Address` and `Eselsohr.Fetch.Visit` | the pure policy of the next two sections, in the main library like the operation policy |
 | `Eselsohr.Fetch.Title` | the search for the title, also pure and in the main library |
+| `Eselsohr.Fetch.Addition` | the addition of an article with a fetched title, which uses this capability and the one to write articles |
 | `Eselsohr.Fetch.Network` | the three actions of the operating system that reach the network, in a private library of its own, which the web component doesn’t depend on |
 | `Eselsohr.Fetch.Connect` | connections to checked addresses, in the same library |
 | `Eselsohr.Fetch.Http` | a whole fetch with its redirects and limits, and the handler of the capability, in the same library |
@@ -227,14 +228,17 @@ Do not forward cookies, authorization, referrers, or environment proxy settings.
 
 ### Authorization around the fetch
 
-Adding with metadata checks permission to add and the collection quota, fetches through PublicWeb outside the transaction, then repeats those checks in the insertion transaction.
-It doesn’t skip the fetch for a stored URL if the holder lacks ReadArticles, since the site and the response time would show it.
-Revocation during fetching must prevent the final insert.
-The first check keeps unauthorized requests away from the network, unlike the legacy order.
+Adding with metadata first asks the Store for a preview, which is what an addition of the URL would return, fetches through PublicWeb outside of any transaction, and then adds the article with the protected operation that also stores a title entered by hand.
+This operation checks everything again, so a revocation during the fetch prevents the insert.
+The preview keeps unauthorized requests away from the network, unlike the legacy order.
+Only an accepted addition leads to a fetch, and a fault doesn’t, because the Store can report a busy collection before it has checked the bearer.
+If there is no title, nothing is added, and the caller learns this without another check.
 
 | Choice | Alternatives | Reason and cost |
 | --- | --- | --- |
 | Authority across the fetch | repeat the checks in the insertion transaction; a fetch permit; fetch inside the transaction | Repeat the checks, so that no transaction waits for the network. A permit with a private constructor could show that the first check took place, but the later ones would remain necessary, and only one function fetches at all. |
+| Preview | a protected operation of its own; the description of the grant and a listing | An operation of its own, since only a holder with ReadArticles may list articles and see how many there are. It decides by the same policy as the addition and returns the same type, so there is no second set of rules. |
+| Stored URL | report it at once to a holder with ReadArticles; fetch in any case | Report it, because the addition would do the same after a fetch that is of no use. For every other holder it is fetched like a new one, since the site and the response time would otherwise show that it is stored. |
 
 ### Manual fallback
 

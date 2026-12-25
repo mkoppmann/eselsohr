@@ -195,6 +195,7 @@ The application SHALL bound the number of metadata fetches in progress at once.
 Adding an article with fetched metadata SHALL check Add permission and the collection quota before fetching, perform the fetch outside any database transaction, and repeat both checks in the insertion transaction.
 A request that fails the first check MUST NOT reach the network.
 For a holder without ReadArticles, a stored URL MUST be fetched like a new one, because the site and the response time would otherwise show whether it is stored.
+If the collection has a free place and already stores the URL before the fetch, a holder with ReadArticles SHALL learn this without a fetch.
 
 #### Scenario: Holder without Add permission
 - **WHEN** a holder without AddArticles on the whole collection submits a URL for fetching
@@ -203,6 +204,10 @@ For a holder without ReadArticles, a stored URL MUST be fetched like a new one, 
 #### Scenario: Stored URL from an add-only holder
 - **WHEN** a holder with only AddArticles submits a stored URL for fetching
 - **THEN** it is fetched, and nothing changes
+
+#### Scenario: Stored URL from a reader
+- **WHEN** a holder with AddArticles and ReadArticles submits a stored URL for fetching, and the collection has a free place
+- **THEN** it learns that the URL is already stored, and no fetch occurs
 
 #### Scenario: Quota exhausted before fetching
 - **WHEN** the collection quota is already reached
@@ -214,6 +219,10 @@ Revocation of the presented grant or one of its ancestors that commits while a f
 #### Scenario: Grant revoked during the fetch
 - **WHEN** the presented grant is revoked after the first check and before the insertion transaction
 - **THEN** the insertion transaction denies access and stores no article
+
+#### Scenario: Last place taken during the fetch
+- **WHEN** another addition takes the last free place of the collection while a fetch is in progress
+- **THEN** the insertion transaction finds the collection full and stores no article
 
 ### Requirement: Manual title skips fetching
 When the holder supplies a title, adding an article SHALL NOT fetch metadata.

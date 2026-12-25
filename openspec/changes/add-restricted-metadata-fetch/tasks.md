@@ -1,6 +1,6 @@
 # Tasks
 
-Slices 4 to 6 are outlined; before `/opsx:apply`, expand the next slice into bounded tasks as the project’s task rules require.
+Slices 5 and 6 are outlined; before `/opsx:apply`, expand the next slice into bounded tasks as the project’s task rules require.
 Automatic fetching stays off until 6.2, so no earlier task gives the web component of the running server the capability to fetch.
 
 ## 1. Address and redirect policy
@@ -119,11 +119,32 @@ Automatic fetching stays off until 6.2, so no earlier task gives the web compone
 
 ## 4. Preauthorization and final reauthorization
 
-- [ ] 4.1 Check Add permission and quota before fetching outside the transaction, and again in the insertion transaction through the sealed insert; verified by real database tests showing that unauthorized requests make no fetch, that an add-only holder’s stored URL is fetched like a new one, and that barrier-coordinated revocation during a fetch prevents the insert.
+- [ ] 4.1 Preview an addition.
+  - Goal: the check of the permission and the quota that comes before a fetch; a task of its own, because it is a protected operation, while the next one only calls such operations.
+  - Scope: a protected operation in the adapter that takes a URL and returns what an addition would return now, its counterparts in `Eselsohr.Store` and the runtime, and the deltas for `application-store` and `protected-article-operations`.
+  - Non-goals: a change of the addition itself or of the operation policy, and a permit that the addition accepts instead of its own checks.
+  - Likely files: `v2/persistence/Eselsohr/Store/SQLite/Articles.hs`, `v2/src/Eselsohr/Store.hs`, `v2/runtime/Eselsohr/Store/Runtime.hs`, `v2/test-sqlite/AddTests.hs`, `v2/test-sqlite/RuntimeTests.hs`.
+  - Dependencies: none.
+  - Completion checks: `scripts/check.sh` with SQLite tests that the operation returns what the addition after it returns, for every set of permissions that contains AddArticles, a new and a stored URL, and a full collection and one with a free place; that it writes nothing; that expired, revoked, and one-article grants and those without AddArticles are denied before the articles are counted; and that its statements for a grant without ReadArticles are the same for a new and a stored URL.
+  - Security constraints: a grant without ReadArticles learns nothing about a stored URL, neither from the result nor from the statements that run; the result is information and not an authorization.
+  - Execution: no change to the schema; a second reviewer tries to learn from it what an addition doesn’t tell.
+- [ ] 4.2 Add an article with the title of its page.
+  - Goal: no unauthorized request reaches the network, and no authority that ended during a fetch stores an article.
+  - Scope: one application function that previews the addition, fetches the title, and adds the article, with the capability to write articles and `PublicWeb` as its only authority.
+  - Non-goals: the form, the title that a holder enters, and what follows if there is no title, which are part of 5.1.
+  - Likely files: `v2/src/Eselsohr/Fetch/Addition.hs` and `v2/test-sqlite/FetchedAdditionTests.hs`, both new.
+  - Dependencies: 4.1 and 3.2.
+  - Completion checks: `scripts/check.sh` with tests over real databases, in which a replaced `PublicWeb` records each requested URL and can act while the fetch runs.
+    - No request for an unknown, an expired, and a revoked bearer, for a one-article grant, for all permissions except AddArticles and for each of them alone, for a full collection, for one that is busy or corrupt, and for a stored URL from a holder with ReadArticles.
+    - One request for a stored URL from every other holder, with the same result as for a new one.
+    - During the fetch, the revocation of the presented grant and of an ancestor, the expiration, the deletion of the collection, an addition that takes the last free place, one that stores the same URL, and an exclusive lock, which SQLite grants only while no other transaction is in progress; each compared with the same addition without this event.
+    - A page without a title, an exception, and a cancellation during the fetch, after which nothing is stored.
+  - Security constraints: no transaction is open during the fetch, and the addition afterward checks everything again.
+  - Execution: no new dependency; a second reviewer tries to get a request or an article without the permission.
 
 ## 5. Failure and manual fallback integration
 
-- [ ] 5.1 Integrate fetching into the add form so that a supplied title skips fetching and a failure allows manual entry or the hostname fallback, with bounded fetch concurrency, and write the deltas for `article-management` and `web-interface`; verified by HTTP tests of both paths and of a concurrent burst.
+- [ ] 5.1 Integrate fetching into the add form so that a supplied title skips fetching and a failure allows manual entry or the hostname fallback, with bounded fetch concurrency, and write the deltas for `article-management`, whose quota then also applies before a fetch, and `web-interface`; verified by HTTP tests of both paths and of a concurrent burst.
 
 ## 6. Exit review
 

@@ -25,6 +25,7 @@ This change covers milestone M8: add metadata without broadening application cod
 
 ### Modified Capabilities
 
+- `protected-article-operations` and `application-store`: application code can preview an addition, before anything is fetched.
 - `article-management` and `web-interface`: an addition without a title fetches one, once automatic fetching is enabled; slice 5 writes these deltas.
 
 ## Non-goals
