@@ -17,7 +17,7 @@ import Database.SQLite.Simple (Connection (..), Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Capability
-import Eselsohr.Store (GrantView (..))
+import Eselsohr.Store (DescribedGrant (..), GrantView (..))
 import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer (Bearer, newBearer, parseBearer)
 import Eselsohr.Store.SQLite.Codec
@@ -34,17 +34,17 @@ grantTests =
         [ testCase "the owner sees every permission on the whole collection without expiration" . withGrantDatabase $ \connection -> do
             owner <- bearerFor goldenToken
             describeGrant connection owner (pure instant)
-                >>= (@?= Right (GrantView (Set.fromList [minBound .. maxBound]) (WholeCollection collection) Nothing (Set.fromList [minBound .. maxBound])))
+                >>= (@?= Right (DescribedGrant instant (GrantView (Set.fromList [minBound .. maxBound]) (WholeCollection collection) Nothing (Set.fromList [minBound .. maxBound]))))
         , testCase "a delegated reader sees its permissions, article, and deadline, but not its petname" . withGrantDatabase $ \connection -> do
             insertGrant connection collection reader
             child <- bearerFor zeroToken
             describeGrant connection child (pure instant)
-                >>= (@?= Right (GrantView (Set.singleton ReadArticles) (OneArticle collection articleIdentifier) (Just deadline) Set.empty))
+                >>= (@?= Right (DescribedGrant instant (GrantView (Set.singleton ReadArticles) (OneArticle collection articleIdentifier) (Just deadline) Set.empty)))
         , testCase "an add-only contributor sees only its own grant" . withGrantDatabase $ \connection -> do
             insertGrant connection collection contributor
             child <- bearerFor zeroToken
             describeGrant connection child (pure instant)
-                >>= (@?= Right (GrantView (Set.singleton AddArticles) (WholeCollection collection) (Just deadline) Set.empty))
+                >>= (@?= Right (DescribedGrant instant (GrantView (Set.singleton AddArticles) (WholeCollection collection) (Just deadline) Set.empty)))
         , testCase "unknown, expired, and revoked bearers are denied" . withGrantDatabase $ \connection -> do
             insertGrant connection collection reader
             child <- bearerFor zeroToken

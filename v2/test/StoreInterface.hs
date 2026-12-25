@@ -40,7 +40,7 @@ storeInterfaceTests =
 
 -- | Whether the bound grant may add articles to its whole collection, using only the grant description.
 _mayAdd :: (e <: es) => GrantReader e -> Eff es (Either Failure Bool)
-_mayAdd grants = fmap allowed <$> describeGrant grants
+_mayAdd grants = fmap (allowed . describedGrant) <$> describeGrant grants
   where
     allowed view = AddArticles `Set.member` viewPermissions view && isWhole (viewScope view)
     isWhole = \case

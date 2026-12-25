@@ -45,7 +45,7 @@ After a stale title edit the form carries the stored revision, so submitting it 
 After an invalid title it keeps the submitted revision, so an article that changed in the meantime still conflicts.
 The reason why a request for a link created none stands at the top of the page.
 
-An expiring grant also shows its deadline, as 'renderDeadline' writes it.
+An expiring grant also shows its deadline and the time left, as 'expiration' writes them.
 -}
 module Eselsohr.Web.Page
     ( Readable (..)
@@ -62,7 +62,6 @@ module Eselsohr.Web.Page
     , shareable
     , listAddress
     , returnAddress
-    , renderDeadline
     , describedBy
     ) where
 
@@ -74,17 +73,17 @@ import Data.Maybe (isJust)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Time (UTCTime, defaultTimeLocale, formatTime)
+import Data.Time (defaultTimeLocale, formatTime)
 import Eselsohr.Article (Article (..), ArticleState (..), renderTitle)
 import Eselsohr.Capability (Permission (..), Permissions, Scope (..))
 import Eselsohr.Id (ArticleId, renderArticleId)
 import Eselsohr.Link (LinkScope (..))
 import Eselsohr.Listing (Filter (..), Listing (..), Sizes (..), View (..), listingPages, withNeighbors)
-import Eselsohr.Store (GrantView (..), Revised (..), Revision (..))
+import Eselsohr.Store (DescribedGrant (..), GrantView (..), Revised (..), Revision (..))
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), LinkProblem (..), RejectedEdit (..), TitleInput (..), TitleProblem (..), emptyAddInput, rejectedArticle)
 import Eselsohr.Web.Html (document)
 import Eselsohr.Web.View (renderView, viewFields)
-import Eselsohr.Web.Wording (Subject (..), effective, subjectOf)
+import Eselsohr.Web.Wording (Subject (..), effective, expiration, subjectOf)
 import Eselsohr.WebUrl (renderWebUrl, urlHost)
 import Lucid
 import Lucid.Base (makeAttribute)
@@ -108,13 +107,13 @@ data PageExtras = PageExtras
 plainPage :: PageExtras
 plainPage = PageExtras False emptyAddInput Nothing Nothing
 
-renderBearerPage :: Text -> PageExtras -> GrantView -> Readable -> LazyByteString
-renderBearerPage presented extras view readable = renderBS . document title heading $ do
+renderBearerPage :: Text -> PageExtras -> DescribedGrant -> Readable -> LazyByteString
+renderBearerPage presented extras (DescribedGrant instant view) readable = renderBS . document title heading $ do
     when (extrasSubmitted extras) $ p_ [class_ "notice"] "Your article was submitted."
     when missing $ p_ [class_ "error"] "The article you edited no longer exists."
     mapM_ (p_ [class_ "error"] . linkProblemText) (extrasLink extras)
     mapM_ (staleState presented (listingView <$> listing)) stale
-    mapM_ expiration (viewExpiresAt view)
+    mapM_ (\deadline -> p_ [class_ "quiet"] ("This link " <> toHtml (expiration instant deadline) <> ".")) (viewExpiresAt view)
     when mayAdd (addForm presented (extrasInput extras) listing)
     when (mayShare view (ownScope view)) (shareButton presented view (listingView <$> listing))
     case readable of
@@ -193,12 +192,6 @@ wholeCollection :: Scope -> Bool
 wholeCollection = \case
     WholeCollection _ -> True
     OneArticle _ _ -> False
-
-expiration :: UTCTime -> Html ()
-expiration deadline = p_ [class_ "quiet"] ("This link expires on " <> toHtml (renderDeadline deadline) <> ".")
-
-renderDeadline :: UTCTime -> Text
-renderDeadline = Text.pack . formatTime defaultTimeLocale "%Y-%m-%d at %H:%M UTC"
 
 linkProblemText :: LinkProblem -> Html ()
 linkProblemText = \case

@@ -53,23 +53,23 @@ import Eselsohr.Web.Page (Readable (..), mayAddArticles, mayChangeReadState, may
 import Eselsohr.Web.SharePage (Shared (..))
 
 -- | What the bound grant permits, and what it lets its holder read.
-data PageContent = PageContent GrantView Readable
+data PageContent = PageContent DescribedGrant Readable
 
 showPage :: (e1 <: es, e2 <: es) => GrantReader e1 -> ArticleReader e2 -> View -> Maybe Focus -> Eff es (Either Failure PageContent)
 showPage grants reader view focus = do
     described <- describeGrant grants
     case described of
         Left failure -> pure (Left failure)
-        Right grant
-            | ReadArticles `Set.notMember` viewPermissions grant -> pure (Right (PageContent grant NothingReadable))
+        Right own@(DescribedGrant _ grant)
+            | ReadArticles `Set.notMember` viewPermissions grant -> pure (Right (PageContent own NothingReadable))
             | otherwise ->
-                fmap (PageContent grant) <$> case viewScope grant of
+                fmap (PageContent own) <$> case viewScope grant of
                     WholeCollection _ -> fmap ReadableCollection <$> listArticles reader view focus
                     OneArticle _ identifier -> fmap ReadableArticle <$> readArticle reader identifier
 
 -- | What the page with the forms for links needs, or the page of a holder who gets no forms.
 data SharedContent
-    = SharedContent GrantView Shared
+    = SharedContent DescribedGrant Shared
     | NothingToShare PageContent
 
 -- | The content for the article in the address, or for 'Nothing' the content for the scope of the bound grant, which also decides if it is an article.
@@ -78,9 +78,9 @@ showShared grants reader view chosen = do
     described <- describeGrant grants
     case described of
         Left failure -> pure (Left failure)
-        Right grant
+        Right own@(DescribedGrant _ grant)
             | mayShare grant (fromMaybe LinkToCollection target) ->
-                fmap (SharedContent grant) <$> case target of
+                fmap (SharedContent own) <$> case target of
                     Just LinkToCollection -> pure (Right SharedCollection)
                     Just (LinkToArticle identifier) -> article grant identifier
                     Nothing -> pure (Right SharedNothing)
@@ -88,7 +88,7 @@ showShared grants reader view chosen = do
           where
             target = case (ownScope grant, chosen) of
                 (LinkToCollection, Just named) -> LinkToArticle <$> named
-                (own, _) -> Just own
+                (scope, _) -> Just scope
   where
     article grant identifier
         | ReadArticles `Set.notMember` viewPermissions grant = pure (Right (SharedArticle identifier Nothing))
@@ -100,7 +100,7 @@ whenPermitted grants permits continue = do
     described <- describeGrant grants
     case described of
         Left failure -> pure (Left failure)
-        Right grant
+        Right (DescribedGrant _ grant)
             | permits grant -> continue grant
             | otherwise -> pure (Left Denied)
 

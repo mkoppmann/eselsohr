@@ -40,7 +40,7 @@ Its sealed request holds the validated URL and title, while the quota comes from
 - **THEN** one of them succeeds, and the other waits for it and then finds the collection full, or is busy if the first one takes longer than the wait
 
 ### Requirement: Describing the presented grant
-A grant description SHALL require only a valid chain for the presented bearer and return the permissions, scope, and expiration of its grant, and the permissions that a link below it could have.
+A grant description SHALL require only a valid chain for the presented bearer and return the permissions, scope, and expiration of its grant, the permissions that a link below it could have, and the time at which the chain was checked.
 It leaves out the permissions about links where they have no effect, as the [application-store spec](../application-store/spec.md) defines.
 It MUST NOT return the grant’s petname or depth, its ancestors, or any other grant.
 

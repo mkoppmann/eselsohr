@@ -85,7 +85,7 @@ import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Permissions, Sc
 import Eselsohr.Config (parsePublicOrigin)
 import Eselsohr.Id (ArticleId, CollectionId, parseArticleId, parseCapabilityId)
 import Eselsohr.Listing (Focus (..), View)
-import Eselsohr.Store (GrantView (..), Revised (..), grantView)
+import Eselsohr.Store (DescribedGrant (..), GrantView (..), Revised (..), grantView)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.SQLite.Bearer (bearerCollection, bearerHash, newBearer, parseBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec
@@ -357,7 +357,7 @@ viewAt depth permissions scope deadline = grantView (GrantSnapshot identifier No
 Like the handler, it lists the page of a rejected edit’s article instead of the view, and names the article of a stored URL.
 -}
 renderedPage :: PageExtras -> View -> GrantView -> [Revised Article] -> ByteString
-renderedPage extras view grant articles = LazyByteString.toStrict (renderBearerPage "token" extras grant readable)
+renderedPage extras view grant articles = LazyByteString.toStrict (renderBearerPage "token" extras (DescribedGrant (day 0) grant) readable)
   where
     readable
         | ReadArticles `Set.notMember` viewPermissions grant = NothingReadable

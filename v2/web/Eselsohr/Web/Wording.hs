@@ -1,8 +1,8 @@
 {- |
 Module      : Eselsohr.Web.Wording
-Description : The words for what a link permits
+Description : The words for what a link permits and when it expires
 
-All pages that tell a holder what a link permits use the same words, so that the holder recognizes on one page what another one offered.
+All pages that tell a holder what a link permits and when it expires use the same words, so that the holder recognizes on one page what another one offered.
 The words are for people who don’t know the names of the permissions.
 They depend on what the link is about, the whole collection or one article.
 
@@ -11,6 +11,9 @@ Its texts say what surprises readers of other applications: a link to the collec
 The three permissions about links share one text, because the last two only reach links that the holder of the link creates.
 Permissions that allow nothing, as 'effective' decides, have no text.
 Each text names what it is about, because any of them can be the first of a list.
+
+'expiration' follows the subject of a sentence and names the time left beside the deadline in UTC, which most holders would have to convert.
+The time left is rounded down, because a link that ends earlier than announced is worse than one that lasts longer.
 -}
 module Eselsohr.Web.Wording
     ( Subject (..)
@@ -19,11 +22,13 @@ module Eselsohr.Web.Wording
     , aboutLinks
     , permissionTexts
     , withoutReading
+    , expiration
     ) where
 
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Time (UTCTime, defaultTimeLocale, diffUTCTime, formatTime)
 import Eselsohr.Capability (Permission (..), Permissions)
 import Eselsohr.Link (LinkScope (..))
 
@@ -94,3 +99,18 @@ withoutReading subject permissions = case subject of
     needed state title = case [verb | (permission, verb) <- [(ChangeReadState, state), (ChangeTitles, title)], permission `Set.member` permissions] of
         [] -> []
         verbs -> ["To " <> Text.intercalate " or " verbs <> ", the link also has to allow reading."]
+
+-- | When a link with this deadline expires, or that it has expired, as of the time that comes first.
+expiration :: UTCTime -> UTCTime -> Text
+expiration now deadline
+    | now < deadline = "expires in " <> timeLeft <> ", on " <> date
+    | otherwise = "expired on " <> date
+  where
+    date = Text.pack (formatTime defaultTimeLocale "%Y-%m-%d at %H:%M UTC" deadline)
+    minutes = floor (diffUTCTime deadline now / 60) :: Integer
+    timeLeft
+        | minutes >= 24 * 60 = counted (minutes `div` (24 * 60)) "day"
+        | minutes >= 60 = counted (minutes `div` 60) "hour"
+        | minutes >= 1 = counted minutes "minute"
+        | otherwise = "less than a minute"
+    counted number unit = Text.show number <> " " <> unit <> (if number == 1 then "" else "s")

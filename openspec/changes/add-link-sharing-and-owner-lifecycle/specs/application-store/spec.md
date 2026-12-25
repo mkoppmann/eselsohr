@@ -51,6 +51,7 @@ Neither returns an article or a revision.
 
 ### Requirement: Own-grant description
 A separate read-only grant interface SHALL describe the bound bearer’s own grant: its permissions, its scope, its expiration, if any, and the permissions that a link below it could have, which are none if the grant can’t issue links.
+The result SHALL also contain the time of its transaction, since application code has no clock to tell how much time is left.
 Both sets SHALL leave out Delegate, InspectLinks, and RevokeLinks where they have no effect, because the grant or the link below it lacks Delegate or is at depth four.
 The description MUST NOT reveal the grant’s petname, its ancestors, or any other grant.
 It tells a holder who can issue links whether its grant is at depth three, which the holder could also find out by issuing links below each other, and nobody else anything about the depth.
@@ -58,7 +59,7 @@ An unknown, expired, or revoked bearer and a bearer for a missing collection MUS
 
 #### Scenario: Describe a one-article grant
 - **WHEN** application code describes a bound bearer whose grant has DeleteArticles on one article
-- **THEN** it receives that permission, the article’s scope, and the grant’s expiration, and no petname or ancestor
+- **THEN** it receives that permission, the article’s scope, the grant’s expiration, and the time of the transaction, and no petname or ancestor
 
 #### Scenario: Describe a grant that can issue one more level
 - **WHEN** application code describes a grant at depth three with every permission
@@ -76,12 +77,16 @@ An unknown, expired, or revoked bearer and a bearer for a missing collection MUS
 
 ### Requirement: Results of issuing links
 Issuing a link SHALL take its permissions, the whole collection or one article, its lifetime, and maybe a name from application code, and nothing else.
-It returns the new bearer with the description of the link, which doesn’t contain the name, or tells that the article is missing or that the limit of links is reached.
+It returns the new bearer with the description of the link, which doesn’t contain the name, and the time from which its deadline was computed, or tells that the article is missing or that the limit of links is reached.
 No other Store operation returns a bearer, and only this result contains the new one.
 
 #### Scenario: Present an issued link
 - **WHEN** application code issues a link to read one article and presents the returned bearer
 - **THEN** it can read this article until the returned deadline, and every other operation except describing the grant is denied
+
+#### Scenario: Time left of a new link
+- **WHEN** application code issues a link for seven days, and its parent expires later
+- **THEN** exactly seven days lie between the returned time and the returned deadline
 
 #### Scenario: Issue a link through a read-only bearer
 - **WHEN** application code issues a link through a bearer without Delegate
