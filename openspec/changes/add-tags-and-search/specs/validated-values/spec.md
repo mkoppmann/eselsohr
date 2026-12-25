@@ -1,10 +1,10 @@
 ## MODIFIED Requirements
 
 ### Requirement: No unvalidated construction
-Identifier, title, tag, and URL values SHALL only be constructible through their parsers, which return a value or an error without the submitted text.
+Identifier, title, tag, URL, and searched-text values SHALL only be constructible through their parsers, which return a value or an error without the submitted text.
 
 #### Scenario: Construction requires the parser
-- **WHEN** an external consumer tries to build a title, tag, URL, or identifier with a constructor, `Read`, a string literal, or generic reconstruction
+- **WHEN** an external consumer tries to build a title, tag, URL, searched text, or identifier with a constructor, `Read`, a string literal, or generic reconstruction
 - **THEN** compilation fails
 
 ## ADDED Requirements

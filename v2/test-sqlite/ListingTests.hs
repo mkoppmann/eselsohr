@@ -4,7 +4,7 @@ Description : Protected listing tests
 
 'listingTests' compares the pages of generated collections with a filter and a sort of the same articles in Haskell.
 The generated articles were added at three different times, so many of them share one, and their number is often close to a multiple of the page size.
-Half of the lists are limited to a tag.
+Some of the lists are limited to a tag, to a searched text, or to both.
 The same comparison covers the sizes of both lists, the number of all articles, the tags in use, the articles beside a page, and both kinds of focus.
 
 Other cases cover the authority that a listing needs, malformed articles on and outside of the page, and the end of the transaction before the rows are checked.
@@ -12,7 +12,7 @@ Other cases cover the authority that a listing needs, malformed articles on and 
 module ListingTests (listingTests) where
 
 import BearerTests (goldenDigest, goldenToken, zeroDigest, zeroToken)
-import Control.Monad (forM, forM_)
+import Control.Monad (forM, forM_, (>=>))
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -29,14 +29,14 @@ import Eselsohr.Store.SQLite.Bearer (Bearer, parseBearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Schema (initializeSchema)
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)
-import ListingModel (listingOf, newestFirst)
+import ListingModel (isFoundIn, listingOf, newestFirst)
 import SqliteFixtures
 import Test.Tasty (DependencyType (..), TestTree, localOption, sequentialTestGroup, testGroup)
 import Test.Tasty.HUnit (assertBool, testCase, (@?=))
 import Test.Tasty.QuickCheck (Gen, QuickCheckTests (..), choose, elements, forAllShow, ioProperty, oneof, shuffle, testProperty, vectorOf)
 
 listingTests :: TestTree
-listingTests = testGroup "Protected listing" [pageTests, tagTests, authorityTests, storageTests]
+listingTests = testGroup "Protected listing" [pageTests, tagTests, searchTests, authorityTests, storageTests]
 
 ------------------------------------------------------------------------
 -- Pages
@@ -55,7 +55,7 @@ pageTests =
                     listings <- forM [1 .. pages] $ \page -> requireRight =<< list connection bearer (View chosen limit page) Nothing
                     assertSame (map (expected articles . View chosen limit) [1 .. pages]) listings
                     -- All pages together contain each article of the list once and in order.
-                    let contained = [stored | stored <- newestFirst storedArticle articles, chosen == Everything || articleState (storedArticle stored) == Unread, all (`elem` tagList (articleTags (storedArticle stored))) limit]
+                    let contained = [stored | stored <- newestFirst storedArticle articles, chosen == Everything || articleState (storedArticle stored) == Unread, matches limit (storedArticle stored)]
                     assertSame contained (concatMap listingArticles listings)
                     -- Outside of the list, the nearest page counts.
                     forM_ [(minBound, 1), (0, 1), (pages + 1, pages), (maxBound, pages)] $ \(page, nearest) ->
@@ -66,7 +66,7 @@ pageTests =
             let stored = map (tagged "haskell" . numbered) [1 .. 60]
                 missing = storedArticle (numbered 61)
             withCollection stored $ \connection bearer -> forM_ [ShowArticle (articleId missing), FindUrl (articleUrl missing)] $ \focus -> do
-                let view = View OnlyUnread (Just (tag "haskell")) 2
+                let view = View OnlyUnread (only (tag "haskell")) 2
                 list connection bearer view (Just focus) >>= assertSame (Right (expected stored view))
         , testCase "a listing shows a change that was made since the last one" . withCollection (map numbered [1 .. 51]) $ \connection bearer -> do
             list connection bearer (unlimited OnlyUnread 1) Nothing >>= (@?= Right 2) . fmap listingPages
@@ -74,6 +74,7 @@ pageTests =
             list connection bearer (unlimited OnlyUnread 2) Nothing >>= assertSame (Right (expected (map numbered [1 .. 50]) (unlimited OnlyUnread 1)))
         ]
   where
+    matches (Limits named text) article = all (`elem` tagList (articleTags article)) named && all ((`isFoundIn` article) . renderSearchText) text
     focusTest name focusOn = localOption (QuickCheckTests 40) $ testGroup name [testProperty label (focusProperty focusOn chosen) | (label, chosen) <- [("from the unread articles", OnlyUnread), ("from all articles", Everything)]]
     focusProperty focusOn chosen = forAllShow limited summary $ \(limit, articles) ->
         ioProperty . withCollection articles $ \connection bearer ->
@@ -87,16 +88,16 @@ tagTests =
     testGroup
         "Tags"
         [ testCase "an article without the tag of the view is found among all articles" . withCollection (tagged "rare" (numbered 1) : map numbered [2 .. 60]) $ \connection bearer -> do
-            let find number = fmap listingView <$> list connection bearer (View OnlyUnread (Just (tag "rare")) 1) (Just (ShowArticle (articleId (storedArticle (numbered number)))))
-            find 1 >>= (@?= Right (View OnlyUnread (Just (tag "rare")) 1))
+            let find number = fmap listingView <$> list connection bearer (View OnlyUnread (only (tag "rare")) 1) (Just (ShowArticle (articleId (storedArticle (numbered number)))))
+            find 1 >>= (@?= Right (View OnlyUnread (only (tag "rare")) 1))
             find 2 >>= (@?= Right (unlimited Everything 2))
         , testCase "a tag that no article has gives an empty list, beside the number of all articles and the tags in use" . withCollection [tagged "haskell" (numbered 1), numbered 2] $ \connection bearer -> do
-            listing <- requireRight =<< list connection bearer (View Everything (Just (tag "haskel")) 3) Nothing
-            (listingView listing, null (listingArticles listing), listingTotal listing, listingTags listing) @?= (View Everything (Just (tag "haskel")) 1, True, 2, Set.singleton (tag "haskell"))
+            listing <- requireRight =<< list connection bearer (View Everything (only (tag "haskel")) 3) Nothing
+            (listingView listing, null (listingArticles listing), listingTotal listing, listingTags listing) @?= (View Everything (only (tag "haskel")) 1, True, 2, Set.singleton (tag "haskell"))
         , testCase "a tag is compared as a whole, and its characters have no meaning" $ do
             let names = ["%", "_", "a", "ab", "a'b", "a%", "*", "[a]", "?", ":tag", "\"a\"", "\xe9", "e\x301"] <> [Text.replicate 49 "x" <> end | end <- ["y", "z"]]
             withCollection (zipWith tagged names (map numbered [1 ..])) $ \connection bearer -> forM_ (zip names [1 ..]) $ \(name, number) -> do
-                listing <- requireRight =<< list connection bearer (View Everything (Just (tag name)) 1) Nothing
+                listing <- requireRight =<< list connection bearer (View Everything (only (tag name)) 1) Nothing
                 map (articleId . storedArticle) (listingArticles listing) @?= [articleId (storedArticle (numbered number))]
         , testCase "only the 200 most used tags are listed" $ do
             -- The last article repeats the tags of another one, which come last in the order of their characters.
@@ -122,6 +123,53 @@ tagTests =
             fmap listingTags listing @?= Right (Set.singleton (tag "haskell"))
         ]
 
+searchTests :: TestTree
+searchTests =
+    testGroup
+        "Search"
+        [ testCase "a text is found in titles and URLs without regard to case" . withCollection (addressed "https://example.com/News/Haskell" (numbered 9) : zipWith titled titles (map numbered [1 ..])) $ \connection bearer ->
+            forM_ searches $ \(text, numbers) -> do
+                listing <- requireRight =<< list connection bearer (View Everything (search text) 1) Nothing
+                (text, map (revisedNumber . storedRevision) (listingArticles listing)) @?= (text, numbers)
+        , testCase "the characters of a text have no meaning" $ do
+            let texts = ["%", "_", "*", "?", "[a]", "'", "\"", ":text", "\\", "a%b", "--", "\xe9", "e\x301"]
+            withCollection (titled "nothing" (numbered 0) : zipWith titled texts (map numbered [1 ..])) $ \connection bearer -> forM_ (zip texts [1 ..]) $ \(text, number) -> do
+                listing <- requireRight =<< list connection bearer (View Everything (search text) 1) Nothing
+                (text, map (revisedNumber . storedRevision) (listingArticles listing)) @?= (text, [other | (contains, other) <- reverse (zip texts [1 ..]), text `Text.isInfixOf` contains])
+                assertBool "the article with this title is missing" (number `elem` map (revisedNumber . storedRevision) (listingArticles listing))
+        , testCase "only the first 500 characters of a URL are searched" $ do
+            let long number before = addressed (Text.justifyLeft before 'x' "https://example.com/" <> "needle") (numbered number)
+            withCollection [long 1 494, long 2 495] $ \connection bearer -> do
+                listing <- requireRight =<< list connection bearer (View Everything (search "needle") 1) Nothing
+                map storedRevision (listingArticles listing) @?= [1]
+        , testCase "a text that no article contains gives an empty list, beside the number of all articles and the tags in use" . withCollection [tagged "haskell" (numbered 1), numbered 2] $ \connection bearer -> do
+            listing <- requireRight =<< list connection bearer (View Everything (search "haskell") 3) Nothing
+            (listingView listing, null (listingArticles listing), listingTotal listing, listingTags listing) @?= (View Everything (search "haskell") 1, True, 2, Set.singleton (tag "haskell"))
+        , testCase "an article without the text or the tag of the view is found among all articles" . withCollection (tagged "rare" (titled "Needle" (numbered 1)) : tagged "rare" (numbered 2) : titled "Needle" (numbered 3) : map numbered [4 .. 60]) $ \connection bearer -> do
+            let limits = Limits (Just (tag "rare")) (Just (searched "needle"))
+                find number = fmap listingView <$> list connection bearer (View OnlyUnread limits 1) (Just (ShowArticle (articleId (storedArticle (numbered number)))))
+            find 1 >>= (@?= Right (View OnlyUnread limits 1))
+            forM_ [2, 3] $ find >=> (@?= Right (unlimited Everything 2))
+        ]
+  where
+    revisedNumber = fromInteger :: Integer -> Int
+    titles = ["Über Straßen", "ÜBER ALLES", "uber", "u\x308\&ber", "ΟΔΟΣ", "ﬁne", "Haskell", "Plain"]
+    -- The URLs are https://example.com/1 and so on, and the newest article comes first.
+    searches =
+        [ ("über", [2, 1])
+        , ("ÜBER", [2, 1])
+        , ("strasse", [1])
+        , ("STRAẞE", [1])
+        , ("r  s", [1])
+        , ("οδος", [5])
+        , ("fine", [6])
+        , (" haskell ", [9, 7])
+        , ("Example.com/news", [9])
+        , ("EXAMPLE.com/3", [3])
+        , ("com/8 ", [8])
+        , ("haskell plain", [])
+        ]
+
 ------------------------------------------------------------------------
 -- Authority
 ------------------------------------------------------------------------
@@ -139,7 +187,7 @@ authorityTests =
                     SQL.execute_ connection "PRAGMA foreign_keys = OFF"
                     SQL.execute_ connection ("ALTER TABLE " <> table <> " RENAME TO hidden")
                     SQL.execute_ connection "PRAGMA foreign_keys = ON"
-                    forM_ ((,) <$> [Nothing, Just (tag "haskell")] <*> [Nothing, Just (ShowArticle articleIdentifier), Just (FindUrl (articleUrl (storedArticle articleFixture)))]) $ \(limit, focus) ->
+                    forM_ ((,) <$> [noLimits, only (tag "haskell"), search "article"] <*> [Nothing, Just (ShowArticle articleIdentifier), Just (FindUrl (articleUrl (storedArticle articleFixture)))]) $ \(limit, focus) ->
                         list connection bearer (View Everything limit 1) focus >>= assertLeft (if allowed then StoreFault else StoreDenied)
         , testCase "an unknown bearer and an expired grant are denied" . withCollection [articleFixture] $ \connection _ -> do
             bearer <- requireRight (parseBearer zeroToken)
@@ -157,11 +205,11 @@ authorityTests =
                         (pure instant)
                         ( do
                             one <- checkList (unlimited Everything 3) (Just (FindUrl named))
-                            other <- checkList (View OnlyUnread (Just (tag "haskell")) 1) Nothing
+                            other <- checkList (View OnlyUnread (only (tag "haskell")) 1) Nothing
                             (,) <$> selectListing one <*> selectListing other
                         )
             (listingView first, fmap (rowArticleId . snd) (listingFound first)) @?= (unlimited Everything 3, Just (fixture (toArticleBytes (articleId (storedArticle (numbered 7))))))
-            (listingView second, null (listingFound second)) @?= (View OnlyUnread (Just (tag "haskell")) 1, True)
+            (listingView second, null (listingFound second)) @?= (View OnlyUnread (only (tag "haskell")) 1, True)
         ]
 
 ------------------------------------------------------------------------
@@ -192,9 +240,18 @@ storageTests =
                 list connection bearer (unlimited Everything 1) (Just focus) >>= assertLeft StoreCorrupt
         , testCase "a page with more or fewer rows than the sizes promise is corruption" . withCollection (map numbered [1 .. 120]) $ \connection bearer ->
             -- A column with this name replaces the number of the row.
-            forM_ ["SELECT *, 1 AS rowid FROM article", "SELECT id, title, url, state, created_at, revision, NULL AS rowid FROM article"] $ \articles -> do
+            forM_ ["SELECT *, 1 AS rowid FROM article", "SELECT id, title, title_folded, url, state, created_at, revision, NULL AS rowid FROM article"] $ \articles -> do
                 replaceArticles connection articles
                 forM_ [1 .. 3] $ \page -> list connection bearer (unlimited Everything page) Nothing >>= assertLeft StoreCorrupt
+        , testCase "a damaged article doesn’t change the page of a named one" . withCollection (map numbered [1 .. 120]) $ \connection bearer -> do
+            replaceArticles connection "SELECT id, title, title_folded, url, iif(created_at = 120, NULL, state) AS state, created_at, revision FROM article"
+            forM_ [(70, 2), (20, 3)] $ \(number, page) -> do
+                listing <- list connection bearer (unlimited Everything 1) (Just (ShowArticle (articleId (storedArticle (numbered number)))))
+                fmap listingView listing @?= Right (unlimited Everything page)
+        , testCase "an article without a folded title is found among all articles" . withCollection (map numbered [1 .. 120]) $ \connection bearer -> do
+            replaceArticles connection "SELECT id, title, iif(created_at = 60, NULL, title_folded) AS title_folded, url, state, created_at, revision FROM article"
+            listing <- list connection bearer (View Everything (search "article") 1) (Just (ShowArticle (articleId (storedArticle (numbered 60)))))
+            fmap listingView listing @?= Right (unlimited Everything 2)
         , testCase "an article with a URL but without a place is corruption" . withCollection (map numbered [1 .. 3]) $ \connection bearer -> do
             -- The index of the identifiers becomes the empty one of another table.
             SQL.execute_ connection "CREATE TABLE forged (id BLOB PRIMARY KEY)"
@@ -228,18 +285,20 @@ collections = do
     count <- oneof [choose (0, 10), choose (49, 52), choose (99, 102), choose (100, 160)]
     states <- elements [[Unread], [Unread, Read], [Read]]
     identifiers <- shuffle [1 .. count]
-    changes <- vectorOf count ((,,) <$> elements states <*> choose (0, 2) <*> elements ["", "haskell", "haskell, security", "functional programming, haskell"])
-    pure [stored{storedArticle = (setReadState state (retag (fixture (parseTags tags)) (storedArticle stored))){articleCreatedAt = fromTimestamp time}} | (number, (state, time, tags)) <- zip identifiers changes, let stored = numbered number]
+    changes <- vectorOf count ((,,,,) <$> elements states <*> choose (0, 2) <*> elements ["", "haskell", "haskell, security", "functional programming, haskell"] <*> elements ["Article", "Über Straßen", "ΟΔΟΣ", "100% [a]*"] <*> elements ["", "Path/"])
+    pure [stored{storedArticle = (setReadState state (retag (fixture (parseTags tags)) (storedArticle stored))){articleCreatedAt = fromTimestamp time}} | (number, (state, time, tags, title, path)) <- zip identifiers changes, let stored = titled title (addressed ("https://example.com/" <> path <> Text.show number) (numbered number))]
 
--- | A collection with a tag that limits its lists, or none.
-limited :: Gen (Maybe Tag, [StoredArticle])
-limited = (,) <$> elements [Nothing, Nothing, Just (tag "haskell"), Just (tag "security")] <*> collections
+-- | A collection with the limits of its lists, which are often none.
+limited :: Gen (Limits, [StoredArticle])
+limited = (,) <$> oneof [pure noLimits, Limits <$> elements [Nothing, Just (tag "haskell"), Just (tag "security")] <*> oneof [pure Nothing, Just . searched <$> elements texts]] <*> collections
+  where
+    texts = ["über", "STRASSE", "οδος", "% [A]*", "article", "COM/1", "pATH/1", "7", "missing"]
 
 everyTenth :: [a] -> [a]
 everyTenth items = [item | (index, item) <- zip [0 :: Int ..] items, index `mod` 10 == 0]
 
-summary :: (Maybe Tag, [StoredArticle]) -> String
-summary (limit, articles) = show (limit, [(articleId article, articleState article, articleCreatedAt article, articleTags article) | StoredArticle article _ <- articles])
+summary :: (Limits, [StoredArticle]) -> String
+summary (limit, articles) = show (limit, [(articleId article, articleTitle article, articleState article, articleCreatedAt article, articleTags article) | StoredArticle article _ <- articles])
 
 ------------------------------------------------------------------------
 -- Fixtures
@@ -259,6 +318,23 @@ numbered number = StoredArticle (newArticle identifier title url (fromTimestamp 
 
 tag :: Text -> Tag
 tag = fixture . mkTag
+
+-- | A tag as the only limit.
+only :: Tag -> Limits
+only name = Limits (Just name) Nothing
+
+-- | A text as the only limit.
+search :: Text -> Limits
+search text = Limits Nothing (Just (searched text))
+
+searched :: Text -> SearchText
+searched = fixture . mkSearchText
+
+titled :: Text -> StoredArticle -> StoredArticle
+titled title stored = stored{storedArticle = rename (fixture (mkTitle title)) (storedArticle stored)}
+
+addressed :: Text -> StoredArticle -> StoredArticle
+addressed url stored = stored{storedArticle = (storedArticle stored){articleUrl = fixture (parseWebUrl url)}}
 
 tagged :: Text -> StoredArticle -> StoredArticle
 tagged tags stored = stored{storedArticle = retag (fixture (parseTags tags)) (storedArticle stored)}

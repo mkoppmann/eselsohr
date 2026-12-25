@@ -205,7 +205,8 @@ library test-support
         base ^>=4.21.3.0,
         containers ^>=0.7,
         eselsohr-v2,
-        tasty ^>=1.5.4
+        tasty ^>=1.5.4,
+        text ^>=2.1.4
 
 test-suite eselsohr-v2-test
     import:           language

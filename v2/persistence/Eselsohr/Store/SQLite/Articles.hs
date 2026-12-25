@@ -9,7 +9,7 @@ The caller supplies the clock: the runtime passes the host clock, and tests pass
 Each check produces a request that only this module can construct and that retains the exact checked inputs.
 Its transaction parameter prevents a request from being used in a different transaction.
 
-'listArticles' returns one page of the unread or of all articles, or of those with a tag, with its surroundings, as "Eselsohr.Listing" describes them, and requires ReadArticles on the whole collection.
+'listArticles' returns one page of the unread or of all articles within the limits of the view, with its surroundings, as "Eselsohr.Listing" describes them, and requires ReadArticles on the whole collection.
 The database selects and orders the articles, so no others are loaded.
 
 Both reads validate the stored articles after their transaction has ended, because no other connection can commit a change before.
@@ -157,33 +157,34 @@ selectListing (ListRequest requested focus) = do
     (view, found) <- case focus of
         Nothing -> pure (requested, Nothing)
         Just (ShowArticle identifier) -> do
-            position <- decoded (toArticleBytes identifier) >>= locateArticle (viewTag requested)
+            position <- decoded (toArticleBytes identifier) >>= locateArticle (viewLimits requested)
             pure (maybe requested (viewAt requested) position, Nothing)
         Just (FindUrl url) -> (,) requested <$> findArticle url
 
-    (sizes, total) <- countArticles (viewTag view)
+    (sizes, total) <- countArticles (viewLimits view)
     tags <- selectTags
     let existing = existingView sizes view
     (before, articles, after) <- splitWindow (viewPage existing) <$> selectWindow sizes existing
     pure (Listing existing sizes total tags before articles after found)
 
-{- | The condition that the article in a table of this name has the tag in the parameter @:tag@, or that this parameter is NULL.
+{- | The condition that the article in a table of this name is within the limits of the parameters @:tag@ and @:text@, each of which may be NULL.
 SQLite looks up the articles with the tag once for each place of the condition in a statement, and not for each row.
+A canonical URL is ASCII, whose letters are all that @lower@ knows, and the length of the searched part bounds the time.
 -}
-hasTag :: SQL.Query -> SQL.Query
-hasTag table = "(:tag IS NULL OR " <> table <> ".id IN (SELECT article_id FROM article_tag WHERE tag = :tag))"
+within :: SQL.Query -> SQL.Query
+within table = "((:tag IS NULL OR " <> table <> ".id IN (SELECT article_id FROM article_tag WHERE tag = :tag)) AND (:text IS NULL OR instr(" <> table <> ".title_folded, :text) OR instr(lower(substr(" <> table <> ".url, 1, 500)), :text)))"
 
--- | The value of @:tag@ in a statement with 'hasTag'.
-tagParameter :: Maybe Tag -> NamedParam
-tagParameter tag = ":tag" := fmap renderTag tag
+-- | The parameters of a statement with 'within'.
+limitParameters :: Limits -> [NamedParam]
+limitParameters (Limits tag text) = [":tag" := fmap renderTag tag, ":text" := fmap (foldText . renderSearchText) text]
 
--- | The sizes of both lists within the limit of a tag, and the number of all articles.
-countArticles :: Maybe Tag -> ReadTx tx (Sizes, Int)
-countArticles tag = do
+-- | The sizes of both lists within the limits, and the number of all articles.
+countArticles :: Limits -> ReadTx tx (Sizes, Int)
+countArticles limits = do
     TxContext connection _ _ <- askContext
-    counts <- liftTxIO (SQL.queryNamed connection ("SELECT count(*) FILTER (WHERE state = 'unread'), count(*), (SELECT count(*) FROM article) FROM article WHERE " <> hasTag "article") [tagParameter tag])
+    counts <- liftTxIO (SQL.queryNamed connection ("SELECT count(*) FILTER (WHERE state = 'unread'), count(*), (SELECT count(*) FROM article) FROM article WHERE " <> within "article") (limitParameters limits))
     checked $ case counts of
-        [(unread, within, total)] -> Right (Sizes unread within, total)
+        [(unread, listed, total)] -> Right (Sizes unread listed, total)
         _ -> Left StoreCorrupt
 
 {- | The most used tags, without malformed ones, whose places among them stay empty.
@@ -202,17 +203,26 @@ findArticle url = do
     rows <- liftTxIO (SQL.query connection (articleColumns <> " WHERE url = ? LIMIT 2") (Only (renderWebUrl url)))
     stored <- checked (atMostOne rows)
     for stored $ \row -> do
-        position <- locateArticle Nothing (rowArticleId row) >>= checked . maybe (Left StoreCorrupt) Right
+        position <- locateArticle noLimits (rowArticleId row) >>= checked . maybe (Left StoreCorrupt) Right
         pure (viewAt (unlimited Everything 1) position, row)
 
--- | Count the articles before the one with this identifier, in the order of 'selectWindow' and within the limit of a tag.
-locateArticle :: Maybe Tag -> ByteString -> ReadTx tx (Maybe Position)
-locateArticle tag identifier = do
+{- | Count the articles before the one with this identifier, in the order of 'selectWindow' and within the limits.
+The unread and the read ones are counted apart, so that SQLite looks for the text once in each article.
+The operators with @IS@ keep a missing state or folded title in a damaged file from moving other articles or failing the query.
+-}
+locateArticle :: Limits -> ByteString -> ReadTx tx (Maybe Position)
+locateArticle limits identifier = do
     TxContext connection _ _ <- askContext
-    let within = hasTag "focus"
-        before = "count(newer.rowid) FILTER (WHERE " <> hasTag "newer"
-    rows <- liftTxIO (SQL.queryNamed connection ("SELECT CASE WHEN focus.state = 'unread' AND " <> within <> " THEN " <> before <> " AND newer.state = 'unread') END, CASE WHEN " <> within <> " THEN " <> before <> ") END, count(newer.rowid) FROM article AS focus LEFT JOIN article AS newer ON newer.created_at > focus.created_at OR (newer.created_at = focus.created_at AND newer.id < focus.id) WHERE focus.id = :id GROUP BY focus.rowid LIMIT 2") [tagParameter tag, ":id" := identifier])
-    checked (fmap (\(unread, listed, total) -> Position unread listed total) <$> atMostOne rows)
+    let before state = "count(newer.rowid) FILTER (WHERE newer.state " <> state <> " 'unread' AND " <> within "newer" <> ")"
+    rows <- liftTxIO (SQL.queryNamed connection ("SELECT focus.state = 'unread', " <> within "focus" <> " IS TRUE, " <> before "IS" <> ", " <> before "IS NOT" <> ", count(newer.rowid) FROM article AS focus LEFT JOIN article AS newer ON newer.created_at > focus.created_at OR (newer.created_at = focus.created_at AND newer.id < focus.id) WHERE focus.id = :id GROUP BY focus.rowid LIMIT 2") ((":id" := identifier) : limitParameters limits))
+    checked (fmap position <$> atMostOne rows)
+  where
+    position (isUnread, isListed, unread, others, total) =
+        Position
+            { positionUnread = if isUnread && isListed then Just unread else Nothing
+            , positionAll = if isListed then Just (unread + others) else Nothing
+            , positionTotal = total
+            }
 
 -- | The only row of a query that can match one row, if there is one.
 atMostOne :: [row] -> Either StoreError (Maybe row)
@@ -229,8 +239,8 @@ selectWindow :: Sizes -> View -> ReadTx tx [ArticleRow]
 selectWindow sizes view = do
     TxContext connection _ _ <- askContext
     let (skipped, selected) = pageWindow sizes view
-        listed = "SELECT rowid FROM article WHERE (:all OR state = 'unread') AND " <> hasTag "article" <> " ORDER BY created_at DESC, id LIMIT :selected OFFSET :skipped"
-    rows <- liftTxIO (SQL.queryNamed connection (articleColumns <> " WHERE rowid IN (" <> listed <> ") ORDER BY created_at DESC, id LIMIT :selected + 1") [":all" := (viewFilter view == Everything), tagParameter (viewTag view), ":selected" := selected, ":skipped" := skipped])
+        listed = "SELECT rowid FROM article WHERE (:all OR state = 'unread') AND " <> within "article" <> " ORDER BY created_at DESC, id LIMIT :selected OFFSET :skipped"
+    rows <- liftTxIO (SQL.queryNamed connection (articleColumns <> " WHERE rowid IN (" <> listed <> ") ORDER BY created_at DESC, id LIMIT :selected + 1") ([":all" := (viewFilter view == Everything), ":selected" := selected, ":skipped" := skipped] <> limitParameters (viewLimits view)))
     checked $ unless (length rows == selected) (Left StoreCorrupt)
     pure rows
 

@@ -75,7 +75,7 @@ import Eselsohr.Article (Article (..), ArticleState (..), Tag, renderTag, render
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId, renderArticleId)
 import Eselsohr.Link (LinkScope (..))
-import Eselsohr.Listing (Filter (..), Listing (..), Sizes (..), View (..), listingPages, withNeighbors)
+import Eselsohr.Listing (Filter (..), Limits (..), Listing (..), Sizes (..), View (..), listingPages, noLimits, withNeighbors)
 import Eselsohr.Store (DescribedGrant (..), GrantView (..), Revised (..))
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditField (..), EditInput (..), EditProblem (..), LinkProblem (..), RejectedEdit (..), emptyAddInput, rejectedArticle, renderEdition, submittedText)
 import Eselsohr.Web.Html (ariaLabel, describedBy, document, invalidValue, pageLinks, pageTitle, unknownLanguage)
@@ -215,7 +215,7 @@ collectionList presented rejected view listing = do
         else articleList presented rejected view [(places listed neighbor, listed) | (listed, neighbor) <- withNeighbors listing]
     pageLinks "Newer" "Older" (\number -> listAddress presented shown{viewPage = number}) page (listingPages listing)
   where
-    shown@(View chosen limit page) = listingView listing
+    shown@(View chosen (Limits limit _) page) = listingView listing
     sizes = listingSizes listing
     isTarget = case rejected of
         Just (StaleState _) -> False
@@ -235,7 +235,7 @@ The page also states the limit as text, for browsers that ignore this and for ho
 The form offers the current tag even if it is not among the given ones, because it would otherwise choose another limit.
 -}
 tagFilter :: Text -> View -> Set Tag -> Html ()
-tagFilter presented shown@(View _ limit _) tags = do
+tagFilter presented shown@(View _ (Limits limit _) _) tags = do
     form_ [class_ "filter", method_ "get", action_ ("/b/" <> presented), autocomplete_ "off"] $ do
         hiddenView unfiltered
         label_ $ do
@@ -249,7 +249,7 @@ tagFilter presented shown@(View _ limit _) tags = do
         "Only articles with the tag " <> tagText tag <> " are listed. "
         a_ [href_ (listAddress presented unfiltered)] "Remove the filter"
   where
-    unfiltered = shown{viewTag = Nothing, viewPage = 1}
+    unfiltered = shown{viewLimits = noLimits, viewPage = 1}
 
 {- | The name of the selected list, the page if it has more than one, and the tag that limits it.
 Only the name of the application follows the tag, because nothing in a title could keep its characters from changing the direction of the text after it.
@@ -257,7 +257,7 @@ Only the name of the application follows the tag, because nothing in a title cou
 listTitle :: Listing article -> Text
 listTitle listing = pageTitle name page (listingPages listing) <> foldMap ((", tag " <>) . renderTag) limit
   where
-    View chosen limit page = listingView listing
+    View chosen (Limits limit _) page = listingView listing
     name = case chosen of
         OnlyUnread -> "Unread articles"
         Everything -> "All articles"

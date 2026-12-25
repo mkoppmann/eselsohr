@@ -80,14 +80,14 @@ viewTests =
         ]
             <> [("?page=" <> malformed, unlimited OnlyUnread 1) | malformed <- ["", "0", "-1", "%2B2", "+2", "2.0", "2x", "0x2", "1e3", "%D9%A2", "%FF", "2%00"]]
             <> [("?tag" <> malformed, unlimited OnlyUnread 1) | malformed <- ["", "=", "=+", "=&tag=haskell", "=a,b", "=%FF", "=%00", "=" <> encodeUtf8 (Text.replicate 51 "x")]]
-    tagged chosen name = View chosen (Just (valid (mkTag name)))
+    tagged chosen = View chosen . only
 
 ------------------------------------------------------------------------
 -- Generators
 ------------------------------------------------------------------------
 
 views :: Gen View
-views = View <$> elements [minBound .. maxBound] <*> oneof [pure Nothing, Just <$> tags] <*> choose (1, 1000)
+views = View <$> elements [minBound .. maxBound] <*> ((`Limits` Nothing) <$> oneof [pure Nothing, Just <$> tags]) <*> choose (1, 1000)
 
 tags :: Gen Tag
 tags = oneof [elements ["c++ & co", "a=b#c?d%20", "\x1f392", "<br>", "all"], Text.pack <$> arbitrary] `suchThatMap` (either (const Nothing) Just . mkTag)

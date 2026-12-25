@@ -33,11 +33,11 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeLatin1, decodeUtf8', encodeUtf8)
 import Eselsohr.Article (mkTag, renderTag)
 import Eselsohr.Id (ArticleId, parseArticleId, renderArticleId)
-import Eselsohr.Listing (Filter (..), View (..), unlimited)
+import Eselsohr.Listing (Filter (..), Limits (..), View (..), unlimited)
 import Network.HTTP.Types (Query, urlEncode)
 
 parseView :: Query -> View
-parseView query = View chosen tag (maybe 1 parsePage (join (lookup "page" query)))
+parseView query = View chosen (Limits tag Nothing) (maybe 1 parsePage (join (lookup "page" query)))
   where
     chosen = if any ((== "all") . fst) query then Everything else OnlyUnread
     tag = join (lookup "tag" query) >>= accepted mkTag
@@ -74,7 +74,7 @@ viewParameters = map (\(name, value) -> if Text.null value then name else name <
 
 -- | The names and values of a view for the hidden fields of a form that sends it as its query.
 viewFields :: View -> [(Text, Text)]
-viewFields (View chosen limit page) = [("all", "") | chosen == Everything] <> [("tag", renderTag tag) | Just tag <- [limit]] <> [("page", Text.show page) | page > 1]
+viewFields (View chosen (Limits limit _) page) = [("all", "") | chosen == Everything] <> [("tag", renderTag tag) | Just tag <- [limit]] <> [("page", Text.show page) | page > 1]
 
 renderQuery :: [Text] -> Text
 renderQuery = \case

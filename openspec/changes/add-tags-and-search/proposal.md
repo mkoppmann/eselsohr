@@ -25,7 +25,7 @@ None.
 ### Modified Capabilities
 
 - `article-model`: an article has tags, and an edit replaces them.
-- `validated-values`: what a tag is, and how several of them are written in one line.
+- `validated-values`: what a tag is, how several of them are written in one line, and that a searched text is a validated value too.
 - `capability-grants`: the permission to change tags.
 - `operation-policy`: what this permission allows.
 - `collection-administration` and `collection-deletion`: the number of permissions, which their requirements no longer name.

@@ -2,7 +2,7 @@
 Module      : Values
 Description : Identifier, title, tag, URL, and lifetime validation tests
 
-'valueTests' covers accepted input, normalization, rejection, and rendering for identifiers, titles, tags, and bookmark URLs, the host of a URL, also as a title, references that are resolved against one, the bounds of a lifetime, and names of links.
+'valueTests' covers accepted input, normalization, rejection, and rendering for identifiers, titles, tags, and bookmark URLs, the host of a URL, also as a title, references that are resolved against one, the bounds of a lifetime, names of links, and searched texts.
 Examples exercise format and length boundaries; generated inputs check round trips and stable normalization.
 -}
 module Values (valueTests) where
@@ -15,6 +15,7 @@ import Data.Text qualified as Text
 import Eselsohr.Article
 import Eselsohr.Id
 import Eselsohr.Link (LifetimeError (..), LinkNameError (..), mkLifetime, mkLinkName, renderLinkName)
+import Eselsohr.Listing (mkSearchText, renderSearchText)
 import Eselsohr.WebUrl
 import Test.Tasty (TestTree, localOption, testGroup)
 import Test.Tasty.HUnit (assertBool, testCase, (@?=))
@@ -36,7 +37,7 @@ import Test.Tasty.QuickCheck
     )
 
 valueTests :: TestTree
-valueTests = localOption (QuickCheckTests 500) $ testGroup "Values" [idTests, titleTests, tagTests, urlTests, lifetimeTests, linkNameTests]
+valueTests = localOption (QuickCheckTests 500) $ testGroup "Values" [idTests, titleTests, tagTests, searchTests, urlTests, lifetimeTests, linkNameTests]
 
 ------------------------------------------------------------------------
 -- IDs
@@ -171,6 +172,28 @@ tagTests =
   where
     rendered = fmap renderTags . parseTags
     fixture = either (error . show) id
+
+------------------------------------------------------------------------
+-- Searched texts
+------------------------------------------------------------------------
+
+searchTests :: TestTree
+searchTests =
+    testGroup
+        "Searched text"
+        [ testCase "whitespace is normalized like that of a title" $
+            searched " \tÜber \x2003 Straßen\n" @?= Right "Über Straßen"
+        , testCase "a text that no title can have is none" $
+            mapM_ (\input -> assertBool (show input) (isLeft (searched input))) ["", " ", Text.pack unicodeWhitespace, "\x200b\x3164", "a\0b", "a\x7f"]
+        , testCase "only the first 100 code points count" $ do
+            map (searched . (`Text.replicate` "😀")) [100, 101, 5000] @?= replicate 3 (Right (Text.replicate 100 "😀"))
+            searched (Text.replicate 99 "a" <> " b") @?= Right (Text.replicate 99 "a")
+            searched (Text.replicate 100 " " <> "a") @?= Left EmptyTitle
+        , testProperty "a rendered text is read back unchanged" . forAll genTitle $ \input ->
+            let text = searched input in (text >>= searched) === text
+        ]
+  where
+    searched = fmap renderSearchText . mkSearchText
 
 ------------------------------------------------------------------------
 -- WebUrl

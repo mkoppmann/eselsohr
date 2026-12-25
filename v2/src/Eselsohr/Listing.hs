@@ -3,10 +3,12 @@ Module      : Eselsohr.Listing
 Description : The lists of a collection, their pages, and the arithmetic between them
 
 A collection has two lists, the unread and all of its articles, both newest first and by identifier for articles of the same time.
-A t'View' selects one page of a list: a t'Filter' chooses the list, a tag can limit it to the articles that have it, and a number chooses the page, starting at 1.
-'unlimited' is a view without a tag.
-A t'Listing' is this page with what a reader needs around it: the sizes of both lists within the limit, the number of pages, and the articles directly before and after the page.
-It also contains what doesn’t depend on the limit, the number of all articles and the tags in use.
+A t'View' selects one page of a list: a t'Filter' chooses the list, t'Limits' can restrict it to the articles with a tag, to those that a search finds, or to both, and a number chooses the page, starting at 1.
+'unlimited' is a view without such limits.
+A search looks for a t'SearchText', which 'mkSearchText' normalizes like a title, in titles and URLs.
+Storage compares it without regard to case.
+A t'Listing' is this page with what a reader needs around it: the sizes of both lists within the limits, the number of pages, and the articles directly before and after the page.
+It also contains what doesn’t depend on the limits, the number of all articles and the tags in use.
 It is a functor over its articles, since storage first returns rows that have not been checked.
 
 A list gets shorter while its holder works through it, so 'existingView' turns a number after the last page into the last one.
@@ -28,6 +30,11 @@ module Eselsohr.Listing
       View (..)
     , unlimited
     , Filter (..)
+    , Limits (..)
+    , noLimits
+    , SearchText
+    , mkSearchText
+    , renderSearchText
     , Focus (..)
 
       -- * Listings
@@ -47,7 +54,9 @@ module Eselsohr.Listing
 import Control.Applicative ((<|>))
 import Data.Maybe (listToMaybe)
 import Data.Set (Set)
-import Eselsohr.Article (Tag)
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Eselsohr.Article (Tag, TitleError, mkTitle, renderTitle)
 import Eselsohr.Id (ArticleId)
 import Eselsohr.WebUrl (WebUrl)
 
@@ -57,22 +66,42 @@ import Eselsohr.WebUrl (WebUrl)
 
 data View = View
     { viewFilter :: Filter
-    , viewTag :: Maybe Tag
-    -- ^ The tag that every listed article has, if there is such a limit.
+    , viewLimits :: Limits
     , viewPage :: Int
     }
     deriving stock (Eq, Show)
 
--- | A page of a list without a limit.
+-- | A page of a list without limits.
 unlimited :: Filter -> Int -> View
-unlimited chosen = View chosen Nothing
+unlimited chosen = View chosen noLimits
 
 data Filter = OnlyUnread | Everything
     deriving stock (Eq, Show, Enum, Bounded)
 
+-- | What every listed article has, as far as it is given.
+data Limits = Limits
+    { limitTag :: Maybe Tag
+    , limitText :: Maybe SearchText
+    -- ^ A text that the title or the URL contains.
+    }
+    deriving stock (Eq, Show)
+
+noLimits :: Limits
+noLimits = Limits Nothing Nothing
+
+newtype SearchText = SearchText Text
+    deriving stock (Eq, Show)
+
+-- | The first 100 characters, checked and normalized like a title.
+mkSearchText :: Text -> Either TitleError SearchText
+mkSearchText = fmap (SearchText . renderTitle) . mkTitle . Text.take 100
+
+renderSearchText :: SearchText -> Text
+renderSearchText (SearchText text) = text
+
 -- | An article that matters for a listing, although the view doesn’t say where it is.
 data Focus
-    = -- | List the page of this article instead, from the first list that contains it: the chosen one, all articles with the tag, or all articles.
+    = -- | List the page of this article instead, from the first list that contains it: the chosen one, all articles within the limits, or all articles.
       ShowArticle ArticleId
     | -- | Also return the article with this URL and its page among all articles.
       FindUrl WebUrl
@@ -99,7 +128,7 @@ data Listing article = Listing
     }
     deriving stock (Eq, Functor, Foldable, Traversable)
 
--- | The numbers of unread and of all articles within the limit of a view.
+-- | The numbers of unread and of all articles within the limits of a view.
 data Sizes = Sizes
     { sizeUnread :: Int
     , sizeAll :: Int
@@ -140,17 +169,17 @@ existingView sizes view = view{viewPage = max 1 (min (pageCount sizes (viewFilte
 -- | How many articles come before an article in each list, if the list contains it.
 data Position = Position
     { positionUnread :: Maybe Int
-    -- ^ Among the unread articles within the limit of a view.
+    -- ^ Among the unread articles within the limits of a view.
     , positionAll :: Maybe Int
-    -- ^ Among all articles within this limit.
+    -- ^ Among all articles within these limits.
     , positionTotal :: Int
     }
 
--- | The page that lists the article at a position, from the first list that contains it: that of the view, all articles within its limit, or all articles.
+-- | The page that lists the article at a position, from the first list that contains it: that of the view, all articles within its limits, or all articles.
 viewAt :: View -> Position -> View
-viewAt (View chosen tag _) position = case (chosen, positionUnread position, positionAll position) of
-    (OnlyUnread, Just before, _) -> View OnlyUnread tag (pageOf before)
-    (_, _, Just before) -> View Everything tag (pageOf before)
+viewAt (View chosen limits _) position = case (chosen, positionUnread position, positionAll position) of
+    (OnlyUnread, Just before, _) -> View OnlyUnread limits (pageOf before)
+    (_, _, Just before) -> View Everything limits (pageOf before)
     _ -> unlimited Everything (pageOf (positionTotal position))
   where
     pageOf before = before `div` pageSize + 1

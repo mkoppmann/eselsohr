@@ -1,7 +1,6 @@
 # Tasks
 
 One pull request each, in the order of the numbers.
-Slice 4 is outlined; expand it into bounded tasks before `/opsx:apply`.
 
 ## 1. Storage
 
@@ -71,7 +70,23 @@ Slice 4 is outlined; expand it into bounded tasks before `/opsx:apply`.
 
 ## 4. Search
 
-- [ ] 4.1 Add the search of titles and URLs to the listing and to the form of the filter, with the comparison that `design.md` describes and the deltas for `web-interface`; verified by properties that compare the results with a search in Haskell, by texts with characters that have a meaning in patterns, addresses, and markup, by texts that are too long or consist of whitespace, by the time of the whole transaction for the slowest search in a full collection with a named article and beside additions, by the size of a page with a tag and a text, and by screenshots.
+- [x] 4.1 Find the articles that contain a text in the database.
+  - Goal: a listing limited to a searched text, alone or beside a tag; its field on the page follows separately, so that both stay reviewable.
+  - Scope: the normalized text and the limits of a view in `Eselsohr.Listing`, the comparison in the statements of a listing, and `ListingModel`; the callers pass no text yet.
+  - Non-goals: any visible change, and an index for the search.
+  - Likely files: `v2/src/Eselsohr/Listing.hs`, `v2/persistence/Eselsohr/Store/SQLite/Articles.hs`, `v2/test-support/ListingModel.hs`, `v2/test/Values.hs`, `v2/test-sqlite/ListingTests.hs`.
+  - Dependencies: 1.1 and 3.1.
+  - Completion checks: `scripts/check.sh` with properties that compare every list and focus with a search in Haskell, over collections with titles beyond ASCII, with and without a tag; texts with characters that have a meaning in SQL and in patterns, that are too long, or that show nothing; the end of the searched part of a URL; the time of a page for the slowest search in a full collection, with a named article and beside additions, compared with a page without a search.
+  - Security constraints: a denied listing compares no article; the text reaches SQLite only as a parameter.
+  - Verified on x86-64 Linux: `scripts/check.sh` passed, and the times stand in `design.md`.
+- [ ] 4.2 Search on the page.
+  - Goal: a reader finds a known article without paging through the list, also on a phone.
+  - Scope: the field in the form of the filter, which every collection with articles now has; the text in the address, in the actions of forms, and in redirects; the message about the limits, the one about a list without matches, and the title of the page; the delta for the size of a page.
+  - Non-goals: a search from the page of one article, from the form for links, or from an add-only link; marking the found text in titles.
+  - Likely files: `v2/web/Eselsohr/Web/View.hs`, `v2/web/Eselsohr/Web/Page.hs`, `v2/web/Eselsohr/Web/Style.hs`, `v2/test-web/`, `scripts/screenshots.js`.
+  - Dependencies: 3.2 and 4.1.
+  - Completion checks: `scripts/check.sh` with properties that an address gives back every view with a text, also one that contains `&`, `#`, `%`, `+`, quotes, and emoji; HTTP tests of each form and redirect from a found list, of malformed texts in the address, and of holders without ReadArticles or for one article, whose page doesn’t depend on the text; the size of a page of 50 articles with a tag and a text; screenshots on a phone, also with text at 200%, and on a desktop.
+  - Security constraints: a redirect contains the text only in the form that the server renders; the page of an add-only holder is byte for byte the same with a text in its address; the text is escaped, and its characters don’t change how the rest of the page is shown.
 
 ## 5. Review
 
