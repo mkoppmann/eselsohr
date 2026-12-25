@@ -13,8 +13,7 @@ module Eselsohr.Web.DeletionPage (renderDeletionPage) where
 import Data.ByteString.Lazy (LazyByteString)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Eselsohr.Web.Html (document)
-import Eselsohr.Web.Page (describedBy, invalidValue)
+import Eselsohr.Web.Html (backLink, describedBy, document, invalidValue)
 import Lucid
 
 -- | The page for the presented bearer after a submission without a confirmation, or before any, with the number of articles.
@@ -29,7 +28,7 @@ renderDeletionPage presented unconfirmed count = renderBS . document title headi
             input_ ([type_ "checkbox", name_ "confirm", value_ "yes", required_ ""] <> mconcat [invalidValue : describedBy [problem] | unconfirmed])
             " Delete the collection with all its articles permanently"
         button_ "Delete collection"
-    nav_ (a_ [href_ ("/b/" <> presented)] "Back to your page")
+    backLink ("/b/" <> presented)
   where
     heading = "Delete this collection"
     title = (if unconfirmed then "Not deleted: " else "") <> heading

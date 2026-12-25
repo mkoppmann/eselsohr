@@ -25,7 +25,7 @@ import Data.Text (Text)
 import Eselsohr.Capability (Permission (..), Permissions, Scope (..))
 import Eselsohr.Link (LinkName, renderLinkName)
 import Eselsohr.Store (GrantView (..), IssuedLink (..))
-import Eselsohr.Web.Html (document)
+import Eselsohr.Web.Html (backLink, document, unknownLanguage)
 import Eselsohr.Web.Wording (Subject (..), expiration, permissionTexts, withoutReading)
 import Lucid
 
@@ -37,8 +37,8 @@ renderLinkPage back url name (IssuedLink _ instant granted) = renderBS . documen
         p_ (a_ [href_ url, rel_ "noreferrer noopener"] (toHtml url))
     permitted "Whoever has the link can" subject (viewPermissions granted)
     mapM_ (\deadline -> p_ [class_ "quiet"] ("The link " <> toHtml (expiration instant deadline) <> ".")) (viewExpiresAt granted)
-    mapM_ (\chosen -> p_ [class_ "quiet"] "Its name:" >> p_ [lang_ "", dir_ "auto"] (toHtml (renderLinkName chosen))) name
-    nav_ (a_ [href_ back] "Back to your page")
+    mapM_ (\chosen -> p_ [class_ "quiet"] "Its name:" >> p_ unknownLanguage (toHtml (renderLinkName chosen))) name
+    backLink back
   where
     (subject, heading) = case viewScope granted of
         WholeCollection _ -> (TheCollection, "New link to the collection")

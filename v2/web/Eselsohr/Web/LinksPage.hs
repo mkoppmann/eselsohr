@@ -11,7 +11,7 @@ The page lists the trees in one sequence, each link before those created with it
 
 A page has 50 links, and a number after the last page selects the last one.
 The reference to another link leads to its entry, which can be on an earlier page.
-Nobody records the language or the direction of a name, so every element that shows one declares both as unknown, and has a block of its own, like a title in "Eselsohr.Web.Page".
+Every element that shows a name has a block of its own, like a title in "Eselsohr.Web.Page".
 
 A grant that may revoke links, as 'mayRevokeLinks' decides, sees a folded form at each link, which posts its identifier to the address of the list.
 Its checkbox says how many links end, and makes the browser ask for a confirmation, which the server never receives.
@@ -36,12 +36,11 @@ import Eselsohr.Article (renderTitle)
 import Eselsohr.Id (renderCapabilityId)
 import Eselsohr.Link (renderLinkName)
 import Eselsohr.Store (GrantView, LinkList (..), LinkTarget (..), ListedLink (..))
-import Eselsohr.Web.Html (document)
+import Eselsohr.Web.Html (backLink, describedBy, document, pageLinks, pageTitle, unknownLanguage)
 import Eselsohr.Web.LinkPage (permitted)
-import Eselsohr.Web.Page (describedBy, mayRevokeLinks)
+import Eselsohr.Web.Page (mayRevokeLinks)
 import Eselsohr.Web.Wording (Subject (..), expiration)
 import Lucid
-import Lucid.Base (makeAttribute)
 
 -- | A listed link with the one it was created with, if this is listed too, and the number of links below it.
 data Entry = Entry ListedLink (Maybe ListedLink) Int
@@ -66,26 +65,21 @@ fragment link = "#" <> renderCapabilityId (linkId link)
 
 -- | The page with this number for the presented bearer and its grant.
 renderLinksPage :: Text -> Int -> GrantView -> LinkList -> LazyByteString
-renderLinksPage presented requested view (LinkList now trees) = renderBS . document title heading $ do
+renderLinksPage presented requested view (LinkList now trees) = renderBS . document (pageTitle heading page pages) heading $ do
     if null listed
         then p_ "No created links."
         else do
             p_ "These links were created with your link, or with one of the links in this list. Each link depends on the one it was created with, and ends no later."
             when mayRevoke (p_ "A revoked link stops working at once, and so do all links that depend on it. Nothing can take back what someone has already read or copied.")
             ul_ (zipWithM_ item [first ..] (take pageSize (drop first listed)))
-    when (pages > 1) . nav_ [class_ "pages", makeAttribute "aria-label" "Pages"] $ do
-        when (page > 1) (a_ [href_ (linksAddress presented (page - 1)), rel_ "prev"] "Previous")
-        span_ (toHtml position)
-        when (page < pages) (a_ [href_ (linksAddress presented (page + 1)), rel_ "next"] "Next")
-    nav_ (a_ [href_ ("/b/" <> presented)] "Back to your page")
+    pageLinks "Previous" "Next" (linksAddress presented) page pages
+    backLink ("/b/" <> presented)
   where
     listed = entries trees
     pages = max 1 (pageAt (length listed - 1))
     page = max 1 (min pages requested)
     first = pageSize * (page - 1)
-    position = "Page " <> Text.show page <> " of " <> Text.show pages
     heading = "Created links"
-    title = heading <> (if pages > 1 then ", " <> Text.toLower position else "")
     mayRevoke = mayRevokeLinks view
 
     indexes = Map.fromList (zip [linkId link | Entry link _ _ <- listed] [0 ..])
@@ -110,7 +104,7 @@ linkItem now place revocation heading (Entry link parent below) = li_ [id_ (rend
     subject <- case linkTarget link of
         EveryArticle -> TheCollection <$ p_ "Link to the collection"
         SingleArticle Nothing -> TheArticle <$ p_ "Link to one article"
-        SingleArticle (Just title) -> TheArticle <$ (p_ "Link to one article:" *> p_ [lang_ "", dir_ "auto"] (strong_ (toHtml (renderTitle title))))
+        SingleArticle (Just title) -> TheArticle <$ (p_ "Link to one article:" *> p_ unknownLanguage (strong_ (toHtml (renderTitle title))))
     permitted (if linkExpiresAt link <= now then "Whoever had the link could" else "Whoever has the link can") subject (linkPermissions link)
     p_ (class_ "quiet" : [id_ deadline | nameless]) ("It " <> toHtml (expiration now (linkExpiresAt link)) <> ".")
     mapM_ createdWith parent
@@ -141,4 +135,4 @@ nameText = maybe "Link without a name" (toHtml . renderLinkName) . linkName
 
 -- | A name that a holder wrote has an unknown language and direction.
 nameAttributes :: ListedLink -> [Attribute]
-nameAttributes link = maybe [] (const [lang_ "", dir_ "auto"]) (linkName link)
+nameAttributes link = maybe [] (const unknownLanguage) (linkName link)

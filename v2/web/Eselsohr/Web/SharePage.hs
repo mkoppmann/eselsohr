@@ -37,8 +37,8 @@ import Eselsohr.Link (LinkScope (..))
 import Eselsohr.Listing (View)
 import Eselsohr.Store (DescribedGrant (..), GrantView (..))
 import Eselsohr.Web.Form (permissionName, scopeName)
-import Eselsohr.Web.Html (document)
-import Eselsohr.Web.Page (describedBy, returnAddress, shareable)
+import Eselsohr.Web.Html (backLink, describedBy, document, unknownLanguage)
+import Eselsohr.Web.Page (returnAddress, shareable)
 import Eselsohr.Web.View (renderShared)
 import Eselsohr.Web.Wording (aboutLinks, expiration, permissionTexts, subjectOf, withoutReading)
 import Lucid
@@ -61,7 +61,7 @@ renderSharePage presented listed described@(DescribedGrant _ view) = \case
             h2_ "With one of your own devices"
             deviceForm (action Nothing)
     SharedArticle identifier title -> page "Share this article" (back (Just identifier)) $ do
-        mapM_ (p_ [lang_ "", dir_ "auto"] . strong_ . toHtml . renderTitle) title
+        mapM_ (p_ unknownLanguage . strong_ . toHtml . renderTitle) title
         shareForm (action (Just identifier)) (LinkToArticle identifier) described
     SharedNothing ->
         page "Share this article" (back Nothing) $
@@ -74,7 +74,7 @@ renderSharePage presented listed described@(DescribedGrant _ view) = \case
 page :: Text -> Text -> Html () -> LazyByteString
 page heading address content = renderBS . document heading heading $ do
     content
-    nav_ (a_ [href_ address] "Back to your page")
+    backLink address
 
 ------------------------------------------------------------------------
 -- Forms
@@ -140,4 +140,4 @@ daysField days context = label_ $ do
 nameField :: Text -> [Text] -> Html ()
 nameField example context = label_ $ do
     "Name, such as “" <> toHtml example <> "” (optional) "
-    input_ ([type_ "text", name_ "name", lang_ "", dir_ "auto", maxlength_ "100", autocomplete_ "off"] <> describedBy context)
+    input_ ([type_ "text", name_ "name"] <> unknownLanguage <> [maxlength_ "100", autocomplete_ "off"] <> describedBy context)
