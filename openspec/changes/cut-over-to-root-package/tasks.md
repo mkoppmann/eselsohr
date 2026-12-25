@@ -19,7 +19,9 @@ Work on a dedicated cutover branch and avoid parallel branches that change paths
 
 - [ ] 4.1 Update `AGENTS.md`, the README, and the verification vocabulary in `openspec/config.yaml`, and remove documentation that no longer describes the code; verified by a search for `v2/`, `cabal-v2.project`, and `eselsohr-v2`, and Diff checks.
 - [ ] 4.2 Extend this change's `development-workflow` delta from the main spec as it stands at cutover: MODIFIED requirements for `Version command`, `Pinned dependency resolution`, `Formatting and linting`, `Editor integration`, and any requirement archived since, such as those from `add-native-ci`, that names `v2/`, `cabal-v2.project`, or `eselsohr-v2`, a RENAMED entry for `Independent replacement package`, and the same for `nix-packaging`; verified by `openspec show cut-over-to-root-package`, the same search over the delta, and the Specs check.
+- [ ] 4.3 Point readers of the README who want to see the version before LLMs touched the code base to the tag `eselsohr-1`; verified by reading the link, whose target exists only after 5.2.
 
 ## 5. Exit review
 
 - [ ] 5.1 Review the cutover against the accepted end-to-end flows; verified by root `cabal test` and `cabal run eselsohr`, Quality, HLS, Specs, and Diff checks.
+- [ ] 5.2 Ask the author in the description of the pull request to set the tag `eselsohr-1` on `0ea57063ffea77251e83331b81a1fe87cf4294f0` before the merge; verified by `git ls-remote --tags origin` and by following the link in the README.

@@ -17,7 +17,7 @@ The legacy package also brings [CI](../../../.github/workflows/ci.yml) and [code
 
 **Non-Goals:**
 
-- Preserving legacy code as reference material in the tree; Git history keeps it.
+- Preserving legacy code as reference material in the tree; a tag keeps it available.
 
 ## Decisions
 
@@ -32,6 +32,16 @@ Do not mix feature work or opportunistic upgrades into cutover.
 Use normal Code on a dedicated cutover branch.
 Avoid parallel branches changing paths during cutover, because path moves conflict with almost every other change.
 A mechanically large deletion is acceptable if ownership and lack of consumers are clear.
+
+### Version 1 stays available behind a tag
+
+When the replacement takes the place of version 1, the author wants to point readers to the code base as it was before LLMs touched it.
+The tag `eselsohr-1` marks this state, which is `0ea57063ffea77251e83331b81a1fe87cf4294f0`, the last commit on `main` before the cutover and the one that the rewrite started from.
+A later commit wouldn’t do, because the rewrite also changed files of version 1, such as the README and the flake.
+A branch would keep the commit too, but it can move, and it suggests that version 1 still gets changes.
+
+The author sets the tag, because agents don’t create any, and also merges the cutover.
+The description of its pull request therefore asks for the tag before the merge, so the README never links to a missing one, and the work on the cutover doesn’t wait for it.
 
 ### Specs and documentation follow the code
 
@@ -56,3 +66,4 @@ The specs, documentation, and later deployment name the executable, so the move 
 ## Open Questions
 
 - The accepted executable and package names.
+- Whether the author prefers another name for the tag than `eselsohr-1`.
