@@ -2,7 +2,7 @@
 
 Should there be a public binary cache with the built dependencies and Eselsohr itself?
 
-- No: whoever installs Eselsohr with Nix compiles its 75 dependencies, which takes six minutes on four cores and repeats after an update of the pins or of nixpkgs. GHC and the C libraries come from the cache of NixOS.
+- No: whoever installs Eselsohr with Nix compiles its dependencies, which takes six minutes on four cores and repeats after an update of the pins or of nixpkgs. GHC and the C libraries come from the cache of NixOS.
 - Yes: the author opens an account at a service such as Cachix and stores its token in the settings of the repository, and the nightly run uploads what it built. Each server that wants to use the cache has to trust its key.
 
 Assumption: no, because it needs an account and a secret of the author, and publishes binaries.

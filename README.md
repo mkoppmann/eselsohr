@@ -23,7 +23,8 @@ By default, the resulting binary gets stored in `~/.cabal/bin/eselsohr-exe`.
 
 ### Nix support
 
-If you have [Nix installed](https://nixos.org/download.html) with [Flakes support](https://nixos.wiki/wiki/Flakes) you can enter the development environment by running `nix develop`.
+If you have [Nix installed](https://nixos.org/download.html) with [Flakes support](https://nixos.wiki/wiki/Flakes), `nix build` builds the rewrite in `v2/` with its pinned dependencies and runs its tests, and `nix run . -- --version` prints its version.
+The first build takes some minutes, because Nix compiles most of the dependencies.
 
 ## Deploy Eselsohr
 
