@@ -7,7 +7,7 @@ It receives the collections of a host, a stream for operator messages, and the a
 It serves the deletion notice, the page of each bearer, and the submissions of the add, title, and read-state forms.
 Bearer routes pass the presented text to 'present', which rejects text that is not a well-formed bearer before any file is opened.
 
-A bearer page comes from 'showPage', which receives only the two readers of the presented bearer and so can’t write, and is rendered with "Eselsohr.Web.Page".
+A bearer page comes from 'showPage' of "Eselsohr.Web.Handler", which receives only the two readers of the presented bearer and so can’t write, and is rendered with "Eselsohr.Web.Page".
 The @added@ query flag adds the fixed submission notice, and other query parameters are ignored.
 
 Submissions are read and decoded with "Eselsohr.Web.Form" before any Store call; an undecodable body gives 400.

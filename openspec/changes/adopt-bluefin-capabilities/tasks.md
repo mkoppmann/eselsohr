@@ -91,7 +91,7 @@ Each one leaves a working application whose responses are unchanged, and gets it
 
 ## 4. Exports and lint restrictions
 
-- [ ] 4.1 Narrow the exports.
+- [x] 4.1 Narrow the exports.
   - Goal: a module shows its callers only what they use.
   - Scope: the result translations of `Eselsohr.Store.Runtime` move to `Eselsohr.Store.Runtime.Result`, which the runtime and the tests import; exports of any v2 module that neither another module nor a test uses are removed.
   - Non-goals: splitting libraries, renaming, and hiding what only tests use in other modules.
@@ -100,6 +100,13 @@ Each one leaves a working application whose responses are unchanged, and gets it
   - Completion checks: `scripts/check.sh`; the pull request lists the exports that only tests use.
   - Security constraints: `CollectionDirectory`, `CollectionHost`, bearers, and sealed requests stay opaque for the web component.
   - Execution: owns the manifests.
+  - Verified on x86-64 Linux with GHC 9.12.5 and Cabal 3.16.1.0: `scripts/check.sh` passed with 121, 139, and 242 tests, whose only change is an import, and the freeze file is unchanged.
+    GHC’s minimal imports of every v2 module, tests included, showed which exports are unused.
+    A type counts as one export with its constructors and fields, because a caller that matches on an error needs all of them.
+    `Eselsohr.Web.Handler` is no longer exposed, because only `Eselsohr.Web.Answer` imports it.
+    GHC rejected throwaway modules that import a translation from `Eselsohr.Store.Runtime`, construct a `CollectionHost` or `Collections` with only this module, construct a `CollectionDirectory` or a `Bearer`, name the type of a sealed request or use one in another transaction, and import the storage adapter with only the dependencies of the web library.
+    A web module that imports `Eselsohr.Store.Runtime.Host` compiles, and only HLint rejects it.
+  - Unverified: macOS and HLS.
 - [ ] 4.2 Add the remaining lint restrictions.
   - Goal: a violation of the module rules fails `scripts/check.sh` where HLint can see it.
   - Scope: the restrictions of `design.md` that 2.2 left out and lists, because the code didn’t meet them yet; the module name `Eselsohr.Store.Runtime` instead of a pattern in the entry for `Eselsohr.Store.Runtime.Host`, because the pattern also admits a web module with such a name.

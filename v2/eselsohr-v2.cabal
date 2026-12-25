@@ -101,11 +101,11 @@ library web
         Eselsohr.Config
         Eselsohr.Web.Answer
         Eselsohr.Web.Form
-        Eselsohr.Web.Handler
         Eselsohr.Web.Html
         Eselsohr.Web.Page
         Eselsohr.Web.Route
         Eselsohr.Web.Server
+    other-modules:    Eselsohr.Web.Handler
     hs-source-dirs:   web
     ghc-options:      -Wall
     build-depends:
