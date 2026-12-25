@@ -24,7 +24,7 @@ import Data.Text qualified as Text
 import Eselsohr.Article (Article (..), ArticleState (..), mkTitle, newArticle, parseTags, renderTag, renderTitle, retag, setReadState, tagList)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (parseArticleId, parseCollectionId, renderArticleId)
-import Eselsohr.Listing (Filter (..), View (..))
+import Eselsohr.Listing (Filter (..), View (..), unlimited)
 import Eselsohr.Store (DescribedGrant (..), Revised (..), Revision (..))
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditField (..), EditInput (..), EditProblem (..), LinkProblem (..), RejectedEdit (..))
 import Eselsohr.Web.Page (PageExtras (..), Readable (..), plainPage, renderBearerPage)
@@ -64,7 +64,7 @@ structureTests =
                 assertEqual name [problem <> title <> " - Eselsohr"] (map content (elements ["title"] page))
                 map content (elements ["h1"] page) @?= [heading]
         , testCase "a listed article names its state, its host, and its day" $ do
-            let page = render [ReadArticles] whole plainPage (View Everything 1) [first', setReadState Read second']
+            let page = render [ReadArticles] whole plainPage (unlimited Everything 1) [first', setReadState Read second']
             map content (elements ["p"] page) @?= ["Unread, first.example, added 2026-01-03", "Tags: <i>economy</i>, \x2069\x202e trains", "Read, second.example, added 2026-01-02"]
             map (attribute "class") (elements ["li"] page) @?= [Just "unread", Nothing]
         , testCase "a reader of the collection sees both lists with their sizes, and the neighbors of a page" $
@@ -91,9 +91,9 @@ structureTests =
         , testCase "a view changes nothing on the page of any other holder" $
             forM_ [(permissions, scope) | permissions <- subsequences [minBound .. maxBound], scope <- [whole, one], scope == one || ReadArticles `notElem` permissions] $ \(permissions, scope) -> do
                 let page view = render permissions scope plainPage view [setReadState Read first']
-                page (View Everything 2) @?= page (View OnlyUnread 1)
-                elements ["nav"] (page (View Everything 2)) @?= []
-                [address | element <- allElements (page (View Everything 2)), name <- ["href", "action"], Just address <- [attribute name element], Text.any (`elem` ['?', '#']) address] @?= []
+                page (unlimited Everything 2) @?= page (unlimited OnlyUnread 1)
+                elements ["nav"] (page (unlimited Everything 2)) @?= []
+                [address | element <- allElements (page (unlimited Everything 2)), name <- ["href", "action"], Just address <- [attribute name element], Text.any (`elem` ['?', '#']) address] @?= []
         , testCase "a message about a stored URL names its article and links to its place among all articles" $
             forM_ [(3, "/b/token?all&page=2"), (9, "/b/token?all&page=2"), (60, "/b/token?all")] $ \(number, address) -> do
                 let stored = numberedArticle number
@@ -125,12 +125,12 @@ structureTests =
         , testCase "a page of 50 articles with two tags, and titles and URLs of 60 characters, stays small" $ do
             let url = Text.justifyLeft 60 'x' "https://magazine.example.org/"
                 articles = [article{articleTitle = valid (mkTitle (Text.replicate 11 "Word " <> "Words")), articleUrl = valid (parseWebUrl url), articleTags = valid (parseTags "economics, public transport")} | article <- map numberedArticle [1 .. 150]]
-                listing = listingOf revisedValue (map (`Revised` Revision 3) articles) (View Everything 2) Nothing
+                listing = listingOf revisedValue (map (`Revised` Revision 3) articles) (unlimited Everything 2) Nothing
                 bearer = Text.justifyLeft 69 'x' "v2."
                 size = LazyByteString.length (renderBearerPage bearer plainPage (DescribedGrant (day 0) (viewOf (Set.fromList [minBound .. maxBound]) whole Nothing)) (ReadableCollection listing))
             assertBool (show size <> " bytes") (size < 100000)
         , testCase "a holder who may issue links finds a button at each article of a list, which belongs to the form with the view" $ do
-            let page = render [ReadArticles, Delegate] whole plainPage (View Everything 2) (map numberedArticle [1 .. 60])
+            let page = render [ReadArticles, Delegate] whole plainPage (unlimited Everything 2) (map numberedArticle [1 .. 60])
                 buttons = [(attribute "form" button, attribute "name" button, attribute "value" button, attribute "id" item) | (button, around) <- elementsIn ["button"] page, item@(Element "li" _ _) <- around]
             [(attribute "id" form, [(attribute "name" field, attribute "value" field) | field <- elements ["input"] [form]], map content (elements ["button"] [form])) | form <- elements ["form"] page]
                 @?= [(Just "share", [(Just "all", Just ""), (Just "page", Just "2")], ["Share this collection"])]
@@ -199,15 +199,15 @@ A link to a list has its address and whether it is marked as the current one.
 -}
 listTable :: [([Article], View, Text, [(Text, Maybe Text, Bool)], Maybe (Text, [(Text, Text)]))]
 listTable =
-    [ ([], View OnlyUnread 1, "Unread articles", lists True 0 0, Nothing)
-    , ([setReadState Read first', second'], View OnlyUnread 1, "Unread articles", lists True 1 2, Nothing)
-    , ([setReadState Read first', second'], View Everything 1, "All articles", lists False 1 2, Nothing)
-    , (long, View OnlyUnread 1, "Unread articles", lists True 50 120, Nothing)
-    , (long, View Everything 1, "All articles, page 1 of 3", lists False 50 120, Just ("Page 1 of 3", [("Older", "/b/token?all&page=2")]))
-    , (long, View Everything 2, "All articles, page 2 of 3", lists False 50 120, Just ("Page 2 of 3", [("Newer", "/b/token?all"), ("Older", "/b/token?all&page=3")]))
-    , (long, View Everything 9, "All articles, page 3 of 3", lists False 50 120, Just ("Page 3 of 3", [("Newer", "/b/token?all&page=2")]))
-    , (take 51 long, View OnlyUnread 2, "Unread articles", lists True 50 51, Nothing)
-    , (map (setReadState Unread) long, View OnlyUnread 2, "Unread articles, page 2 of 3", lists True 120 120, Just ("Page 2 of 3", [("Newer", "/b/token"), ("Older", "/b/token?page=3")]))
+    [ ([], unlimited OnlyUnread 1, "Unread articles", lists True 0 0, Nothing)
+    , ([setReadState Read first', second'], unlimited OnlyUnread 1, "Unread articles", lists True 1 2, Nothing)
+    , ([setReadState Read first', second'], unlimited Everything 1, "All articles", lists False 1 2, Nothing)
+    , (long, unlimited OnlyUnread 1, "Unread articles", lists True 50 120, Nothing)
+    , (long, unlimited Everything 1, "All articles, page 1 of 3", lists False 50 120, Just ("Page 1 of 3", [("Older", "/b/token?all&page=2")]))
+    , (long, unlimited Everything 2, "All articles, page 2 of 3", lists False 50 120, Just ("Page 2 of 3", [("Newer", "/b/token?all"), ("Older", "/b/token?all&page=3")]))
+    , (long, unlimited Everything 9, "All articles, page 3 of 3", lists False 50 120, Just ("Page 3 of 3", [("Newer", "/b/token?all&page=2")]))
+    , (take 51 long, unlimited OnlyUnread 2, "Unread articles", lists True 50 51, Nothing)
+    , (map (setReadState Unread) long, unlimited OnlyUnread 2, "Unread articles, page 2 of 3", lists True 120 120, Just ("Page 2 of 3", [("Newer", "/b/token"), ("Older", "/b/token?page=3")]))
     ]
   where
     lists :: Bool -> Int -> Int -> [(Text, Maybe Text, Bool)]
@@ -219,15 +219,15 @@ Each of these forms has its verb, its query, and the number of the article in it
 -}
 returnTable :: [([Article], View, Int, Text, [(Text, Text, Maybe Int)])]
 returnTable =
-    [ (unread, View OnlyUnread 1, 120, "", returns "" 119 120 119)
-    , (unread, View OnlyUnread 1, 71, "", returns "" 70 71 70)
-    , (unread, View OnlyUnread 2, 70, "?page=2", returns "?page=2" 69 70 69)
-    , (unread, View OnlyUnread 9, 1, "?page=3", returns "?page=3" 2 1 2)
-    , (unread, View Everything 1, 100, "?all", returns "?all" 100 100 99)
-    , (unread, View Everything 2, 21, "?all&page=2", returns "?all&page=2" 21 21 20)
-    , (take 101 unread, View Everything 3, 1, "?all&page=3", returns "?all&page=3" 1 1 2)
-    , ([numberedArticle 1], View OnlyUnread 1, 1, "", [("state", "", Nothing), ("edit", "", Just 1), ("delete", "", Nothing)])
-    , (map (\number -> setReadState (if number == 2 then Read else Unread) (numberedArticle number)) [1 .. 3], View OnlyUnread 1, 3, "", returns "" 1 3 1)
+    [ (unread, unlimited OnlyUnread 1, 120, "", returns "" 119 120 119)
+    , (unread, unlimited OnlyUnread 1, 71, "", returns "" 70 71 70)
+    , (unread, unlimited OnlyUnread 2, 70, "?page=2", returns "?page=2" 69 70 69)
+    , (unread, unlimited OnlyUnread 9, 1, "?page=3", returns "?page=3" 2 1 2)
+    , (unread, unlimited Everything 1, 100, "?all", returns "?all" 100 100 99)
+    , (unread, unlimited Everything 2, 21, "?all&page=2", returns "?all&page=2" 21 21 20)
+    , (take 101 unread, unlimited Everything 3, 1, "?all&page=3", returns "?all&page=3" 1 1 2)
+    , ([numberedArticle 1], unlimited OnlyUnread 1, 1, "", [("state", "", Nothing), ("edit", "", Just 1), ("delete", "", Nothing)])
+    , (map (\number -> setReadState (if number == 2 then Read else Unread) (numberedArticle number)) [1 .. 3], unlimited OnlyUnread 1, 3, "", returns "" 1 3 1)
     ]
   where
     unread = map numberedArticle [1 .. 120]
@@ -264,7 +264,7 @@ submissions =
 overEveryPage :: ([Article] -> [Node] -> Assertion) -> Assertion
 overEveryPage check =
     forM_ [(permissions, listed, extras) | permissions <- subsequences [ReadArticles, ChangeTitles, ChangeTags, ChangeReadState, DeleteArticles, AddArticles, Delegate], listed <- lists, (_, extras, _, _) <- submissions] $ \(permissions, (scope, chosen, articles), extras) ->
-        check (if ReadArticles `elem` permissions then articles else []) (render permissions scope extras (View chosen 1) articles)
+        check (if ReadArticles `elem` permissions then articles else []) (render permissions scope extras (unlimited chosen 1) articles)
   where
     lists = [(whole, OnlyUnread, [first', second']), (whole, Everything, [first', setReadState Read second']), (whole, OnlyUnread, []), (one, OnlyUnread, [first'])]
 
@@ -272,7 +272,7 @@ render :: [Permission] -> Scope -> PageExtras -> View -> [Article] -> [Node]
 render permissions scope extras view = parsePage . renderedPage extras view (viewOf (Set.fromList permissions) scope Nothing) . map (`Revised` Revision 3)
 
 firstPage :: View
-firstPage = View OnlyUnread 1
+firstPage = unlimited OnlyUnread 1
 
 whole, one :: Scope
 whole = WholeCollection (valid (parseCollectionId "123e4567-e89b-42d3-a456-426614174000"))

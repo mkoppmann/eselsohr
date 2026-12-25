@@ -26,7 +26,7 @@ import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Article (Article (..), parseTags)
 import Eselsohr.Capability
 import Eselsohr.Id
-import Eselsohr.Listing (Filter (..), Listing (..), View (..))
+import Eselsohr.Listing (Filter (..), Listing (..), unlimited)
 import Eselsohr.Store.SQLite.Articles
 import Eselsohr.Store.SQLite.Bearer (Bearer, parseBearer)
 import Eselsohr.Store.SQLite.Codec
@@ -396,7 +396,7 @@ listAt = listWithClock (pure instant)
 
 -- | The first page of all articles, which contains both fixtures.
 listWithClock :: IO UTCTime -> Connection -> Bearer -> IO (Either StoreError [StoredArticle])
-listWithClock clock connection bearer = fmap listingArticles <$> listArticles connection bearer clock (View Everything 1) Nothing
+listWithClock clock connection bearer = fmap listingArticles <$> listArticles connection bearer clock (unlimited Everything 1) Nothing
 
 chainId :: Int -> CapabilityId
 chainId depth = either (error . show) id . parseCapabilityId $ "123e4567-e89b-42d3-a456-42661417401" <> Text.pack (show depth)

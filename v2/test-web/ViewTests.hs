@@ -44,7 +44,7 @@ viewTests =
         , testProperty "the neighbor of an article takes its place, or is the new last one, when it leaves the list" . forAllShow collections summary $ \articles ->
             conjoin
                 [ (articleId <$> neighbor) === (articleId <$> expected)
-                | view <- [View chosen number | chosen <- [minBound .. maxBound], number <- [1 .. listingPages (listed articles (View chosen 1))]]
+                | view <- [unlimited chosen number | chosen <- [minBound .. maxBound], number <- [1 .. listingPages (listed articles (unlimited chosen 1))]]
                 , let shown = withNeighbors (listed articles view)
                 , (position, (article, neighbor)) <- zip [0 ..] shown
                 , position `elem` [0, 1, length shown - 2, length shown - 1]
@@ -56,29 +56,29 @@ viewTests =
   where
     listed articles view = listingOf id articles view Nothing
     queries =
-        [ ("", View OnlyUnread 1)
-        , ("?all", View Everything 1)
-        , ("?all=", View Everything 1)
-        , ("?all=false&all", View Everything 1)
-        , ("?All&ALL=1", View OnlyUnread 1)
-        , ("?page=2", View OnlyUnread 2)
-        , ("?page=2&all", View Everything 2)
-        , ("?page=2&page=3", View OnlyUnread 2)
-        , ("?page=x&page=3", View OnlyUnread 1)
-        , ("?page&page=3", View OnlyUnread 1)
-        , ("?page=007", View OnlyUnread 7)
-        , ("?p%61ge=%32", View OnlyUnread 2)
-        , ("?added&utm_source=all&all&fbclid=page%3D3&page=4", View Everything 4)
-        , ("?page=18446744073709551617", View OnlyUnread 1000000)
+        [ ("", unlimited OnlyUnread 1)
+        , ("?all", unlimited Everything 1)
+        , ("?all=", unlimited Everything 1)
+        , ("?all=false&all", unlimited Everything 1)
+        , ("?All&ALL=1", unlimited OnlyUnread 1)
+        , ("?page=2", unlimited OnlyUnread 2)
+        , ("?page=2&all", unlimited Everything 2)
+        , ("?page=2&page=3", unlimited OnlyUnread 2)
+        , ("?page=x&page=3", unlimited OnlyUnread 1)
+        , ("?page&page=3", unlimited OnlyUnread 1)
+        , ("?page=007", unlimited OnlyUnread 7)
+        , ("?p%61ge=%32", unlimited OnlyUnread 2)
+        , ("?added&utm_source=all&all&fbclid=page%3D3&page=4", unlimited Everything 4)
+        , ("?page=18446744073709551617", unlimited OnlyUnread 1000000)
         ]
-            <> [("?page=" <> malformed, View OnlyUnread 1) | malformed <- ["", "0", "-1", "%2B2", "+2", "2.0", "2x", "0x2", "1e3", "%D9%A2", "%FF", "2%00"]]
+            <> [("?page=" <> malformed, unlimited OnlyUnread 1) | malformed <- ["", "0", "-1", "%2B2", "+2", "2.0", "2x", "0x2", "1e3", "%D9%A2", "%FF", "2%00"]]
 
 ------------------------------------------------------------------------
 -- Generators
 ------------------------------------------------------------------------
 
 views :: Gen View
-views = View <$> elements [minBound .. maxBound] <*> choose (1, 1000)
+views = unlimited <$> elements [minBound .. maxBound] <*> choose (1, 1000)
 
 -- | Queries of names and values that a view uses, and of similar ones.
 generatedQuery :: Gen Query

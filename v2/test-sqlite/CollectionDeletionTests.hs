@@ -26,7 +26,7 @@ import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Article (Article (..), ArticleState (..), renderTag, renderTitle, tagList)
 import Eselsohr.Capability (GrantSnapshot (..))
 import Eselsohr.Id (ArticleId, parseArticleId)
-import Eselsohr.Listing (Filter (..), View (..))
+import Eselsohr.Listing (Filter (..), unlimited)
 import Eselsohr.Store.SQLite.Articles (StoreError (..), addArticle, changeReadState, deleteArticle, listArticles, previewAddition, readArticle)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Delete (deleteCollection)
@@ -219,7 +219,7 @@ reads, writes :: Int -> [NamedOperation]
 reads number =
     [ ("description", \connection clock -> void <$> describeGrant connection (bearerOf number) clock)
     , ("article", \connection clock -> void <$> readArticle connection (bearerOf number) clock articleIdentifier)
-    , ("list", \connection clock -> void <$> listArticles connection (bearerOf number) clock (View Everything 1) Nothing)
+    , ("list", \connection clock -> void <$> listArticles connection (bearerOf number) clock (unlimited Everything 1) Nothing)
     , ("preview", \connection clock -> void <$> previewAddition connection (bearerOf number) clock 5000 newUrl)
     , ("links", \connection clock -> void <$> listLinks connection (bearerOf number) clock)
     ]

@@ -42,7 +42,7 @@ import Eselsohr.Article (Article (..), ArticleState (..), Change (..), Title, mk
 import Eselsohr.Capability
 import Eselsohr.Id
 import Eselsohr.Link (LinkRequest (..), LinkScope (..), mkLifetime, mkLinkName, renderLinkName)
-import Eselsohr.Listing (Filter (..), Listing (..), View (..))
+import Eselsohr.Listing (Filter (..), Listing (..), unlimited)
 import Eselsohr.Store
 import Eselsohr.Store.Runtime
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
@@ -402,7 +402,7 @@ applicationTests =
 
 -- | A route that receives only the reader, which admits no write, whatever the bearer permits.
 readOnlyRoute :: (e <: es) => ArticleReader e -> Eff es (Either Failure [Title])
-readOnlyRoute reader = fmap (map (articleTitle . revisedValue) . listingArticles) <$> listArticles reader (View Everything 1) Nothing
+readOnlyRoute reader = fmap (map (articleTitle . revisedValue) . listingArticles) <$> listArticles reader (unlimited Everything 1) Nothing
 
 data RetitleFailure = ReadFailed Failure | NothingToRetitle | EditFailed EditFailure
     deriving stock (Eq, Show)
@@ -475,7 +475,7 @@ readWith holder identifier = withPresented holder $ \presented -> readArticle (p
 -- | The first page of all articles.
 listWith :: Holder -> IO (Either Failure [Revised Article])
 listWith holder = withPresented holder $ \presented ->
-    fmap listingArticles <$> listArticles (presentedReader presented) (View Everything 1) Nothing
+    fmap listingArticles <$> listArticles (presentedReader presented) (unlimited Everything 1) Nothing
 
 previewWith :: Holder -> WebUrl -> IO (Either Failure AddResult)
 previewWith holder url = withPresented holder $ \presented -> previewAddition (presentedWriter presented) url

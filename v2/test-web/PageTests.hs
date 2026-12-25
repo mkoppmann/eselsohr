@@ -24,7 +24,7 @@ import Eselsohr.Authorization (Operation (..), decide)
 import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Permissions, Scope (..), validateChain)
 import Eselsohr.Id (ArticleId, CollectionId, parseArticleId, parseCapabilityId, parseCollectionId)
 import Eselsohr.Link (LinkRequest (..), LinkScope (..), mkLifetime, renderLinkName)
-import Eselsohr.Listing (Filter (..), View (..))
+import Eselsohr.Listing (Filter (..), unlimited)
 import Eselsohr.Store (Revised (..), Revision (..))
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditField (..), EditInput (..), EditProblem (..), RejectedEdit (..), StateInput (..), decodeAddForm, decodeDeleteForm, decodeEditForm, decodeLinkForm, decodeStateForm, validateAdd, validateEdit)
 import Eselsohr.Web.Offer (mayAddArticles, mayChangeReadState, mayChangeTags, mayChangeTitle, mayDeleteArticle, mayInspectLinks, mayIssueLinks, mayRevokeLinks)
@@ -132,7 +132,7 @@ pageTests =
                 rejected = RejectedInput (EditInput article (Revision 1) (NonEmpty.singleton (TitleField, "Submitted"))) StaleInput
             forM_ ((,,) <$> [whole, oneArticle] <*> [Unread, Read] <*> [Nothing, Just rejected]) $ \(scope, state, rejection) -> do
                 let shown = listed{revisedValue = setReadState state (revisedValue listed)}
-                    html = renderedPage plainPage{extrasRejected = rejection} (View Everything 1) (deleter scope (Just (day 1))) [shown]
+                    html = renderedPage plainPage{extrasRejected = rejection} (unlimited Everything 1) (deleter scope (Just (day 1))) [shown]
                 Text.count "/b/token/delete" (decodeUtf8 html) @?= 1
         , testCase "DeleteArticles without Read shows a deletion form only for the article of its scope" $ do
             let blind = Set.delete ReadArticles (Set.fromList [minBound .. maxBound])
@@ -224,7 +224,7 @@ pageTests =
     -- What follows the name of a field whose value is no edition.
     malformedEditions = ["", "=", "=%FF", "=x.0", "=123E4567-e89b-42d3-a456-426614174002.0", "=123e4567-e89b-42d3-a456-426614174002", "=123e4567-e89b-42d3-a456-426614174002.0.0"] <> map ("=123e4567-e89b-42d3-a456-426614174002." <>) ["", "-1", "%2B1", "1x", "1.0", "10000000000000000000", "%FF"]
     render = renderedPage plainPage firstPage
-    firstPage = View OnlyUnread 1
+    firstPage = unlimited OnlyUnread 1
     whole = WholeCollection collection
     oneArticle = OneArticle collection article
     listed = Revised (newArticle article (valid (mkTitle "Listed")) (valid (parseWebUrl "https://example.com/")) (day 0)) (Revision 3)

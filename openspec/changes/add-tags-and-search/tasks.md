@@ -50,7 +50,7 @@ Slice 4 is outlined; expand it into bounded tasks before `/opsx:apply`.
 
 ## 3. Filter
 
-- [ ] 3.1 Select the articles with a tag in the database.
+- [x] 3.1 Select the articles with a tag in the database.
   - Goal: a listing limited to a tag, and the tags in use; its page follows separately, so that both stay reviewable.
   - Scope: the tag in the view, the steps by which a listing finds a named article, the number of all articles of the collection, and the most used tags in `Eselsohr.Listing`, the adapter, and `ListingModel`; the callers pass no tag yet.
   - Non-goals: the searched text, which slice 4 adds at the same places.
@@ -58,6 +58,7 @@ Slice 4 is outlined; expand it into bounded tasks before `/opsx:apply`.
   - Dependencies: 1.1.
   - Completion checks: `scripts/check.sh` with the properties of `ListingTests` over collections with tags, for every list with and without a tag; tests of a tag that no article has, of more than 200 tags in use, and of a named article that lost its tag; the time of a page for a full collection with ten tags for each article.
   - Security constraints: a denied listing runs no query on the tags, and a grant for one article never receives the tags in use.
+  - Verified on x86-64 Linux: `scripts/check.sh` passed, and a page of a full collection with ten tags for each article took about 8 ms longer than before, for the tags in use.
 - [ ] 3.2 Filter the list on the page.
   - Goal: the holder of a large collection sees one topic at a time.
   - Scope: the form with the tags in use, the tag in the address, in the actions of forms, and in redirects, the messages about the filter, and the title of the page; the number on the page that deletes the collection, the message about an empty one, and the fold of the add form, which must not depend on the filter; the deltas for `web-interface`.
