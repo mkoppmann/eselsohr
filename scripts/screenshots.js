@@ -1,0 +1,88 @@
+// Screenshots of the pages of eselsohr-v2 with invented articles, for pull requests.
+// Usage: node scripts/screenshots.js DIRECTORY
+// Needs Playwright with Chromium, which the cloud environment provides, and a build of the executable.
+const { execFileSync, spawn } = require('node:child_process')
+const fs = require('node:fs')
+const net = require('node:net')
+const os = require('node:os')
+const path = require('node:path')
+const { chromium } = require('playwright')
+
+const articles = [
+  ['https://example.org/bells', 'An interview with a bell founder'],
+  ['https://maps.example.net/reading', 'Learning to read old maps'],
+  ['https://words.example.org/long', 'Donaudampfschifffahrtsgesellschaftskapitänsmützenabzeichenverordnung'],
+  ['https://birds.example.com/lighthouse', 'The lighthouse keepers who counted birds'],
+  ['https://example.org/bread', 'Baking bread at high altitude'],
+  ['https://trains.example.net/essays/night-train', 'Why the night train is slower than it was in 1970, and what it would take to change that'],
+  ['https://example.com/history/paper-clip', 'A short history of the paper clip'],
+  ['https://magazine.example.org/2026/rooftop-gardens', 'How rooftop gardens cool a city'],
+]
+
+const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
+const desktop = { viewport: { width: 1000, height: 720 }, deviceScaleFactor: 2 }
+const views = {
+  'phone-light': phone,
+  'phone-dark': { ...phone, colorScheme: 'dark' },
+  'desktop-light': desktop,
+}
+
+async function main(target) {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'eselsohr-screenshots-'))
+  const port = await freePort()
+  const env = {
+    ...process.env,
+    ESELSOHR_DATA_DIR: data,
+    ESELSOHR_LISTEN: `127.0.0.1:${port}`,
+    ESELSOHR_PUBLIC_ORIGIN: `http://127.0.0.1:${port}`,
+  }
+  const project = path.join(__dirname, '..', 'cabal-v2.project')
+  const executable = execFileSync('cabal', ['list-bin', '-v0', `--project-file=${project}`, 'exe:eselsohr-v2'], { encoding: 'utf8' }).trim()
+  let server
+  let browser
+  try {
+    fs.mkdirSync(path.join(data, 'collections'))
+    const [owner] = execFileSync(executable, ['create-collection'], { env, encoding: 'utf8' }).match(/http:\S+/)
+    server = spawn(executable, ['serve'], { env, stdio: ['ignore', 'ignore', 'pipe'] })
+    await new Promise((resolve, reject) => {
+      server.stderr.once('data', resolve)
+      server.once('exit', () => reject(new Error('The server did not start.')))
+    })
+    for (const [url, title] of articles) {
+      const response = await fetch(`${owner}/add`, { method: 'POST', body: new URLSearchParams({ url, title }), redirect: 'manual' })
+      if (response.status !== 303) throw new Error(`Adding an article gave ${response.status}.`)
+    }
+
+    fs.mkdirSync(target, { recursive: true })
+    browser = await chromium.launch()
+    for (const [name, options] of Object.entries(views)) {
+      const page = await browser.newPage({ ...options, javaScriptEnabled: false })
+      await page.goto(owner)
+      await page.screenshot({ path: path.join(target, `${name}.png`) })
+      await page.close()
+    }
+  } finally {
+    await browser?.close()
+    server?.kill()
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+}
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer().once('error', reject)
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = probe.address()
+      probe.close(() => resolve(port))
+    })
+  })
+}
+
+if (process.argv.length !== 3) {
+  console.error('usage: node scripts/screenshots.js DIRECTORY')
+  process.exit(2)
+}
+main(process.argv[2]).catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})

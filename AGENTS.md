@@ -82,6 +82,11 @@ Leave the pull request open with the label `blocked`, and branch the next task f
 The description gives an overview for a reader who hasn’t seen the commits, a starting point for the review, the parts CI doesn’t cover, and links to the decisions the change relies on.
 Label a pull request `review-first` if it changes authorization, grants, bearer handling, storage, fetching, dependencies, or these instructions, or if it relies on an open decision.
 
+A pull request that changes a page shows it in its description, on a phone in light and dark colors and on a desktop.
+`node scripts/screenshots.js DIRECTORY` takes these screenshots with invented articles; extend it if they don’t show the change.
+Commit them to the branch of the pull request, push, link them as `https://raw.githubusercontent.com/mkoppmann/eselsohr/HASH/PATH`, and remove this commit again with the next push, so that `rewrite` never contains them.
+GitHub still serves such a commit, but doesn’t promise for how long.
+
 Each commit message gives the reason for its change: the problem, the decision, and the rejected alternatives.
 Keep the subject under 52 characters, wrap the body at 80, and leave out measured figures and AI attribution trailers.
 
