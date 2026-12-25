@@ -74,7 +74,7 @@ permissionTexts subject permissions = [(named, text) | (group, text) <- texts, l
     only = Set.singleton
     texts = case subject of
         TheCollection ->
-            [ (only ReadArticles, "read all articles, also those added later")
+            [ (only ReadArticles, "read all articles with their tags, also those added later")
             , (only AddArticles, "add articles")
             , (only ChangeReadState, "mark articles as read or unread, for everyone")
             , (only ChangeTitles, "change titles")
@@ -82,7 +82,7 @@ permissionTexts subject permissions = [(named, text) | (group, text) <- texts, l
             , (aboutLinks, "create further links, which can’t do more than this one")
             ]
         TheArticle ->
-            [ (only ReadArticles, "read the article")
+            [ (only ReadArticles, "read the article and its tags")
             , (only ChangeReadState, "mark the article as read or unread, for everyone")
             , (only ChangeTitles, "change the title of the article")
             , (only DeleteArticles, "delete the article permanently")

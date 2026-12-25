@@ -18,7 +18,7 @@ Slice 4 is outlined; expand it into bounded tasks before `/opsx:apply`.
 
 ## 2. Editing
 
-- [ ] 2.1 Show the tags of an article.
+- [x] 2.1 Show the tags of an article.
   - Goal: everyone who may read an article sees its tags, and whoever shares it knows this; the page has room for the field of the next task.
   - Scope: the tags of each listed article; the words for ReadArticles on every page that describes a link; markup that the page can do without, such as `noopener` beside `noreferrer`.
   - Non-goals: a change of tags, and links at them.
@@ -26,6 +26,7 @@ Slice 4 is outlined; expand it into bounded tasks before `/opsx:apply`.
   - Dependencies: 1.1, the review of `add-link-sharing-and-owner-lifecycle`, and the open decision [tag-permission](../../decisions/tag-permission.md).
   - Completion checks: `scripts/check.sh` with HTTP tests of the tags for each kind of holder, and of tags with markup and with characters that reverse the direction; the size of a page of 50 articles before and after; screenshots on a phone and a desktop.
   - Security constraints: a holder without ReadArticles sees no tag; a tag never changes how the text around it is shown.
+  - Verified on x86-64 Linux: `scripts/check.sh` and `node scripts/screenshots.js` passed.
 - [ ] 2.2 Edit the tags together with the title.
   - Goal: a holder can organize articles, even before the filter exists.
   - Scope: the edit of title and tags as one operation in the adapter, the Store, and the runtime; the field, its message, and the words for ChangeTitles.

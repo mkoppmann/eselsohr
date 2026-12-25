@@ -56,7 +56,7 @@ sharePageTests =
             told (render (viewAt 0 everything whole Nothing) SharedCollection)
                 @?= ["Share this collection", "With someone else", everyone, days, named "Book club", "Whoever opens the link doesn’t see its name.", "Create link"]
                     <> ["With one of your own devices", "Use the new link on your phone or computer instead of the link with which you opened this page. That one allows everything and never expires, so keep it in a safe place."]
-                    <> ["Whoever has the new link can read, add, change, and delete all articles until it expires.", "Let the device create further links, which can’t do more than its own", days, named "Phone", "Create link for a device", "Back to your page"]
+                    <> ["Whoever has the new link can read all articles with their tags, and add, change, and delete articles, until it expires.", "Let the device create further links, which can’t do more than its own", days, named "Phone", "Create link for a device", "Back to your page"]
             told (render (holderOf everything whole) SharedCollection) @?= ["Share this collection", everyone, days] <> own <> sharing'
             told (render (holderOf everything whole) (SharedArticle article (Just title))) @?= ["Share this article", "<b>First</b> &amp; \x2069\x202e", everyone, days] <> own <> sharing'
             told (render (holderOf (Set.fromList [AddArticles, Delegate]) whole) SharedCollection) @?= ["Share this collection", everyone, noChoice, days] <> own <> sharing'
@@ -92,7 +92,7 @@ sharePageTests =
                     page = parsePage (LazyByteString.toStrict (renderSharePage "token" (View Everything 2) (DescribedGrant (day 0) grant) shared))
                 place = renderArticleId article
             addresses SharedCollection reader{viewExpiresAt = Just (day 9)} @?= (["/b/token/link?all&page=2"], ["/b/token?all&page=2"])
-            addresses (SharedArticle article (Just title)) reader @?= (["/b/token/link?all&page=2&article=" <> place], ["/b/token?all&page=2#" <> place])
+            addresses (SharedArticle article (Just title)) reader @?= (["/b/token/link?all&page=2&article=" <> place], ["/b/token?all&page=2#" <> anchorOf article])
             addresses (SharedArticle article (Just title)) reader{viewScope = one} @?= (["/b/token/link?all&page=2&article=" <> place], ["/b/token?all&page=2"])
             addresses (SharedArticle article Nothing) reader{viewPermissions = Set.fromList [DeleteArticles, Delegate], viewIssuable = Set.singleton DeleteArticles} @?= (["/b/token/link?all&page=2&article=" <> place], ["/b/token?all&page=2"])
             addresses SharedNothing reader @?= ([], ["/b/token?all&page=2"])
@@ -167,8 +167,8 @@ choiceTable =
     ]
   where
     oneShared = SharedArticle article (Just title)
-    collectionChoices = [("read", "read all articles, also those added later"), ("add", "add articles"), ("state", "mark articles as read or unread, for everyone"), ("title", "change titles"), ("delete", "delete articles permanently")]
-    articleChoices = [("read", "read the article"), ("state", "mark the article as read or unread, for everyone"), ("title", "change the title of the article"), ("delete", "delete the article permanently")]
+    collectionChoices = [("read", "read all articles with their tags, also those added later"), ("add", "add articles"), ("state", "mark articles as read or unread, for everyone"), ("title", "change titles"), ("delete", "delete articles permanently")]
+    articleChoices = [("read", "read the article and its tags"), ("state", "mark the article as read or unread, for everyone"), ("title", "change the title of the article"), ("delete", "delete the article permanently")]
     furtherLinks = "create further links, which can’t do more than this one"
     furtherLinksTo = "create further links to the article, which can’t do more than this one"
 

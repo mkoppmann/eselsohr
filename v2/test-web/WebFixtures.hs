@@ -27,6 +27,7 @@ module WebFixtures
     , addArticle
     , addArticles
     , numberedArticle
+    , anchorOf
     , removeGrant
     , corruptArticle
     , exhaustRevision
@@ -84,7 +85,7 @@ import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Article (Article (..), mkTitle, newArticle)
 import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Permissions, Scope (..))
 import Eselsohr.Config (parsePublicOrigin)
-import Eselsohr.Id (ArticleId, CapabilityId, CollectionId, parseArticleId, parseCapabilityId)
+import Eselsohr.Id (ArticleId, CapabilityId, CollectionId, parseArticleId, parseCapabilityId, renderArticleId)
 import Eselsohr.Listing (Focus (..), View)
 import Eselsohr.Store (DescribedGrant (..), GrantView (..), Revised (..), grantView)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
@@ -187,6 +188,10 @@ numberedArticle number = newArticle (valid (parseArticleId identifier)) (valid (
     identifier = "123e4567-e89b-42d3-a456-" <> Text.justifyRight 12 '0' shown
     shown = Text.show number
 
+-- | The identifier of the element for a listed article, which is the last group of digits of its own.
+anchorOf :: ArticleId -> Text
+anchorOf = Text.takeWhileEnd (/= '-') . renderArticleId
+
 -- | Add an article row whose title is not canonical, so reading it is corruption.
 corruptArticle :: Collection -> Text -> UTCTime -> IO ()
 corruptArticle collection identifierText created = do
@@ -248,8 +253,11 @@ withDatabase :: Collection -> (Connection -> IO a) -> IO a
 withDatabase collection use =
     withExistingCollection (collectionDirectory collection) (collectionIdentifier collection) use >>= requireRight
 
+-- | Insert the row of an article with one for each of its tags.
 insertArticleRow :: Connection -> ArticleRow -> IO ()
-insertArticleRow connection = SQL.execute connection "INSERT INTO article (id, title, title_folded, url, state, created_at, revision) VALUES (?, ?, ?, ?, ?, ?, ?)"
+insertArticleRow connection row = do
+    SQL.execute connection "INSERT INTO article (id, title, title_folded, url, state, created_at, revision) VALUES (?, ?, ?, ?, ?, ?, ?)" row
+    SQL.executeMany connection "INSERT INTO article_tag (article_id, tag) VALUES (?, ?)" [(rowArticleId row, tag) | tag <- Text.splitOn ", " (rowTags row), not (Text.null tag)]
 
 -- | 16 bytes of the seed with the UUIDv4 version and variant bits set.
 uuidBytes :: Word8 -> ByteString

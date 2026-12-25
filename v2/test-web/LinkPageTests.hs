@@ -75,16 +75,16 @@ linkPageTests =
                 further = "create further links, which can’t do more than this one"
                 aboutCollection = ["New link to the collection - Eselsohr", "New link to the collection"]
                 aboutArticle = ["New link to one article - Eselsohr", "New link to one article"]
-            collection everything >>= (@?= (aboutCollection, ["read all articles, also those added later", "add articles", "mark articles as read or unread, for everyone", "change titles", "delete articles permanently", further], [can]))
-            oneArticle everything >>= (@?= (aboutArticle, ["read the article", "mark the article as read or unread, for everyone", "change the title of the article", "delete the article permanently", "create further links to the article, which can’t do more than this one"], [can]))
-            forM_ [("read", ["read all articles, also those added later"], []), ("add", ["add articles"], []), ("add title state", ["add articles"], ["To mark articles as read or change titles, the link also has to allow reading."]), ("delete", ["delete articles permanently"], [deletion]), ("add delegate", ["add articles", further], [])] $ \(permission, texts, notes) ->
+            collection everything >>= (@?= (aboutCollection, ["read all articles with their tags, also those added later", "add articles", "mark articles as read or unread, for everyone", "change titles", "delete articles permanently", further], [can]))
+            oneArticle everything >>= (@?= (aboutArticle, ["read the article and its tags", "mark the article as read or unread, for everyone", "change the title of the article", "delete the article permanently", "create further links to the article, which can’t do more than this one"], [can]))
+            forM_ [("read", ["read all articles with their tags, also those added later"], []), ("add", ["add articles"], []), ("add title state", ["add articles"], ["To mark articles as read or change titles, the link also has to allow reading."]), ("delete", ["delete articles permanently"], [deletion]), ("add delegate", ["add articles", further], [])] $ \(permission, texts, notes) ->
                 collection permission >>= (@?= (aboutCollection, texts, can : notes))
             oneArticle "delete state" >>= (@?= (aboutArticle, ["delete the article permanently"], [can, "To mark the article as read, the link also has to allow reading."]))
             forM_ [(collection "inspect revoke", []), (collection "delegate", []), (oneArticle "add delegate", []), (collection "title", ["To change titles, the link also has to allow reading."]), (collection "state", ["To mark articles as read, the link also has to allow reading."])] $ \(page, notes) ->
                 page >>= \(_, texts, shownNotes) -> (texts, shownNotes) @?= ([], "Whoever has the link can do nothing with it." : notes)
 
             limited <- foldM (\bearer _ -> askForLink host bearer [("permission", everything), ("scope", "collection"), ("days", "7")] >>= newLink bearer) holder [2, 3 :: Int]
-            shown limited "collection" "read delegate inspect revoke" >>= (@?= (aboutCollection, ["read all articles, also those added later"], [can]))
+            shown limited "collection" "read delegate inspect revoke" >>= (@?= (aboutCollection, ["read all articles with their tags, also those added later"], [can]))
         , testCase "a new link can do nothing exactly if its own page offers nothing" . withCollections $ \_ host -> do
             owner <- newCollection host
             target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Target" "https://example.com/target" (day 0)

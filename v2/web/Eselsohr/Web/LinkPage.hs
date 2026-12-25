@@ -34,7 +34,7 @@ renderLinkPage :: Text -> Text -> Maybe LinkName -> IssuedLink -> LazyByteString
 renderLinkPage back url name (IssuedLink _ instant granted) = renderBS . document heading heading $ do
     div_ [class_ "notice"] $ do
         "Copy this link now. Eselsohr does not store it and cannot show it again."
-        p_ (a_ [href_ url, rel_ "noreferrer noopener"] (toHtml url))
+        p_ (a_ [href_ url, rel_ "noreferrer"] (toHtml url))
     permitted "Whoever has the link can" subject (viewPermissions granted)
     mapM_ (\deadline -> p_ [class_ "quiet"] ("The link " <> toHtml (expiration instant deadline) <> ".")) (viewExpiresAt granted)
     mapM_ (\chosen -> p_ [class_ "quiet"] "Its name:" >> p_ unknownLanguage (toHtml (renderLinkName chosen))) name

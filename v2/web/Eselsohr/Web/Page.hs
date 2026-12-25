@@ -6,8 +6,9 @@ Description : The page of a presented bearer
 It is a pure function: the page shows only what the grant permits, and every link and form target is built from the presented bearer text.
 Its heading names the grant's scope, a collection or an article.
 
-A grant with ReadArticles sees its articles, each with its title as a heading that links to its URL, its read state, the host of the URL, and the day it was added; titles and URLs are escaped text.
+A grant with ReadArticles sees its articles, each with its title as a heading that links to its URL, its read state, the host of the URL, the day it was added, and its tags; titles, URLs, and tags are escaped text.
 A title also has a block of its own, because the effect of characters that reverse the direction ends only with a block; one title could otherwise reverse the text after it.
+Tags share a line, so the stylesheet gives each of them such a block inside of it, the element @bdi@, which leaves its direction open without an attribute.
 
 If this grant covers the whole collection, the page shows the t'Listing' that was read for it, which is one page of the unread or of all articles, with links to both lists and to the neighboring pages.
 The links and the actions of the forms contain nothing except the t'View' of this listing and the bearer.
@@ -16,6 +17,7 @@ The page of any other grant has no lists, counts, or page numbers.
 The action of each form on this page contains the view as its query, so that the response shows the same list and page number again.
 Its fragment names the article at which the holder continues, because browsers keep it when a redirect has none.
 This is the article of the form or, if the submission removes it from the list, its neighbor as 'withNeighbors' defines it.
+The fragment is the last group of digits of the article’s identifier, which is enough to tell the articles of a page apart, and short, because each article repeats it.
 After a rejected read state, the list contains no target for this fragment, because the browser would skip the message at the top of the page.
 The add form has no fragment, since a new article is the first of the list.
 
@@ -61,13 +63,13 @@ module Eselsohr.Web.Page
 import Control.Monad (unless, when, zipWithM_)
 import Data.ByteString.Lazy (LazyByteString)
 import Data.Foldable (toList)
-import Data.List (find)
+import Data.List (find, intersperse)
 import Data.Maybe (isJust)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (defaultTimeLocale, formatTime)
-import Eselsohr.Article (Article (..), ArticleState (..), renderTitle)
+import Eselsohr.Article (Article (..), ArticleState (..), renderTag, renderTitle, tagList)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId, renderArticleId)
 import Eselsohr.Link (LinkScope (..))
@@ -234,7 +236,11 @@ returnAddress presented listed view = \case
 
 -- | The query of a view and the fragment of an article that it lists.
 articlePlace :: View -> ArticleId -> Text
-articlePlace view identifier = renderView view <> "#" <> renderArticleId identifier
+articlePlace view identifier = renderView view <> "#" <> articleAnchor identifier
+
+-- | The identifier of an element, for the listed article with this identifier.
+articleAnchor :: ArticleId -> Text
+articleAnchor = Text.takeEnd 12 . renderArticleId
 
 -- | The title of an article in a message, as a link to its place in a list.
 articleLink :: Text -> View -> Article -> Html ()
@@ -277,21 +283,24 @@ concerns rejected listed = rejectedArticle rejected == articleId (revisedValue l
 Its own title gets the given identifier, which is short because many controls refer to it.
 -}
 articleItem :: Text -> Places -> Maybe (TitleInput, TitleProblem) -> GrantView -> Text -> Revised Article -> Html ()
-articleItem presented places rejected view heading listed@(Revised article _) = li_ ([id_ (renderArticleId identifier) | isTarget places] <> [class_ "unread" | articleState article == Unread]) $ do
-    h2_ $ a_ (id_ heading : unknownLanguage <> [href_ (renderWebUrl (articleUrl article)), rel_ "noreferrer noopener"]) (toHtml (renderTitle (articleTitle article)))
+articleItem presented places rejected view heading listed@(Revised article _) = li_ ([id_ (articleAnchor identifier) | isTarget places] <> [class_ "unread" | articleState article == Unread]) $ do
+    h2_ $ a_ (id_ heading : unknownLanguage <> [href_ (renderWebUrl (articleUrl article)), rel_ "noreferrer"]) (toHtml (renderTitle (articleTitle article)))
     p_ [class_ "quiet"] $ do
         toHtml (stateText (articleState article) <> ", " <> urlHost (articleUrl article) <> ", added ")
         time_ (toHtml (formatTime defaultTimeLocale "%Y-%m-%d" (articleCreatedAt article)))
+    unless (null tags) . p_ [class_ "quiet tags"] $
+        "Tags: " <> mconcat (intersperse ", " [wbr_ [] <> term "bdi" [lang_ ""] (toHtml (renderTag tag)) | tag <- tags])
 
     when (mayChangeReadState view identifier) (stateForm presented (afterState places) heading listed)
     when (coversCollection view && mayShare view (LinkToArticle identifier)) $
-        button_ ([form_ "share", name_ "article", value_ (renderArticleId identifier)] <> describedBy [heading]) "Share"
+        articleButton identifier [heading] [form_ "share"] "Share"
     when (mayTitle || mayDelete) . details_ [open_ "" | isJust rejected] $ do
         summary_ (describedBy [heading]) (if mayTitle then "Edit" else "Delete")
         when mayTitle (titleForm presented (afterTitle places) rejected heading listed)
         when mayDelete (deleteForm presented (afterDeletion places) [heading] identifier)
   where
     identifier = articleId article
+    tags = tagList (articleTags article)
     mayTitle = mayChangeTitle view identifier
     mayDelete = mayDeleteArticle view identifier
 
@@ -303,8 +312,9 @@ stateText = \case
 -- | The form that offers the opposite read state of a listed article.
 stateForm :: Text -> Text -> Text -> Revised Article -> Html ()
 stateForm presented place heading (Revised article stored) =
-    editForm presented "state" place article stored $
-        button_ ([name_ "state", value_ opposite] <> describedBy [heading]) label
+    editForm presented "state" place stored $ do
+        input_ [type_ "hidden", name_ "state", value_ opposite]
+        articleButton (articleId article) [heading] [] label
   where
     (opposite, label) = case articleState article of
         Unread -> ("read", "Mark as read")
@@ -312,10 +322,10 @@ stateForm presented place heading (Revised article stored) =
 
 -- | The title form of a listed article, showing its rejected title again if there is one.
 titleForm :: Text -> Text -> Maybe (TitleInput, TitleProblem) -> Text -> Revised Article -> Html ()
-titleForm presented place rejected heading (Revised article stored) = editForm presented "title" place article expected $ do
+titleForm presented place rejected heading (Revised article stored) = editForm presented "title" place expected $ do
     textField "edit-problem" (titleProblemText <$> problem) [heading] "Title" $
         titleField title <> [invalidValue | problem == Just TitleInvalid]
-    button_ (class_ "main" : describedBy [heading]) "Change title"
+    articleButton (articleId article) [heading] [class_ "main"] "Change title"
   where
     (problem, title, expected) = case rejected of
         Just (input, TitleInvalid) -> (Just TitleInvalid, titleText input, titleRevision input)
@@ -339,25 +349,26 @@ unseenArticle presented identifier = section_ $ do
 
 -- | The deletion form, whose controls refer to the elements with the given identifiers; its checkbox has no name, so the browser only checks it.
 deleteForm :: Text -> Text -> [Text] -> ArticleId -> Html ()
-deleteForm presented place context identifier = articleForm presented "delete" place identifier $ do
+deleteForm presented place context identifier = articleForm presented "delete" place $ do
     label_ $ do
         input_ ([type_ "checkbox", required_ ""] <> describedBy context)
         " Delete this article permanently"
-    button_ (describedBy context) "Delete"
+    articleButton identifier context [] "Delete"
 
 -- | A form that posts an edit of an article at the expected revision to an action of the bearer.
-editForm :: Text -> Text -> Text -> Article -> Revision -> Html () -> Html ()
-editForm presented verb place article (Revision expected) fields =
-    articleForm presented verb place (articleId article) $ do
+editForm :: Text -> Text -> Text -> Revision -> Html () -> Html ()
+editForm presented verb place (Revision expected) fields =
+    articleForm presented verb place $ do
         input_ [type_ "hidden", name_ "revision", value_ (Text.show expected)]
         fields
 
--- | A form that posts the identifier of an article to an action of the bearer, whose path is followed by the place.
-articleForm :: Text -> Text -> Text -> ArticleId -> Html () -> Html ()
-articleForm presented verb place identifier fields =
-    form_ [class_ verb, method_ "post", action_ ("/b/" <> presented <> "/" <> verb <> place)] $ do
-        input_ [type_ "hidden", name_ "article", value_ (renderArticleId identifier)]
-        fields
+-- | A form that posts to an action of the bearer, whose path is followed by the place, and which an 'articleButton' submits.
+articleForm :: Text -> Text -> Text -> Html () -> Html ()
+articleForm presented verb place = form_ [class_ verb, method_ "post", action_ ("/b/" <> presented <> "/" <> verb <> place)]
+
+-- | The button of a form about an article, which sends its identifier without another field and refers to the elements with the other identifiers.
+articleButton :: ArticleId -> [Text] -> [Attribute] -> Html () -> Html ()
+articleButton identifier context attributes = button_ (attributes <> [name_ "article", value_ (renderArticleId identifier)] <> describedBy context)
 
 ------------------------------------------------------------------------
 -- Fields
@@ -376,4 +387,4 @@ textField problem message context label attributes = do
 
 -- | The attributes of a field for a title.
 titleField :: Text -> [Attribute]
-titleField title = [type_ "text", name_ "title"] <> unknownLanguage <> [maxlength_ "4096", value_ title]
+titleField title = [name_ "title"] <> unknownLanguage <> [maxlength_ "4096", value_ title]

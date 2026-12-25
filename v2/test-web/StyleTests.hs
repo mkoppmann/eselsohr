@@ -42,6 +42,8 @@ styleTests =
             brighter @?= [True, False]
         , testCase "every custom property of a rule has a value in both schemes" $
             [name | name <- variables stylesheet, any (null . lookup name) [light, dark]] @?= []
+        , testCase "a tag is an inline block" $
+            lookup "bdi" rules @?= Just [("display", "inline-block"), ("max-width", "100%"), ("white-space", "normal")]
         , testCase "it names no other resource" $
             [text | text <- ["url(", "@import", "src(", "image-set("], text `Text.isInfixOf` Text.toLower stylesheet] @?= []
         , testCase "the policy allows the style element of every page and nothing else" . withCollections $ \_ host -> do
