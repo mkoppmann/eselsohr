@@ -26,7 +26,6 @@ import Eselsohr.Id (CollectionId, renderCollectionId)
 import Eselsohr.Listing (Filter (..), Listing (..), Sizes (..), unlimited)
 import Eselsohr.Store (listArticles)
 import Eselsohr.Store.Runtime (Presented (..))
-import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, newBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromTimestamp)
 import Eselsohr.Store.SQLite.Create
@@ -61,7 +60,7 @@ createTests =
             assertBool "hash missing" (bearerHash bearer `ByteString.isInfixOf` contents)
         , testCase "the owner bearer reads the new collection when it is presented" . withDirectory $ \_ root -> do
             bearer <- requireRight =<< createCollection getEntropy root
-            listing <- withPresented (Holder (CollectionHost root (pure True) (pure now) getEntropy 5000) (renderBearer bearer)) $ \presented -> listArticles (presentedReader presented) (unlimited Everything 1) Nothing
+            listing <- withPresented (Holder (hostAt now root) (renderBearer bearer)) $ \presented -> listArticles (presentedReader presented) (unlimited Everything 1) Nothing
             assertSame (Right (Listing (unlimited Everything 1) (Sizes 0 0) 0 mempty Nothing [] Nothing Nothing)) listing
         , testCase "two creations differ in identifiers and secrets" . withDirectory $ \directory root -> do
             first' <- requireRight =<< createCollection getEntropy root
