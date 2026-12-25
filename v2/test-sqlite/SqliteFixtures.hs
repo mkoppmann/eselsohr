@@ -39,6 +39,7 @@ module SqliteFixtures
 
       -- * Presented bearers
     , Holder (..)
+    , hostAt
     , withPresented
 
       -- * Assertions and failures
@@ -79,7 +80,7 @@ import Eselsohr.Id
 import Eselsohr.Link (LinkRequest (..), LinkScope (..), mkLifetime)
 import Eselsohr.Store (IssueResult (..), IssuedLink)
 import Eselsohr.Store.Runtime (Presented, present, withHost)
-import Eselsohr.Store.Runtime.Host (CollectionHost)
+import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Open
 import Eselsohr.Store.SQLite.Schema
@@ -188,6 +189,10 @@ insertGrants connection owner grants = do
 ------------------------------------------------------------------------
 
 data Holder = Holder CollectionHost Text.Text
+
+-- | A host for a directory in its place at a fixed time, with the generator 'fixedBytes'.
+hostAt :: UTCTime -> CollectionDirectory -> CollectionHost
+hostAt now directory = CollectionHost directory (pure True) (pure now) fixedBytes 5000
 
 withPresented :: Holder -> (forall e es. (e <: es) => Presented e -> Eff es a) -> IO a
 withPresented (Holder host bearer) use = runEff $ \io ->
