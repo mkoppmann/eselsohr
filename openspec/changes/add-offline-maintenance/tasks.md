@@ -49,13 +49,24 @@ A migration has no task, because it waits for the second schema version.
   - Scope: the command `eselsohr-backup` of the NixOS module, which runs like `eselsohr-create-collection`; a backup in `nix/test-module.nix` and `nix/test-image.sh`; the guidance in the README for the plain executable, NixOS, and the container: a loop over all collections, which finds them as root in the volume of the container, because the image has no shell, a new file that replaces the previous backup only after a success, the permissions that the shell chooses, what a backup contains, how long to keep it, and why nobody should copy the file of a collection in use.
   - Non-goals: a timer, a place for backups, and other maintenance commands.
   - Likely files: `nix/module.nix`, `nix/test-module.nix`, `nix/test-image.sh`, `README.md`.
-  - Dependencies: 1.3, and the open decision [backup-retention](../../decisions/backup-retention.md).
+  - Dependencies: 1.3.
   - Completion checks: `nix flake check` and `nix/test-image.sh`, where the output is an SQLite database with the added article; the loop of the README tried with two collections, of which one is damaged and keeps its previous backup.
   - Security constraints: the backup reaches neither the journal nor the Nix store, and other users of the machine can’t run the command or read its output.
   - Verified on x86-64 Linux: `nix flake check` and `nix/test-image.sh` passed.
     The test of the module takes the script from the README and runs it with two collections, of which one is damaged.
     A backup that systemd stops early was first reported as a success, which a reviewer noticed; the new test failed before the correction.
     By hand, the previous backups also survived a full disk and a stopped container.
+- [ ] 1.5 Store backups of all collections and delete old ones.
+  - Goal: an operator schedules one command and needs no script.
+  - Scope: `backup-all [--days DAYS] DIRECTORY`, pure functions for the names and the choice of old backups, and the README for the plain executable.
+  - Completion checks: a test for each scenario of the four requirements about `backup-all`; by hand, the command killed at each of its system calls; `scripts/pull-request.sh macos`.
+  - Security constraints: the new files have mode 0600, and only names that the command gives are deleted.
+- [ ] 1.6 Run them daily on NixOS, and with the container.
+  - Goal: a deployed Eselsohr keeps its backups without anything that the operator has to copy.
+  - Scope: the options `services.eselsohr.backup.enable` and `days`, a unit with a timer and a limit for its duration, a directory that the running service can’t open, the commands for a second container, a test of both, and the README, where this replaces the script.
+  - Dependencies: 1.5.
+  - Completion checks: `nix flake check` and `nix/test-image.sh`.
+  - Security constraints: the service can’t open the directory with the backups.
 
 ## 2. Restore
 
@@ -131,6 +142,7 @@ A migration has no task, because it waits for the second schema version.
 ## 5. Deleted-file cleanup
 
 - [ ] 5.1 Add cleanup of the files of deleted collections; verified by tests that cleanup removes the file of a deleted collection and the leftovers of interrupted commands with their journals, refuses to run beside a server, keeps a collection whose deletion was interrupted, reports empty and damaged files and files with articles but no grant without changing them, and leaves other collections unchanged.
+  The backups of a removed collection make `backup-all` fail until the operator deletes them, so the guidance has to say when to run the cleanup.
 
 ## 6. Exit review
 

@@ -107,7 +107,7 @@ It leaves no contents of the collection in another file of the data directory.
 The NixOS module SHALL install a command with which root backs up a collection as the user of the service, with its configuration and restrictions, and the container image SHALL allow an operator to do this in the running container.
 The backup MUST only appear on the standard output of the command, not in the journal or the log of the container.
 A failure MUST reach the operator with its message and a failing status.
-Operator guidance SHALL show how to back up all collections such that a new backup replaces the previous one only after a success and is closed to other users, and state what a backup contains and how long to keep it.
+Operator guidance SHALL state what a backup contains and how long to keep it.
 
 #### Scenario: Backup on NixOS
 - **WHEN** root runs the command while the service is running
@@ -121,9 +121,86 @@ Operator guidance SHALL show how to back up all collections such that a new back
 - **WHEN** another user of the server runs the command of the module
 - **THEN** the command fails without a backup
 
+### Requirement: Stored backups
+The command `backup-all` SHALL store a backup of every collection in an existing directory that the operator names, in a new file that only its user can read.
+The name of this file consists of the identifier of the collection and the time in UTC at which the backup began.
+A file MUST NOT get this name before the backup is complete and synchronized, or replace another file.
+
+#### Scenario: Backups of all collections
+- **WHEN** the operator runs `backup-all` twice while the application is running
+- **THEN** the directory contains two backups of each collection, which a restore accepts, and no other user can read them
+
+#### Scenario: Interrupted run
+- **WHEN** the command is killed or the disk is full while it stores a backup
+- **THEN** no incomplete file has the name of a backup, and the next run succeeds
+
+### Requirement: Collections without a new backup
+A collection that `backup-all` can’t back up MUST NOT prevent the backups of the others.
+The command MUST name every collection without a new backup and end with a failing status, also if a collection has backups in the directory but no file.
+Only a collection that its owner deleted needs no new backup.
+It counts as deleted if its copy passes every other check and contains neither articles nor grants.
+
 #### Scenario: Damaged collection among others
-- **WHEN** the operator follows the guidance for all collections and one of them is damaged
-- **THEN** the others get a new backup, the previous one of the damaged collection stays unchanged, and the operator sees which collection failed
+- **WHEN** one of the collections is damaged
+- **THEN** the others get a new backup, and the command names the damaged one and fails
+
+#### Scenario: Missing collection
+- **WHEN** the directory contains the backup of a collection whose file is missing
+- **THEN** the command names this collection, keeps its backups, and fails
+
+### Requirement: Deletion of old backups
+`backup-all` SHALL delete a stored backup once the next one of this collection, or the deletion by its owner, is older than 30 days, or than another positive number of days that the operator chose.
+The newest backup of a collection that isn’t deleted therefore stays.
+It MUST do this only after it stored a new backup of this collection or found that its owner deleted it.
+It also deletes incomplete files of this age, and MUST NOT change any file whose name differs from those that it gives.
+
+#### Scenario: Old backup
+- **WHEN** the operator runs `backup-all`, and the backups of a collection are 32, 31, and 29 days old
+- **THEN** the oldest one is deleted, and the others stay
+
+#### Scenario: Backup after a long pause
+- **WHEN** the only backup of a collection is 60 days old, and the operator runs `backup-all`
+- **THEN** both backups stay
+
+#### Scenario: Backups that fail for weeks
+- **WHEN** all backups of a collection are older than 30 days, and the new one fails
+- **THEN** all of them stay
+
+#### Scenario: Collection deleted by its owner
+- **WHEN** the owner deleted a collection yesterday, and its only backup is 31 days old
+- **THEN** the backup stays, and a run 31 days later deletes it
+
+#### Scenario: Other files in the directory
+- **WHEN** the directory contains files that `backup-all` didn’t name, such as `COLLECTION.sqlite`, however old they are
+- **THEN** they stay unchanged
+
+### Requirement: Old backups despite a wrong clock
+Each run of `backup-all` SHALL delete at most two backups of a collection, the oldest first, so that a run with a wrong clock can’t cost more.
+A lower number of days therefore takes effect over several runs.
+If a backup is from the future, the clock is or was wrong, so the command MUST delete no backup of this collection, report this, and fail.
+
+#### Scenario: Clock that jumps ahead
+- **WHEN** the clock is a year ahead during one run
+- **THEN** this run deletes the two oldest backups of each collection, and once the clock is right again, the next one deletes nothing and reports the backup from the future
+
+### Requirement: Scheduled backups of a deployed application
+The NixOS module SHALL offer an option that runs `backup-all` every day, and one for the number of days, with the user and the restrictions of the service.
+It is off by default.
+The service and the other commands MUST NOT have access to the stored backups.
+A run that fails or doesn’t end MUST appear as a failed unit, and the articles MUST NOT reach the journal.
+Operator guidance SHALL show how to run the same command with the container and with the executable.
+
+#### Scenario: Daily backup on NixOS
+- **WHEN** the operator turns the option on
+- **THEN** a timer stores backups of all collections, and catches up on a run during which the machine was off
+
+#### Scenario: Backups of the service
+- **WHEN** the service tries to read the directory with the backups
+- **THEN** the operating system denies it
+
+#### Scenario: Container
+- **WHEN** the operator runs `backup-all` in a second container with the volume of the first and a directory for the backups
+- **THEN** this directory contains a backup of each collection, and the first container can’t access it
 
 ### Requirement: Restore in one step
 A restore SHALL read a backup from standard input, check a copy of it, and only then replace the collection in one step.
