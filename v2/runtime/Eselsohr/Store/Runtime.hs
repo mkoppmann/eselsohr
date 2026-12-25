@@ -40,7 +40,7 @@ import Eselsohr.Capability (Scope (..))
 import Eselsohr.Id (ArticleId, CollectionId)
 import Eselsohr.Store
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
-import Eselsohr.Store.Runtime.Result (addResult, describeResult, editResult, readResult)
+import Eselsohr.Store.Runtime.Result (describeResult, editResult, readResult, unrevisedResult)
 import Eselsohr.Store.SQLite.Articles qualified as SQLite
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, parseBearer)
 import Eselsohr.Store.SQLite.Grants qualified as Grants
@@ -87,6 +87,7 @@ bound io host bearer =
                 { addArticleImpl = \url title -> effIO io (addStored host bearer url title)
                 , changeTitleImpl = \identifier title expected -> effIO io (changeStoredTitle host bearer identifier title expected)
                 , changeReadStateImpl = \identifier state expected -> effIO io (changeStoredState host bearer identifier state expected)
+                , deleteArticleImpl = effIO io . deleteStored host bearer
                 }
         }
 
@@ -107,7 +108,7 @@ addStored :: CollectionHost -> Bearer -> WebUrl -> Title -> IO (Either EditFailu
 addStored host bearer url title = do
     result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
         SQLite.addArticle connection bearer (hostClock host) (SQLite.randomArticleId (hostRandomBytes host)) url title
-    pure (addResult result)
+    pure (unrevisedResult result)
 
 changeStoredTitle :: CollectionHost -> Bearer -> ArticleId -> Title -> Revision -> IO (Either EditFailure (Revised Article))
 changeStoredTitle host bearer identifier title (Revision expected) = do
@@ -120,6 +121,12 @@ changeStoredState host bearer identifier state (Revision expected) = do
     result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
         SQLite.changeReadState connection bearer (hostClock host) identifier state expected
     pure (editResult result)
+
+deleteStored :: CollectionHost -> Bearer -> ArticleId -> IO (Either EditFailure ())
+deleteStored host bearer identifier = do
+    result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
+        SQLite.deleteArticle connection bearer (hostClock host) identifier
+    pure (unrevisedResult result)
 
 -- | The scope of a selection within the bound collection.
 selectionScope :: CollectionId -> ArticleSelection -> Scope

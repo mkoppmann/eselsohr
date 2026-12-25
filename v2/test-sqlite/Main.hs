@@ -7,7 +7,7 @@ This module also contains the collection opening, metadata validation, and conne
 -}
 module Main (main) where
 
-import AddTests (addTests)
+import AddTests (addTests, deletionTests)
 import BearerTests (bearerTests)
 import CodecTests (codecTests)
 import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar, threadDelay)
@@ -54,7 +54,7 @@ main = do
             map fst version @?= ["3.45.0"]
         report @?= Right ()
 
-    suiteMain . localOption (mkTimeout 5000000) $ testGroup "SQLite" [openingTests, metadataTests, lifetimeTests, schemaTests, codecTests, bearerTests, createTests, grantTests, readTests, addTests, titleTests, stateTests, runtimeTests]
+    suiteMain . localOption (mkTimeout 5000000) $ testGroup "SQLite" [openingTests, metadataTests, lifetimeTests, schemaTests, codecTests, bearerTests, createTests, grantTests, readTests, addTests, titleTests, stateTests, deletionTests, runtimeTests]
 
 ------------------------------------------------------------------------
 -- Restricted opening

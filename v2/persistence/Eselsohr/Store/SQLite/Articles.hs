@@ -1,8 +1,8 @@
 {- |
 Module      : Eselsohr.Store.SQLite.Articles
-Description : Protected article reads, additions, and edits
+Description : Protected article reads, additions, edits, and deletions
 
-'readArticles', 'addArticle', 'changeTitle', and 'changeReadState' operate on an existing collection connection, a presented bearer, and a trusted clock.
+'readArticles', 'addArticle', 'changeTitle', 'changeReadState', and 'deleteArticle' operate on an existing collection connection, a presented bearer, and a trusted clock.
 Each operation loads current grants, samples the clock once, and checks permissions inside its transaction.
 The caller supplies the clock: the runtime passes the host clock, and tests pass fixed or controlled ones.
 
@@ -13,6 +13,10 @@ Its transaction parameter prevents a request from being used in a different tran
 It requires AddArticles on the whole collection and inserts a new unread article at revision zero, created at the instant of its authorization truncated to the whole microseconds that storage keeps.
 If the collection already stores the article's canonical URL, it inserts nothing and changes nothing, and it returns the same empty result either way, so the result cannot tell an add-only holder whether the URL was new.
 A generated identifier that already exists is a primary-key collision and fails the transaction.
+
+'deleteArticle' requires DeleteArticles on the article, but not ReadArticles.
+It removes the article whatever its revision and contents are, and the schema removes the grants scoped to it with their descendants, which can include the presented grant.
+It returns the same result if no such article exists, so a success tells a holder without ReadArticles nothing about an identifier.
 
 Results include stored revisions alongside article values.
 Title and read-state changes compare the submitted revision with storage; an edit that changes the article advances it once, while a matching no-op leaves it unchanged.
@@ -40,6 +44,11 @@ module Eselsohr.Store.SQLite.Articles
     , changeReadState
     , checkReadStateChange
     , writeReadState
+
+      -- * Deleting articles
+    , deleteArticle
+    , checkDeletion
+    , removeArticle
     ) where
 
 import Control.Monad (unless, when)
@@ -213,3 +222,27 @@ applyEdit edit expected current
 
 maxRevision :: Integer
 maxRevision = toInteger (maxBound :: Int64)
+
+------------------------------------------------------------------------
+-- Deleting articles
+------------------------------------------------------------------------
+
+type role DeletionRequest nominal
+newtype DeletionRequest tx = DeletionRequest ArticleId
+
+deleteArticle :: Connection -> Bearer -> IO UTCTime -> ArticleId -> IO (Either StoreError ())
+deleteArticle connection bearer clock identifier =
+    runWriteTransaction connection bearer clock $ checkDeletion identifier >>= removeArticle
+
+checkDeletion :: ArticleId -> WriteTx tx (DeletionRequest tx)
+checkDeletion identifier = do
+    TxContext _ bearer _ <- askContext
+    authorize (DeleteArticle (bearerCollection bearer) identifier)
+    pure (DeletionRequest identifier)
+
+-- | The target comes only from this transaction’s checked request, and the schema deletes the grants scoped to it.
+removeArticle :: DeletionRequest tx -> WriteTx tx ()
+removeArticle (DeletionRequest identifier) = do
+    TxContext connection _ _ <- askContext
+    bytes <- decoded (toArticleBytes identifier)
+    liftTxIO (SQL.execute connection "DELETE FROM article WHERE id = ?" (Only bytes))
