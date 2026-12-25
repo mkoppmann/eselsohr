@@ -13,7 +13,6 @@ It opens no file and authorizes nothing, so its result doesn’t reveal whether 
 t'Presented' holds the capabilities of "Eselsohr.Store" for one bearer, and 'presentedCollection' names its collection for operator messages.
 The bearer names the collection, so its capabilities reach no other collection’s file.
 The web component depends on this library, but not on the storage adapter, so it never sees the bearer type, the bearer parser, or a connection.
-'resolveDirectory' resolves the collections directory once for the host.
 
 Each operation opens the collection the bearer names, runs one protected operation with the clock of the host, and closes the connection before returning, so no connection outlives an operation.
 A capability holds the bearer but no checked authority: every operation reloads the bearer’s grants in a fresh transaction, so revocation and expiry apply to the next call.
@@ -27,8 +26,6 @@ Every other opening or storage failure becomes a t'StoreFault', never a denial; 
 module Eselsohr.Store.Runtime
     ( -- * Serving collections
       CollectionHost
-    , CollectionDirectory
-    , resolveDirectory
     , Collections
     , withHost
 
@@ -58,17 +55,13 @@ import Eselsohr.Store.SQLite.Articles qualified as SQLite
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, parseBearer)
 import Eselsohr.Store.SQLite.Codec (StoredArticle (..))
 import Eselsohr.Store.SQLite.Grants qualified as Grants
-import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError, mkCollectionDirectory, withExistingCollection)
+import Eselsohr.Store.SQLite.Open (OpenError, withExistingCollection)
 import Eselsohr.Store.SQLite.Open qualified as Open
 import Eselsohr.WebUrl (WebUrl)
 
 ------------------------------------------------------------------------
 -- Serving collections
 ------------------------------------------------------------------------
-
--- | Resolve an existing collections directory, or 'Nothing' when it cannot be used.
-resolveDirectory :: FilePath -> IO (Maybe CollectionDirectory)
-resolveDirectory = fmap (either (const Nothing) Just) . mkCollectionDirectory
 
 -- | The authority to present bearers to the collections of a host.
 newtype Collections e = Collections (Text -> Maybe (Presented e))

@@ -47,12 +47,11 @@ import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Article (mkTitle, newArticle)
 import Eselsohr.Capability (GrantSnapshot (..), Permissions, Scope)
 import Eselsohr.Id (ArticleId, CollectionId, parseArticleId)
-import Eselsohr.Store.Runtime (CollectionDirectory, resolveDirectory)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.SQLite.Bearer (bearerCollection, bearerHash, newBearer, parseBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Create (createCollection)
-import Eselsohr.Store.SQLite.Open (collectionPath, withExistingCollection)
+import Eselsohr.Store.SQLite.Open (CollectionDirectory, collectionPath, mkCollectionDirectory, withExistingCollection)
 import Eselsohr.WebUrl (parseWebUrl)
 import GHC.IO.Handle (hDuplicate, hDuplicateTo)
 import Network.HTTP.Types (ResponseHeaders, statusCode)
@@ -74,10 +73,9 @@ data Collection = Collection
 
 -- | Serve a fresh empty collections directory for one test.
 withCollections :: (FilePath -> CollectionHost -> IO a) -> IO a
-withCollections use = withSystemTempDirectory "eselsohr-web" $ \path ->
-    resolveDirectory path >>= \case
-        Nothing -> assertFailure "the temporary directory did not resolve"
-        Just directory -> use path (CollectionHost directory getCurrentTime)
+withCollections use = withSystemTempDirectory "eselsohr-web" $ \path -> do
+    directory <- mkCollectionDirectory path >>= requireRight
+    use path (CollectionHost directory getCurrentTime)
 
 newCollection :: CollectionHost -> IO Collection
 newCollection (CollectionHost directory _) = do

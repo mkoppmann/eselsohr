@@ -8,7 +8,7 @@ Missing collections and denied bearers must become denials, and every other stor
 Operation tests present bearers for real collection files in a temporary directory to hosts with controlled clocks.
 They check that each operation acts only on the bearer's collection, reloads authority on every call, samples the clock inside its transaction, and opens the collection anew each time.
 They also describe the presented grant and name its collection.
-Presented-bearer tests check that 'present' accepts a created owner bearer and rejects malformed and oversized text, and that 'resolveDirectory' rejects paths that are not directories.
+Presented-bearer tests check that 'present' accepts a created owner bearer and rejects malformed and oversized text.
 'retitleArticle' is shaped like an application function: it receives only a reader and a writer, and the tests run it with the ones that the production code makes for a presented bearer.
 
 Cleanup tests throw from and cancel at the clock of the host, while the write transaction holds the collection's write lock, and check that nothing changes, the lock is released, and the exception propagates.
@@ -41,7 +41,7 @@ import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer (renderBearer)
 import Eselsohr.Store.SQLite.Codec (StoredArticle (..), StoredGrant (..), fromTimestamp, toCapabilityBytes)
 import Eselsohr.Store.SQLite.Create qualified as Create
-import Eselsohr.Store.SQLite.Open (OpenError, mkCollectionDirectory, withExistingFile)
+import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError, mkCollectionDirectory, withExistingFile)
 import Eselsohr.Store.SQLite.Open qualified as Open
 import Eselsohr.Store.SQLite.Schema (initializeSchema)
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)
@@ -247,20 +247,16 @@ presentedTests =
     testGroup
         "Presented bearers"
         [ testCase "a created owner bearer reads its collection" . withSystemTempDirectory "eselsohr-bind" $ \path -> do
-            directory <- resolveDirectory path >>= maybe (assertFailure "the directory did not resolve") pure
+            directory <- requireRight =<< mkCollectionDirectory path
             owner <- requireRight =<< Create.createCollection directory
             readWith (holderOf directory (renderBearer owner)) AllArticles >>= assertSame (Right [])
         , testCase "malformed and oversized text yields no capabilities" . withSystemTempDirectory "eselsohr-bind" $ \path -> do
-            directory <- resolveDirectory path >>= maybe (assertFailure "the directory did not resolve") pure
+            directory <- requireRight =<< mkCollectionDirectory path
             forM_ ["", "v2.", Text.dropEnd 1 goldenToken, goldenToken <> "A", Text.replicate 1000000 "A"] $ \text -> do
                 rejected <- runEff $ \io ->
                     withHost io (CollectionHost directory (pure instant)) $ \collections -> pure (isNothing (present collections text))
                 assertBool (show (Text.take 80 text)) rejected
             listDirectory path >>= (@?= [])
-        , testCase "a missing path or regular file does not resolve" . withSystemTempDirectory "eselsohr-bind" $ \path -> do
-            writeFile (path </> "file") ""
-            forM_ [path </> "missing", path </> "file"] $ \candidate ->
-                resolveDirectory candidate >>= assertBool candidate . isNothing
         ]
 
 ------------------------------------------------------------------------
