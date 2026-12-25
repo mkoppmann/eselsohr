@@ -34,7 +34,7 @@ These are outlined slices; before `/opsx:apply`, expand the next slice into boun
 
 - [x] 4.1 Check a fresh cloud session: `ghc`, `cabal`, `fourmolu`, `hlint`, and `openspec` have the versions in `scripts/versions.env`, and `scripts/check.sh` passes.
   The setup ran out of time after 57 of 84 dependencies, and the first build needed another 185 seconds for the rest; afterward, Quality took 16 seconds, Specs less than one, Build 22, and Test 15.
-- [x] 4.2 Install GHC without its documentation, update the package index during that, and compile the dependencies with Cabal’s semaphore, since the environment is only cached if its setup ends within about five minutes; verified by running `scripts/cloud-setup.sh` without an installed toolchain or Cabal state, which ended after 270 seconds with 72 of 84 dependencies, and by the complete `scripts/check.sh` passing afterward in 125 seconds.
+- [x] 4.2 Run GHC from its unpacked archive, since its installation takes more than a minute, update the package index meanwhile, and compile the dependencies with Cabal’s semaphore, since the environment is only cached if its setup ends within about five minutes; verified by running `scripts/cloud-setup.sh` without an installed toolchain or Cabal state, which ended after 230 seconds with all 84 dependencies, and by `scripts/check.sh build` passing afterward in 38 seconds.
 
 ## 5. Review
 
