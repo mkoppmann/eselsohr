@@ -224,10 +224,6 @@ pkgs.testers.runNixOSTest {
     forbidden = json.loads(${builtins.toJSON (builtins.toJSON forbidden)})
 
 
-    def host(url: str) -> str:
-        return url.split("/")[2]
-
-
     def fetched_title(url: str, seconds: float = 4.5) -> str:
         """Add a URL without a title, and return the title of the new article.
 
@@ -262,29 +258,30 @@ pkgs.testers.runNixOSTest {
     with subtest("The titles of public websites arrive"):
         for url in ["http://site.test/", "https://site.test/", "http://ipv6.test/", "http://1.2.3.10/", "http://site.test/article"]:
             t.assertEqual((url, fetched_title(url)), (url, "Website"))
-        t.assertEqual(fetched_title("https://untrusted.test/"), "untrusted.test")
+        t.assertEqual(fetched_title("https://untrusted.test/"), "https://untrusted.test/")
 
     with subtest("A second answer of the name server isn’t used"):
         t.assertEqual(fetched_title("http://rebinding.test/first"), "Website")
         website.succeed("journalctl --sync; test 1 = $(journalctl --unit=names --output=cat | grep --count --line-regexp 'rebinding.test A')")
-        t.assertEqual(fetched_title("http://rebinding.test/second"), "rebinding.test")
+        t.assertEqual(fetched_title("http://rebinding.test/second"), "http://rebinding.test/second")
 
     with subtest("No internal address is fetched"):
         for number, url in enumerate(forbidden):
-            t.assertEqual((url, fetched_title(url)), (url, host(url)))
-            t.assertEqual((url, fetched_title(f"http://site.test/forbidden/{number}")), (url, "site.test"))
+            t.assertEqual(fetched_title(url), url)
+            redirect = f"http://site.test/forbidden/{number}"
+            t.assertEqual((url, fetched_title(redirect)), (url, redirect))
 
     with subtest("Eselsohr reached only the website and its name server"):
         website_ports = {("tcp", address, port) for address in ["1.2.3.10", "2a00:1234:0:2::10"] for port in [80, 443]}
         t.assertEqual(attempts(), {("udp", "1.2.3.10", 53), *website_ports})
 
     with subtest("A name server that doesn’t answer ends the fetch, but not the addition"):
-        t.assertEqual(fetched_title("http://silent.test/", seconds=25), "silent.test")
+        t.assertEqual(fetched_title("http://silent.test/", seconds=25), "http://silent.test/")
 
     with subtest("All requests share the limits of the server"):
         # The lookups of these eight outlast their fetches, so none is left for another one.
         server.succeed(f"seq 8 | xargs -P 8 -I @ curl --silent --show-error --fail --retry 5 --max-time 25 {collection}/add --data url=http://silent.test/@ --data title=")
-        t.assertEqual(fetched_title("http://site.test/shared"), "site.test")
+        t.assertEqual(fetched_title("http://site.test/shared"), "http://site.test/shared")
 
     with subtest("Without the checks, each forbidden URL leads to a page"):
         redirects = [f"http://site.test/forbidden/{number}" for number in range(len(forbidden))]

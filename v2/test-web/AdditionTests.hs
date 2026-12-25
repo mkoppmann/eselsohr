@@ -211,7 +211,7 @@ titleTests :: TestTree
 titleTests =
     testGroup
         "Titles of pages"
-        [ testCase "an addition without a title gets the one of its page or its host, with the response of an entered title" . withCollections $ \_ host -> do
+        [ testCase "an addition without a title gets the one of its page or its URL, with the response of an entered title" . withCollections $ \_ host -> do
             owner <- newCollection host
             contributor <- addGrant owner 1 (Set.singleton AddArticles) (WholeCollection (collectionIdentifier owner)) later
             let titles = [] : [[("title", encodeUtf8 text)] | text <- ["", " \n", "\x200b\x3164", Text.replicate 501 "\x200b"]]
@@ -223,7 +223,7 @@ titleTests =
                 assertSameResponse entered response
                 requests @?= ["https://" <> site <> "/empty"]
                 page <- ownerPage host owner
-                assertContains page (encodeUtf8 (">" <> (if hasTitle then "Page of &lt;" <> site <> "&gt;" else site) <> "</a>"))
+                assertContains page (encodeUtf8 (">" <> (if hasTitle then "Page of &lt;" <> site <> "&gt;" else "https://" <> site <> "/empty") <> "</a>"))
         , testCase "an entered title and invalid input cause no request" . withCollections $ \_ host -> do
             owner <- newCollection host
             let long = Char8.replicate 501 'a'
@@ -297,7 +297,7 @@ titleTests =
                 status <- exchangeStatus <$> takeMVar response
                 (name, status) @?= (name, 303)
             page <- ownerPage host owner
-            forM_ waiting $ \(name, _, _) -> assertContains page (">" <> name <> ".example</a>")
+            forM_ waiting $ \(name, _, _) -> assertContains page (">https://" <> name <> ".example/</a>")
         , testCase "every page with the add form says that the title is optional" . withCollections $ \_ host -> do
             owner <- newCollection host
             _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Stored article" "https://example.com/stored" (day 1)

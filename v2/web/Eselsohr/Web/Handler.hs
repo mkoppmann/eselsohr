@@ -12,7 +12,7 @@ It never chooses the collection for an article that is gone or for a malformed i
 'showDeletion' gathers the number of articles for the page on which the owner deletes the collection, and shows the page of the bearer to every other holder.
 
 'submitArticle' validates a submitted URL and title and adds them.
-With a t'PublicWeb', the title may be empty, and 'addWithFetchedTitle' adds the article with the one of its page or the host of its URL.
+With a t'PublicWeb', the title may be empty, and 'addWithFetchedTitle' adds the article with the one of its page or with its URL.
 'submitEdit' validates a submitted title, tags, or both and changes them at the submitted revision, and 'submitState' changes the read state in the same way.
 'submitDeletion' deletes an article, and its outcome has no place for the contents of one.
 'submitLink' issues a link, and only its outcome contains the new bearer.

@@ -268,13 +268,16 @@ If Eselsohr can fetch titles, the add form doesn’t require one and says what h
 A title that shows nothing, such as a space, counts as none, like a name of a link that shows nothing.
 One that shows something but breaks another rule, such as the limit of its length, is still rejected, because the holder probably wanted it.
 
-If a page has no title, the article gets the host of its URL as one, which is the open decision [missing-title](../../../decisions/missing-title.md).
-Every host is a valid title, since it has at most 255 visible ASCII characters.
+If a page has no title, the article gets its URL as one.
+The author chose this after the change was finished, whose other files still name the host.
+A URL consists of visible ASCII characters, so its first 500 are always a valid title.
 
 | Choice | Alternatives | Reason and cost |
 | --- | --- | --- |
-| Telling the holder that no title was found | say nothing; a notice after the redirect | Say nothing. The form names the host as the last resort, and a holder with ReadArticles sees the new article at the top of its list. A notice would need another flag in the address, and an add-only holder can’t correct the title anyway. |
-| Extent of the fallback title | the host; the host with the path; the URL | The host, which is short and is shown below the title too. The path can name the article, but also contain identifiers that nobody can read. |
+| Telling the holder that no title was found | say nothing; a notice after the redirect | Say nothing. The form names the URL as the last resort, and a holder with ReadArticles sees the new article at the top of its list. A notice would need another flag in the address, and an add-only holder can’t correct the title anyway. |
+| Page without a title | add the article; show the form again with a suggested title | Add it, because whoever closes the form too early would lose the bookmark. |
+| Fallback title | the URL; the host | The URL, because all articles of a website would otherwise have the same title. |
+| URL that is too long for a title | keep its first 500 characters; use the host; allow longer titles | Keep these characters. The link still contains the whole URL, and neither a second fallback nor another limit is needed. |
 | Form that starts a fetch | the add form with an empty title; a second button | An empty title. A button would make the holder decide before each addition, and an empty field has no other meaning. |
 
 If tests cannot demonstrate that the connector rejects forbidden destinations, retain manual bookmarking and do not ship automatic fetching.
@@ -316,11 +319,11 @@ At the end, `curl` requests the same forbidden URLs and redirects as this user a
 - [A new special-purpose block is assigned] → The exit review compares the table with the registries. For IPv6, only a block inside `2000::/3` matters.
 - [A hostile site returns slow or large responses] → Bound the total time and the bytes that a connection receives, don’t decompress, and treat the title as untrusted text.
 - [Authority can change while the fetch runs outside the transaction] → Repeat Add permission and quota checks in the insertion transaction.
-- [One link that may add can keep all eight places taken with a slow site, and all other additions without a title then get a host as one] → Nothing is lost, and a limit for each link could be added later.
+- [One link that may add can keep all eight places taken with a slow site, and all other additions without a title then get their URL as one] → Nothing is lost, and a limit for each link could be added later.
 - [A second tap on the button while the title is fetched sends the URL again, and a holder with ReadArticles then sees that it is already stored] → The message links to the article, so nothing is lost, and only a script could keep the button from being used twice.
 - [The HTTP and TLS libraries bring about 20 packages that parse untrusted input] → The nightly comparison with advisories covers them.
 - [Application checks do not confine a compromised process] → Egress filtering adds an operational layer; neither replaces the other.
 
 ## Open Questions
 
-- [missing-title](../../../decisions/missing-title.md).
+None.

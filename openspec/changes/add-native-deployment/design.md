@@ -93,7 +93,7 @@ If the path no longer leads to this file, the storage is unavailable, with the r
 This doesn’t tell anyone more about a collection, because it is the same for every identifier.
 The device and the inode of the directory itself wouldn’t be enough, because a new directory can get the numbers of a removed one.
 
-A server that can’t resolve its own public origin fetches no titles, so every article gets its host as a title.
+A server that can’t resolve its own public origin fetches no titles, so every article gets its URL as a title.
 One message says so, the first time this happens; a check at the start was rejected, because a server often starts before its network works.
 
 There is no address for health checks: a page without a bearer answers with 404 from the running server, which is enough for a check from outside.

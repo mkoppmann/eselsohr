@@ -358,7 +358,7 @@ The limits are part of the address, stay in place when the holder changes the li
 ### Requirement: Addition without a title
 If Eselsohr can fetch titles, a holder with AddArticles on the whole collection SHALL be able to add an article without a title.
 A title that is empty or consists only of whitespace and invisible characters counts as none, unless it has more than 4,096 code points.
-The article SHALL get the title of the page behind its URL as the [public-web-fetch spec](../public-web-fetch/spec.md) defines it, or the host of the URL if there is none.
+The article SHALL get the title of the page behind its URL as the [public-web-fetch spec](../public-web-fetch/spec.md) defines it, or the first 500 characters of the URL if there is none.
 The add form MUST say this next to the field for the title, and that it can take a few seconds.
 For a holder without ReadArticles, the response MUST be the same whichever of both became the title, although its time depends on the website and can hint at it.
 If Eselsohr can’t fetch titles, the form requires one.
@@ -369,7 +369,11 @@ If Eselsohr can’t fetch titles, the form requires one.
 
 #### Scenario: Page without a title
 - **WHEN** a holder submits `https://example.org/notes` without a title, and no title is found
-- **THEN** the collection contains a new article with the title `example.org`, and the response is the same as for a page with a title
+- **THEN** the collection contains a new article with the title `https://example.org/notes`, and the response is the same as for a page with a title
+
+#### Scenario: Long URL without a title
+- **WHEN** a holder submits a URL of 501 characters without a title, and no title is found
+- **THEN** the title consists of the first 500 characters, and the link contains the whole URL
 
 #### Scenario: Invalid URL without a title
 - **WHEN** a holder submits an invalid URL without a title

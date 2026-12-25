@@ -22,7 +22,7 @@ Identifier parsers SHALL accept only lowercase, hyphenated UUIDv4 text with the 
 
 ### Requirement: No unvalidated construction
 Identifier, title, tag, URL, and searched-text values SHALL only be constructible through their parsers, which return a value or an error without the submitted text.
-The one exception is the host of a validated URL, which becomes a title without a parser, because every rule for titles allows it.
+The one exception is a validated URL, whose first 500 characters become a title without a parser, because every rule for titles allows them.
 
 #### Scenario: Construction requires the parser
 - **WHEN** an external consumer tries to build a title, tag, URL, searched text, or identifier with a constructor, `Read`, a string literal, or generic reconstruction
