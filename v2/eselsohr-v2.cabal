@@ -25,6 +25,7 @@ library
         Eselsohr.Authorization
         Eselsohr.Capability
         Eselsohr.Id
+        Eselsohr.Link
         Eselsohr.Listing
         Eselsohr.Store
         Eselsohr.Version
