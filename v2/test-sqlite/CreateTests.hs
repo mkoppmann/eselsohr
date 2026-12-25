@@ -22,6 +22,7 @@ import Eselsohr.Capability (GrantSnapshot (..))
 import Eselsohr.Id (CollectionId)
 import Eselsohr.Store (ArticleSelection (..), listArticles)
 import Eselsohr.Store.Runtime (Binding (..), withArticleReader)
+import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, newBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromTimestamp)
 import Eselsohr.Store.SQLite.Create
@@ -57,7 +58,7 @@ createTests =
             assertBool "hash missing" (bearerHash bearer `ByteString.isInfixOf` contents)
         , testCase "the owner bearer reads the new collection through the production runners" . withDirectory $ \_ root -> do
             bearer <- requireRight =<< createCollection root
-            articles <- runEff $ \io -> withArticleReader io (Binding root bearer (pure now)) (`listArticles` AllArticles)
+            articles <- runEff $ \io -> withArticleReader io (Binding (CollectionHost root (pure now)) bearer) (`listArticles` AllArticles)
             assertSame (Right []) articles
         , testCase "two creations differ in identifiers and secrets" . withDirectory $ \directory root -> do
             first' <- requireRight =<< createCollection root

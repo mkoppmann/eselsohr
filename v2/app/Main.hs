@@ -3,7 +3,7 @@ Module      : Main
 Description : Command entry point
 
 @--version@ prints the package name and version.
-@serve@ loads the configuration from the environment, resolves the collections directory, and runs the web server until the process ends.
+@serve@ loads the configuration from the environment, resolves the collections directory, and runs the web server with the system clock until the process ends.
 @create-collection@ loads the same configuration, creates a collection in the collections directory, and prints its owner URL once on standard output, formed as the public origin, @/b/@, and the owner bearer.
 A configuration error, an unusable collections directory, or a listener that cannot be resolved or bound is reported on standard error with a failing exit status before any request is served or file created.
 Other arguments produce a usage message on standard error and a failing exit status.
@@ -14,8 +14,10 @@ import Control.Exception (IOException, try)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
+import Data.Time (getCurrentTime)
 import Eselsohr.Config (Config (..), PublicOrigin, collectionsDirectory, loadConfig, renderConfigError, renderPublicOrigin)
 import Eselsohr.Store.Runtime (resolveDirectory)
+import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.SQLite.Bearer (Bearer, renderBearer)
 import Eselsohr.Store.SQLite.Create (CreateError (..), createCollection)
 import Eselsohr.Version (version)
@@ -48,7 +50,7 @@ serve config = do
     case resolved of
         Nothing -> failWith "The collections directory cannot be opened."
         Just directory -> do
-            served <- try @IOException (Server.serve config directory (Text.hPutStrLn stderr))
+            served <- try @IOException (Server.serve config (CollectionHost directory getCurrentTime) (Text.hPutStrLn stderr))
             case served of
                 Left err -> failWith ("The server stopped: " <> Text.pack (show err))
                 Right () -> pure ()

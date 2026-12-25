@@ -2,7 +2,7 @@
 Module      : Eselsohr.Web.Server
 Description : The WAI application, response headers, body limit, and Warp settings
 
-'application' answers the routes of "Eselsohr.Web.Route" for a resolved collections directory and an operator-message sink.
+'application' answers the routes of "Eselsohr.Web.Route" for the collections of a host and an operator-message sink.
 It serves the deletion notice, the page of each bearer, and the submissions of the add and title forms.
 Bearer routes pass the presented text to 'bindPresented', which rejects text that is not a well-formed bearer before any file is opened.
 A bearer page runs 'showPage' with the grant and article readers bound to the presented bearer and renders it with "Eselsohr.Web.Page"; the @added@ query flag adds the fixed submission notice, and other query parameters are ignored.
@@ -32,12 +32,12 @@ A request that declares a body longer than 'bodyLimit' receives the too-large pa
 A form with a chunked body gives 411, because Warp reports the end of such a body even when the connection closed before the last chunk.
 'readDeclaredBody' accepts only a body of the declared length, and any other gives 400, unless Warp notices the closed connection first and sends no response.
 
-'serve' runs 'application' with 'serverSettings' for a configuration and a resolved collections directory, and reports the listener and public origin to the operator once Warp has bound the listener.
+'serve' runs 'application' with 'serverSettings' for a configuration and the collections of a host, and reports the listener and public origin to the operator once Warp has bound the listener.
 'serverSettings' configures Warp for a t'Listener' and an operator-message sink.
 Warp answers malformed requests and uncaught exceptions itself, outside the application, so its exception-response hook renders the error pages with the same headers.
 Its exception hook writes only a fixed message with the exception's type, never the exception's text or the request, and skips the exceptions that Warp's default hook skips, such as malformed requests and closed connections.
 
-> serve config directory (Text.hPutStrLn stderr)
+> serve config host (Text.hPutStrLn stderr)
 -}
 module Eselsohr.Web.Server
     ( -- * Application
@@ -76,7 +76,7 @@ import Data.Word (Word64)
 import Eselsohr.Config (Config (..), Listener (..), renderPublicOrigin)
 import Eselsohr.Id (CollectionId, renderCollectionId)
 import Eselsohr.Store (StoreFault (..))
-import Eselsohr.Store.Runtime (Binding, CollectionDirectory, bindPresented, bindingCollection, withArticleReader, withArticleWriter, withGrantReader)
+import Eselsohr.Store.Runtime (Binding, CollectionHost, bindPresented, bindingCollection, withArticleReader, withArticleWriter, withGrantReader)
 import Eselsohr.Web.Form (RejectedTitle (..), TitleInput, TitleProblem (..), decodeAddForm, decodeTitleForm)
 import Eselsohr.Web.Handler (PageOutcome (..), SubmitOutcome (..), TitleOutcome (..), showPage, submitArticle, submitTitle)
 import Eselsohr.Web.Html (Page (..), renderPage)
@@ -90,8 +90,8 @@ import Network.Wai.Handler.Warp
 -- Application
 ------------------------------------------------------------------------
 
-application :: (Text -> IO ()) -> CollectionDirectory -> Application
-application logMessage directory = withSecurityHeaders $ \request respond -> do
+application :: (Text -> IO ()) -> CollectionHost -> Application
+application logMessage host = withSecurityHeaders $ \request respond -> do
     response <-
         if tooLarge (requestBodyLength request)
             then pure (pageResponse status413 BodyTooLargePage)
@@ -104,7 +104,7 @@ application logMessage directory = withSecurityHeaders $ \request respond -> do
                 Nothing -> pure invalidLink
     respond response
   where
-    withBinding presented use = maybe (pure invalidLink) use (bindPresented directory presented)
+    withBinding presented use = maybe (pure invalidLink) use (bindPresented host presented)
     tooLarge = \case
         KnownLength size -> size > bodyLimit
         ChunkedBody -> False
@@ -262,15 +262,15 @@ readDeclaredBody declared request = go 0 []
 ------------------------------------------------------------------------
 
 -- | Serve until the process ends; failing to resolve or bind the listener throws an 'IOError'.
-serve :: Config -> CollectionDirectory -> (Text -> IO ()) -> IO ()
-serve config directory logMessage = runSettings (setBeforeMainLoop (logMessage started) settings) (application logMessage directory)
+serve :: Config -> CollectionHost -> (Text -> IO ()) -> IO ()
+serve config host logMessage = runSettings (setBeforeMainLoop (logMessage started) settings) (application logMessage host)
   where
     listener = configListener config
     settings = serverSettings listener logMessage
     started = "Eselsohr listens on " <> address listener <> " for " <> renderPublicOrigin (configPublicOrigin config) <> "."
-    address (Listener host port)
-        | Text.any (== ':') host = "[" <> host <> "]:" <> Text.pack (show port)
-        | otherwise = host <> ":" <> Text.pack (show port)
+    address (Listener name port)
+        | Text.any (== ':') name = "[" <> name <> "]:" <> Text.pack (show port)
+        | otherwise = name <> ":" <> Text.pack (show port)
 
 serverSettings :: Listener -> (Text -> IO ()) -> Settings
 serverSettings listener logMessage =

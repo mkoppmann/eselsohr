@@ -26,7 +26,7 @@ import Data.Time (UTCTime (..), fromGregorian)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Config (Listener (..))
 import Eselsohr.Id (ArticleId, parseArticleId, renderArticleId, renderCollectionId)
-import Eselsohr.Store.Runtime (CollectionDirectory)
+import Eselsohr.Store.Runtime (CollectionHost)
 import Eselsohr.Web.Server (application, securityHeaders, serverSettings)
 import Network.HTTP.Types (renderSimpleQuery)
 import Network.Wai.Handler.Warp (testWithApplicationSettings)
@@ -40,21 +40,21 @@ bearerPageTests :: TestTree
 bearerPageTests =
     testGroup
         "Bearer page"
-        [ testCase "the owner sees every article newest first and the add form" . withCollections $ \_ directory -> do
-            owner <- newCollection directory
+        [ testCase "the owner sees every article newest first and the add form" . withCollections $ \_ host -> do
+            owner <- newCollection host
             _ <- addArticle owner articleA "Older article" "https://example.com/older" (day 1)
             _ <- addArticle owner articleB "Newer article" "https://example.com/newer" (day 2)
 
-            page <- runApplication (application ignoreMessages directory) (pageRequest (ownerToken owner))
+            page <- runApplication (application ignoreMessages host) (pageRequest (ownerToken owner))
             exchangeStatus page @?= 200
             assertOrder (exchangeBody page) "Newer article" "Older article"
             assertContains (exchangeBody page) ("action=\"/b/" <> encodeUtf8 (ownerToken owner) <> "/add\"")
-        , testCase "a real listener serves the owner page with every header, and HEAD without a body" . withCollections $ \_ directory -> do
-            owner <- newCollection directory
+        , testCase "a real listener serves the owner page with every header, and HEAD without a body" . withCollections $ \_ host -> do
+            owner <- newCollection host
             _ <- addArticle owner articleA "Listed article" "https://example.com/listed" (day 1)
             let path = "/b/" <> encodeUtf8 (ownerToken owner)
 
-            testWithApplicationSettings (serverSettings (Listener "127.0.0.1" 0) ignoreMessages) (pure (application ignoreMessages directory)) $ \port -> do
+            testWithApplicationSettings (serverSettings (Listener "127.0.0.1" 0) ignoreMessages) (pure (application ignoreMessages host)) $ \port -> do
                 page <- exchange (fromIntegral port) (request "GET" path [] "")
                 head' <- exchange (fromIntegral port) (request "HEAD" path [] "")
                 rawStatus page @?= 200
@@ -63,88 +63,88 @@ bearerPageTests =
                 header "Set-Cookie" page @?= []
                 (rawStatus head', rawBody head') @?= (200, "")
                 header "Content-Length" head' @?= header "Content-Length" page
-        , testCase "a single-article reader sees only its article" . withCollections $ \_ directory -> do
-            owner <- newCollection directory
+        , testCase "a single-article reader sees only its article" . withCollections $ \_ host -> do
+            owner <- newCollection host
             first' <- addArticle owner articleA "Shared article" "https://example.com/shared" (day 1)
             _ <- addArticle owner articleB "Private article" "https://example.com/private" (day 2)
             reader <- addGrant owner 1 (Set.singleton ReadArticles) (OneArticle (collectionIdentifier owner) first') later
 
-            page <- runApplication (application ignoreMessages directory) (pageRequest reader)
+            page <- runApplication (application ignoreMessages host) (pageRequest reader)
             exchangeStatus page @?= 200
             assertContains (exchangeBody page) "Shared article"
             assertMissing (exchangeBody page) "Private article"
             assertMissing (exchangeBody page) "<form"
-        , testCase "an add-only contributor sees the add form and no article" . withCollections $ \_ directory -> do
-            owner <- newCollection directory
+        , testCase "an add-only contributor sees the add form and no article" . withCollections $ \_ host -> do
+            owner <- newCollection host
             _ <- addArticle owner articleA "Hidden article" "https://example.com/hidden" (day 1)
             contributor <- addGrant owner 2 (Set.singleton AddArticles) (WholeCollection (collectionIdentifier owner)) later
 
-            page <- runApplication (application ignoreMessages directory) (pageRequest contributor)
+            page <- runApplication (application ignoreMessages host) (pageRequest contributor)
             exchangeStatus page @?= 200
             assertContains (exchangeBody page) ("action=\"/b/" <> encodeUtf8 contributor <> "/add\"")
             assertMissing (exchangeBody page) "Hidden article"
             assertMissing (exchangeBody page) "example.com"
-        , testCase "a delete-only holder of one article sees no contents" . withCollections $ \_ directory -> do
-            owner <- newCollection directory
+        , testCase "a delete-only holder of one article sees no contents" . withCollections $ \_ host -> do
+            owner <- newCollection host
             target <- addArticle owner articleA "Target article" "https://example.com/target" (day 1)
             holder <- addGrant owner 3 (Set.singleton DeleteArticles) (OneArticle (collectionIdentifier owner) target) later
 
-            page <- runApplication (application ignoreMessages directory) (pageRequest holder)
+            page <- runApplication (application ignoreMessages host) (pageRequest holder)
             exchangeStatus page @?= 200
             assertMissing (exchangeBody page) "Target article"
             assertMissing (exchangeBody page) "example.com"
             assertContains (exchangeBody page) "This link offers no actions on this page."
-        , testCase "two collections with the same article identifier show their own articles" . withCollections $ \_ directory -> do
-            first' <- newCollection directory
-            second' <- newCollection directory
+        , testCase "two collections with the same article identifier show their own articles" . withCollections $ \_ host -> do
+            first' <- newCollection host
+            second' <- newCollection host
             _ <- addArticle first' articleA "First collection" "https://example.com/first" (day 1)
             _ <- addArticle second' articleA "Second collection" "https://example.com/second" (day 1)
 
-            firstPage <- runApplication (application ignoreMessages directory) (pageRequest (ownerToken first'))
-            secondPage <- runApplication (application ignoreMessages directory) (pageRequest (ownerToken second'))
+            firstPage <- runApplication (application ignoreMessages host) (pageRequest (ownerToken first'))
+            secondPage <- runApplication (application ignoreMessages host) (pageRequest (ownerToken second'))
             assertContains (exchangeBody firstPage) "First collection"
             assertMissing (exchangeBody firstPage) "Second collection"
             assertContains (exchangeBody secondPage) "Second collection"
             assertMissing (exchangeBody secondPage) "First collection"
-        , testCase "titles and URLs are escaped" . withCollections $ \_ directory -> do
-            owner <- newCollection directory
+        , testCase "titles and URLs are escaped" . withCollections $ \_ host -> do
+            owner <- newCollection host
             _ <- addArticle owner articleA "<script>alert(\"x\")</script> & 'quotes'" "https://example.com/?a=1&b=2" (day 1)
 
-            page <- runApplication (application ignoreMessages directory) (pageRequest (ownerToken owner))
+            page <- runApplication (application ignoreMessages host) (pageRequest (ownerToken owner))
             assertMissing (exchangeBody page) "<script"
             assertContains (exchangeBody page) "&lt;script&gt;"
             assertContains (exchangeBody page) "href=\"https://example.com/?a=1&amp;b=2\""
             assertMissing (exchangeBody page) "a=1&b=2"
-        , testCase "malformed, oversized, unknown, expired, and revoked bearers get the same response" . withCollections $ \path directory -> do
-            owner <- newCollection directory
+        , testCase "malformed, oversized, unknown, expired, and revoked bearers get the same response" . withCollections $ \path host -> do
+            owner <- newCollection host
             expired <- addGrant owner 4 (Set.singleton ReadArticles) (WholeCollection (collectionIdentifier owner)) (day 1)
             revoked <- addGrant owner 5 (Set.singleton ReadArticles) (WholeCollection (collectionIdentifier owner)) later
             removeGrant owner revoked
             unknownSecret <- unknownBearer owner
             before <- listDirectory path
 
-            reference <- runApplication (application ignoreMessages directory) (pageRequest "v2.malformed")
+            reference <- runApplication (application ignoreMessages host) (pageRequest "v2.malformed")
             exchangeStatus reference @?= 404
             forM_ [Text.replicate 1000 "A", unknownCollection, unknownSecret, expired, revoked] $ \token -> do
-                page <- runApplication (application ignoreMessages directory) (pageRequest token)
+                page <- runApplication (application ignoreMessages host) (pageRequest token)
                 (exchangeStatus page, exchangeBody page) @?= (exchangeStatus reference, exchangeBody reference)
             listDirectory path >>= (@?= before)
-        , testCase "a busy collection gives 503 with Retry-After for a valid and an unknown secret, and no operator message" . withCollections $ \_ directory -> do
-            owner <- newCollection directory
+        , testCase "a busy collection gives 503 with Retry-After for a valid and an unknown secret, and no operator message" . withCollections $ \_ host -> do
+            owner <- newCollection host
             unknownSecret <- unknownBearer owner
             (logMessage, logged) <- capturingMessages
 
             forM_ [ownerToken owner, unknownSecret] $ \token -> do
-                page <- holdExclusive owner (runApplication (application logMessage directory) (pageRequest token))
+                page <- holdExclusive owner (runApplication (application logMessage host) (pageRequest token))
                 exchangeStatus page @?= 503
                 lookup "Retry-After" (exchangeHeaders page) @?= Just "1"
             logged >>= (@?= [])
-        , testCase "a corrupt collection gives 500 and an operator message naming the collection" . withCollections $ \_ directory -> do
-            owner <- newCollection directory
+        , testCase "a corrupt collection gives 500 and an operator message naming the collection" . withCollections $ \_ host -> do
+            owner <- newCollection host
             corruptArticle owner articleA (day 1)
             (logMessage, logged) <- capturingMessages
 
-            page <- runApplication (application logMessage directory) (pageRequest (ownerToken owner))
+            page <- runApplication (application logMessage host) (pageRequest (ownerToken owner))
             exchangeStatus page @?= 500
             messages <- logged
             messages @?= ["Collection " <> renderCollectionId (collectionIdentifier owner) <> " has corrupt data."]
@@ -157,87 +157,87 @@ titleFormTests :: TestTree
 titleFormTests =
     testGroup
         "Title form"
-        [ testCase "the owner changes a title with the listed form" . withCollections $ \_ directory -> do
-            owner <- newCollection directory
+        [ testCase "the owner changes a title with the listed form" . withCollections $ \_ host -> do
+            owner <- newCollection host
             target <- addArticle owner articleA "Old title" "https://example.com/a" (day 1)
-            before <- ownerPage directory owner
+            before <- ownerPage host owner
             assertContains before ("action=\"/b/" <> encodeUtf8 (ownerToken owner) <> "/title\"")
             assertForm before target "0" "Old title"
 
-            response <- submitTitle directory (ownerToken owner) (edit target "0" "  New   title ")
+            response <- submitTitle host (ownerToken owner) (edit target "0" "  New   title ")
             exchangeStatus response @?= 303
             lookup "Location" (exchangeHeaders response) @?= Just ("/b/" <> encodeUtf8 (ownerToken owner))
 
-            after <- ownerPage directory owner
+            after <- ownerPage host owner
             assertForm after target "1" "New title"
             assertMissing after "Old title"
-        , testCase "a matching no-op succeeds and keeps the revision" . withCollections $ \_ directory -> do
-            owner <- newCollection directory
+        , testCase "a matching no-op succeeds and keeps the revision" . withCollections $ \_ host -> do
+            owner <- newCollection host
             target <- addArticle owner articleA "Same title" "https://example.com/a" (day 1)
 
-            response <- submitTitle directory (ownerToken owner) (edit target "0" "Same title")
+            response <- submitTitle host (ownerToken owner) (edit target "0" "Same title")
             exchangeStatus response @?= 303
-            page <- ownerPage directory owner
+            page <- ownerPage host owner
             assertForm page target "0" "Same title"
-        , testCase "a stale edit gives 409 with the submitted title, which then replaces the shown one" . withCollections $ \_ directory -> do
-            owner <- newCollection directory
+        , testCase "a stale edit gives 409 with the submitted title, which then replaces the shown one" . withCollections $ \_ host -> do
+            owner <- newCollection host
             target <- addArticle owner articleA "First" "https://example.com/a" (day 1)
             _ <- addArticle owner articleB "Other" "https://example.com/b" (day 2)
-            _ <- submitTitle directory (ownerToken owner) (edit target "0" "Second")
+            _ <- submitTitle host (ownerToken owner) (edit target "0" "Second")
 
-            stale <- submitTitle directory (ownerToken owner) (edit target "0" "<b>Third</b>")
+            stale <- submitTitle host (ownerToken owner) (edit target "0" "<b>Third</b>")
             exchangeStatus stale @?= 409
             assertMessage (exchangeBody stale) target "This article changed after you opened the page"
             assertContains (exchangeBody stale) ">Second</a>"
             assertForm (exchangeBody stale) target "1" "&lt;b&gt;Third&lt;/b&gt;"
             assertMissing (exchangeBody stale) "<b>"
-            unchanged <- ownerPage directory owner
+            unchanged <- ownerPage host owner
             assertForm unchanged target "1" "Second"
 
-            again <- submitTitle directory (ownerToken owner) (edit target "1" "Third")
+            again <- submitTitle host (ownerToken owner) (edit target "1" "Third")
             exchangeStatus again @?= 303
-            replaced <- ownerPage directory owner
+            replaced <- ownerPage host owner
             assertForm replaced target "2" "Third"
-        , testCase "a stale no-op is a conflict" . withCollections $ \_ directory -> do
-            owner <- newCollection directory
+        , testCase "a stale no-op is a conflict" . withCollections $ \_ host -> do
+            owner <- newCollection host
             target <- addArticle owner articleA "First" "https://example.com/a" (day 1)
-            _ <- submitTitle directory (ownerToken owner) (edit target "0" "Second")
+            _ <- submitTitle host (ownerToken owner) (edit target "0" "Second")
 
-            stale <- submitTitle directory (ownerToken owner) (edit target "0" "Second")
+            stale <- submitTitle host (ownerToken owner) (edit target "0" "Second")
             exchangeStatus stale @?= 409
-            page <- ownerPage directory owner
+            page <- ownerPage host owner
             assertForm page target "1" "Second"
-        , testCase "an invalid title gives 422 and keeps the submitted title and revision" . withCollections $ \_ directory -> do
-            owner <- newCollection directory
+        , testCase "an invalid title gives 422 and keeps the submitted title and revision" . withCollections $ \_ host -> do
+            owner <- newCollection host
             target <- addArticle owner articleA "First" "https://example.com/a" (day 1)
             other <- addArticle owner articleB "Other" "https://example.com/b" (day 2)
-            _ <- submitTitle directory (ownerToken owner) (edit target "0" "Second")
+            _ <- submitTitle host (ownerToken owner) (edit target "0" "Second")
 
             let tooLong = "\"><script>" <> Text.replicate 500 "a"
-            rejected <- submitTitle directory (ownerToken owner) (edit target "0" tooLong)
+            rejected <- submitTitle host (ownerToken owner) (edit target "0" tooLong)
             exchangeStatus rejected @?= 422
             assertMessage (exchangeBody rejected) target "The title must contain text"
             assertForm (exchangeBody rejected) target "0" ("&quot;&gt;&lt;script&gt;" <> ByteString.replicate 500 0x61)
             assertForm (exchangeBody rejected) other "0" "Other"
             assertMissing (exchangeBody rejected) "<script"
 
-            empty <- submitTitle directory (ownerToken owner) [("article", renderArticleId target), ("revision", "1")]
+            empty <- submitTitle host (ownerToken owner) [("article", renderArticleId target), ("revision", "1")]
             exchangeStatus empty @?= 422
             assertMessage (exchangeBody empty) target "The title must contain text"
             assertMissing (formOf (exchangeBody empty) target) "Second"
-            page <- ownerPage directory owner
+            page <- ownerPage host owner
             assertForm page target "1" "Second"
-        , testCase "method override and redirect fields are ignored" . withCollections $ \_ directory -> do
-            owner <- newCollection directory
+        , testCase "method override and redirect fields are ignored" . withCollections $ \_ host -> do
+            owner <- newCollection host
             target <- addArticle owner articleA "First" "https://example.com/a" (day 1)
 
-            response <- submitTitle directory (ownerToken owner) (edit target "0" "Second" <> [("_method", "DELETE"), ("goto", "https://evil.example/")])
+            response <- submitTitle host (ownerToken owner) (edit target "0" "Second" <> [("_method", "DELETE"), ("goto", "https://evil.example/")])
             exchangeStatus response @?= 303
             lookup "Location" (exchangeHeaders response) @?= Just ("/b/" <> encodeUtf8 (ownerToken owner))
-            page <- ownerPage directory owner
+            page <- ownerPage host owner
             assertForm page target "1" "Second"
-        , testCase "a grant without Read or ChangeTitles gets the invalid-link page for every edit" . withCollections $ \_ directory -> do
-            owner <- newCollection directory
+        , testCase "a grant without Read or ChangeTitles gets the invalid-link page for every edit" . withCollections $ \_ host -> do
+            owner <- newCollection host
             target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
             let whole = WholeCollection (collectionIdentifier owner)
                 everything = Set.fromList [minBound .. maxBound]
@@ -245,71 +245,71 @@ titleFormTests =
             reader <- addGrant owner 2 (Set.delete ChangeTitles everything) whole later
 
             forM_ [blind, reader] $ \token -> do
-                page <- runApplication (application ignoreMessages directory) (pageRequest token)
+                page <- runApplication (application ignoreMessages host) (pageRequest token)
                 assertMissing (exchangeBody page) "/title\""
-                assertDenied directory token (editsOf target)
-                assertDenied directory token [edit missingArticle "0" "New"]
-            page <- ownerPage directory owner
+                assertDenied host token (editsOf target)
+                assertDenied host token [edit missingArticle "0" "New"]
+            page <- ownerPage host owner
             assertForm page target "0" "Target"
-        , testCase "a one-article holder edits its article and no other" . withCollections $ \_ directory -> do
-            owner <- newCollection directory
+        , testCase "a one-article holder edits its article and no other" . withCollections $ \_ host -> do
+            owner <- newCollection host
             target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
             other <- addArticle owner articleB "Other" "https://example.com/b" (day 2)
             holder <- addGrant owner 1 (Set.fromList [ReadArticles, ChangeTitles]) (OneArticle (collectionIdentifier owner) target) later
 
-            assertDenied directory holder (editsOf other)
-            assertDenied directory holder [edit missingArticle "0" "New", edit missingArticle "0" ""]
-            stale <- submitTitle directory holder (edit target "7" "New")
+            assertDenied host holder (editsOf other)
+            assertDenied host holder [edit missingArticle "0" "New", edit missingArticle "0" ""]
+            stale <- submitTitle host holder (edit target "7" "New")
             exchangeStatus stale @?= 409
             assertMissing (exchangeBody stale) "Other"
-            response <- submitTitle directory holder (edit target "0" "New")
+            response <- submitTitle host holder (edit target "0" "New")
             exchangeStatus response @?= 303
 
-            page <- ownerPage directory owner
+            page <- ownerPage host owner
             assertForm page target "1" "New"
             assertForm page other "0" "Other"
-        , testCase "an edit reaches only the collection of its bearer" . withCollections $ \_ directory -> do
-            first' <- newCollection directory
-            second' <- newCollection directory
+        , testCase "an edit reaches only the collection of its bearer" . withCollections $ \_ host -> do
+            first' <- newCollection host
+            second' <- newCollection host
             shared <- addArticle first' articleA "First collection" "https://example.com/a" (day 1)
             _ <- addArticle second' articleA "Second collection" "https://example.com/a" (day 1)
             foreign' <- addArticle second' articleB "Foreign" "https://example.com/b" (day 2)
 
-            response <- submitTitle directory (ownerToken first') (edit shared "0" "Changed")
+            response <- submitTitle host (ownerToken first') (edit shared "0" "Changed")
             exchangeStatus response @?= 303
-            missing <- submitTitle directory (ownerToken first') (edit foreign' "0" "Changed")
+            missing <- submitTitle host (ownerToken first') (edit foreign' "0" "Changed")
             exchangeStatus missing @?= 409
             assertContains (exchangeBody missing) "The article you edited no longer exists."
             assertMissing (exchangeBody missing) "Foreign"
 
-            page <- ownerPage directory second'
+            page <- ownerPage host second'
             assertForm page shared "0" "Second collection"
             assertForm page foreign' "0" "Foreign"
-        , testCase "malformed articles and revisions give 400" . withCollections $ \_ directory -> do
-            owner <- newCollection directory
+        , testCase "malformed articles and revisions give 400" . withCollections $ \_ host -> do
+            owner <- newCollection host
             target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
             reader <- addGrant owner 1 (Set.singleton ReadArticles) (WholeCollection (collectionIdentifier owner)) later
 
             forM_ ["", "-1", "1.0", "x", "9223372036854775808", "99999999999999999999"] $ \number -> do
-                response <- submitTitle directory (ownerToken owner) (edit target number "New")
+                response <- submitTitle host (ownerToken owner) (edit target number "New")
                 (number, exchangeStatus response) @?= (number, 400)
-            malformed <- submitTitle directory (ownerToken owner) [("article", "not-an-article"), ("revision", "0"), ("title", "New")]
+            malformed <- submitTitle host (ownerToken owner) [("article", "not-an-article"), ("revision", "0"), ("title", "New")]
             exchangeStatus malformed @?= 400
-            assertDenied directory reader [edit target "9223372036854775808" "New"]
+            assertDenied host reader [edit target "9223372036854775808" "New"]
 
-            page <- ownerPage directory owner
+            page <- ownerPage host owner
             assertForm page target "0" "Target"
-        , testCase "an invalid title gives 422 whatever its article and revision" . withCollections $ \_ directory -> do
-            owner <- newCollection directory
+        , testCase "an invalid title gives 422 whatever its article and revision" . withCollections $ \_ host -> do
+            owner <- newCollection host
             target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
 
-            missing <- submitTitle directory (ownerToken owner) (edit missingArticle "0" "")
+            missing <- submitTitle host (ownerToken owner) (edit missingArticle "0" "")
             exchangeStatus missing @?= 422
             assertContains (exchangeBody missing) "The article you edited no longer exists."
-            outOfRange <- submitTitle directory (ownerToken owner) (edit target "9223372036854775808" "")
+            outOfRange <- submitTitle host (ownerToken owner) (edit target "9223372036854775808" "")
             exchangeStatus outOfRange @?= 422
-        , testCase "unknown, expired, and revoked bearers get the invalid-link page" . withCollections $ \_ directory -> do
-            owner <- newCollection directory
+        , testCase "unknown, expired, and revoked bearers get the invalid-link page" . withCollections $ \_ host -> do
+            owner <- newCollection host
             target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
             let editor = Set.fromList [ReadArticles, ChangeTitles]
             expired <- addGrant owner 1 editor (WholeCollection (collectionIdentifier owner)) (day 1)
@@ -317,18 +317,18 @@ titleFormTests =
             removeGrant owner revoked
             unknown <- unknownBearer owner
 
-            forM_ [unknown, expired, revoked] $ \token -> assertDenied directory token (editsOf target)
-            page <- ownerPage directory owner
+            forM_ [unknown, expired, revoked] $ \token -> assertDenied host token (editsOf target)
+            page <- ownerPage host owner
             assertForm page target "0" "Target"
-        , testCase "faults give 503 or 500 and never name the bearer" . withCollections $ \_ directory -> do
-            owner <- newCollection directory
+        , testCase "faults give 503 or 500 and never name the bearer" . withCollections $ \_ host -> do
+            owner <- newCollection host
             target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
             exhausted <- addArticle owner articleB "Exhausted" "https://example.com/b" (day 2)
             exhaustRevision owner exhausted
-            broken <- newCollection directory
+            broken <- newCollection host
             corruptArticle broken articleA (day 1)
             (logMessage, logged) <- capturingMessages
-            let submit = submitTitleLogging logMessage directory . ownerToken
+            let submit = submitTitleLogging logMessage host . ownerToken
 
             busy <- holdExclusive owner (submit owner (edit target "0" "New"))
             (exchangeStatus busy, lookup "Retry-After" (exchangeHeaders busy)) @?= (503, Just "1")
@@ -344,16 +344,16 @@ titleFormTests =
             exchangeStatus atLimit @?= 500
             let message collection problem = "Collection " <> renderCollectionId (collectionIdentifier collection) <> " " <> problem <> "."
             logged >>= (@?= [message broken "has corrupt data", message broken "has corrupt data", message owner "is unavailable"])
-        , testCase "a denied edit gets the same response beside a writer or a corrupt article" . withCollections $ \_ directory -> do
-            owner <- newCollection directory
+        , testCase "a denied edit gets the same response beside a writer or a corrupt article" . withCollections $ \_ host -> do
+            owner <- newCollection host
             target <- addArticle owner articleB "Target" "https://example.com/b" (day 1)
             reader <- addGrant owner 1 (Set.singleton ReadArticles) (WholeCollection (collectionIdentifier owner)) later
             revoked <- addGrant owner 2 (Set.fromList [ReadArticles, ChangeTitles]) (WholeCollection (collectionIdentifier owner)) later
             removeGrant owner revoked
 
-            holdWriteLock owner . forM_ [reader, revoked] $ \token -> assertDenied directory token (editsOf target)
+            holdWriteLock owner . forM_ [reader, revoked] $ \token -> assertDenied host token (editsOf target)
             corruptArticle owner articleA (day 2)
-            forM_ [reader, revoked] $ \token -> assertDenied directory token (editsOf target)
+            forM_ [reader, revoked] $ \token -> assertDenied host token (editsOf target)
         ]
   where
     -- A valid, a stale, and an invalid edit of an article at revision zero.
@@ -368,23 +368,23 @@ articleB = "123e4567-e89b-42d3-a456-426614174003"
 edit :: ArticleId -> Text -> Text -> [(ByteString, Text)]
 edit article expected title = [("article", renderArticleId article), ("revision", expected), ("title", title)]
 
-submitTitle :: CollectionDirectory -> Text -> [(ByteString, Text)] -> IO Exchange
+submitTitle :: CollectionHost -> Text -> [(ByteString, Text)] -> IO Exchange
 submitTitle = submitTitleLogging ignoreMessages
 
-submitTitleLogging :: (Text -> IO ()) -> CollectionDirectory -> Text -> [(ByteString, Text)] -> IO Exchange
-submitTitleLogging logMessage directory token fields = do
+submitTitleLogging :: (Text -> IO ()) -> CollectionHost -> Text -> [(ByteString, Text)] -> IO Exchange
+submitTitleLogging logMessage host token fields = do
     form <- formRequest token "title" (renderSimpleQuery False (map (fmap encodeUtf8) fields))
-    runApplication (application logMessage directory) form
+    runApplication (application logMessage host) form
 
-ownerPage :: CollectionDirectory -> Collection -> IO ByteString
-ownerPage directory owner = exchangeBody <$> runApplication (application ignoreMessages directory) (pageRequest (ownerToken owner))
+ownerPage :: CollectionHost -> Collection -> IO ByteString
+ownerPage host owner = exchangeBody <$> runApplication (application ignoreMessages host) (pageRequest (ownerToken owner))
 
 -- | Each edit receives the same response as a malformed link.
-assertDenied :: CollectionDirectory -> Text -> [[(ByteString, Text)]] -> Assertion
-assertDenied directory token edits = do
-    reference <- runApplication (application ignoreMessages directory) (pageRequest "v2.malformed")
+assertDenied :: CollectionHost -> Text -> [[(ByteString, Text)]] -> Assertion
+assertDenied host token edits = do
+    reference <- runApplication (application ignoreMessages host) (pageRequest "v2.malformed")
     forM_ edits $ \fields -> do
-        response <- submitTitle directory token fields
+        response <- submitTitle host token fields
         (exchangeStatus response, exchangeHeaders response, exchangeBody response)
             @?= (exchangeStatus reference, exchangeHeaders reference, exchangeBody reference)
 

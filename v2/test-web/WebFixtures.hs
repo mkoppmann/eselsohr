@@ -2,7 +2,7 @@
 Module      : WebFixtures
 Description : Real collections and in-process requests for web tests
 
-'withCollections' resolves a fresh temporary collections directory, and 'newCollection' creates a collection in it through the production creation code, returning its identifier, file, and owner bearer text.
+'withCollections' supplies a host with a fresh temporary collections directory and the system clock, and 'newCollection' creates a collection in it through the production creation code, returning its identifier, file, and owner bearer text.
 'addGrant', 'addArticle', 'removeGrant', 'corruptArticle', and 'exhaustRevision' change a collection directly through SQLite, outside the protected operations, to set up delegated grants, articles, revocations, malformed rows, and articles at the last revision.
 
 'runApplication' calls a WAI application in process and collects its status, headers, and body, so tests can exercise the whole application, including its middleware, without a listener.
@@ -36,7 +36,7 @@ import Data.ByteString.Builder (toLazyByteString)
 import Data.ByteString.Lazy qualified as LazyByteString
 import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Text (Text)
-import Data.Time (UTCTime)
+import Data.Time (UTCTime, getCurrentTime)
 import Data.Word (Word8)
 import Database.SQLite.Simple (Connection, Only (..))
 import Database.SQLite.Simple qualified as SQL
@@ -44,6 +44,7 @@ import Eselsohr.Article (mkTitle, newArticle)
 import Eselsohr.Capability (GrantSnapshot (..), Permissions, Scope)
 import Eselsohr.Id (ArticleId, CollectionId, parseArticleId)
 import Eselsohr.Store.Runtime (CollectionDirectory, resolveDirectory)
+import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.SQLite.Bearer (bearerCollection, bearerHash, newBearer, parseBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Create (createCollection)
@@ -65,13 +66,15 @@ data Collection = Collection
     , ownerToken :: Text
     }
 
--- | Resolve a fresh empty collections directory for one test.
-withCollections :: (FilePath -> CollectionDirectory -> IO a) -> IO a
+-- | Serve a fresh empty collections directory for one test.
+withCollections :: (FilePath -> CollectionHost -> IO a) -> IO a
 withCollections use = withSystemTempDirectory "eselsohr-web" $ \path ->
-    resolveDirectory path >>= maybe (assertFailure "the temporary directory did not resolve") (use path)
+    resolveDirectory path >>= \case
+        Nothing -> assertFailure "the temporary directory did not resolve"
+        Just directory -> use path (CollectionHost directory getCurrentTime)
 
-newCollection :: CollectionDirectory -> IO Collection
-newCollection directory = do
+newCollection :: CollectionHost -> IO Collection
+newCollection (CollectionHost directory _) = do
     owner <- createCollection directory >>= requireRight
     pure (Collection (bearerCollection owner) directory (renderBearer owner))
 
