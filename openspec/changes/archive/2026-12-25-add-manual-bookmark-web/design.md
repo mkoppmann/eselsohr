@@ -9,21 +9,21 @@ Adding articles, changing read state, deleting articles, and describing a presen
 
 ### Legacy evidence
 
-The legacy [server](../../../src/Lib/Ui/Server.hs) sets no-store, no-referrer, nosniff, and a restrictive CSP, and Lucid provides escaped rendering.
+The legacy [server](../../../../src/Lib/Ui/Server.hs) sets no-store, no-referrer, nosniff, and a restrictive CSP, and Lucid provides escaped rendering.
 These are worthwhile choices to keep.
 The same server applies POST method override and trusts a forwarded client-IP header without a configured trusted-proxy boundary.
-The override serves the Servant `Delete` and `Patch` endpoints in the [routes](../../../src/Lib/Ui/Web/Route.hs), which HTML forms reach only through a hidden `_method` field; see [Shared](../../../src/Lib/Ui/Web/Page/Shared.hs).
+The override serves the Servant `Delete` and `Patch` endpoints in the [routes](../../../../src/Lib/Ui/Web/Route.hs), which HTML forms reach only through a hidden `_method` field; see [Shared](../../../../src/Lib/Ui/Web/Page/Shared.hs).
 The same routes take the bearer as an optional `QueryParam "acc"`, so a handler can run without one.
-The legacy [access token](../../../src/Lib/Ui/Dto/Accesstoken.hs) serializes a resource and capability identifier and is presented to these fixed routes, so the request, not the capability, selects the operation.
-Controllers, such as the [article list controller](../../../src/Lib/Ui/Web/Controller/ArticleList.hs), use unconstrained form `goto` values for redirects.
-HTTPS and HSTS behavior also needs an explicit proxy contract; see [AddHsts](../../../src/Network/Wai/Middleware/AddHsts.hs), which enables HSTS from an untrusted `X-Forwarded-Proto` header.
+The legacy [access token](../../../../src/Lib/Ui/Dto/Accesstoken.hs) serializes a resource and capability identifier and is presented to these fixed routes, so the request, not the capability, selects the operation.
+Controllers, such as the [article list controller](../../../../src/Lib/Ui/Web/Controller/ArticleList.hs), use unconstrained form `goto` values for redirects.
+HTTPS and HSTS behavior also needs an explicit proxy contract; see [AddHsts](../../../../src/Network/Wai/Middleware/AddHsts.hs), which enables HSTS from an untrusted `X-Forwarded-Proto` header.
 
-[Config](../../../src/Config.hs) silently falls back for several malformed values.
+[Config](../../../../src/Config.hs) silently falls back for several malformed values.
 `clearEnv` unsets the entire process environment, not just Eselsohr variables.
 `sanitizePath` adds a trailing directory separator and is also used for TLS certificate and key paths.
-The legacy [README](../../../README.md) listens on `127.0.0.1:6979` by default, defaults its base URL to `http://localhost`, and also offers optional public collection creation.
+The legacy [README](../../../../README.md) listens on `127.0.0.1:6979` by default, defaults its base URL to `http://localhost`, and also offers optional public collection creation.
 
-The [HTTP test setup](../../../test/Test/Ui/Web/Controller/Shared.hs) brackets its data directory but starts asynchronous servers without retaining and cancelling their handles.
+The [HTTP test setup](../../../../test/Test/Ui/Web/Controller/Shared.hs) brackets its data directory but starts asynchronous servers without retaining and cancelling their handles.
 It uses fixed port 6980 and bypasses production URI validation, so the suite does not establish the production restrictions.
 Replacement integration tests need scoped lifetimes, ephemeral ports where a real listener is necessary, multiple collection files, and actual handlers.
 
@@ -108,7 +108,7 @@ handler: capabilities -> action -> Eff es Page, without IOE               applic
 The route function recognizes the bearer pages and the deletion notice; everything else receives the invalid-link page.
 The entry step parses the bearer totally before any file is opened, and the runtime is the only code that makes its capabilities, as the application-store spec requires.
 Handlers receive no `IOE`, so for cooperating code they can reach articles and grants only through the capabilities bound to the presented bearer.
-The design of [adopt-bluefin-capabilities](../archive/2026-12-25-adopt-bluefin-capabilities/design.md) describes these capabilities and the entry step.
+The design of [adopt-bluefin-capabilities](../2026-12-25-adopt-bluefin-capabilities/design.md) describes these capabilities and the entry step.
 The entry step authorizes nothing: each Store call remains a named protected operation with its own sealed request, so this is not the generic authorized-action framework that D3 rules out.
 The web component is the private library `web` in `web/`, holding `Eselsohr.Config` and the `Eselsohr.Web` modules; the executable depends on it, and the test suite `eselsohr-v2-web-test` in `test-web/` covers it.
 Its `build-depends` exclude `sqlite-internal`, `direct-sqlite`, and `sqlite-simple`, so no web module can open a file or a connection, and collection creation stays in code the web component cannot import.

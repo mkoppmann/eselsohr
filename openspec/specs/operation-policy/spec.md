@@ -96,3 +96,15 @@ Errors contain no submitted grants, identifiers, or article values.
 #### Scenario: A revoked grant supplied as policy data
 - **WHEN** a caller supplies a grant that was revoked in storage
 - **THEN** the decision evaluates it like any other grant
+
+### Requirement: Describing the acting grant
+Describing the acting grant to its holder SHALL require only a valid acting chain at the decision time, and no permission.
+The decision returns no data, and the protected operation limits what a description reveals.
+
+#### Scenario: A grant without permissions
+- **WHEN** a valid grant with no permissions requests its own description
+- **THEN** the decision allows it
+
+#### Scenario: An expired grant
+- **WHEN** a grant requests its own description at or after its expiration
+- **THEN** the decision denies it
