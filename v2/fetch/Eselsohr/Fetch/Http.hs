@@ -1,6 +1,6 @@
 {- |
 Module      : Eselsohr.Fetch.Http
-Description : Requests for the page behind a URL
+Description : Requests for the page behind a URL and its title
 
 'fetchPage' requests a URL, follows its redirects, and returns the HTML of the page behind them.
 It starts one t'Eselsohr.Fetch.Visit.Visit' and always continues with the latest one, which ends the redirects, and requests each URL over a connection of its own from "Eselsohr.Fetch.Connect".
@@ -25,14 +25,21 @@ A fetch also ends when it has allocated 32 MiB, because the libraries can need m
 
 A t'PageFailure' contains neither a URL nor an error message, because both could contain secrets.
 
-> fetchPage connector own url
+'publicWeb' is the handler of the capability in "Eselsohr.Fetch", which only returns the title of the page.
+Whoever makes it chooses the network of the t'Connector' and the host that belongs to Eselsohr.
+
+> fetchTitle (publicWeb io connector own) url
 -}
 module Eselsohr.Fetch.Http
-    ( fetchPage
+    ( publicWeb
+
+      -- * Pages
+    , fetchPage
     , PageFailure (..)
     ) where
 
-import Control.Exception (AllocationLimitExceeded (..), bracket_, handle, tryJust)
+import Bluefin.IO (IOE, effIO)
+import Control.Exception (AllocationLimitExceeded (..), bracket_, evaluate, handle, tryJust)
 import Control.Monad (guard)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
@@ -40,7 +47,9 @@ import Data.ByteString.Char8 qualified as Char8
 import Data.Char (toLower)
 import Data.Maybe (fromMaybe)
 import Data.Text.Encoding (encodeUtf8)
+import Eselsohr.Fetch (PublicWeb (..))
 import Eselsohr.Fetch.Connect (ConnectFailure, Connector, connectionError, withConnection)
+import Eselsohr.Fetch.Title (pageTitle)
 import Eselsohr.Fetch.Visit (OwnHost, Visit, VisitRefusal, followRedirect, startVisit, visitUrl)
 import Eselsohr.WebUrl (WebUrl, urlHost, urlTarget)
 import Network.HTTP.Client (BodyReader, Response, brRead, decompress, defaultRequest, responseBody, responseHeaders, responseStatus)
@@ -48,6 +57,17 @@ import Network.HTTP.Client.Internal (Connection (..), dummyManaged, getResponse)
 import Network.HTTP.Types.Status (statusCode)
 import System.Mem (disableAllocationLimit, enableAllocationLimit, setAllocationCounter)
 import System.Timeout (timeout)
+
+-- | The capability to fetch titles through a connector.
+publicWeb :: IOE e -> Connector -> OwnHost -> PublicWeb e
+publicWeb io connector own = PublicWeb $ \url -> effIO io $ do
+    fetched <- fetchPage connector own url
+    -- Otherwise the result would keep the whole page in memory until someone looks at it.
+    evaluate (either (const Nothing) pageTitle fetched)
+
+------------------------------------------------------------------------
+-- Pages
+------------------------------------------------------------------------
 
 data PageFailure
     = -- | The submitted URL or the target of a redirect may not be requested.

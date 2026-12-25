@@ -100,7 +100,7 @@ Automatic fetching stays off until 6.2, so no earlier task gives the web compone
     By hand, in the virtual machines of 2.2, the handler returned the pages of the website, and refused the same destinations as before.
     A website that the reviewer wrote to use as much memory as possible made the fetch fail, and the process never held more than 41 MiB.
   - Unverified: pages of real websites through the handler, since the sessions reach them only through a proxy.
-- [ ] 3.2 Find the title of a page.
+- [x] 3.2 Find the title of a page.
   - Goal: application code gets a title for a URL and nothing else.
   - Scope: a pure search for the title in the bytes of a page; the capability `PublicWeb` with its only operation, and its handler.
   - Non-goals: the pages of Eselsohr and the executable, and a title for a page that has none.
@@ -110,6 +110,12 @@ Automatic fetching stays off until 6.2, so no earlier task gives the web compone
     By hand, a comparison with the title that Chromium shows for generated pages, with an explanation for each kind of difference, and the titles of some real pages.
   - Security constraints: the search takes time and memory in proportion to the page; the capability returns no reason for a missing title.
   - Execution: no new dependency; a second reviewer tries to slow the search down and to get a text past the rules for titles.
+  - Verified on x86-64 Linux: `scripts/check.sh` and HLS passed.
+    On macOS: `scripts/pull-request.sh macos` passed.
+    By hand, Chromium showed the same title for 20,000 generated pages with titles in comments, attributes, scripts, images, and templates.
+    For 945 of 20,000 pages from random parts of HTML it showed another one, since it repairs mistakes and knows elements such as `plaintext`, `frameset`, `select`, and `math`.
+    The search found the title of the front page of each of 17 public websites.
+  - Unverified: a page of a website in the languages whose sites often use other encodings.
 
 ## 4. Preauthorization and final reauthorization
 

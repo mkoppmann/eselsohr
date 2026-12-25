@@ -150,6 +150,24 @@ It MUST NOT fetch images, scripts, or other linked resources.
 - **WHEN** an HTML page references images, scripts, or stylesheets
 - **THEN** the handler makes no further request for them
 
+### Requirement: Title of a page
+The title of a page SHALL be the text of its first `title` element, with the usual references to characters replaced.
+Titles in comments, attribute values, scripts, and embedded images MUST NOT be taken for it.
+There is no title if the text isn’t UTF-8, if the end of the element is missing, or if an article can’t have it.
+The search for it MUST NOT take disproportionately more time or memory for a hostile page.
+
+#### Scenario: Title in a script
+- **WHEN** a script before the title of a page contains the text of another title element
+- **THEN** the title of the page is returned
+
+#### Scenario: Title that an article can’t have
+- **WHEN** the title of a page is empty, contains control characters, or is longer than a title may be
+- **THEN** there is no title
+
+#### Scenario: Unfinished page
+- **WHEN** a page ends within its title
+- **THEN** there is no title
+
 ### Requirement: No forwarded credentials or proxy settings
 Outbound metadata requests MUST NOT carry cookies, authorization headers, or referrers.
 The fetch handler MUST ignore proxy settings from the process environment.
