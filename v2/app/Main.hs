@@ -3,14 +3,15 @@ Module      : Main
 Description : Command entry point
 
 @--version@ prints the package name and version.
-@serve@ loads the configuration from the environment, opens the collections directory, and runs the web server with the system clock until the process ends.
-@create-collection@ loads the same configuration, creates a collection in the collections directory, and prints its owner URL once on standard output, formed as the public origin, @/b/@, and the owner bearer.
+@serve@ loads the configuration from the environment, opens the collections directory, and runs the web server with the system clock and the random generator of the operating system until the process ends.
+@create-collection@ loads the same configuration, creates a collection in the collections directory with the same generator, and prints its owner URL once on standard output, formed as the public origin, @/b/@, and the owner bearer.
 A configuration error, an unusable collections directory, or a listener that cannot be resolved or bound is reported on standard error with a failing exit status before any request is served or file created.
 Other arguments produce a usage message on standard error and a failing exit status.
 -}
 module Main (main) where
 
 import Control.Exception (IOException, try)
+import Crypto.Random (getRandomBytes)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
@@ -50,7 +51,7 @@ serve config = do
     case opened of
         Left _ -> failWith "The collections directory cannot be opened."
         Right directory -> do
-            served <- try @IOException (Server.serve config (CollectionHost directory getCurrentTime) (Server.writeMessage stderr))
+            served <- try @IOException (Server.serve config (CollectionHost directory getCurrentTime getRandomBytes) (Server.writeMessage stderr))
             case served of
                 Left err -> failWith ("The server stopped: " <> Text.pack (show err))
                 Right () -> pure ()
@@ -61,7 +62,7 @@ createOwnerUrl config = do
     case opened of
         Left _ -> failWith "The collections directory cannot be opened."
         Right directory -> do
-            created <- createCollection directory
+            created <- createCollection getRandomBytes directory
             case created of
                 Left err -> failWith (creationFailure err)
                 Right bearer -> Text.putStr (ownerMessage (configPublicOrigin config) bearer)

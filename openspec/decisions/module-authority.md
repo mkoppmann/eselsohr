@@ -10,4 +10,4 @@ The transaction types seal a checked request more strictly than Bluefin’s scop
 
 Changing it later costs another port of the adapter and its tests, without changes to the code above it.
 
-Relied on by: [#537](https://github.com/mkoppmann/eselsohr/pull/537).
+Relied on by: [#537](https://github.com/mkoppmann/eselsohr/pull/537), [#559](https://github.com/mkoppmann/eselsohr/pull/559).

@@ -58,7 +58,7 @@ Each one leaves a working application whose responses are unchanged, and gets it
 
 ## 3. Host authority from the executable
 
-- [ ] 3.1 Pass the random generator and the opened directory from `Main`.
+- [x] 3.1 Pass the random generator and the opened directory from `Main`.
   - Goal: no library module picks a generator or opens a directory path that its caller didn’t pass; the clock already comes from `Main` after 2.1.
   - Scope: `hostRandomBytes` in `CollectionHost`; the generator as an argument of `createCollection`, `randomArticleId`, and `Internal.Random`, with the signatures of `design.md`; `mkCollectionDirectory` in `Main` and removal of `resolveDirectory`.
   - Non-goals: moving the adapter into `Eff`, and the configuration.
@@ -67,6 +67,13 @@ Each one leaves a working application whose responses are unchanged, and gets it
   - Completion checks: `scripts/check.sh` with a test that adds an article with a fixed clock and generator and reads both values back; the test of two created collections runs with the generator of the operating system; a search shows `getCurrentTime` and `getRandomBytes` only in `Main` and the tests; the freeze file is unchanged.
   - Security constraints: the secret keeps its 256 bits from the operating system’s generator; an addition still samples the clock and the generator inside its transaction.
   - Execution: owns the manifests.
+  - Verified on x86-64 Linux with GHC 9.12.5 and Cabal 3.16.1.0: `scripts/check.sh` passed with 123, 139, and 242 tests, and the freeze file is unchanged.
+    Outside the tests, only `Main` uses `getCurrentTime`, `getRandomBytes`, and `mkCollectionDirectory`.
+    New tests failed after deliberate errors: a secret that repeats half of its bytes, and an identifier drawn before the transaction.
+    A review ran additions and creations with generators that failed, blocked, or returned a wrong number of bytes, also cancelled at arbitrary points, and none left a file, an article, or a lock.
+    No test covers the clock and the generator that `Main` passes; two collections created with the executable and two articles added through `serve` had different version 4 identifiers and the current date.
+  - Build, Test, and Version passed on Apple Silicon macOS in [run 51719517421](https://github.com/mkoppmann/eselsohr/actions/runs/51719517421).
+  - Unverified: HLS.
 - [ ] 3.2 Pass the directory check to `loadConfig`.
   - Goal: configuration loading has no access to the host beyond its two arguments.
   - Scope: the signature of `design.md`, with both arguments supplied by `Main`; tests that need no real directories where a function suffices.
@@ -90,7 +97,7 @@ Each one leaves a working application whose responses are unchanged, and gets it
   - Execution: owns the manifests.
 - [ ] 4.2 Add the remaining lint restrictions.
   - Goal: a violation of the module rules fails `scripts/check.sh` where HLint can see it.
-  - Scope: the restrictions of `design.md` that 2.2 left out and lists, because the code didn’t meet them yet.
+  - Scope: the restrictions of `design.md` that 2.2 left out and lists, because the code didn’t meet them yet; the module name `Eselsohr.Store.Runtime` instead of a pattern in the entry for `Eselsohr.Store.Runtime.Host`, because the pattern also admits a web module with such a name.
   - Non-goals: disabling default hints, and rules for tests or legacy code.
   - Likely files: `v2/.hlint.yaml`.
   - Dependencies: 2.2 and 4.1.

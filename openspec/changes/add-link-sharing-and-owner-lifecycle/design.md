@@ -88,7 +88,7 @@ A default of 1,000 would be too low, since a single owner seems likely to reach 
 | Response | 409 with the holder’s page; the usual receipt | 409 with a message and the submitted values. A receipt for an article that was not stored would mislead the contributor. |
 
 The count and the insertion run in the same write transaction, so simultaneous additions can’t exceed the quota.
-The executable passes the quota to the Store in the `CollectionHost`, next to the directory and the clock, so web code can’t choose it and tests can use a small one.
+The executable passes the quota to the Store in the `CollectionHost`, next to the directory, the clock, and the random generator, so web code can’t choose it and tests can use a small one.
 A holder without ReadArticles learns from one response only whether the collection is full.
 With enough additions it learns more: it can count the free places, which gives the number of articles if it knows the quota, and at the last free place, it can test URLs until one of them isn’t stored.
 This works again whenever a place becomes free, through a deletion or a higher quota.

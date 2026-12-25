@@ -2,7 +2,7 @@
 Module      : WebFixtures
 Description : Real collections and in-process requests for web tests
 
-'withCollections' supplies a host with a fresh temporary collections directory and the system clock, and 'newCollection' creates a collection in it through the production creation code, returning its identifier, file, and owner bearer text.
+'withCollections' supplies a host with a fresh temporary collections directory, the system clock, and the random generator of the operating system, and 'newCollection' creates a collection in it through the production creation code, returning its identifier, file, and owner bearer text.
 'addGrant', 'addArticle', 'removeGrant', 'corruptArticle', 'exhaustRevision', and 'damage' change a collection directly through SQLite, outside the protected operations, to set up delegated grants, articles, revocations, malformed rows, articles at the last revision, and collections that no request can use.
 
 'runApplication' calls a WAI application in process and collects its status, headers, and body, so tests can exercise the whole application, including its middleware, without a listener.
@@ -34,6 +34,7 @@ module WebFixtures
     ) where
 
 import Control.Exception (bracket)
+import Crypto.Random (getRandomBytes)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Builder (toLazyByteString)
@@ -75,11 +76,12 @@ data Collection = Collection
 withCollections :: (FilePath -> CollectionHost -> IO a) -> IO a
 withCollections use = withSystemTempDirectory "eselsohr-web" $ \path -> do
     directory <- mkCollectionDirectory path >>= requireRight
-    use path (CollectionHost directory getCurrentTime)
+    use path (CollectionHost directory getCurrentTime getRandomBytes)
 
 newCollection :: CollectionHost -> IO Collection
-newCollection (CollectionHost directory _) = do
-    owner <- createCollection directory >>= requireRight
+newCollection host = do
+    let directory = hostDirectory host
+    owner <- createCollection (hostRandomBytes host) directory >>= requireRight
     pure (Collection (bearerCollection owner) directory (renderBearer owner))
 
 -- | Add a child of the root grant and return its bearer text; the seed byte determines its identifier and secret.

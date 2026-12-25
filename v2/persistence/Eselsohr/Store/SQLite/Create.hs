@@ -3,7 +3,8 @@ Module      : Eselsohr.Store.SQLite.Create
 Description : Creating a collection with its owner grant
 
 'createCollection' creates a new collection in a resolved collections directory and returns the owner t'Bearer'.
-It draws the collection identifier, the root grant identifier, and the 32-byte secret from the operating system's random generator through @crypton@; identifiers are UUIDv4 values made from 16 random bytes.
+It draws the collection identifier, the root grant identifier, and the 32-byte secret from the generator of its caller, which returns as many bytes as it is asked for; identifiers are UUIDv4 values made from 16 random bytes.
+The secret is all that protects the collection, so outside of tests this must be the generator of the operating system.
 
 'createCollectionWith' performs the creation for a given collection identifier and root grant, so tests can choose them; 'ownerGrant' builds the root grant that 'createCollection' uses.
 It creates @\<collection\>.sqlite@ exclusively with mode 0600, so it never opens, follows, or replaces an existing path.
@@ -21,7 +22,6 @@ module Eselsohr.Store.SQLite.Create
     ) where
 
 import Control.Exception (IOException, catch, mask, onException)
-import Crypto.Random (getRandomBytes)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.Set qualified as Set
@@ -43,11 +43,11 @@ import System.Posix.IO (OpenFileFlags (..), OpenMode (..), closeFd, defaultFileF
 data CreateError = CollectionExists | CreateUnavailable | CreateFault
     deriving stock (Eq, Show)
 
-createCollection :: CollectionDirectory -> IO (Either CreateError Bearer)
-createCollection directory = do
-    collectionBytes <- randomUuidBytes
-    rootBytes <- randomUuidBytes
-    secret <- getRandomBytes 32
+createCollection :: (Int -> IO ByteString) -> CollectionDirectory -> IO (Either CreateError Bearer)
+createCollection randomBytes directory = do
+    collectionBytes <- randomUuidBytes randomBytes
+    rootBytes <- randomUuidBytes randomBytes
+    secret <- randomBytes 32
     case prepareOwner collectionBytes rootBytes secret of
         Left err -> pure (Left err)
         Right (collection, root, bearer) -> fmap (bearer <$) (createCollectionWith directory collection root)
