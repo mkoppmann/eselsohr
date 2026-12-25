@@ -1,9 +1,10 @@
-## Purpose
+# module-authority Specification
 
+## Purpose
 Defines how the modules of the libraries and the executable receive, pass on, and limit authority, and what the checks of these rules establish.
 Test suites are not covered, since they choose their own clocks, files, and generators.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: No authority from an import
 Importing a module SHALL NOT give access to files, databases, the network, the clock, randomness, the environment, or the operator log.
@@ -42,7 +43,7 @@ After routing, the code that answers a GET or HEAD request MUST NOT receive a ca
 
 ### Requirement: Narrow exports
 A module SHALL export only what other modules or tests use.
-Opened directories, hosts, bearers, and checked requests MUST be opaque to application and web code, because their origin matters.
+Opened directories, hosts, parsed bearers, and checked requests MUST be opaque to application and web code, because their origin matters.
 The constructor that combines the host’s directory, clock, and random generator belongs in a separate module, which application and web code MUST NOT import.
 
 #### Scenario: Web code wants another directory

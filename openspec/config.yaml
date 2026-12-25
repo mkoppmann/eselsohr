@@ -27,7 +27,7 @@ context: |
   Whole-collection deletion is owner-only and cannot be delegated.
   Do not log bearer tokens or make stored hashes recoverable sharing links.
   Public-web fetching must not grant arbitrary network access to application code.
-  Importing a module gives no authority: a function is pure or receives its authority as an argument, `IO` and `IOE` stand for all authority of the process, and only the executable chooses the clock, the random generator, the environment, and the directories.
+  Importing a module gives no authority: a function is pure or receives its authority as an argument, `IO` and `IOE` stand for all authority of the process, and only the executable chooses the clock, the random generator, the environment, the directories, and where operator messages go.
   Effects, private constructors, and separate collection files are not a sandbox or operating-system isolation.
   Parse untrusted input totally, and bound input, query results, and database work.
   Protected operations use short transactions, read back important connection settings, and make no network requests while holding a transaction.

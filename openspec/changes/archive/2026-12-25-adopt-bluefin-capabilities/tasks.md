@@ -87,7 +87,8 @@ Each one leaves a working application whose responses are unchanged, and gets it
     The tests failed after nine deliberate errors in the checks, such as a skipped, a swapped, or an early one.
     No test covers the two functions that `Main` passes; the executables before and after the change gave the same output and exit status for `serve` and `create-collection` in 15 configurations with missing directories, regular files, links, and malformed values.
     The test that compared the environment before and after loading is gone, because loading can only look up variables now.
-  - Unverified: macOS and HLS.
+  - Build, Test, and Version passed on Apple Silicon macOS afterward, in [run 51728982990](https://github.com/mkoppmann/eselsohr/actions/runs/51728982990).
+  - HLS typechecked these sources afterward, see 5.1.
 
 ## 4. Exports and lint restrictions
 
@@ -106,7 +107,8 @@ Each one leaves a working application whose responses are unchanged, and gets it
     `Eselsohr.Web.Handler` is no longer exposed, because only `Eselsohr.Web.Answer` imports it.
     GHC rejected throwaway modules that import a translation from `Eselsohr.Store.Runtime`, construct a `CollectionHost` or `Collections` with only this module, construct a `CollectionDirectory` or a `Bearer`, name the type of a sealed request or use one in another transaction, and import the storage adapter with only the dependencies of the web library.
     A web module that imports `Eselsohr.Store.Runtime.Host` compiles, and only HLint rejects it.
-  - Unverified: macOS and HLS.
+  - Build, Test, and Version passed on Apple Silicon macOS afterward, in [run 51728982990](https://github.com/mkoppmann/eselsohr/actions/runs/51728982990).
+  - HLS typechecked these sources afterward, see 5.1.
 - [x] 4.2 Add the remaining lint restrictions.
   - Goal: a violation of the module rules fails `scripts/check.sh` where HLint can see it.
   - Scope: the restrictions of `design.md` that 2.2 left out and lists, because the code didn’t meet them yet; the module name `Eselsohr.Store.Runtime` instead of a pattern in the entry for `Eselsohr.Store.Runtime.Host`, because the pattern also admits a web module with such a name.
@@ -123,9 +125,24 @@ Each one leaves a working application whose responses are unchanged, and gets it
     A comparison of `v2/.hlint.yaml` with `design.md` found no restriction left to configure.
     `Network.Wai.Handler.Warp`, `Application`, `Middleware`, `MonadIO`, and `liftIO` joined the restrictions of `design.md`, because throwaway web modules read and wrote files with them without naming `IO`.
   - Not visible to HLint: `IO` in a function without a signature, and SQL functions such as `CURRENT_TIMESTAMP` and `randomblob`, which read the clock and random bytes in the adapter.
-  - Unverified: macOS and HLS.
+  - Build, Test, and Version passed on Apple Silicon macOS afterward, in [run 51728982990](https://github.com/mkoppmann/eselsohr/actions/runs/51728982990).
+  - HLS typechecked these sources afterward, see 5.1.
 
 ## 5. Review
 
-- [ ] 5.1 Compare the type and the exports of every v2 module with the module-authority spec, with fresh eyes; run `scripts/check.sh` and Offline; record macOS and HLS as unverified if they are.
-- [ ] 5.2 Sync the specs, apply the author’s answer to the open decision if there is one, archive the change, and correct the links to it in `AGENTS.md` and the design of `add-manual-bookmark-web`; in `AGENTS.md`, also update the status and remove the note about code that doesn’t follow the rules yet.
+- [x] 5.1 Compare the type and the exports of every v2 module with the module-authority spec, with fresh eyes; run `scripts/check.sh` and Offline; record macOS and HLS as unverified if they are.
+  - Result: one violation, the generated module `Paths_eselsohr_v2` in the domain library, whose functions read the environment in `IO`.
+    Nothing called them, and `Eselsohr.Version` now imports `PackageInfo_eselsohr_v2`, which only holds constants.
+  - Gaps in the checks, closed as well: GHC now rejects a top-level function without a complete signature.
+    HLint rejects `StreamingBody`, a synonym for a function in `IO`, and `encodeWith` and `decodeWith`, which run the `IO` inside the encoding they receive.
+    Outside `Main`, it also rejects the handles of the standard output and error and the functions that write to them.
+  - Method: the types that GHC infers for every expression, read from its `.hie` files, contain `IO` only in the executable, the storage adapter, `Eselsohr.Store.Runtime` with its module for the host, and `Eselsohr.Web.Server`.
+    Every module and each of its SQL statements were read as well: no statement reads the clock or random bytes, no module has mutable state at its top level, and the code that answers GET and HEAD receives only the two capabilities that read.
+    Every export is used by another module or a test.
+    GHC rejected throwaway modules that return a writing capability or an unfinished deletion from its scope, delete with only the reading capabilities, construct a `CollectionHost` from `Eselsohr.Store.Runtime`, import the storage adapter with the dependencies of the web library, name a checked deletion, or use one in another transaction; the control modules compiled.
+  - Verified on x86-64 Linux with GHC 9.12.5 and Cabal 3.16.1.0: `scripts/check.sh` and an Offline build passed with 137, 139, and 256 tests, the freeze file is unchanged, and HLint reported all 544 generated violations.
+  - Accepted: Warp reads the clock itself for the `Date` header, which no decision depends on.
+  - Build, Test, and Version passed on Apple Silicon macOS, before the fixes in [run 51728982990](https://github.com/mkoppmann/eselsohr/actions/runs/51728982990) and with them in [run 51731217733](https://github.com/mkoppmann/eselsohr/actions/runs/51731217733).
+  - HLS 2.15.0.0, compiled with GHC 9.12.5 on x86-64 Linux, typechecked all 59 sources of `v2/` without a failure, with the fixes.
+- [x] 5.2 Sync the specs, apply the author’s answer to the open decision if there is one, archive the change, and correct the links to it in `AGENTS.md` and the design of `add-manual-bookmark-web`; in `AGENTS.md`, also update the status and remove the note about code that doesn’t follow the rules yet.
+  - The author’s answer is recorded under [Reach of the rules](design.md#reach-of-the-rules): the storage adapter keeps `IO` inside for now.

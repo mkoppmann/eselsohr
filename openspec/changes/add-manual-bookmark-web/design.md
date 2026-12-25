@@ -107,11 +107,11 @@ handler: capabilities -> action -> Eff es Page, without IOE               applic
 The route function recognizes the bearer pages and the deletion notice; everything else receives the invalid-link page.
 The entry step parses the bearer totally before any file is opened, and the runtime is the only code that makes its capabilities, as the application-store spec requires.
 Handlers receive no `IOE`, so for cooperating code they can reach articles and grants only through the capabilities bound to the presented bearer.
-The design of [adopt-bluefin-capabilities](../adopt-bluefin-capabilities/design.md) describes these capabilities and the entry step.
+The design of [adopt-bluefin-capabilities](../archive/2026-12-25-adopt-bluefin-capabilities/design.md) describes these capabilities and the entry step.
 The entry step authorizes nothing: each Store call remains a named protected operation with its own sealed request, so this is not the generic authorized-action framework that D3 rules out.
 The web component is the private library `web` in `web/`, holding `Eselsohr.Config` and the `Eselsohr.Web` modules; the executable depends on it, and the test suite `eselsohr-v2-web-test` in `test-web/` covers it.
 Its `build-depends` exclude `sqlite-internal`, `direct-sqlite`, and `sqlite-simple`, so no web module can open a file or a connection, and collection creation stays in code the web component cannot import.
-`Eselsohr.Store.Runtime` gives the entry step `present`, which turns the presented bearer text into its capabilities or into nothing when the text is not a well-formed bearer; the executable supplies the collections directory and the clock behind it.
+`Eselsohr.Store.Runtime` gives the entry step `present`, which turns the presented bearer text into its capabilities or into nothing when the text is not a well-formed bearer; the executable supplies the collections directory, the clock, and the random generator behind it.
 The web component never sees the bearer type, the bearer parser, or a function that opens files.
 A property test checks that every path without a well-formed bearer segment, other than the deletion notice, receives the invalid-link response.
 These boundaries prevent honest mistakes such as a route that forgets authorization; handlers run in a process with IO, so they are not a sandbox.
