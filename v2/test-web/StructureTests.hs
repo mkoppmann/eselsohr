@@ -67,6 +67,13 @@ structureTests =
             let page = render [ReadArticles] whole plainPage (unlimited Everything 1) [first', setReadState Read second']
             map content (elements ["p"] page) @?= ["Unread, first.example, added 2026-01-03", "Tags: <i>economy</i>, \x2069\x202e trains", "Read, second.example, added 2026-01-02"]
             map (attribute "class") (elements ["li"] page) @?= [Just "unread", Nothing]
+        , testCase "a tag shares an element with the comma behind it, and a space outside of this element separates it from the next one" $ do
+            let line names = [children | Element "p" [("class", "quiet tags")] children <- elements ["p"] (render [ReadArticles] whole plainPage firstPage [retag (valid (parseTags names)) second'])]
+                tag name = Element "bdi" [("lang", "")] [Content name]
+                before name = Element "span" [] [tag name, Content ","]
+            line "" @?= []
+            line "a" @?= [[Content "Tags: ", tag "a"]]
+            line "c, a, b" @?= [[Content "Tags: ", before "a", Content " ", before "b", Content " ", tag "c"]]
         , testCase "a reader of the collection sees both lists with their sizes, and the neighbors of a page" $
             forM_ listTable $ \(articles, view, title, lists, pages) -> do
                 let page = render [ReadArticles] whole plainPage view articles

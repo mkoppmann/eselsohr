@@ -65,7 +65,7 @@ module Eselsohr.Web.Page
 import Control.Monad (forM_, unless, when, zipWithM_)
 import Data.ByteString.Lazy (LazyByteString)
 import Data.Foldable (toList)
-import Data.List (find, intersperse)
+import Data.List (find)
 import Data.Maybe (fromMaybe, isJust)
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -324,6 +324,13 @@ articleList presented rejected view = \case
         Just (RejectedInput input problem) | editedArticle input == articleId (revisedValue listed) -> Just (input, problem)
         _ -> Nothing
 
+-- | Tags with commas between them, each in an element with its comma, so that the stylesheet can keep both on one line.
+tagLine :: [Tag] -> Html ()
+tagLine = \case
+    [] -> mempty
+    [tag] -> isolated (renderTag tag)
+    tag : others -> span_ (isolated (renderTag tag) <> ",") <> " " <> tagLine others
+
 -- | A tag or a quoted text inside of a line, as text of unknown language and direction.
 isolated :: Text -> Html ()
 isolated text = term "bdi" [lang_ ""] (toHtml text)
@@ -341,7 +348,7 @@ articleItem presented places rejected view heading listed@(Revised article _) = 
         toHtml (stateText (articleState article) <> ", " <> urlHost (articleUrl article) <> ", added ")
         time_ (toHtml (formatTime defaultTimeLocale "%Y-%m-%d" (articleCreatedAt article)))
     unless (null tags) . p_ [class_ "quiet tags"] $
-        "Tags: " <> mconcat (intersperse ", " [wbr_ [] <> isolated (renderTag tag) | tag <- tags])
+        "Tags: " <> tagLine tags
 
     when (mayChangeReadState view identifier) (stateForm presented (afterState places) heading listed)
     when (coversCollection view && mayShare view (LinkToArticle identifier)) $

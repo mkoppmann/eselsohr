@@ -345,6 +345,7 @@ async function checkLinks(browser, owner) {
 }
 
 // The tag after one that reverses the direction still stands to the right of it or below, and the comma after a tag directly behind it.
+// No tag reaches beyond the end of its line, where the entry would cut it off.
 // Neither a title nor a tag draws over the lines around it.
 async function checkTags(page) {
   const [reversing, following] = await Promise.all([isolated, 'zebras'].map((tag) => page.locator('bdi').filter({ hasText: tag }).boundingBox()))
@@ -357,6 +358,8 @@ async function checkTags(page) {
     return Math.abs(comma.getBoundingClientRect().left - tag.getBoundingClientRect().right) > 1
   }).length)
   assert.equal(strays, 0, 'a comma is away from its tag')
+  const cut = await page.evaluate(() => [...document.querySelectorAll('.tags bdi')].filter((tag) => tag.getBoundingClientRect().right > tag.closest('p').getBoundingClientRect().right + 1).length)
+  assert.equal(cut, 0, 'a tag is cut off')
   const entry = listed(page, extremes[2][1])
   for (const part of ['h2', 'bdi']) await checkUncovered(page, entry.locator('p').first(), entry.locator(part), `the ${part} covers the line with the state`)
 }
