@@ -92,7 +92,7 @@ Exceptions and cancellation propagate after the rollback.
 - **THEN** the title and revision are both rolled back
 
 #### Scenario: The commit reports contention
-- **WHEN** the commit fails because another connection reads the database
+- **WHEN** another connection reads the database for longer than the commit waits
 - **THEN** the operation reports the collection as busy, and no change persists
 
 #### Scenario: Cancellation after a deletion

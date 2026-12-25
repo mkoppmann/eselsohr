@@ -8,6 +8,7 @@ Both helpers keep temporary files and connections within the test callback's lif
 A t'Holder' is a bearer text and the host it is presented to, and 'withPresented' runs an application function with the capabilities that the host yields for it, as the web server does.
 
 Shared article and grant values, insertion helpers, result assertions, and bounded waits support the SQLite test groups.
+'blockedUntil' and 'awaitBlocked' test how operations wait for the locks of other connections.
 -}
 module SqliteFixtures
     ( -- * Fixture values
@@ -38,16 +39,23 @@ module SqliteFixtures
     , assertLeft
     , await
     , CallbackFailure (..)
+
+      -- * Blocked operations
+    , blockedUntil
+    , awaitBlocked
     ) where
 
 import Bluefin.Eff (Eff, type (<:))
 import Bluefin.IO (effIO, runEff)
-import Control.Exception (Exception)
+import Control.Concurrent (forkFinally, isEmptyMVar, killThread, newEmptyMVar, putMVar, takeMVar, threadDelay)
+import Control.Exception (Exception, bracket, throwIO, try)
+import Control.Monad (unless)
 import Data.ByteString qualified as ByteString
 import Data.Set qualified as Set
 import Data.Text qualified as Text
-import Database.SQLite.Simple (Connection)
+import Database.SQLite.Simple (Connection, SQLData)
 import Database.SQLite.Simple qualified as SQL
+import Database.SQLite3 qualified as SQLite
 import Eselsohr.Article
 import Eselsohr.Capability
 import Eselsohr.Id
@@ -147,6 +155,29 @@ await action = timeout 2000000 action >>= maybe (assertFailure "timed out") pure
 
 data CallbackFailure = CallbackFailure deriving stock (Eq, Show)
 instance Exception CallbackFailure
+
+------------------------------------------------------------------------
+-- Blocked operations
+------------------------------------------------------------------------
+
+-- | Start an action that another connection blocks, check that it waits, and return its result after the release.
+blockedUntil :: IO () -> IO a -> IO a
+blockedUntil release action = do
+    finished <- newEmptyMVar
+    bracket (forkFinally action (putMVar finished)) killThread $ \_ -> do
+        threadDelay 20000
+        isEmptyMVar finished >>= assertBool "the action did not wait"
+        release
+        await (takeMVar finished) >>= either throwIO pure
+
+-- | Wait until the connection can’t start to read because another one is about to commit or holds the database exclusively.
+awaitBlocked :: Connection -> IO ()
+awaitBlocked connection = await go
+  where
+    go = do
+        blocked <- either ((== SQLite.ErrorBusy) . SQL.sqlError) (const False) <$> try probe
+        unless blocked (threadDelay 1000 >> go)
+    probe = SQL.query_ connection "PRAGMA main.schema_version" :: IO [[SQLData]]
 
 value :: (Show e) => Either e a -> a
 value = either (error . show) id

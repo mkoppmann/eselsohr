@@ -98,12 +98,27 @@ Exceptions and cancellation propagate after the rollback.
 - **THEN** the title and revision are both rolled back
 
 #### Scenario: The commit reports contention
-- **WHEN** the commit fails because another connection reads the database
+- **WHEN** another connection reads the database for longer than the commit waits
 - **THEN** the operation reports the collection as busy, and no change persists
+
+### Requirement: Short waits for other connections
+An operation that another connection blocks SHALL wait for a short, limited time when it starts and again when it commits, before it reports the collection as busy.
+Its authorization MUST follow the wait for its start, so that it uses the grants, the time, and the articles after that wait.
+A commit that waits keeps other writes and new reads out, so only the reads in progress delay it.
+A grant that expires during this second wait still counts, because the time is taken once.
+A wait MUST NOT occupy an operating system thread, and a cancellation ends it.
+
+#### Scenario: A commit during a read
+- **WHEN** a title change commits while another connection reads the database
+- **THEN** it admits no new reads, waits for this one to end, and succeeds
+
+#### Scenario: Expiry during the wait
+- **WHEN** a grant expires while its title change waits for the write lock
+- **THEN** the title change is denied
 
 ### Requirement: Error categories
 Errors SHALL contain no submitted or stored values.
-An unknown bearer, a missing ancestor, a rejected chain, and a refused operation are denials; malformed or duplicate rows and inconsistent roots are corruption; a blocked database is busy, without a retry; and every other storage failure is a fault.
+An unknown bearer, a missing ancestor, a rejected chain, and a refused operation are denials; malformed or duplicate rows and inconsistent roots are corruption; a database that stays blocked is busy; and every other storage failure is a fault.
 
 #### Scenario: A duplicate article row
 - **WHEN** storage returns two rows for one article identifier
@@ -119,7 +134,7 @@ An operation that is ordered before a revocation may finish, and one that is aut
 
 #### Scenario: Two competing edits
 - **WHEN** two connections change the title of an article at the same revision
-- **THEN** one of them succeeds, and the other is busy meanwhile and conflicts when it retries with the old revision
+- **THEN** one of them succeeds, and the other waits for it and then conflicts, or is busy if the first one takes longer than the wait
 
 ### Requirement: Caller contract
 The caller SHALL use the connection for nothing else during the operation, supply a trusted clock, and leave the code that opened the connection after a failure, which closes it.
