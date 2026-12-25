@@ -40,6 +40,34 @@ Pages MUST work with plain HTML forms and MUST NOT include JavaScript, including
 - **WHEN** a holder lists, adds, and edits articles in a browser with JavaScript disabled
 - **THEN** every flow completes with plain forms
 
+### Requirement: Bearer URL form
+A bearer URL SHALL be the configured public origin followed by `/b/` and the bearer.
+Each page and form target MUST have exactly one path form; a trailing slash or extra segment receives the invalid-link response instead of a redirect.
+A percent-encoded character counts as the character it stands for.
+A GET request for the target of a form SHALL receive the page that stands at this address if the grant permits this page, and otherwise the holder’s page, because browsers keep this address if the response to the submission is no redirect.
+The only query parameters interpreted are the server-generated `added` notice flag, the choice `all` of the list of all articles, the tag `tag` and the text `search` that limit a list, the page number `page`, and on the page with the forms for links the identifier `article` of the article to share.
+Other query parameters are ignored, and no query leads to an error.
+
+#### Scenario: Trailing slash
+- **WHEN** a request appends a slash to a valid bearer URL
+- **THEN** it receives the invalid-link response and no `Location` header contains the bearer
+
+#### Scenario: Address of a rejected submission
+- **WHEN** a holder opens the address that its browser shows after a rejected submission, for example from a bookmark
+- **THEN** it receives its page, and nothing changes
+
+#### Scenario: Appended tracking parameter
+- **WHEN** a holder opens a valid bearer URL with an unrelated query parameter appended
+- **THEN** the page is the same as without the parameter
+
+#### Scenario: Malformed page number
+- **WHEN** a holder opens a valid bearer URL whose page number is negative, larger than any page, or not a number
+- **THEN** it receives a page of its list with status 200
+
+#### Scenario: Malformed limit
+- **WHEN** a holder opens a valid bearer URL whose tag is too long or whose searched text shows nothing
+- **THEN** it receives the page of its list without this limit with status 200
+
 ### Requirement: Server-generated redirects
 After a mutation other than issuing a link, the interface SHALL redirect to a location that the server generates from the operation, the grant's scope, and the list, its limits, and the page number in the query of the form's target.
 It MUST NOT accept a redirect target, such as `goto`, from the request, and nothing else from the request may reach the location besides the presented bearer.

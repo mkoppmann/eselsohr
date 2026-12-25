@@ -35,6 +35,7 @@ None.
 - `application-store`: the same lists, the tags in use, and the described permissions, for application code.
 - `article-management`: tags on the pages, the filter, and the search.
 - `web-interface`: the filter and the searched text in addresses.
+- `page-design`: tags and searched texts on small screens and for assistive technology.
 
 ## Non-goals
 
