@@ -22,6 +22,7 @@ They are counted at the socket, because the libraries also receive bytes that th
 Every wait can be cancelled, which is how a time limit ends it.
 A lookup is the exception, because it is a foreign call that nothing interrupts: it continues in a thread of its own, and only the wait for it ends.
 A t'Connector' counts these threads and starts at most eight, so unresponsive name servers can’t occupy more of them.
+It also counts the fetches of its user, which can consist of several connections: 'withFreePlace' runs at most eight of them at once, because each one takes a connection and memory.
 
 A t'ConnectFailure' contains neither the URL nor an error message, because both could contain secrets.
 The function that uses the connection handles its own errors, which 'connectionError' recognizes.
@@ -37,6 +38,9 @@ module Eselsohr.Fetch.Connect
 
       -- * For users of a connection
     , connectionError
+
+      -- * Places
+    , withFreePlace
     ) where
 
 import Control.Applicative ((<|>))
@@ -71,12 +75,13 @@ import Network.TLS qualified as TLS
 import Numeric (showHex)
 import System.Timeout (timeout)
 
--- | What connecting needs from the host, and the number of lookups that are running.
+-- | What connecting needs from the host, and the numbers of lookups and fetches that are running.
 data Connector = Connector
     { network :: Network
     , authorities :: CertificateStore
     , clock :: IO UTCTime
     , runningLookups :: IORef Int
+    , runningFetches :: IORef Int
     , originAddresses :: IORef [Address]
     -- ^ Every address that the public origin had so far.
     }
@@ -89,7 +94,7 @@ This evaluates the certificates of the authorities completely.
 newConnector :: Network -> CertificateStore -> IO UTCTime -> IO Connector
 newConnector access trusted now = do
     void (evaluate (length (show (listCertificates trusted))))
-    Connector access trusted now <$> newIORef 0 <*> newIORef []
+    Connector access trusted now <$> newIORef 0 <*> newIORef 0 <*> newIORef []
 
 data ConnectFailure
     = -- | Eight lookups are already running.
@@ -170,8 +175,7 @@ The mask keeps a cancellation from separating the number from its thread, and st
 -}
 lookupHost :: Connector -> Text -> IO (Either ConnectFailure [Address])
 lookupHost connector host = mask_ $ do
-    free <- atomicModifyIORef' (runningLookups connector) $ \running ->
-        if running < 8 then (running + 1, True) else (running, False)
+    free <- takePlace (runningLookups connector)
     if not free
         then pure (Left TooManyLookups)
         else do
@@ -184,7 +188,28 @@ lookupHost connector host = mask_ $ do
                     | isJust (fromException @IOException err) -> pure (Left UnknownHost)
                     | otherwise -> throwIO @SomeException err
   where
-    finished = atomicModifyIORef' (runningLookups connector) (\running -> (running - 1, ()))
+    finished = leavePlace (runningLookups connector)
+
+------------------------------------------------------------------------
+-- Places
+------------------------------------------------------------------------
+
+{- | Run a fetch, or return 'Nothing' at once if eight others are running.
+
+Its place is free again when it ends in any way.
+-}
+withFreePlace :: Connector -> IO a -> IO (Maybe a)
+withFreePlace connector fetch = bracket (takePlace places) (`when` leavePlace places) $ \free ->
+    if free then Just <$> fetch else pure Nothing
+  where
+    places = runningFetches connector
+
+-- | Take one of eight places, unless all of them are taken.
+takePlace :: IORef Int -> IO Bool
+takePlace places = atomicModifyIORef' places $ \taken -> if taken < 8 then (taken + 1, True) else (taken, False)
+
+leavePlace :: IORef Int -> IO ()
+leavePlace places = atomicModifyIORef' places (\taken -> (taken - 1, ()))
 
 ------------------------------------------------------------------------
 -- TCP

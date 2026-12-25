@@ -12,7 +12,7 @@ import Certificates
 import Control.Concurrent (newEmptyMVar, putMVar, readMVar, takeMVar, threadDelay)
 import Control.Concurrent.Async (cancel, wait, withAsync)
 import Control.Exception (ErrorCall (..), throwIO, try, uninterruptibleMask_)
-import Control.Monad (forever, unless)
+import Control.Monad (forever)
 import Data.ByteString (ByteString)
 import Data.Foldable (for_)
 import Data.IORef (atomicModifyIORef', newIORef, readIORef)
@@ -237,9 +237,6 @@ connectTests keyLog =
                 openDescriptors >>= (@?= before)
             ]
         ]
-
-waitUntil :: IO Bool -> IO ()
-waitUntil condition = condition >>= \met -> unless met (threadDelay 1000 >> waitUntil condition)
 
 -- | Connect at a time when the certificates are valid, and return the first bytes that the website sends.
 connect :: Network -> Visit -> IO (Either ConnectFailure ByteString)
