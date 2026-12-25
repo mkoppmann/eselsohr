@@ -147,7 +147,7 @@ open() {
         shift
     fi
     [ $# -ge 2 ] || usage
-    local title=$1 description=$2 branch open existing="" active=0 number commit head state
+    local title=$1 description=$2 branch open existing="" active=0 number commit head state stored
     shift 2
     local labels=("$@")
     [ -s "$description" ] || die "$description is missing or empty."
@@ -179,6 +179,13 @@ open() {
             -F draft="$draft" -F body=@"$description" --jq .number)
     fi
     echo "https://github.com/$repo/pull/$number"
+    # A link with a long address can arrive as code, while an additional blank line changes nothing.
+    if stored=$(gh api "repos/$repo/pulls/$number" --jq .body); then
+        diff --ignore-blank-lines <(printf '%s\n' "$(<"$description")") <(printf '%s\n' "$stored") ||
+            echo "GitHub stored another description. Shorten a changed link, for example to 12 characters of its commit, and call this command again." >&2
+    else
+        echo "The stored description could not be compared with $description." >&2
+    fi
     if [ ${#labels[@]} -gt 0 ]; then
         gh api "repos/$repo/issues/$number/labels" "${labels[@]/#/-flabels[]=}" --silent
     fi
