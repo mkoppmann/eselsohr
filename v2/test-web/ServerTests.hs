@@ -6,22 +6,27 @@ Most tests start the application under Warp on an ephemeral port for the duratio
 Each test serves its own empty temporary collections directory.
 The tests check the security headers on page, error, and Warp-generated responses, HEAD without a body, the declared body length and its limit, that presented text on bearer routes creates no file, and that operator messages never contain request data.
 Warp closes the connection without a reply when it cannot split the request line, so that case is checked for the absence of a reply and of a log.
+The tests of parallel requests present several bearers at once, for separate collections and for the same one, and hold the requests at the clock until all of them are inside a transaction.
 Client and server run in the same process, whose single capability is checked here because "Suite" relies on it.
 -}
 module ServerTests (serverTests) where
 
-import Control.Concurrent (forkIOWithUnmask, getNumCapabilities, newEmptyMVar, putMVar, takeMVar)
+import Control.Concurrent (forkFinally, forkIOWithUnmask, getNumCapabilities, modifyMVar, newEmptyMVar, newMVar, putMVar, takeMVar)
 import Control.Exception (ErrorCall (..), finally, throwIO)
-import Control.Monad (void)
+import Control.Monad (forM, forM_, join, void, (>=>))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
 import Data.IORef (atomicModifyIORef', newIORef)
+import Data.List (nub)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
+import Data.Time (UTCTime (..), fromGregorian)
+import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Config (Listener (..))
-import Eselsohr.Store.Runtime (CollectionHost)
+import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Web.Server
 import Network.Socket (PortNumber)
 import Network.Wai (Application, Request, RequestBodyLength (..), defaultRequest, pathInfo, requestBodyLength, requestMethod, setRequestBodyChunks)
@@ -32,10 +37,10 @@ import System.Timeout (timeout)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, testCase, (@?=))
 import Test.Tasty.QuickCheck (Gen, arbitrary, choose, elements, forAll, ioProperty, oneof, testProperty, vectorOf, (.&&.), (===))
-import WebFixtures (capturingMessages, exchangeStatus, ignoreMessages, runApplication, withCollections)
+import WebFixtures
 
 serverTests :: TestTree
-serverTests = testGroup "Server" [pageTests, limitTests, boundaryTests, warpTests]
+serverTests = testGroup "Server" [pageTests, limitTests, boundaryTests, parallelTests, warpTests]
 
 pageTests :: TestTree
 pageTests =
@@ -137,6 +142,79 @@ presentedText =
 statusOf :: Application -> Request -> IO Int
 statusOf app = fmap exchangeStatus . runApplication app
 
+parallelTests :: TestTree
+parallelTests =
+    testGroup
+        "Parallel requests"
+        [ testCase "bearers of separate collections see and change only their own" . withCollections $ \_ host -> do
+            owners <- mapM (const (ownerToken <$> newCollection host)) numbers
+
+            replies <- withMeetingServer host (length owners) $ \send ->
+                inParallel . flip map (zip numbers owners) $ \(number, owner) ->
+                    forM rounds $ \size -> do
+                        let body = "url=https%3A%2F%2Fexample.com%2F" <> shown size <> "&title=" <> title number size
+                        added <- send (request "POST" (path owner <> "/add") ["Content-Length: " <> shown (ByteString.length body)] body)
+                        page <- send (request "GET" (path owner) [] "")
+                        pure (added, page)
+
+            forM_ (zip3 numbers owners replies) $ \(number, owner, received) ->
+                forM_ (zip rounds received) $ \(size, (added, page)) -> do
+                    (rawStatus added, header "Location" added) @?= (303, [path owner <> "?added"])
+                    rawStatus page @?= 200
+                    titlesIn page @?= [title number n | n <- [1 .. size]]
+        , testCase "bearers of one collection see only what their own grant permits" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            first' <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "First" "https://example.com/1" created
+            second' <- addArticle owner "123e4567-e89b-42d3-a456-426614174003" "Second" "https://example.com/2" created
+            let collection = collectionIdentifier owner
+                scopes = [OneArticle collection first', OneArticle collection second', WholeCollection collection]
+            readers <- forM (zip [1 ..] scopes) $ \(seed, scope) -> addGrant owner seed (Set.singleton ReadArticles) scope later
+
+            let bearers = ownerToken owner : readers
+            alone <- mapM (fmap exchangeBody . runApplication (application ignoreMessages host) . pageRequest) bearers
+            length (nub alone) @?= length bearers
+
+            together <- withMeetingServer host (length bearers) $ \send ->
+                inParallel . flip map bearers $ \bearer ->
+                    forM rounds . const $ send (request "GET" (path bearer) [] "")
+            map (map rawBody) together @?= map (replicate (length rounds)) alone
+        ]
+  where
+    numbers = [1 .. 8] :: [Int]
+    rounds = [1 .. 3] :: [Int]
+    path bearer = "/b/" <> encodeUtf8 bearer
+    title number size = "Article-" <> shown size <> "-of-" <> shown number
+    shown = Char8.pack . show @Int
+    titlesIn page = [title number size | number <- numbers, size <- rounds, (title number size <> "</a>") `ByteString.isInfixOf` rawBody page]
+    created = UTCTime (fromGregorian 2026 1 1) 0
+    later = UTCTime (fromGregorian 2100 1 1) 0
+
+-- | Serve a host whose clock holds each request until the given number of requests wait for it.
+withMeetingServer :: CollectionHost -> Int -> ((ByteString -> IO RawResponse) -> IO a) -> IO a
+withMeetingServer host parties action = do
+    meet <- newBarrier parties
+    serveHost host{hostClock = meet >> hostClock host} action
+
+-- | Run the actions at the same time and collect their results, or rethrow the first exception in their order.
+inParallel :: [IO a] -> IO [a]
+inParallel actions = do
+    results <- forM actions $ \action -> do
+        result <- newEmptyMVar
+        _ <- forkFinally action (putMVar result)
+        pure result
+    mapM (takeMVar >=> either throwIO pure) results
+
+-- | An action that returns as soon as the given number of threads wait in it, or after two seconds, so that a test with fewer requests than expected fails with their responses.
+newBarrier :: Int -> IO (IO ())
+newBarrier parties = do
+    waiting <- newMVar []
+    pure . join . modifyMVar waiting $ \gates ->
+        if length gates + 1 == parties
+            then pure ([], mapM_ (`putMVar` ()) gates)
+            else do
+                gate <- newEmptyMVar
+                pure (gate : gates, void (timeout 2000000 (takeMVar gate)))
+
 warpTests :: TestTree
 warpTests =
     testGroup
@@ -174,7 +252,10 @@ bearerShaped :: ByteString
 bearerShaped = "v2.AAAAAAAAAAAAAAAAAAAAAA.secretsecretsecretsecretsecretsecretsecr"
 
 withServer :: ((ByteString -> IO RawResponse) -> IO a) -> IO a
-withServer action = withCollections $ \_ host ->
+withServer action = withCollections $ \_ host -> serveHost host action
+
+serveHost :: CollectionHost -> ((ByteString -> IO RawResponse) -> IO a) -> IO a
+serveHost host action =
     testWithApplicationSettings (serverSettings loopback ignoreMessages) (pure (application ignoreMessages host)) $ \port ->
         action (exchange (fromIntegral port))
 
