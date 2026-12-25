@@ -122,7 +122,7 @@ library web
         text ^>=2.1.4,
         time ^>=1.14,
         wai ^>=3.2.5,
-        warp ^>=3.4.15
+        warp ^>=3.4.22
 
 executable eselsohr-v2
     import:           language, module-rules
@@ -257,4 +257,4 @@ test-suite eselsohr-v2-web-test
         text ^>=2.1.4,
         time ^>=1.14,
         wai ^>=3.2.5,
-        warp ^>=3.4.15
+        warp ^>=3.4.22

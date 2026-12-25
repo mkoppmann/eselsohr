@@ -227,10 +227,9 @@ Under `Referrer-Policy: no-referrer`, browsers send `Origin: null` with form POS
 Apply no-store, no-referrer, nosniff, `X-Robots-Tag: noindex, nofollow`, and a CSP with no scripts, no base URL override, no framing, and same-origin form actions.
 Warp answers malformed headers, oversized header blocks, and uncaught exceptions itself, outside WAI middleware, so its exception-response hook renders the same error page with the same headers.
 A request line that Warp cannot split into method, path, and version gets no response at all: Warp closes the connection.
-In `warp-3.4.15`, the default exception logger hides `InvalidRequest`, whose `BadFirstLine` case carries the raw request line; the replacement logger writes only a fixed category for every exception and never the request.
+In `warp-3.4.22`, the default exception logger hides `InvalidRequest`, whose `BadFirstLine` case carries the raw request line; the replacement logger writes only a fixed category for every exception and never the request.
 HTTP/2 is disabled in Warp, and the reverse proxy offers it to browsers, which use it only over TLS.
-In `warp-3.4.15`, some exceptions of HTTP/2 requests escape the hooks, so that GHC prints their text, and each closed connection is reported as a failed request.
-Telling closed connections apart would need `http2` as a dependency.
+In `warp-3.4.15`, some exceptions of HTTP/2 requests escaped the hooks, so that GHC printed their text; nobody tried this with a later version, because nothing here needs HTTP/2.
 Minimize assets; embedding small CSS may remove the runtime static directory, with a matching CSP.
 Do not put bearer URLs in logs, analytics, or exception messages; proxy access logs need the same redaction contract.
 The application keeps no access log, and operator messages, such as startup and storage faults with the collection identifier, go to standard error at one level, each in a single write, because the threads of parallel requests share it.
@@ -243,7 +242,7 @@ A request that declares a body over 160 KiB is rejected before routing.
 The limit covers the domain limits in the worst case: 4096 title characters and 8192 URL characters, each up to 4 bytes in UTF-8 and each byte percent-encoded as 3 characters.
 
 A form is processed only if its body has the length that the request declares, so a form that is cut off never stores a truncated URL or title.
-A chunked body gets 411, because `warp-3.4.15` reports its end in the same way whether the last chunk arrived or the connection closed.
+A chunked body gets 411, because it declares no length.
 The application compares the lengths itself, so this doesn’t depend on when Warp notices a closed connection.
 Browsers declare the length of every form, and the reverse proxy has to pass it on.
 A last form field as an end marker was rejected, because every form and every other client would have to send it.
