@@ -36,7 +36,7 @@ Each one leaves a working application whose responses are unchanged, and gets it
   - Build, Test, and Version passed on Apple Silicon macOS afterward, in [run 51695075813](https://github.com/mkoppmann/eselsohr/actions/runs/51695075813).
   - Unverified: HLS.
 
-- [ ] 2.2 Forbid the bypasses that no code uses.
+- [x] 2.2 Forbid the bypasses that no code uses.
   - Goal: a way around the module rules that a review has found fails `scripts/check.sh` from then on; this comes before more code moves, because the reviews of three changes came across such bypasses.
   - Scope: `v2/.hlint.yaml` with the restrictions of `design.md` that the code already meets, each with a message that names the rule; the second run of `hlint` in `scripts/check.sh` and in the Quality line of `openspec/config.yaml`; `-Werror=orphans` and `NoForeignFunctionInterface` for the libraries and the executable.
   - Non-goals: disabling default hints, rules for tests or legacy code, and changing code to meet a restriction, which 4.2 adds instead.
@@ -45,6 +45,16 @@ Each one leaves a working application whose responses are unchanged, and gets it
   - Completion checks: `scripts/check.sh`; for each restriction, a throwaway violation that HLint rejects, also with a qualified import; a throwaway orphan instance and a throwaway foreign import that GHC rejects; a list of the restrictions of `design.md` that are left for 4.2.
   - Security constraints: the configuration contains only restrictions and no `ignore`.
   - Execution: owns the manifests.
+  - Verified on x86-64 Linux with GHC 9.12.5 and Cabal 3.16.1.0: `scripts/check.sh` passed with 123, 139, and 240 tests, and the freeze file is unchanged.
+    HLint reported 370 generated violations, which cover every restricted module and function with an open, a qualified, and a missing import list, behind a re-export, and below a comment that ignores all hints; GHC found every restricted name.
+    `scripts/check.sh quality` rejected a throwaway module in the web library for a module, a function, a host, an ignored hint, a flag, and code behind `CPP`, and passed it without a violation.
+    GHC rejected an orphan instance of `:>` and a foreign import in the web library.
+    Six modules joined the restrictions of `design.md`, because throwaway programs got around the rules with them: `Control.Monad.ST.Lazy.Unsafe`, `Data.ByteString.Builder.Internal`, `Data.ByteString.Builder.Prim.Internal`, and `Data.Text.Internal.Unsafe` ran IO in pure code, a file handle of `Bluefin.System.IO` ran any IO, and `Type.Reflection.Unsafe` passed a `Char` off as an `Int`.
+    The pragma `CPP` joined them too, because it hid a use of `unsafePerformIO` from HLint.
+  - Left for 4.2: the name `IO`, which `loadConfig` uses; the functions that read the random generator, which the storage adapter calls; `mkCollectionDirectory`, which the runtime calls; and `doesDirectoryExist`, which `loadConfig` calls.
+  - Build, Test, and Version passed on Apple Silicon macOS in [run 51716312547](https://github.com/mkoppmann/eselsohr/actions/runs/51716312547).
+    An earlier run failed, because the test “waiting ends in time on a busy processor” took longer than its limit there; this change doesn’t affect it.
+  - Unverified: HLS.
 
 ## 3. Host authority from the executable
 
@@ -80,7 +90,7 @@ Each one leaves a working application whose responses are unchanged, and gets it
   - Execution: owns the manifests.
 - [ ] 4.2 Add the remaining lint restrictions.
   - Goal: a violation of the module rules fails `scripts/check.sh` where HLint can see it.
-  - Scope: the restrictions of `design.md` that 2.2 left out, because the code didn’t meet them yet.
+  - Scope: the restrictions of `design.md` that 2.2 left out and lists, because the code didn’t meet them yet.
   - Non-goals: disabling default hints, and rules for tests or legacy code.
   - Likely files: `v2/.hlint.yaml`.
   - Dependencies: 2.2 and 4.1.

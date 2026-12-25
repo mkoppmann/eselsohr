@@ -13,8 +13,13 @@ common language
     default-language:   GHC2024
     default-extensions: OverloadedStrings
 
+-- The module rules that GHC can check, for the libraries and the executable but not for the tests.
+common module-rules
+    default-extensions: NoForeignFunctionInterface
+    ghc-options:        -Werror=orphans
+
 library
-    import:            language
+    import:            language, module-rules
     exposed-modules:
         Eselsohr.Article
         Eselsohr.Authorization
@@ -39,7 +44,7 @@ library
         uuid-types ^>=1.0.6.1
 
 library sqlite-internal
-    import:           language
+    import:           language, module-rules
     visibility:       private
     exposed-modules:
         Eselsohr.Store.SQLite.Articles
@@ -73,7 +78,7 @@ library sqlite-internal
         uuid-types ^>=1.0.6.1
 
 library store-runtime
-    import:           language
+    import:           language, module-rules
     visibility:       private
     exposed-modules:
         Eselsohr.Store.Runtime
@@ -89,7 +94,7 @@ library store-runtime
         time ^>=1.14
 
 library web
-    import:           language
+    import:           language, module-rules
     visibility:       private
     exposed-modules:
         Eselsohr.Config
@@ -120,7 +125,7 @@ library web
         warp ^>=3.4.15
 
 executable eselsohr-v2
-    import:           language
+    import:           language, module-rules
     main-is:          Main.hs
     hs-source-dirs:   app
     ghc-options:      -Wall -threaded
