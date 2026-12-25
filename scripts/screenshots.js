@@ -1,6 +1,6 @@
 // Screenshots of the pages of eselsohr-v2 with invented articles, for pull requests.
 // It also fails if a page with extreme articles doesn’t fit a narrow phone, also with text of twice the size, if an article covers another one, if a link or control is covered or too small for a finger,
-// if the message about a stored URL doesn’t lead to its article, if a submission loses the place in the list or hides its message, if a deletion needs no confirmation, if the form for a link accepts a lifetime beyond the limits, if a new link doesn’t open its article, if a link that only adds shows one,
+// if the message about a stored URL doesn’t lead to its article, if a submission loses the place in its list or hides its message, if a deletion or a revocation needs no confirmation, if the form for a link accepts a lifetime beyond the limits, if a new link doesn’t open its article, if a link that only adds shows one,
 // or if Chromium reports a problem, such as a style that the policy forbids.
 // Usage: node scripts/screenshots.js DIRECTORY
 // Needs Playwright with Chromium, which the cloud environment provides, and a build of the executable.
@@ -88,6 +88,10 @@ const states = {
   'links-': async (page) => {
     await page.getByRole('link', { name: 'Created links' }).click()
     await page.getByRole('heading', { name: 'Created links' }).waitFor()
+  },
+  'revoke-': async (page) => {
+    await page.getByRole('link', { name: 'Created links' }).click()
+    await issued(page, 'Phone').getByText('Revoke', { exact: true }).first().click()
   },
   'share-': async (page) => {
     await page.getByRole('button', { name: 'Share this collection' }).click()
@@ -246,7 +250,7 @@ async function checkShare(browser, owner) {
   await page.close()
 }
 
-// Links with extreme names to an article with such a title.
+// Links with extreme names to an article with such a title, and the revocation of one of them.
 async function checkLinks(browser, owner) {
   const target = await firstArticle(owner)
   const names = ['W'.repeat(100), `m${'\u0300'.repeat(24)}`.repeat(4), '\u{1f468}\u200d'.repeat(50)]
@@ -258,8 +262,19 @@ async function checkLinks(browser, owner) {
   await issued(page, names[2]).waitFor()
   await checkPainting(page)
   await checkLayout(page)
+  for (const fold of await page.getByText('Revoke', { exact: true }).and(page.locator('summary')).all()) await fold.click()
+  await checkLayout(page)
   await enlargeText(page)
   await checkLayout(page)
+  const revoked = issued(page, names[1])
+  const confirmation = revoked.getByLabel('Permanently revoke this link and the one that depends on it')
+  await revoked.getByRole('button', { name: 'Revoke' }).click()
+  assert.ok(await confirmation.evaluate((element) => element === document.activeElement), 'the browser asked for no confirmation')
+  await confirmation.check()
+  await revoked.getByRole('button', { name: 'Revoke' }).click()
+  await revoked.waitFor({ state: 'detached' })
+  assert.equal(await page.locator('li:target').getByRole('heading').textContent(), names[0])
+  assert.equal((await fetch(above)).status, 404)
   await page.close()
 }
 

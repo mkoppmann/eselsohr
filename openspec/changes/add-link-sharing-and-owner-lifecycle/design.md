@@ -260,6 +260,9 @@ Revoking a link that no longer exists succeeds like the deletion of a missing ar
 A link that exists elsewhere in the collection is denied instead, so a holder could test whether an identifier exists.
 This is accepted, since identifiers are random and appear only in the lists of the holders above a link.
 
+The form of a revocation is folded at each entry of the list, like that of a deletion, and its checkbox says how many links end.
+A page of its own could name these links, but it would cost another request for each revocation, and the list already shows them after the entry.
+
 SQLite looks for the children of a deleted grant and for the grants scoped to a deleted article, and without an index on `parent_id` and `scope_article_id` it reads all grants for each of them.
 The slice that issues links adds both indexes first, because it is the first that lets the number of grants grow.
 The schema version stays 1, since nothing has been released.
@@ -297,7 +300,7 @@ File removal and backup retention must be explained separately from logical dele
 - [Restoring an old backup restores revoked links or a deleted collection] → Explain this limit; preventing rollback needs external trusted state that this design does not supply.
 - [Link lists become an authority-discovery channel, as in the legacy application] → Return descendant metadata only and never reconstruct bearers.
 - [A later operation leaves a collection without grants by mistake, and the cleanup removes its file] → The cleanup also requires that no articles are left, and the operations that write grants are tested to keep one root.
-- [A delegated holder uses up the links of a collection] → The owner keeps places of its own and revokes this holder’s link, once slice 5 adds revocation.
+- [A delegated holder uses up the links of a collection] → The owner keeps places of its own and revokes this holder’s link, which makes room at once.
 - [Races between revoke, edit, delegate, and delete] → Test them with barriers between real connections and authorize each operation inside its own transaction.
 
 ## Open Questions

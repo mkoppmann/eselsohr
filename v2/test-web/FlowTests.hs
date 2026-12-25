@@ -212,6 +212,26 @@ flowTests =
             let shareAgain address = open host address >>= send host "Share this article" [] >>= send host "Create link" [("permission", "delegate")] >>= newLink
             page <- shareAgain ("/b/" <> holder) >>= shareAgain >>= open host
             (map snd (links page), map formButton (forms page)) @?= (["Target"], ["Share this article"])
+        , testCase "the owner revokes a link in the list, which ends the one created with it too" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            let start = "/b/" <> ownerToken owner
+                create name permissions address = open host address >>= send host "Share this collection" [] >>= send host "Create link" (("name", name) : [("permission", permission) | permission <- permissions]) >>= newLink
+                names page = map content (elements ["h2"] page)
+            club <- create "Book club" ["add", "delegate inspect revoke"] start
+            guest <- create "Guest" ["add"] club
+            neighbor <- create "Neighbor" ["add"] start
+
+            list <- open host start >>= follow host "Created links"
+            names list @?= ["Neighbor", "Book club", "Guest"]
+            (place, remaining) <- listed "Book club" list >>= submitAt host "Revoke" []
+            (place, names remaining) @?= (Just "Neighbor", ["Neighbor"])
+            mapM_ (assertInvalid host) [club, guest]
+            page <- open host neighbor
+            map formButton (forms page) @?= ["Add"]
+
+            (nowhere, empty) <- listed "Neighbor" remaining >>= submitAt host "Revoke" []
+            (nowhere, names empty) @?= (Nothing, [])
+            map snd (navigation empty) @?= ["Back to your page"]
         ]
   where
     at time host = host{hostClock = pure (day time)}
@@ -371,7 +391,7 @@ links = addresses . elements ["li"]
 
 -- | The address and the text of each link to another list or page.
 navigation :: [Node] -> [(Text, Text)]
-navigation = addresses . elements ["nav"]
+navigation page = addresses (elements ["nav"] page <> [part | part <- elements ["div"] page, attribute "class" part == Just "share"])
 
 addresses :: [Node] -> [(Text, Text)]
 addresses nodes = [(value "href" link, content link) | link <- elements ["a"] nodes]

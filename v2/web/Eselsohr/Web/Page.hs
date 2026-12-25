@@ -60,6 +60,7 @@ module Eselsohr.Web.Page
     , mayDeleteArticle
     , mayIssueLinks
     , mayInspectLinks
+    , mayRevokeLinks
     , mayShare
     , ownScope
     , shareable
@@ -166,6 +167,10 @@ mayIssueLinks view = Delegate `Set.member` viewPermissions view
 mayInspectLinks :: GrantView -> Bool
 mayInspectLinks view = InspectLinks `Set.member` viewPermissions view
 
+-- | Whether the grant may revoke links below it, which needs RevokeLinks; a description leaves it out for a grant that can have none.
+mayRevokeLinks :: GrantView -> Bool
+mayRevokeLinks view = RevokeLinks `Set.member` viewPermissions view
+
 {- | The permissions that a link of this scope below the grant can have and that its holder could use on a page.
 A link to the collection without ReadArticles shows no article that could be deleted.
 -}
@@ -205,7 +210,7 @@ wholeCollection = \case
 linkProblemText :: LinkProblem -> Html ()
 linkProblemText = \case
     LinkArticleGone -> "The article for the new link no longer exists, so no link was created."
-    NoPlaceForLink -> "This collection has no place for another link, so none was created."
+    NoPlaceForLink -> "This collection has no place for another link, so none was created. It accepts links again once enough others have been revoked. Expired links count too."
 
 ------------------------------------------------------------------------
 -- Sharing
