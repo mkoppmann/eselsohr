@@ -3,79 +3,202 @@
 ## Context
 
 Each collection is one SQLite file, `data/collections/<collection-id>.sqlite`; see [collection storage](../../specs/collection-storage/spec.md).
-Its schema version is stored in SQLite's `user_version`, and opening accepts only version 1, rejecting zero, negative, and newer versions without initializing or migrating the file.
+Its schema version is stored in SQLite’s `user_version`, and opening accepts only version 1, rejecting zero, negative, and newer versions without initializing or migrating the file.
 Initialization installs the schema and identity atomically into an already-open empty database, without creating a file or root grant.
 Writes require existing DELETE journaling, and the adapter never converts journal modes.
 Initial deployment supports one application process per data directory.
 
 No central index is needed for normal requests: the capability carries the public locator.
 The operator CLI can enumerate files for explicitly requested maintenance.
-This avoids an extra schema, central bearer store, and cross-file transaction protocol, but does not remove the runtime's authority over the data directory.
+This avoids an extra schema, central bearer store, and cross-file transaction protocol, but does not remove the runtime’s authority over the data directory.
+
+SQLite’s locks order the transactions of several processes, but they don’t protect a file that is replaced or removed.
+A process that opened a collection before a restore renamed another file over it still reads the old one, but looks for a journal by its name.
+In a trial with the bundled SQLite, such a late reader took the journal of a write in progress for its own and removed it, and the restored collection was damaged once this write was interrupted.
 
 ## Goals / Non-Goals
 
 **Goals:**
 
 - Maintenance that preserves collection boundaries and fails without partial changes.
+- Backups that need no pause of the application and that a restore accepts.
 - Honest operator guidance about what backups and restores can and cannot undo.
 
 **Non-Goals:**
 
 - Scanning every database during a request.
 - Protection against restored backups, which would need external trusted state.
+- Protection against other programs that open or replace the files of collections.
 
 ## Decisions
 
-### Offline migrations with a small explicit version mechanism
+### One lock for the collections directory
 
-Schema migrations are explicit offline CLI operations, and opening a collection during a request must not silently migrate it.
-Use a small explicit version mechanism such as `user_version`; never infer a migration from an exception in a request.
-`Store.Migrate` is CLI-only authority, not an operation available to web application code.
+Every command that opens collection files first locks the file `lock` in the collections directory and holds this lock until it ends.
+The server and the commands that only use transactions of SQLite share the lock, and a command that replaces or removes stored collections holds it alone:
 
-| Choice | Alternatives | Recommendation and cost |
+| Lock | Commands | Reason |
 | --- | --- | --- |
-| Migrations | Explicit numbered SQL; migrant-sqlite-simple; automatic migration on request | Offline migration is agreed. Prefer small explicit steps in one transaction; evaluate [migrant-sqlite-simple](https://hackage.haskell.org/package/migrant-sqlite-simple) if it reduces bookkeeping without hiding failure semantics. |
+| Shared | `serve`, `create-collection`, backup, export, root reset | SQLite orders their transactions, and a new collection gets a name that no other file has. |
+| Alone | restore, cleanup, and a later migration | A process that opened the previous file would damage the new one. |
 
-The migration library's existence is not evidence that automatic request-time migrations are safe.
+A command that doesn’t get the lock fails at once with a message.
+Waiting would leave a server that seems to start but doesn’t answer, whereas systemd starts a failed one again after some seconds.
 
-### Migration procedure
+| Choice | Alternatives | Reason and cost |
+| --- | --- | --- |
+| Mechanism | `hTryLock` of `base`; `flock` or `fcntl` through the FFI; a file with a process identifier; a check of the listening port | `hTryLock`, which is shared or exclusive, never waits, and needs no dependency. The operating system releases the lock when the process ends, also after SIGKILL, which leaves a file with an identifier behind. The rules for modules forbid the FFI. |
+| Place | a file in the collections directory; one in the data directory; the directory itself | In the collections directory, since two data directories can link to the same one. `base` can’t lock a directory. |
+| Range | all collections; one lock for each | All. Restores and cleanups are rare and short, and a server would have to hold a lock for each collection that it might open. The cost is that all collections pause for the restore of one. |
+| Second server | allowed as before; refused | Allowed. SQLite also orders the transactions of two servers, although only one is supported. |
 
-Offline migrations take maintenance exclusion, identify the exact file and schema version, back up before risky changes, apply the ordered steps in one transaction, check constraints and integrity, and advance the version only on success.
-A transaction for each step was rejected, because a crash between two steps would leave contents that neither version describes.
-Rebuilding a table while foreign keys are enabled deletes the rows that refer to it, and the integrity and foreign-key checks still pass.
-The migration therefore disables them for the rebuild and compares the articles, grants, and permissions before it commits.
-They refuse newer or unknown schemas and concurrent application access.
+The first command creates the lock file, empty and with mode 0600, and none removes it, because a command that then creates a new one would hold another lock.
+A later version of Eselsohr has to use the same file and the same kind of lock, or it wouldn’t notice that this version is still running.
+The lock therefore has to be part of the first version that is deployed, before any command needs it alone.
 
-### Cross-process maintenance exclusion
+Every command refuses to run if its user doesn’t own the collections directory.
+Files belong to the user of the command and are closed to everyone else, so a restore as root would otherwise succeed and leave a collection, or the lock file, that the service can’t open.
 
-Maintenance needs an explicit cross-process exclusion mechanism, not merely an in-process mutex, because the application and the CLI are separate processes.
-The mechanism needs review before this change depends on it.
+Functions that replace or remove stored collections take a value that only the exclusive lock provides, so forgetting the lock doesn’t compile.
 
-### Backups and exports
+The lock binds only Eselsohr’s own commands on the same machine.
+It doesn’t stop the `sqlite3` shell, a program that copies files, or a container in another virtual machine, and it needs a file system with working locks, like SQLite itself.
 
-For backups, use the [SQLite backup API](https://www.sqlite.org/backup.html) or a stopped application with all handles closed, not an arbitrary live-file copy.
-Backups include grant hashes and metadata; article-only exports deliberately exclude them.
-A restore also removes a leftover journal, even if the collection file is missing, since SQLite would apply it to the restored one.
-It checks a temporary copy of the backup, lets SQLite recover the stored collection, so that no journal is left, and then renames the copy.
-Removing the journal of an intact collection instead would damage it if the restore stopped before the rename.
+### Backup
 
-A backup also moves a collection to another server, where the restore creates the file.
-Its bearers stay valid there, because their digests depend on the collection and the secret and not on the public origin, so holders only replace the origin in their links.
-The restore takes the identity from the backup and not from the name of its file, since an operator may have renamed it.
-Everyone with a link to a collection knows its identity, so a forged backup could name the collection of someone else on the same server.
-The restore therefore replaces a stored collection only if the operator asks for it.
+`eselsohr-v2 backup COLLECTION` writes one collection to standard output, while the application may use it.
+The argument is the identifier in the name of its file.
+
+1. It creates an empty file with mode 0600 and a new name, `backup….tmp`, in the collections directory, keeps its descriptor, opens it with SQLite, and removes the name.
+2. It opens the stored collection like the application does, which compares its identity with the argument, and copies it into this file through the [backup API](https://www.sqlite.org/backup.html), in one step.
+3. It closes the stored collection, checks the copy, closes SQLite’s connection to it, and writes the bytes from the descriptor to standard output.
+
+SQLite neither keeps a journal for the copy, which would need the name, nor synchronizes it, since nobody needs an unfinished copy after a power loss.
+`openBinaryTempFile` creates such a file, and its names let several backups run at once.
+
+The stored collection is locked for reading only during the second step, because writes wait for every read in progress, and the output can go to a slow disk or network.
+This step took less than 50 ms for 5,000 articles in a file of 44 MB.
+Since the copy has no name, an interrupted backup leaves at most an empty file, and never the articles of a collection that is deleted later.
+
+| Choice | Alternatives | Reason and cost |
+| --- | --- | --- |
+| Destination | standard output; a file or directory as an argument | Standard output, like the owner URL. The service on NixOS and in a container can only write to its data directory, a pipe can encrypt the backup, and Eselsohr needs no rules for names and existing files. The cost is that the shell chooses the permissions of the file, and that `>` empties an existing file before the command runs. |
+| Copy | the backup API into a temporary file; the same into memory; `VACUUM INTO`; reading the file under a read lock | The backup API into a file. `direct-sqlite` can’t turn a database in memory into bytes, `VACUUM INTO` writes while it holds the lock, and closing a second descriptor of a database silently releases the locks of SQLite. |
+| Amount | one collection; all of them | One, since a restore also handles one, and a loop in the shell covers all. |
+| Unusable collection | fail without output; write it anyway | Fail, so that a damaged or deleted collection doesn’t replace the last good backup unnoticed. An operator can still copy a damaged file after stopping the application. |
+
+The command refuses to write to a terminal.
+It flushes its output before it reports a success.
+If the output fails, it ends with a failing status, and the incomplete file fails the check of a restore.
+
+Backup, export, and root reset wait up to ten seconds until they can open or read a blocked collection, instead of the half second of a request, because nobody waits for a page and a missing backup is worse than a late one.
+A command holds no lock of SQLite during this wait.
+
+Backups contain grant hashes and metadata; article-only exports deliberately exclude them.
+Eselsohr stores no backup itself, so how long operators should keep them is guidance and the open decision [backup-retention](../../decisions/backup-retention.md).
+
+### Checking a copy
+
+Backup and restore check a copy in the same way, so that every complete backup can be restored:
+
+1. The header names a rollback journal, and the file is as long as the size and the number of its pages there say.
+2. The schema version is supported.
+3. The schema objects, with their SQL, equal those of a new collection.
+4. The identity is valid.
+5. The integrity check and the foreign-key check pass.
+6. Exactly one owner grant is stored.
+
+SQLite reads the missing end of a last page as zeros, and some files without their last bytes passed the other checks with a changed article.
+A collection that someone converted to a write-ahead log passes them too, but the application refuses to write to it.
+The version comes before the schema, because the message should name a newer version and not a foreign schema.
 
 SQLite runs the views, triggers, and virtual tables of a file with the queries of the application, and the integrity check calls the code of virtual tables.
 A forged backup could use this to reach a defect of SQLite, or to show and change other data than the queries say.
-The restore therefore first compares the schema objects of the copy, with their SQL, with those of a new collection of the same schema version.
-A migrated collection therefore needs exactly the schema of a new one, and the executable keeps the schema of each version whose backups it accepts.
-A migration that rebuilds a table creates it under its final name, because SQLite changes the stored SQL when a table is renamed.
+The comparison of the schema therefore comes before anything reads a table.
 Checking only the identity and the version was rejected, because a file in which `article` is a view passes both.
+The last check keeps a restore from replacing a collection with a deleted one.
+
+The schema to compare with comes from a new collection in memory.
+As soon as the first backup exists, the schema of version 1 can’t change anymore, not even by an index: every change needs version 2.
+A file with a backup of version 1 in the tests keeps later builds from forgetting this.
+
+### Restore
+
+`eselsohr-v2 restore` reads a backup from standard input, holds the lock alone, and replaces the collection by renaming a checked copy:
+
+1. Remove the copy that an interrupted restore left behind, with any journal or write-ahead log of it.
+2. Write the input to `restore.tmp` in the collections directory, readable and writable by its owner alone, check it, and synchronize it.
+3. If the collection has a file, let SQLite lock it exclusively, which recovers an interrupted transaction, and close it. Stop if this fails for any other reason than a damaged file, such as another program that uses it.
+4. Remove a journal or a write-ahead log that is still there, and synchronize the directory.
+5. Rename the copy to the name of the collection, and synchronize the directory again.
+
+SQLite would apply a leftover journal or write-ahead log to the restored file, and both damaged it when this was tried.
+Removing the journal without the recovery would damage an intact collection if the restore stopped before the rename.
+After the recovery, a journal can only remain if SQLite doesn’t need it, for example because a write was interrupted before it changed the collection.
+The directory is synchronized before the rename too, because a power loss could otherwise keep the renamed file and bring the journal back.
+A stored collection that is damaged beyond recovery can be replaced as well, but the attempt to recover it may change it.
+
+Overwriting the stored file through the backup API was rejected, although SQLite’s own journal would then cover an interruption, because it can’t replace a file that SQLite doesn’t recognize, and a restore is needed most for such a file.
+
+The restore takes the identity from the backup and has no name of a file that could contradict it.
+Everyone with a link to a collection knows its identity, so a forged backup could name the collection of someone else on the same server.
+The restore therefore replaces a stored collection only with `--replace COLLECTION`, whose identifier has to be the one in the backup, and otherwise names the collection and stops.
+An option without the identifier would only show that the operator expects to replace some collection.
+
+A backup also moves a collection to another server, where the restore creates the file.
+Its bearers stay valid there, because their digests depend on the collection and the secret and not on the public origin, so holders only replace the origin in their links.
 
 An import of articles was rejected.
 Moving a collection doesn’t need one, and each format would bring a parser for untrusted files and rules for invalid and duplicate URLs.
 
-Use WAL or a connection pool only after measuring a need and reviewing their backup, cleanup, and lifetime costs.
+### What an interruption leaves behind
+
+An interruption is an error, a full disk, a signal, or the end of the process at any point.
+A power loss is covered only as far as the file system keeps the order that synchronizing asks for, which isn’t tested.
+
+| Command | State of the collection | Other files |
+| --- | --- | --- |
+| Backup | unchanged | an incomplete output, which no restore accepts, and at most an empty file in the collections directory |
+| Restore, before the rename | the recovered previous state, or no file if there was none | `restore.tmp`, until the next restore or cleanup |
+| Restore, after the rename | the complete backup, also if the command could not report it | none |
+| Root reset | the previous owner URL works, or only the new one, never both; the new one may be stored although the command reports an error | none |
+| Cleanup | every file is either removed or complete | none |
+
+This was tried for the restore by ending the process after each step, over a collection with a journal of an interrupted write.
+The reset is the exception that needs a careful message: if the file system fails at the end of the commit, SQLite reports an error for a stored change.
+The command then says that the previous URL may have ended and that another reset issues a new one.
+
+### Migration waits for the first schema change
+
+Offline migrations are agreed: a request never migrates a file, and a migration is a command of the operator.
+There is only one schema version, though, so a command would have nothing to migrate, and its tests would need an invented second version.
+The change that introduces version 2 therefore also adds the command, unless the author wants it earlier; this is the open decision [first-migration](../../decisions/first-migration.md).
+Everything that has to exist before that is part of this change: the lock, which lets the migration notice an application of this version, the fixed schema of version 1, and the refusal of other versions.
+
+The migration then works like a restore and has the same contract after an interruption:
+
+1. It holds the lock alone, copies the stored collection, and checks the copy against the schema of its own version.
+2. It creates a new collection file with the current schema and copies the rows of articles, grants, and permissions into it.
+3. It checks the new file, compares the rows with the old ones, and renames it over the stored collection.
+
+The migrated file has the schema of a new collection because it is one, and a failure can only affect a file that nobody uses yet.
+The rows keep their `rowid`, which orders the list of links.
+A deleted collection is migrated too, or its file would stay forever, and one that already has the new version is left as it is, so that an interrupted upgrade of several collections can be repeated.
+A restore converts the backup of an older version in the same way, so backups survive an upgrade.
+The operator makes a backup before the upgrade, because only this allows a return to the previous version, which refuses the new schema.
+
+| Alternative | Reason against it |
+| --- | --- |
+| Steps in the stored file, in one transaction | A second mechanism with its own failures, beside the one of the restore. Rebuilding a table needs disabled foreign keys, or it deletes the rows that refer to it, and SQLite changes the stored SQL when a table is renamed. |
+| A transaction for each step | A crash between two steps would leave contents that neither version describes. |
+| [migrant-sqlite-simple](https://hackage.haskell.org/package/migrant-sqlite-simple) | It records steps in the stored file, which are not needed here. |
+| Migration during a request | Agreed against it: opening a collection must not change it. |
+
+### Article-only export
+
+An export reads all articles in one transaction and writes them to standard output after this transaction ended, for the same reason as a backup.
+Eselsohr doesn’t read it back.
+Its format is the open decision [export-format](../../decisions/export-format.md).
 
 ### Root reset
 
@@ -83,15 +206,22 @@ The owner may inspect its own root metadata and manage all proper descendants, b
 CLI root reset revokes the old tree and issues a new one-time owner URL.
 As with any issuance, the new URL is shown once and only its hash is stored.
 
+The reset shares the lock with the application, because it is an ordinary write transaction, and every operation checks its grant again in its own.
+A stolen owner URL can thus be ended without a pause for the other collections.
+
 The revocation and the new root are committed in one transaction, because a collection that was left without a grant in between would look deleted.
 This transaction requires exactly one stored root, so a reset can’t give a new owner to a collection that was deleted or damaged.
 An operator who wants such a collection back restores a backup.
 Like a protected write, the reset needs synchronized journals, since a power loss could otherwise bring a stolen owner link back.
+If the new URL can’t be printed, another reset replaces it.
+
+A reset hands over a whole collection, but every holder of a link can name the collection, and the operator has no account to compare with.
+Whom the operator should believe, and whether an owner gets another way back, is the open decision [owner-recovery](../../decisions/owner-recovery.md).
 
 ### Deleted-file cleanup
 
 Owner deletion removes articles and grants in one transaction and keeps the file, as D5 in the design of [add-link-sharing-and-owner-lifecycle](../add-link-sharing-and-owner-lifecycle/design.md) describes.
-Cleanup takes the maintenance exclusion, so no request holds the file, and opens it like the application does, which recovers an interrupted transaction.
+Cleanup holds the lock alone, so no request holds the file, and opens it like the application does, which recovers an interrupted transaction.
 A read that ignores the journal could take a collection for deleted although its deletion never committed.
 The cleanup then removes the file only if all of these hold:
 
@@ -99,7 +229,8 @@ The cleanup then removes the file only if all of these hold:
 - the integrity and foreign-key checks pass, and
 - no article, grant, or permission is stored.
 
-The command leaves every other file alone, and reports those that can’t be recovered, fail a check, or have no root.
+The command leaves every other collection alone, and reports those that can’t be recovered, fail a check, or have no root.
+It also removes the copies that interrupted backups and restores left behind.
 File removal and backup retention must be explained separately from logical deletion.
 
 ### No central index
@@ -112,14 +243,15 @@ A central database becomes reasonable if global search, a quota across collectio
 
 ### Tests
 
-Migration tests cover old supported schemas, interrupted steps, future-version refusal, and unchanged neighboring collections.
-Maintenance tests also cover failure recovery and restored revocation semantics, using real temporary databases.
+Maintenance tests use real temporary databases and end a restore after each of its steps.
+The lock is tested between processes, because the application and a command never share one.
 
 ## Risks / Trade-offs
 
 - [An old backup restored brings back formerly revoked grants] → Operator guidance states it; preventing rollback needs external trusted state that this small design does not supply.
 - [After a move, the collection on the old server still accepts every link, also one that is revoked on the new server] → Operator guidance asks the operator to stop the old application before the backup and to delete the old copy before starting it again.
 - [A forged backup reaches a defect of SQLite before or despite the comparison of its schema] → SQLite still has to parse this schema and the file format. The command runs offline on a copy, so a crash leaves the stored collections unchanged, but a worse defect could act with the rights of the operator. Accepted, since only the operator chooses the file.
+- [Another program replaces a collection, deletes the lock file, or swaps the collections directory while the application runs] → The lock doesn’t cover this. Operator guidance names the commands to use instead, and says to stop the application before anything else touches the directory.
 - [Deleting a collection does not erase backups] → Explain file removal and backup retention separately from logical deletion.
 - [Backups contain article URLs and text that may themselves be sensitive] → Hash-only grant records do not disclose reusable bearer secrets, but backups still need the same protection as the data directory.
 - [Per-collection files need extra open, migration, and backup coordination] → Accepted for limiting each connection to one collection and allowing independent export; it is not operating-system isolation.
@@ -127,9 +259,7 @@ Maintenance tests also cover failure recovery and restored revocation semantics,
 
 ## Open Questions
 
-- The cross-process exclusion mechanism and its review.
-- Whether `migrant-sqlite-simple` reduces bookkeeping without hiding failure semantics.
-- The restore procedure and how it interacts with the exclusion.
-- Owner-link recovery UX around root reset.
-- Backup retention expectations.
-- The format of the article-only export, which Eselsohr doesn’t read back. The bookmark file that browsers exchange would suit other bookmark managers, but it has no field for the read state.
+- Whether a command for migrations is needed before the schema changes: [first-migration](../../decisions/first-migration.md).
+- How long operators should keep backups: [backup-retention](../../decisions/backup-retention.md).
+- How an owner who lost the owner link gets access again: [owner-recovery](../../decisions/owner-recovery.md).
+- The format of the article-only export: [export-format](../../decisions/export-format.md).

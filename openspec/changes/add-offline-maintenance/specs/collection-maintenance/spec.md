@@ -1,154 +1,174 @@
 ## Purpose
 
-Defines how an operator maintains collection files offline through the CLI: schema migrations, backups and restores, article-only exports, root reset, and cleanup of deleted collection files.
+Defines how an operator maintains collection files with commands of the executable: backups and restores, article-only exports, root reset, and cleanup of deleted collection files, and how these commands and the running application stay out of each other’s way.
 
 ## ADDED Requirements
 
-### Requirement: Migrations are explicit CLI operations
-Schema migrations SHALL run only as explicit offline CLI operations.
-Opening a collection during a request MUST NOT migrate it, and web application code MUST have no operation that starts a migration.
-A migration is never inferred from an exception during a request.
+### Requirement: Lock of the collections directory
+Every command that opens collection files, including the server, SHALL lock the collections directory before it opens one and hold this lock until it ends.
+A command that replaces or removes stored collections MUST hold the lock alone, and all others share it.
+A command that doesn’t get the lock MUST end with a failing status and a message, without waiting, listening, or changing a collection.
+The operating system releases the lock when the process ends, whatever the reason.
+The lock only binds these commands on one machine, and neither other programs nor versions of Eselsohr that don’t know it.
+Every one of these commands MUST refuse to run if its user doesn’t own the collections directory, because the service couldn’t open the files that it creates.
 
-#### Scenario: Request opens an older schema
-- **WHEN** a request opens a collection file with an older supported schema version
-- **THEN** opening fails without changing the file
+#### Scenario: Restore while the application runs
+- **WHEN** the operator starts a restore or a cleanup while the server runs on the same collections directory
+- **THEN** the command fails, and every collection file is unchanged
 
-#### Scenario: Operator migrates a collection
-- **WHEN** the operator runs the migration command for that collection
-- **THEN** the file is migrated to the current schema version
+#### Scenario: Application starts during a restore
+- **WHEN** the server starts while a restore holds the lock
+- **THEN** it ends with a failing status before it listens or opens a collection
 
-### Requirement: Maintenance exclusion
-Maintenance commands that change a collection file SHALL take an exclusion that works across processes and MUST refuse to run while the application has access to the data directory.
-An in-process mutex does not satisfy this requirement.
+#### Scenario: Killed command
+- **WHEN** a command that holds the lock is killed
+- **THEN** the next command gets the lock without any repair
 
-#### Scenario: Application is running
-- **WHEN** the operator starts a migration while the application process is running on the same data directory
-- **THEN** the command refuses and leaves the file unchanged
+#### Scenario: Command of another user
+- **WHEN** root runs a command on a collections directory that belongs to the user of the service
+- **THEN** the command fails and creates no file
 
-#### Scenario: Application starts during maintenance
-- **WHEN** the application starts while a maintenance command holds the exclusion
-- **THEN** the application does not open collection files while the exclusion is held
+#### Scenario: Two data directories with the same collections
+- **WHEN** the `collections` directories of two data directories are links to the same directory
+- **THEN** a command for one of them excludes those for the other
 
-### Requirement: Exact migration target
-A migration SHALL identify the exact collection file and its current schema version before changing anything.
-It MUST act only on the explicitly requested collection.
+### Requirement: Commands for the running application
+Backup, export, and root reset SHALL work while the application runs, and leave it and its other collections usable.
+Backup and export MUST hold a lock of the stored collection only while they read it, and never while they check the result or wait for their output.
+If the application blocks the collection, a command waits for a limited time and then fails without output or changes.
 
-#### Scenario: Migrate one requested collection
-- **WHEN** the operator migrates one collection in a data directory containing several
-- **THEN** the command reports that file and its schema version and changes no other file
+#### Scenario: Slow destination
+- **WHEN** a backup waits because nobody reads its output
+- **THEN** the application still shows, adds, and deletes articles of this collection
 
-### Requirement: Backup before risky changes
-A migration SHALL take a consistent backup of the collection before applying a risky step.
+#### Scenario: Blocked collection
+- **WHEN** another connection keeps the collection locked for the whole waiting time
+- **THEN** the command fails with a message that the collection is in use
 
-#### Scenario: Risky step follows a backup
-- **WHEN** a migration includes a risky step
-- **THEN** a consistent backup of the collection exists before that step runs
+### Requirement: Collection of a command
+A command for one collection SHALL take its identifier as an argument, in the form that names its file, except for a restore, which takes it from the backup.
+It MUST refuse a file that stores another identity.
 
-### Requirement: Transactional migration steps
-A migration SHALL apply its steps in order and advance the schema version in one transaction, which commits only after every step and check succeeds.
-It MUST keep every article, grant, and permission, and the migrated collection SHALL have the same schema objects, with the same SQL, as a new one.
-A failed or interrupted step leaves the collection at its previous version and contents.
+#### Scenario: Malformed identifier
+- **WHEN** the operator passes something that is not a collection identifier, such as a path
+- **THEN** the command fails without opening a file
 
-#### Scenario: Interrupted step
-- **WHEN** a migration step fails or is interrupted
-- **THEN** the collection keeps its previous schema version and contents
+#### Scenario: Renamed collection file
+- **WHEN** the operator backs up a collection whose file stores the identity of another one
+- **THEN** the command fails without output
 
-#### Scenario: Successful migration
-- **WHEN** every migration step succeeds
-- **THEN** the schema version advances to the target version
-
-#### Scenario: Rebuilt table
-- **WHEN** a migration rebuilds the table of articles or grants, to which other rows refer
-- **THEN** every grant and permission is still stored afterward
-
-### Requirement: Integrity check before advancing
-A migration SHALL check constraints and database integrity before advancing the schema version, and MUST NOT advance it when a check fails.
-
-#### Scenario: Constraint violation after a step
-- **WHEN** a migrated collection violates a constraint or fails the integrity check
-- **THEN** the migration fails without advancing the schema version
-
-### Requirement: Unknown schemas are refused
-Maintenance commands SHALL refuse collection files with a newer or unknown schema version and MUST leave them unchanged.
+### Requirement: Other schema versions are refused
+Maintenance commands SHALL refuse collection files and backups with another schema version than the current one and MUST leave the stored files unchanged.
+No command migrates a file.
 
 #### Scenario: File from a newer version
-- **WHEN** the operator runs a migration on a file whose schema version is newer than the application supports
+- **WHEN** the operator runs a maintenance command on a file whose schema version is newer than the application supports
 - **THEN** the command refuses and leaves the file unchanged
 
 ### Requirement: Consistent backups
-A backup SHALL be a consistent copy of one collection, taken through the database's online backup mechanism or from a stopped application with all handles closed.
-Copying a live database file MUST NOT be offered as a backup method.
+A backup SHALL write a complete copy of one collection to standard output, including grant hashes and grant metadata, in the state between two transactions.
+It MUST NOT contain recoverable bearer URLs.
+Before its first output, the command SHALL check the copy like a restore does, and fail without output if the check fails, so that every complete backup can be restored to a collection that the application can read and change.
+It MUST refuse to write to a terminal, and MUST NOT change the stored collection, except for SQLite’s own recovery of an interrupted transaction.
+Operator guidance MUST NOT offer copying the file of a collection in use as a backup.
 
 #### Scenario: Backup while articles change
-- **WHEN** the operator backs up a collection that the application may be using
-- **THEN** the backup uses the online backup mechanism and opens as a valid collection with its stored identity and schema version
+- **WHEN** the operator backs up a collection to which the application adds articles at the same time
+- **THEN** the backup can be restored and contains every article that was stored before the command started
 
-### Requirement: Backup contents
-A backup SHALL contain the complete collection, including grant hashes and grant metadata.
-Backups and restores MUST NOT store recoverable bearer URLs.
+#### Scenario: Damaged collection
+- **WHEN** the operator backs up a collection that fails the integrity check or whose owner deleted it
+- **THEN** the command fails and writes nothing to standard output
+
+### Requirement: Interrupted backups
+A backup that is interrupted, or whose output fails, SHALL end with a failing status if it still can, and its incomplete output MUST be refused by a restore.
+It leaves no contents of the collection in another file of the data directory.
+
+#### Scenario: Full destination
+- **WHEN** the output of a backup goes to a full disk
+- **THEN** the command fails, and a restore refuses the incomplete file
+
+#### Scenario: Killed backup
+- **WHEN** a backup is killed while it writes its output
+- **THEN** the collections directory contains no copy of the collection
+
+### Requirement: Restore in one step
+A restore SHALL read a backup from standard input, check a copy of it, and only then replace the collection in one step.
+After an error or an interruption at any point, the collection is either as it was before, or no file if there was none, or the complete backup; after a success, it is the backup.
+It SHALL first let SQLite recover an interrupted transaction of the stored collection, because SQLite would otherwise apply the leftover journal to the restored file.
+It then removes every journal that remains, also one without its collection, and MUST stop before that if another program uses the stored collection or it can’t be read for another reason than damage.
+A stored collection that is damaged can be replaced too, although the attempt to recover it may change it.
+After a power loss, this holds only as far as the file system keeps the order of synchronized changes.
 
 #### Scenario: Restore a backup
 - **WHEN** the operator restores a backup
-- **THEN** the restored collection contains the articles, grant hashes, and grant metadata from the time of the backup
-
-### Requirement: Restore without a leftover journal
-A restore SHALL replace the collection file together with any leftover journal, because SQLite would apply this journal to the restored file, also if only the journal is left.
-It MUST check the backup like a migrated collection before it changes anything, and a restore that fails or is interrupted SHALL leave the collection as it was before, or no file if there was none.
+- **THEN** the collection contains the articles, grant hashes, and grant metadata from the time of the backup
 
 #### Scenario: Restore after an interrupted write
 - **WHEN** the operator restores a backup over a file whose last write was interrupted and left a journal
 - **THEN** the restored collection has the contents of the backup
 
+#### Scenario: Interrupted restore
+- **WHEN** a restore is ended after any of its steps
+- **THEN** the collection opens with either all of its previous contents or all those of the backup, and the next restore succeeds
+
 #### Scenario: Damaged backup
-- **WHEN** the operator restores a backup that fails the integrity check
+- **WHEN** the operator restores a backup that is incomplete or fails the integrity check
 - **THEN** the command fails, and the stored collection is unchanged
 
 ### Requirement: Restore only the known schema
-A restore SHALL compare the schema objects of the backup, with their SQL, with those of a new collection of the same schema version, before it reads a table or checks the integrity.
+After the schema version, a restore SHALL compare the schema objects of the backup, with their SQL, with those of a new collection, before it reads a table or checks the integrity.
 It MUST refuse a backup whose objects differ, since SQLite would run a foreign view, trigger, or virtual table with the queries of the application.
+It MUST also refuse a backup without exactly one owner grant, because the restored collection would count as deleted or damaged.
+The schema of a version MUST stay the same once backups of it exist, so that a later build with this version accepts them.
 
 #### Scenario: A view in place of a table
 - **WHEN** the operator restores a file in which `article` is a view
 - **THEN** the command refuses it and leaves the stored collections unchanged
 
+#### Scenario: Backup of an earlier build
+- **WHEN** the operator restores a backup that an earlier build made with the same schema version
+- **THEN** the restore accepts it
+
 ### Requirement: Move to another server
 A restore SHALL also accept a data directory without a file for the collection of the backup, and create this file, readable and writable by its owner alone.
-The identity in the backup determines the collection, whatever the name of the backup file is.
-If this collection already has a file, the restore MUST refuse and name the collection, unless the operator explicitly asks to replace it.
+The identity in the backup determines the collection.
+If this collection already has a file, the restore MUST refuse and name the collection, unless the operator explicitly asks to replace the collection with this identifier.
 The restored links keep their secrets, permissions, and deadlines, and work with the public origin of the new server.
 Operator guidance SHALL state that the old copy keeps accepting these links until the operator deletes it, also after they are revoked on the new server.
 
 #### Scenario: Restore on another server
-- **WHEN** the operator restores a backup of the current schema version in the data directory of another server and opens the owner URL with the public origin of this server
+- **WHEN** the operator restores a backup in the data directory of another server and opens the owner URL with the public origin of this server
 - **THEN** the page shows the articles of the backup
-
-#### Scenario: Renamed backup file
-- **WHEN** the operator restores a backup whose file was renamed
-- **THEN** the collection is stored under its own identity
 
 #### Scenario: Backup of a stored collection
 - **WHEN** the operator restores a backup without asking for a replacement, and the data directory contains a collection with the identity in the backup
 - **THEN** the command names this collection and leaves it unchanged
+
+#### Scenario: Backup of another collection
+- **WHEN** the operator asks to replace one collection, and the backup contains the identity of another one
+- **THEN** the command fails and leaves both unchanged
 
 #### Scenario: Revocation after a move
 - **WHEN** a link is revoked on the new server while the old server still has its copy
 - **THEN** the old server still accepts the link, as the operator guidance states
 
 ### Requirement: Article-only export
-An article-only export SHALL contain the collection's articles and MUST exclude grant hashes and grant metadata.
+An article-only export SHALL write the articles of one collection to standard output and MUST exclude grant hashes and grant metadata.
 
 #### Scenario: Export a collection
-- **WHEN** the operator exports a collection's articles
+- **WHEN** the operator exports a collection’s articles
 - **THEN** the export contains the articles and no grant hash or grant metadata
 
 ### Requirement: Root reset
-A CLI root reset SHALL revoke the collection's existing grant tree and issue a new root grant whose owner URL is shown once.
-The previous owner URL and all its descendants MUST stop authorizing access.
+A CLI root reset SHALL revoke the collection’s existing grant tree and issue a new root grant whose owner URL is shown once.
+Once the reset commits, the previous owner URL and all its descendants MUST stop authorizing access, also in an application that is running; an operation ordered before may still finish.
 The revocation and the new root commit together, with the write settings of protected operations, and a reset MUST refuse a collection without exactly one root grant, because it was deleted or damaged.
+If the URL can’t be written to standard output, or if it is unknown whether the reset committed, the command SHALL fail and say that the previous URL may have ended and that another reset issues a new one.
 
 #### Scenario: Reset a lost owner link
-- **WHEN** the operator resets the root of a collection
-- **THEN** the command prints a new owner URL once, and the old owner URL and its descendants are denied
+- **WHEN** the operator resets the root of a collection while the application runs
+- **THEN** the command prints a new owner URL once, and the application denies the old owner URL and its descendants without a restart
 
 #### Scenario: Reset a deleted collection
 - **WHEN** the operator resets the root of a collection that its owner deleted
@@ -159,14 +179,10 @@ The revocation and the new root commit together, with the write settings of prot
 - **THEN** the old owner URL still works
 
 ### Requirement: Deleted-file cleanup
-Cleanup of deleted collection files SHALL run only when it can establish that no request holds the database.
-It MUST NOT unlink a live database.
+Cleanup SHALL remove the files of deleted collections, and hold the lock alone, so that it never unlinks a file that a request still uses.
 It SHALL first let SQLite recover an interrupted transaction, and remove a file only if its identity then matches its name, its schema version is supported, the integrity and foreign-key checks pass, and it stores no article, grant, or permission.
-Every other file keeps its recovered contents, and those that can’t be recovered, fail a check, or have no root grant are reported.
-
-#### Scenario: Cleanup with possible active handles
-- **WHEN** cleanup cannot establish that no request holds a deleted collection's file
-- **THEN** the file is not removed
+Every other collection keeps its recovered contents, and those that can’t be recovered, fail a check, or have no root grant are reported.
+It also removes what interrupted backups and restores left in the collections directory.
 
 #### Scenario: Collection deleted by its owner
 - **WHEN** cleanup finds the file of a collection that its owner deleted
@@ -183,8 +199,8 @@ Every other file keeps its recovered contents, and those that can’t be recover
 ### Requirement: Other collections remain unchanged
 Maintenance of one collection SHALL leave every other collection file unchanged, including collections that reuse the same article or grant IDs.
 
-#### Scenario: Neighbor of a migrated collection
-- **WHEN** the operator migrates, restores, resets, or cleans up one collection
+#### Scenario: Neighbor of a maintained collection
+- **WHEN** the operator backs up, restores, or resets one collection
 - **THEN** the bytes of every other collection file are unchanged
 
 ### Requirement: Restored backups can restore revoked authority
