@@ -10,7 +10,7 @@ This change covers milestone M9: make persisted data maintainable without underm
 
 - Add explicit offline CLI migrations that take maintenance exclusion, identify the exact file and schema version, back up before risky changes, apply ordered transactional steps, check constraints and integrity, and advance the version only on success.
 - Refuse newer or unknown schemas and concurrent application access.
-- Add consistent backup and restore of one collection; backups include grant hashes and metadata.
+- Add consistent backup and restore of one collection, which also move it to another server; backups include grant hashes and metadata.
 - Add an article-only export that excludes grant hashes and metadata.
 - Add a CLI root reset that revokes the old grant tree and issues a new one-time owner URL.
 - Add cleanup of deleted collection files.
@@ -32,6 +32,7 @@ None.
 - Automatic migrations during requests.
 - Preventing rollback through restored backups, which needs external trusted state.
 - Claiming that deletion removes backups.
+- An import of articles, whether from other services or from an article-only export.
 
 ## Dependencies and approval gates
 

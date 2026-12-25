@@ -55,7 +55,19 @@ The mechanism needs review before this change depends on it.
 
 For backups, use the [SQLite backup API](https://www.sqlite.org/backup.html) or a stopped application with all handles closed, not an arbitrary live-file copy.
 Backups include grant hashes and metadata; article-only exports deliberately exclude them.
-A restore also removes a leftover journal of the replaced file, since SQLite would apply it to the restored one.
+A restore also removes a leftover journal, even if the collection file is missing, since SQLite would apply it to the restored one.
+It checks a temporary copy of the backup, lets SQLite recover the stored collection, so that no journal is left, and then renames the copy.
+Removing the journal of an intact collection instead would damage it if the restore stopped before the rename.
+
+A backup also moves a collection to another server, where the restore creates the file.
+Its bearers stay valid there, because their digests depend on the collection and the secret and not on the public origin, so holders only replace the origin in their links.
+The restore takes the identity from the backup and not from the name of its file, since an operator may have renamed it.
+Everyone with a link to a collection knows its identity, so a forged backup could name the collection of someone else on the same server.
+The restore therefore replaces a stored collection only if the operator asks for it.
+
+An import of articles was rejected.
+Moving a collection doesn’t need one, and each format would bring a parser for untrusted files and rules for invalid and duplicate URLs.
+
 Use WAL or a connection pool only after measuring a need and reviewing their backup, cleanup, and lifetime costs.
 
 ### Root reset
@@ -99,6 +111,7 @@ Maintenance tests also cover failure recovery and restored revocation semantics,
 ## Risks / Trade-offs
 
 - [An old backup restored brings back formerly revoked grants] → Operator guidance states it; preventing rollback needs external trusted state that this small design does not supply.
+- [After a move, the collection on the old server still accepts every link, also one that is revoked on the new server] → Operator guidance asks the operator to stop the old application before the backup and to delete the old copy before starting it again.
 - [Deleting a collection does not erase backups] → Explain file removal and backup retention separately from logical deletion.
 - [Backups contain article URLs and text that may themselves be sensitive] → Hash-only grant records do not disclose reusable bearer secrets, but backups still need the same protection as the data directory.
 - [Per-collection files need extra open, migration, and backup coordination] → Accepted for limiting each connection to one collection and allowing independent export; it is not operating-system isolation.
@@ -111,3 +124,4 @@ Maintenance tests also cover failure recovery and restored revocation semantics,
 - The restore procedure and how it interacts with the exclusion.
 - Owner-link recovery UX around root reset.
 - Backup retention expectations.
+- The format of the article-only export, which Eselsohr doesn’t read back. The bookmark file that browsers exchange would suit other bookmark managers, but it has no field for the read state.

@@ -11,8 +11,8 @@ A `/goal` may suit a fixed, approved backup and migration failure matrix once th
 
 ## 2. Consistent backup and restore
 
-- [ ] 2.1 Add backup through the SQLite backup API and restore of one collection; verified by tests that back up during application use, restore over a file with a leftover journal, and show that a backup taken before a revocation restores the revoked grant.
-- [ ] 2.2 Write operator guidance stating that restoring a backup can restore revoked authority and that deleting a collection does not erase backups; verified by following the guidance against a test collection.
+- [ ] 2.1 Add backup through the SQLite backup API and restore of one collection; verified by tests that back up during application use, restore over a file with a leftover journal and in a data directory without the collection, also from a renamed file and beside a journal without its file, refuse to replace a stored collection unless asked to, keep the previous state after a damaged backup and an interruption at each step, and show that a backup taken before a revocation restores the revoked grant.
+- [ ] 2.2 Write operator guidance stating that restoring a backup can restore revoked authority and that deleting a collection does not erase backups, and describing a move to another server: stop the old application before the backup, and delete the old copy with its journal before starting it again; verified by following the guidance against a test collection.
 
 ## 3. Article-only export
 
