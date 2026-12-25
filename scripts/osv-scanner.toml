@@ -1,0 +1,10 @@
+# Advisories that don’t affect the replacement, for scripts/check-advisories.sh.
+# Each one is named alone and with its reason, so that a new advisory for the same package still fails the check.
+
+[[IgnoredVulns]]
+id = "HSEC-2023-0007"
+reason = "Only readFloat in base is affected, which neither v2 nor the pinned packages use, and no version fixes it."
+
+[[IgnoredVulns]]
+id = "HSEC-2026-0006"
+reason = "Cabal before 3.18.1.0 can delete C headers of the project that it builds, and v2 has none."
