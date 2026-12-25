@@ -41,7 +41,7 @@ import System.Posix.Files (createNamedPipe, createSymbolicLink, ownerModes)
 import System.Timeout (timeout)
 import Test.Tasty (TestTree, localOption, mkTimeout, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, testCase, (@?=))
-import TitleTests (titleTests)
+import TitleTests (stateTests, titleTests)
 
 main :: IO ()
 main = do
@@ -55,7 +55,7 @@ main = do
             map fst version @?= ["3.45.0"]
         report @?= Right ()
 
-    suiteMain . localOption (mkTimeout 5000000) $ testGroup "SQLite" [openingTests, metadataTests, lifetimeTests, schemaTests, codecTests, bearerTests, createTests, grantTests, readTests, addTests, titleTests, runtimeTests]
+    suiteMain . localOption (mkTimeout 5000000) $ testGroup "SQLite" [openingTests, metadataTests, lifetimeTests, schemaTests, codecTests, bearerTests, createTests, grantTests, readTests, addTests, titleTests, stateTests, runtimeTests]
 
 ------------------------------------------------------------------------
 -- Restricted opening
