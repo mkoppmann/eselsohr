@@ -91,6 +91,11 @@ additionTests =
             assertContains (exchangeBody rejected) "value=\"&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;\""
             assertMissing (exchangeBody rejected) "<script"
 
+            contributor <- addGrant owner 2 (Set.singleton AddArticles) (WholeCollection (collectionIdentifier owner)) later
+            invisible <- submit host contributor [("url", "https://example.com/new"), ("title", encodeUtf8 "\x200b\x3164")]
+            exchangeStatus invisible @?= 422
+            assertContains (exchangeBody invisible) "The title must"
+
             page <- runApplication (application ignoreMessages host) (pageRequest (ownerToken owner))
             assertContains (exchangeBody page) "No articles yet."
         , testCase "method override and redirect fields are ignored" . withCollections $ \_ host -> do

@@ -30,6 +30,7 @@ Identifier, title, and URL values SHALL only be constructible through their pars
 ### Requirement: Title normalization and bounds
 Title validation SHALL collapse each run of Unicode whitespace to one space and trim both ends.
 The result MUST contain 1–500 Unicode code points and no control characters, and the input at most 4,096 code points.
+At least one code point MUST be visible, which excludes spaces, Unicode’s default ignorable code points, the interlinear annotation characters, and the blank braille pattern.
 Case and normalization form are kept.
 
 #### Scenario: Collapse whitespace
@@ -37,7 +38,7 @@ Case and normalization form are kept.
 - **THEN** the validated title has single spaces between words and none at either end
 
 #### Scenario: Reject an invalid title
-- **WHEN** a title is empty after trimming, exceeds a limit, or contains a control character that is not whitespace
+- **WHEN** a title is empty after trimming, consists of invisible characters such as zero-width spaces, exceeds a limit, or contains a control character that is not whitespace
 - **THEN** validation returns an input error
 
 ### Requirement: Web URL syntax
