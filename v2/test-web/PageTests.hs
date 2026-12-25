@@ -81,7 +81,7 @@ pageTests =
         , testCase "ReadArticles and ChangeTitles show a title form for each article" $ do
             let editor = Set.fromList [ReadArticles, ChangeTitles]
                 html = render (viewOf editor whole Nothing) [listed]
-            assertContains html "action=\"/b/token/title#123e4567-e89b-42d3-a456-426614174002\""
+            assertContains html "action=\"/b/token/title#426614174002\""
             assertContains html "name=\"article\" value=\"123e4567-e89b-42d3-a456-426614174002\""
             assertContains html "name=\"revision\" value=\"3\""
             assertContains html "name=\"title\""

@@ -106,7 +106,7 @@ shareForm action scope (DescribedGrant instant view) = do
 deviceForm :: Text -> Html ()
 deviceForm action = do
     p_ "Use the new link on your phone or computer instead of the link with which you opened this page. That one allows everything and never expires, so keep it in a safe place."
-    p_ "Whoever has the new link can read, add, change, and delete all articles until it expires."
+    p_ "Whoever has the new link can read all articles with their tags, and add, change, and delete articles, until it expires."
     linkForm action LinkToCollection $ do
         input_ [type_ "hidden", name_ "permission", value_ (permissionNames (Set.fromList [minBound .. maxBound] `Set.difference` aboutLinks))]
         checkbox [] aboutLinks "Let the device create further links, which can’t do more than its own"

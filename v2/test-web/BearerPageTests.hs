@@ -33,7 +33,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
-import Eselsohr.Article (Article (..), ArticleState (..), setReadState)
+import Eselsohr.Article (Article (..), ArticleState (..), parseTags, retag, setReadState)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Config (Listener (..))
 import Eselsohr.Id (ArticleId, parseArticleId, renderArticleId, renderCollectionId)
@@ -117,6 +117,26 @@ bearerPageTests =
             _ <- submitState host (ownerToken owner) (mark target "0" "read")
             _ <- submitTitle host (ownerToken owner) (edit target "1" "Another title")
             runApplication (application ignoreMessages host) (pageRequest holder) >>= assertSameResponse page
+        , testCase "whoever may read an article sees its tags, and nobody else learns of any" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            let collection = collectionIdentifier owner
+                target = articleId (numberedArticle 1)
+                shownTo token = runApplication (application ignoreMessages host) (pageRequest token)
+                tagsOn page = [map content (elements ["bdi"] [item]) | item <- elements ["li"] (parsePage (exchangeBody page))]
+                others = filter (/= ReadArticles) [minBound .. maxBound]
+            addArticles owner (map numberedArticle [1 .. 3])
+            blind <- sequence [addGrant owner seed (Set.fromList permissions) scope later | (seed, permissions, scope) <- [(1, [AddArticles], WholeCollection collection), (2, others, WholeCollection collection), (3, [DeleteArticles], OneArticle collection target), (4, others, OneArticle collection target)]]
+            reader <- addGrant owner 5 (Set.singleton ReadArticles) (WholeCollection collection) later
+            guest <- addGrant owner 6 (Set.singleton ReadArticles) (OneArticle collection target) later
+            untagged <- mapM shownTo blind
+
+            damage owner "INSERT INTO article_tag (article_id, tag) SELECT id, column2 FROM article JOIN (VALUES ('Article 1', '<script>'), ('Article 1', '\x2069\x202e trains'), ('Article 2', 'economics'), ('Article 2', 'long reads')) ON column1 = title"
+            forM_ [ownerToken owner, reader] $ \token -> do
+                page <- shownTo token
+                tagsOn page @?= [[], ["economics", "long reads"], ["<script>", "\x2069\x202e trains"]]
+                assertMissing (exchangeBody page) "<script"
+            shownTo guest >>= (@?= [["<script>", "\x2069\x202e trains"]]) . tagsOn
+            mapM shownTo blind >>= zipWithM_ assertSameResponse untagged
         , testCase "two collections with the same article identifier show their own articles" . withCollections $ \_ host -> do
             first' <- newCollection host
             second' <- newCollection host
@@ -204,7 +224,7 @@ listTests =
             exchangeStatus rejected @?= 409
             let page = "/b/" <> ownerToken owner <> "?all&page=3"
             [(attribute "href" link, content link) | (link, around) <- elementsIn ["a"] (parsePage (exchangeBody rejected)), Just "url-problem" `elem` map (attribute "id") around]
-                @?= [(Just (page <> "#" <> renderArticleId (articleId (numberedArticle 3))), "Article 3")]
+                @?= [(Just (page <> "#" <> anchorOf (articleId (numberedArticle 3))), "Article 3")]
             opened <- pageWithQuery host (ownerToken owner) "?all&page=3"
             articleTitles opened @?= ["Article " <> Text.show number | number <- [20, 19 .. 1 :: Int]]
         , testCase "a rejected edit shows its form, also for an article that another page or list contains" . withCollections $ \_ host -> do
@@ -276,7 +296,7 @@ listTests =
                     (pages <>) <$> sequence [submitForm verb ignoreMessages host holder fields | (verb, fields) <- submissions]
 
             empty <- answers
-            addArticles owner (map numberedArticle [1 .. 60])
+            addArticles owner [retag (valid (parseTags ("tag " <> Text.show number))) (numberedArticle number) | number <- [1 .. 60]]
             filled <- answers
             zipWithM_ assertSameResponse (concat empty) (concat filled)
         ]
@@ -303,7 +323,7 @@ titleFormTests =
             owner <- newCollection host
             target <- addArticle owner articleA "Old title" "https://example.com/a" (day 1)
             before <- ownerPage host owner
-            assertContains before ("action=\"/b/" <> encodeUtf8 (ownerToken owner) <> "/title?all#" <> encodeUtf8 (renderArticleId target) <> "\"")
+            assertContains before ("action=\"/b/" <> encodeUtf8 (ownerToken owner) <> "/title?all#" <> encodeUtf8 (anchorOf target) <> "\"")
             assertForm before target "0" "Old title"
 
             response <- submitTitle host (ownerToken owner) (edit target "0" "  New   title ")
@@ -817,4 +837,4 @@ assertOrder html first' second' =
 assertMessage :: ByteString -> ArticleId -> Text -> Assertion
 assertMessage html article message =
     [(attribute "id" item, Text.take (Text.length message) (content problem)) | (problem, around) <- elementsIn ["p", "div"] (parsePage html), attribute "class" problem == Just "error", item <- take 1 (filter ((/= Nothing) . attribute "id") around)]
-        @?= [(Just (renderArticleId article), message)]
+        @?= [(Just (anchorOf article), message)]

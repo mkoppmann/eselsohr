@@ -99,7 +99,7 @@ parseNodes text
 
 parseElement :: Text -> (Node, Text)
 parseElement text
-    | name `elem` ["input", "meta"] = (Element name attributes [], inside)
+    | name `elem` ["input", "meta", "wbr"] = (Element name attributes [], inside)
     | name == "style" = let (style, rest) = Text.breakOn end inside in (Element name attributes [Content style], afterEnd rest)
     | otherwise = let (children, rest) = parseNodes inside in (Element name attributes children, afterEnd rest)
   where

@@ -8,7 +8,7 @@ They compare the forms that each grant sees, the folds around them, and what a r
 The page of a whole-collection reader has links to its lists and pages, and forms that return to the same place, which other tables state, and on every other page the view must change nothing.
 One test limits the size of a page with 50 typical articles.
 
-The rules for references, labels, and titles are checked on every page of 'overEveryPage', which combines the permissions that show something, both scopes, each submission, both lists, and a collection with and without articles.
+The rules for references, labels, titles, and tags are checked on every page of 'overEveryPage', which combines the permissions that show something, both scopes, each submission, both lists, and a collection with and without articles.
 -}
 module StructureTests (structureTests) where
 
@@ -19,7 +19,7 @@ import Data.Maybe (isJust, isNothing, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Eselsohr.Article (Article (..), ArticleState (..), mkTitle, newArticle, renderTitle, setReadState)
+import Eselsohr.Article (Article (..), ArticleState (..), mkTitle, newArticle, parseTags, renderTag, renderTitle, retag, setReadState, tagList)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (parseArticleId, parseCollectionId, renderArticleId)
 import Eselsohr.Listing (Filter (..), View (..))
@@ -58,7 +58,7 @@ structureTests =
                 map content (elements ["h1"] page) @?= [heading]
         , testCase "a listed article names its state, its host, and its day" $ do
             let page = render [ReadArticles] whole plainPage (View Everything 1) [first', setReadState Read second']
-            map content (elements ["p"] page) @?= ["Unread, first.example, added 2026-01-03", "Read, second.example, added 2026-01-02"]
+            map content (elements ["p"] page) @?= ["Unread, first.example, added 2026-01-03", "Tags: <i>economy</i>, \x2069\x202e trains", "Read, second.example, added 2026-01-02"]
             map (attribute "class") (elements ["li"] page) @?= [Just "unread", Nothing]
         , testCase "a reader of the collection sees both lists with their sizes, and the neighbors of a page" $
             forM_ listTable $ \(articles, view, title, lists, pages) -> do
@@ -72,9 +72,9 @@ structureTests =
         , testCase "each form returns to the list and page, at its article or the neighbor of one that leaves the list" $
             forM_ returnTable $ \(articles, view, number, addition, others) -> do
                 let page = render [minBound .. maxBound] whole plainPage view articles
-                    place = maybe "" (("#" <>) . renderArticleId . articleId . numberedArticle)
+                    place = maybe "" (("#" <>) . anchorOf . articleId . numberedArticle)
                     actions nodes = [action | form <- elements ["form"] nodes, Just action <- [attribute "action" form]]
-                    item = [listed | listed <- elements ["li"] page, attribute "id" listed == Just (renderArticleId (articleId (numberedArticle number)))]
+                    item = [listed | listed <- elements ["li"] page, attribute "id" listed == Just (anchorOf (articleId (numberedArticle number)))]
                 assertEqual (show (length articles, view, number)) ["/b/token/" <> verb <> query <> place target | (verb, query, target) <- others] (actions item)
                 take 1 (actions page) @?= ["/b/token/add" <> addition]
         , testCase "an empty list says whether the collection is empty too" $ do
@@ -95,7 +95,7 @@ structureTests =
                     articles = [setReadState (if number' `elem` [3, 10 .. 59] then Read else Unread) (numberedArticle number') | number' <- [1 .. 60]]
                     page = render [ReadArticles, AddArticles] whole plainPage{extrasInput = input} firstPage articles
                 [(attribute "href" link, content link) | (link, around) <- elementsIn ["a"] page, message@(Element "div" _ _) <- around, attribute "class" message == Just "error"]
-                    @?= [(Just (address <> "#" <> renderArticleId (articleId stored)), titleOf stored)]
+                    @?= [(Just (address <> "#" <> anchorOf (articleId stored)), titleOf stored)]
         , testCase "a rejected title appears at its article, and a rejected read state at the top with a link to it" $
             forM_ ((,) <$> [(Unread, 60, "Unread articles, page 1 of 2", ""), (Unread, 3, "Unread articles, page 2 of 2", "?page=2"), (Read, 3, "All articles, page 2 of 2", "?all&page=2")] <*> [False, True]) $ \((state, number, title, query), onlyState) -> do
                 let edited = articleId (numberedArticle number)
@@ -106,18 +106,18 @@ structureTests =
                     targets = [identifier | item <- elements ["li"] page, Just identifier <- [attribute "id" item]]
                 map content (elements ["title"] page) @?= ["Not saved: " <> title <> " - Eselsohr"]
                 if onlyState
-                    then (map snd messages, [address | link <- elements ["a"] (map fst messages), Just address <- [attribute "href" link]], targets) @?= ([[]], ["/b/token" <> query <> "#" <> renderArticleId edited], [])
-                    else (map snd messages, length targets) @?= ([[Just (renderArticleId edited)]], length (elements ["li"] page))
+                    then (map snd messages, [address | link <- elements ["a"] (map fst messages), Just address <- [attribute "href" link]], targets) @?= ([[]], ["/b/token" <> query <> "#" <> anchorOf edited], [])
+                    else (map snd messages, length targets) @?= ([[Just (anchorOf edited)]], length (elements ["li"] page))
                 [content message | message <- elements ["p"] page, "no longer exists" `Text.isInfixOf` content message] @?= []
         , testCase "the message about a rejected read state is the first element after the heading, and has a link only on a page with lists" $
-            forM_ [(whole, first', "The article bel", ["/b/token#" <> renderArticleId (articleId first')]), (one, first', "The article bel", []), (whole, second', "The article you", [])] $ \(scope, edited, start, links) -> do
+            forM_ [(whole, first', "The article bel", ["/b/token#" <> anchorOf (articleId first')]), (one, first', "The article bel", []), (whole, second', "The article you", [])] $ \(scope, edited, start, links) -> do
                 let page = render [ReadArticles, AddArticles, ChangeReadState] scope plainPage{extrasRejected = Just (StaleState (articleId edited))} firstPage [first']
                     found = take 1 (drop 1 (dropWhile (`notElem` elements ["h1"] page) (allElements page)))
                 [(attribute "class" message, Text.take 15 (content message)) | message <- found] @?= [(Just "error", start)]
                 mapMaybe (attribute "href") (elements ["a"] found) @?= links
-        , testCase "a page of 50 articles with titles and URLs of 60 characters stays small" $ do
+        , testCase "a page of 50 articles with two tags, and titles and URLs of 60 characters, stays small" $ do
             let url = Text.justifyLeft 60 'x' "https://magazine.example.org/"
-                articles = [article{articleTitle = valid (mkTitle (Text.replicate 11 "Word " <> "Words")), articleUrl = valid (parseWebUrl url)} | article <- map numberedArticle [1 .. 150]]
+                articles = [article{articleTitle = valid (mkTitle (Text.replicate 11 "Word " <> "Words")), articleUrl = valid (parseWebUrl url), articleTags = valid (parseTags "economics, public transport")} | article <- map numberedArticle [1 .. 150]]
                 listing = listingOf revisedValue (map (`Revised` Revision 3) articles) (View Everything 2) Nothing
                 bearer = Text.justifyLeft 69 'x' "v2."
                 size = LazyByteString.length (renderBearerPage bearer plainPage (DescribedGrant (day 0) (viewOf (Set.fromList [minBound .. maxBound]) whole Nothing)) (ReadableCollection listing))
@@ -127,7 +127,7 @@ structureTests =
                 buttons = [(attribute "form" button, attribute "name" button, attribute "value" button, attribute "id" item) | (button, around) <- elementsIn ["button"] page, item@(Element "li" _ _) <- around]
             [(attribute "id" form, [(attribute "name" field, attribute "value" field) | field <- elements ["input"] [form]], map content (elements ["button"] [form])) | form <- elements ["form"] page]
                 @?= [(Just "share", [(Just "all", Just ""), (Just "page", Just "2")], ["Share this collection"])]
-            buttons @?= [(Just "share", Just "article", place, place) | number <- [10, 9 .. 1], let place = Just (renderArticleId (articleId (numberedArticle number)))]
+            buttons @?= [(Just "share", Just "article", Just (renderArticleId (articleId shared)), Just (anchorOf (articleId shared))) | number <- [10, 9 .. 1], let shared = numberedArticle number]
             [content button | button <- elements ["button"] (render [ReadArticles, Delegate] one plainPage firstPage [first'])] @?= ["Share this article"]
         , testCase "a deletion form has a required confirmation, which the browser doesn’t send" $
             forM_ [([ReadArticles, DeleteArticles], [first']), ([DeleteArticles], [])] $ \(permissions, articles) -> do
@@ -149,6 +149,10 @@ structureTests =
             [element | (element, _) <- showing, (attribute "lang" element, attribute "dir" element) /= (Just "", Just "auto")] @?= []
             [element | (element@(Element "a" _ _), around) <- showing, content element `notElem` [content block | block@(Element name _ _) <- around, name `elem` ["h2", "p"]]] @?= []
             [name | (Element name _ _, _) <- showing, name `notElem` ["a", "input"]] @?= []
+        , testCase "every reader sees the tags of an article, each as text of unknown language in an element of its own" . overEveryPage $ \articles page -> do
+            let shown nodes = [(content tag, attribute "lang" tag) | tag <- elements ["bdi"] nodes]
+            [shown [item] | item <- elements ["li"] page] @?= [[(renderTag tag, Just "") | tag <- tagList (articleTags article)] | article <- articles]
+            length (shown page) @?= sum (map (length . tagList . articleTags) articles)
         ]
 
 ------------------------------------------------------------------------
@@ -262,9 +266,9 @@ one = case whole of
     WholeCollection collection -> OneArticle collection (articleId first')
     scope -> scope
 
--- | Two unread articles, the newer one first; their titles contain markup and characters that reverse the text after them.
+-- | Two unread articles, the newer one first and with tags; their titles and tags contain markup and characters that reverse the text after them.
 first', second' :: Article
-first' = newArticle (valid (parseArticleId "123e4567-e89b-42d3-a456-426614174002")) (valid (mkTitle "<b>First</b> &amp; \x2069\x202e")) (valid (parseWebUrl "https://first.example/a")) (day 2)
+first' = retag (valid (parseTags "<i>economy</i>, \x2069\x202e trains")) $ newArticle (valid (parseArticleId "123e4567-e89b-42d3-a456-426614174002")) (valid (mkTitle "<b>First</b> &amp; \x2069\x202e")) (valid (parseWebUrl "https://first.example/a")) (day 2)
 second' = newArticle (valid (parseArticleId "123e4567-e89b-42d3-a456-426614174003")) (valid (mkTitle "\"><script>\x2069\x202e")) (valid (parseWebUrl "https://second.example/b")) (day 1)
 
 titleOf :: Article -> Text

@@ -10,20 +10,21 @@ const fs = require('node:fs')
 const net = require('node:net')
 const os = require('node:os')
 const path = require('node:path')
+const { DatabaseSync } = require('node:sqlite')
 const { chromium } = require('playwright')
 
 // Enough articles for three pages, older than the others.
 const letters = Array.from({ length: 104 }, (_, index) => [`https://letters.example.net/${index + 1}`, `Letters from a mountain hut, part ${index + 1}`])
 
 const articles = [
-  ['https://example.org/bells', 'An interview with a bell founder'],
+  ['https://example.org/bells', 'An interview with a bell founder', ['craft', 'music']],
   ['https://maps.example.net/reading', 'Learning to read old maps'],
   ['https://words.example.org/long', 'Donaudampfschifffahrtsgesellschaftskapitänsmützenabzeichenverordnung'],
-  ['https://birds.example.com/lighthouse', 'The lighthouse keepers who counted birds'],
+  ['https://birds.example.com/lighthouse', 'The lighthouse keepers who counted birds', ['birds', 'history', 'the sea']],
   ['https://example.org/bread', 'Baking bread at high altitude'],
-  ['https://trains.example.net/essays/night-train', 'Why the night train is slower than it was in 1970, and what it would take to change that'],
-  ['https://example.com/history/paper-clip', 'A short history of the paper clip'],
-  ['https://magazine.example.org/2026/rooftop-gardens', 'How rooftop gardens cool a city'],
+  ['https://trains.example.net/essays/night-train', 'Why the night train is slower than it was in 1970, and what it would take to change that', ['public transport', 'railways']],
+  ['https://example.com/history/paper-clip', 'A short history of the paper clip', ['history']],
+  ['https://magazine.example.org/2026/rooftop-gardens', 'How rooftop gardens cool a city', ['cities', 'climate', 'gardens']],
 ]
 
 // One place more than the owner needs, because a full collection doesn’t report a stored URL. The last article fills this place in a collection of its own.
@@ -31,13 +32,15 @@ const common = [...letters, ...articles]
 const quota = common.length + 1
 const last = ['https://example.com/clocks', 'The town that set its clocks by a cannon']
 
-// The longest title and URL, whose host is as long as a name can be, the shortest title, a title with stacked accents, and one that a browser can’t break into lines.
+// The longest title and URL, whose host is as long as a name can be, the shortest title, a title with accents above and Thai vowels stacked below its letters, and one that a browser can’t break into lines.
+// The longest tags stand beside such ones, and one ends the isolation of its direction and then reverses it.
+const isolated = 'one \u2069\u202e reversed'
 const longHost = `https://${[63, 63, 63, 61].map((length) => 'w'.repeat(length)).join('.')}/`
 const extremes = [
-  [longHost.padEnd(8192, 'w'), 'W'.repeat(500)],
-  ['https://example.org/', 'i'],
-  ['https://example.org/accents', `m${'\u0300'.repeat(24)}`.repeat(20)],
-  ['https://example.org/joined', '\u{1f468}\u200d'.repeat(250)],
+  [longHost.padEnd(8192, 'w'), 'W'.repeat(500), Array.from({ length: 10 }, (_, index) => `${index}`.repeat(50))],
+  ['https://example.org/', 'i', [isolated, 'zebras']],
+  ['https://example.org/accents', `m${'\u0300'.repeat(24)}`.repeat(10) + `m${'\u0e39'.repeat(24)}`.repeat(10), [`m${'\u0300'.repeat(24)}`.repeat(2)]],
+  ['https://example.org/joined', '\u{1f468}\u200d'.repeat(250), ['\u{1f468}\u200d'.repeat(25)]],
 ]
 
 const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
@@ -199,7 +202,17 @@ async function issue(address, name, days, permission, scope = 'collection') {
 
 // The identifier of the first listed article.
 async function firstArticle(address) {
-  return (await (await fetch(address)).text()).match(/<li id="([^"]+)"/)[1]
+  return (await (await fetch(address)).text()).match(/name="article" value="([^"]+)"/)[1]
+}
+
+// Write tags into the file of a collection, because no page changes them yet.
+function addTags(data, owner, tagged) {
+  const digits = Buffer.from(owner.split('.').at(-2), 'base64url').toString('hex')
+  const name = digits.replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-')
+  const file = new DatabaseSync(path.join(data, 'collections', `${name}.sqlite`))
+  const insertion = file.prepare('INSERT INTO article_tag (article_id, tag) SELECT id, ? FROM article WHERE url = ?')
+  for (const [url, , tags = []] of tagged) for (const tag of tags) assert.equal(insertion.run(tag, url).changes, 1)
+  file.close()
 }
 
 const everything = 'read add title state delete delegate inspect revoke'
@@ -233,15 +246,24 @@ async function checkLayout(page) {
   assert.deepEqual(layout, { width: 320, small: [], covered: [] })
 }
 
-// An entry looks the same with and without the one below it, whose title another person can have chosen.
+// An element looks the same with and without another one, which must not draw over it.
+// The compared picture leaves out rows of pixels that only partly belong to the element.
+async function checkUncovered(page, element, other, message) {
+  const { x, y, width, height } = await element.boundingBox()
+  const top = y + await page.evaluate(() => window.scrollY)
+  const clip = { x, y: Math.ceil(top), width, height: Math.floor(top + height) - Math.ceil(top) }
+  const shown = await page.screenshot({ fullPage: true, clip })
+  await other.evaluate((node) => { node.style.opacity = 0 })
+  assert.ok(shown.equals(await page.screenshot({ fullPage: true, clip })), message)
+  await other.evaluate((node) => { node.style.opacity = '' })
+}
+
+// Another person can have chosen the title of the entry below.
 async function checkPainting(page) {
+  // Chromium smooths the triangle of a fold in another way if something else on the page changes.
+  await page.evaluate(() => document.querySelectorAll('summary').forEach((fold) => { fold.style.listStyle = 'none' }))
   const entries = await page.locator('main > ul > li').all()
-  for (const [index, below] of entries.slice(1).entries()) {
-    const shown = await entries[index].screenshot()
-    await below.evaluate((entry) => { entry.style.visibility = 'hidden' })
-    assert.ok(shown.equals(await entries[index].screenshot()), `entry ${index + 2} covers the one above it`)
-    await below.evaluate((entry) => { entry.style.visibility = '' })
-  }
+  for (const [index, below] of entries.slice(1).entries()) await checkUncovered(page, entries[index], below, `entry ${index + 2} covers the one above it`)
 }
 
 // Twice the size of the browser’s own text, on which the size of all text in the stylesheet depends.
@@ -301,14 +323,32 @@ async function checkLinks(browser, owner) {
   await page.close()
 }
 
+// The tag after one that reverses the direction still stands to the right of it or below, and the comma after a tag directly behind it.
+// Neither a title nor a tag draws over the lines around it.
+async function checkTags(page) {
+  const [reversing, following] = await Promise.all([isolated, 'zebras'].map((tag) => page.getByText(tag, { exact: true }).boundingBox()))
+  assert.ok(following.y > reversing.y || following.x >= reversing.x + reversing.width, 'a tag changes the place of the next one')
+  const strays = await page.evaluate(() => [...document.querySelectorAll('bdi')].filter((tag) => {
+    const comma = document.createRange()
+    if (!tag.nextSibling) return false
+    comma.setStart(tag.nextSibling, 0)
+    comma.setEnd(tag.nextSibling, 1)
+    return Math.abs(comma.getBoundingClientRect().left - tag.getBoundingClientRect().right) > 1
+  }).length)
+  assert.equal(strays, 0, 'a comma is away from its tag')
+  const entry = listed(page, extremes[2][1])
+  for (const part of ['h2', 'bdi']) await checkUncovered(page, entry.locator('p').first(), entry.locator(part), `the ${part} covers the line with the state`)
+}
+
 async function checkExtremes(browser, owner) {
   const page = await open(browser, { viewport: { width: 320, height: 640 } })
   // Only a read article can cover another one, because the folded corner already cuts off an unread one.
   await page.goto(owner)
   await listed(page, extremes[2][1]).getByRole('button', { name: 'Mark as read' }).click()
   await page.goto(`${owner}?all`)
-  await checkPainting(page)
   await checkLayout(page)
+  await checkPainting(page)
+  await checkTags(page)
   await page.goto(owner)
   await checkLayout(page)
   await page.getByText('Add an article').click()
@@ -462,6 +502,7 @@ async function main(target) {
         const response = await fetch(`${collection}/add`, { method: 'POST', body: new URLSearchParams({ url, title }), redirect: 'manual' })
         if (response.status !== 303) throw new Error(`Adding an article gave ${response.status}.`)
       }
+      addTags(data, collection, added)
     }
 
     fs.mkdirSync(target, { recursive: true })

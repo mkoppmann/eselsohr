@@ -62,9 +62,9 @@ renderedTests =
                 title = SingleArticle (Just (valid (mkTitle "<b>Title</b>")))
                 descriptions item = map content (elements ["h2", "p", "li"] (childrenOf item))
             map descriptions (listed (rendered 1 [Node each [] | each <- [reader, about title (day 1), about (SingleArticle Nothing) (day 0), reader{linkName = Nothing, linkPermissions = Set.empty, linkExpiresAt = day (-1)}, reader{linkPermissions = Set.fromList [AddArticles, ChangeTitles]}]]))
-                @?= [ ["Link 1", "Link to the collection", "Whoever has the link can", "read all articles, also those added later", "It expires in 7 days, on 2026-01-08 at 00:00 UTC."]
-                    , ["Link 1", "Link to one article:", "<b>Title</b>", "Whoever has the link can", "read the article", "It expires in 1 day, on 2026-01-02 at 00:00 UTC."]
-                    , ["Link 1", "Link to one article", "Whoever had the link could", "read the article", "It expired on 2026-01-01 at 00:00 UTC."]
+                @?= [ ["Link 1", "Link to the collection", "Whoever has the link can", "read all articles with their tags, also those added later", "It expires in 7 days, on 2026-01-08 at 00:00 UTC."]
+                    , ["Link 1", "Link to one article:", "<b>Title</b>", "Whoever has the link can", "read the article and its tags", "It expires in 1 day, on 2026-01-02 at 00:00 UTC."]
+                    , ["Link 1", "Link to one article", "Whoever had the link could", "read the article and its tags", "It expired on 2026-01-01 at 00:00 UTC."]
                     , ["Link without a name", "Link to the collection", "Whoever had the link could do nothing with it.", "It expired on 2025-12-31 at 00:00 UTC."]
                     , ["Link 1", "Link to the collection", "Whoever has the link can", "add articles", "To change titles, the link also has to allow reading.", "It expires in 7 days, on 2026-01-08 at 00:00 UTC."]
                     ]
