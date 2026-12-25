@@ -1,5 +1,13 @@
 ## MODIFIED Requirements
 
+### Requirement: Named protected operations
+Describing the presented grant, reading an article, listing a page of articles, adding an article, changing a title, changing the read state, deleting an article, and issuing a link SHALL each run as a named operation in a transaction of its own, which authenticates the bearer, checks its authority, and executes the request.
+Every call MUST load the authority again, and there is no generic framework for authorized actions.
+
+#### Scenario: Repeated reads reload authority
+- **WHEN** the same bearer reads twice and its grant is revoked between the calls
+- **THEN** the second read is denied
+
 ### Requirement: Adding an article
 An authorized addition to a collection with as many articles as the quota, or more, SHALL store nothing and report that the collection is full, before it compares the URL with the stored ones.
 Any other authorized addition SHALL insert a new unread article at revision zero with a fresh random identifier, unless the collection already stores the canonical URL, in which case it changes no stored value.

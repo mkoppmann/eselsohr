@@ -4,12 +4,12 @@ Description : Bearer token parsing and stored grant lookup
 
 A t'Bearer' represents a canonical token containing a collection identifier and a secret in the @v2.\<collection\>.\<secret\>@ format.
 'parseBearer' validates the encoded fields and derives the hash used for lookup; 'renderBearer' reproduces the original token.
-'newBearer' builds the token for a collection identifier and a 32-byte secret, as collection creation does, and 'bearerHash' gives the hash that storage keeps in place of the secret.
+'newBearer' builds the token for a collection identifier and a 32-byte secret, as collection creation and link issuance do, and 'bearerHash' gives the hash that storage keeps in place of the secret.
 Both constructors derive the hash in the same way, so a built token parses to the same hash.
 
 'lookupBearer' requires an active transaction, verifies the collection identity and schema version, and retrieves the matching grant and its permissions by hash.
 It returns 'Nothing' when the hash has no match.
-Ancestor, expiration, and operation checks belong to the protected article operations.
+Ancestor, expiration, and operation checks belong to the protected operations.
 -}
 module Eselsohr.Store.SQLite.Bearer
     ( -- * Bearer format

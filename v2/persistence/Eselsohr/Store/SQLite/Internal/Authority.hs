@@ -6,14 +6,16 @@ Description : Stored grant validation inside protected transactions
 It checks that the chain ends at the sole stored root, then samples the transaction's clock and checks expiration and operation policy.
 'authorizeActor' performs the same checks and also returns the acting grant, so an operation can describe the grant it has just authorized.
 'authorizeAt' returns the acting grant together with the sampled time, so an operation can record the instant at which it was authorized without sampling the clock again.
+'authorizeChild' authorizes the issuance of a child that depends on both, and returns this child.
 
-The SQLite article operations use this helper before constructing their sealed requests.
+The protected operations use these helpers before constructing their sealed requests.
 The connection, bearer, and clock come from the current transaction.
 -}
 module Eselsohr.Store.SQLite.Internal.Authority
     ( authorize
     , authorizeActor
     , authorizeAt
+    , authorizeChild
     ) where
 
 import Control.Monad (unless, void)
@@ -23,7 +25,7 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Time (UTCTime)
 import Database.SQLite.Simple (Only (..))
 import Database.SQLite.Simple qualified as SQL
-import Eselsohr.Authorization (Operation, decide)
+import Eselsohr.Authorization (Operation (..), decide)
 import Eselsohr.Capability
 import Eselsohr.Store.SQLite.Bearer (bearerCollection, lookupBearer)
 import Eselsohr.Store.SQLite.Bearer qualified as Bearer
@@ -40,6 +42,25 @@ authorizeActor = fmap fst . authorizeAt
 -- | Authorize the operation and return the acting grant and the one time sample of the check.
 authorizeAt :: Operation -> Tx mode tx (GrantSnapshot, UTCTime)
 authorizeAt operation = do
+    chain <- loadAuthority
+    permit chain operation
+    pure (NonEmpty.head (chainGrants chain), chainCheckedAt chain)
+
+-- | Authorize the child that the caller proposes for the sampled time and the acting grant, and return exactly this child.
+authorizeChild :: (UTCTime -> GrantSnapshot -> GrantSnapshot) -> WriteTx tx GrantSnapshot
+authorizeChild propose = do
+    chain <- loadAuthority
+    let child = propose (chainCheckedAt chain) (NonEmpty.head (chainGrants chain))
+    permit chain (IssueChild child)
+    pure child
+
+-- | Decide at the time at which the chain was validated.
+permit :: ValidChain -> Operation -> Tx mode tx ()
+permit chain = checked . first (const StoreDenied) . decide (chainCheckedAt chain) chain
+
+-- | The chain of the presented grant, validated at the one time sample of the transaction.
+loadAuthority :: Tx mode tx ValidChain
+loadAuthority = do
     TxContext connection bearer clock <- askContext
     matched <- liftTxIO (lookupBearer connection bearer) >>= checked . first lookupError
     leaf <- checked (maybe (Left StoreDenied) (Right . storedGrant) matched)
@@ -50,9 +71,7 @@ authorizeAt operation = do
     checked $ unless (roots == [Only rootId]) (Left StoreCorrupt)
 
     instant <- liftTxIO clock
-    chain <- checked . first (const StoreDenied) $ validateChain instant (bearerCollection bearer) (grantId leaf) (NonEmpty.toList grants)
-    checked . first (const StoreDenied) $ decide instant chain operation
-    pure (leaf, instant)
+    checked . first (const StoreDenied) $ validateChain instant (bearerCollection bearer) (grantId leaf) (NonEmpty.toList grants)
 
 {- | Load the chain from a grant up to its root.
 The limit on the number of ancestors also ends a cycle.

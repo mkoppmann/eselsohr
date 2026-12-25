@@ -77,9 +77,9 @@ answer collections messages nextChunk request
     | tooLarge size = pure (pageResponse status413 BodyTooLargePage)
     | otherwise = case route (requestMethod request) (pathInfo request) of
         Just DeletionNotice -> pure (pageResponse status200 DeletionNoticePage)
-        Just (BearerPage bearer) -> withPresented bearer $ \(Presented collection grants reader _) ->
+        Just (BearerPage bearer) -> withPresented bearer $ \(Presented collection grants reader _ _) ->
             showPage grants reader view Nothing >>= respondWith messages collection (contentResponse status200 bearer plainPage{extrasSubmitted = added})
-        Just (BearerAction bearer action) -> withPresented bearer $ \(Presented collection grants reader writer) -> do
+        Just (BearerAction bearer action) -> withPresented bearer $ \(Presented collection grants reader writer _) -> do
             let submission :: (ByteString -> Maybe form) -> (form -> Eff es (Either Failure outcome)) -> (outcome -> Response) -> Eff es Response
                 submission decode submit result = withForm size nextChunk decode (submit >=> respondWith messages collection result)
             case action of

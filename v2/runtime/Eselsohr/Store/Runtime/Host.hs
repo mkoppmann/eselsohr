@@ -2,9 +2,10 @@
 Module      : Eselsohr.Store.Runtime.Host
 Description : The authority of the host that the Store runs with
 
-A t'CollectionHost' combines the opened collections directory with the clock that decides about expiration and dates new articles, with the random generator for their identifiers, and with the quota, the number of articles at which a collection is full and accepts no more.
+A t'CollectionHost' combines the opened collections directory with the clock that decides about expiration, dates new articles, and sets the deadlines of new links, with the random generator for the identifiers of articles and links and for the secrets of links, and with the quota, the number of articles at which a collection is full and accepts no more.
 Every operation samples this clock inside its transaction, so a clock that blocks holds up the collection, and a wrong one revives expired grants.
-The generator returns as many bytes as it is asked for, and an addition draws from it inside its transaction too.
+The generator returns as many bytes as it is asked for, and an operation draws from it inside its transaction too.
+Whoever can predict it knows the secrets of all links that are issued, so the executable passes the one of the operating system.
 Only the executable and tests construct a host.
 "Eselsohr.Store.Runtime" exports the type without its constructor, for code that serves a host and must not name another directory, clock, generator, or quota.
 

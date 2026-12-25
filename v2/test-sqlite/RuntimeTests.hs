@@ -8,6 +8,7 @@ Missing collections and denied bearers must become denials, and every other stor
 Operation tests present bearers for real collection files in a temporary directory to hosts with controlled clocks and random generators.
 They check that each operation acts only on the bearer's collection, reloads authority on every call, samples the clock inside its transaction, and opens the collection anew each time.
 An addition also draws its identifier there, and the tests compare its time and identifier with those that the host supplies.
+An issued link is presented like any other, and the tests fill a collection with links up to the limits of its holders.
 They also describe the presented grant and name its collection.
 Presented-bearer tests check that 'present' accepts a created owner bearer and rejects malformed and oversized text.
 'retitleArticle' is shaped like an application function: it receives only a reader and a writer, and the tests run it with the ones that the production code makes for a presented bearer.
@@ -25,17 +26,19 @@ import Control.Monad (forM_)
 import Crypto.Random (getRandomBytes)
 import Data.Bifunctor (first)
 import Data.ByteString qualified as ByteString
+import Data.Either (isRight)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Maybe (isNothing)
 import Data.Set qualified as Set
 import Data.Text qualified as Text
-import Data.Time (UTCTime)
+import Data.Time (UTCTime, addUTCTime, nominalDay)
 import Database.SQLite.Simple (Connection, Only (..), SQLError (..))
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite3 qualified as SQLite
 import Eselsohr.Article (Article (..), ArticleState (..), Title, mkTitle, newArticle, rename, setReadState)
 import Eselsohr.Capability
 import Eselsohr.Id
+import Eselsohr.Link (LinkRequest (..), LinkScope (..), mkLifetime)
 import Eselsohr.Listing (Filter (..), Listing (..), View (..))
 import Eselsohr.Store
 import Eselsohr.Store.Runtime
@@ -155,6 +158,46 @@ operationTests =
             addWith limited url title >>= (@?= Right CollectionFull)
             deleteWith limited second >>= (@?= Right ())
             addWith limited url title >>= (@?= Right Accepted)
+        , testCase "an issued link is presented like any other" . withCollections $ \_ root -> do
+            let stored = storedArticle articleFixture
+                view = GrantView (Set.singleton ReadArticles) (OneArticle collection articleIdentifier) (Just (addUTCTime nominalDay instant))
+            request <- LinkRequest (Set.singleton ReadArticles) (LinkToArticle articleIdentifier) <$> requireRight (mkLifetime 1)
+            issued <- issueWith (holderOf root goldenToken) request >>= requireRight
+            text <- case issued of
+                Issued (IssuedLink text described) -> text <$ (described @?= view)
+                _ -> assertFailure "no link was issued"
+
+            let reader = holderOf root text
+            withPresented reader (describeGrant . presentedGrant) >>= (@?= Right view)
+            withPresented reader (pure . presentedCollection) >>= (@?= collection)
+            readWith reader articleIdentifier >>= assertSame (Right (Just (revised articleFixture)))
+            other <- requireRight (parseArticleId "123e4567-e89b-42d3-a456-426614174099")
+            readWith reader other >>= assertLeft Denied
+            listWith reader >>= assertLeft Denied
+            addWith reader (articleUrl stored) (articleTitle stored) >>= (@?= Left Denied)
+            issueWith reader request >>= assertLeft Denied
+            readWith (Holder (CollectionHost root (pure (addUTCTime nominalDay instant)) fixedBytes 5000) text) articleIdentifier >>= assertLeft Denied
+        , testCase "a holder fills a collection up to 900 links, and its owner up to 1,000" . withCollections $ \directory root -> do
+            let path = collectionFile directory collection
+                drawing byte = Holder (CollectionHost root (pure instant) (\count -> pure (ByteString.replicate count byte)) 5000)
+                holder = flip drawing zeroToken
+                owner = flip drawing goldenToken
+                inserted grant = requireRight =<< withExistingFile path (\connection -> insertGrant connection collection grant)
+            inserted (StoredGrant (GrantSnapshot childIdentifier (Just rootIdentifier) (WholeCollection collection) (Set.singleton Delegate) (Just deadline) 1) zeroDigest Nothing)
+            request <- LinkRequest Set.empty LinkToCollection <$> requireRight (mkLifetime 1)
+            let assertIssued bearer =
+                    issueWith bearer request >>= requireRight >>= \case
+                        Issued _ -> pure ()
+                        _ -> assertFailure "no link was issued"
+
+            -- With the owner link and the one of the holder, these are 899.
+            addLinks path 897
+            assertIssued (holder 1)
+            issueWith (holder 2) request >>= assertSame (Right LinkLimitReached)
+            assertIssued (owner 3)
+            addLinks path 98
+            assertIssued (owner 4)
+            issueWith (owner 5) request >>= assertSame (Right LinkLimitReached)
         , testCase "a deletion reaches only the collection of its bearer and can be repeated" . withCollections $ \directory root -> do
             createCollection (collectionFile directory otherCollection) otherCollection (ownerGrant otherCollection otherDigest) [articleFixture]
             let owner = holderOf root goldenToken
@@ -176,6 +219,7 @@ operationTests =
             withPresented other (describeGrant . presentedGrant) >>= (@?= Left Denied)
             listWith other >>= assertLeft Denied
             addWith other (articleUrl stored) (articleTitle stored) >>= (@?= Left Denied)
+            readRequest >>= issueWith other >>= assertLeft Denied
             changeWith other articleIdentifier (articleTitle stored) (Revision 0) >>= assertLeft (OperationFailed Denied)
             deleteWith other articleIdentifier >>= (@?= Left Denied)
             listDirectory directory >>= (@?= before)
@@ -187,7 +231,7 @@ operationTests =
             let owner = holderOf root goldenToken
 
             listWith owner >>= assertLeft (Fault Unavailable)
-        , testCase "a read-only bearer can neither add nor change nor delete an article" . withCollections $ \directory root -> do
+        , testCase "a read-only bearer can neither add nor change nor delete an article nor issue a link" . withCollections $ \directory root -> do
             addDelegatedReader (collectionFile directory collection)
             let reader = holderOf root zeroToken
                 owner = holderOf root goldenToken
@@ -198,6 +242,7 @@ operationTests =
             changeWith reader articleIdentifier newTitle (Revision 0) >>= assertLeft (OperationFailed Denied)
             markWith reader articleIdentifier Read (Revision 0) >>= assertLeft (OperationFailed Denied)
             deleteWith reader articleIdentifier >>= (@?= Left Denied)
+            readRequest >>= issueWith reader >>= assertLeft Denied
             listWith owner >>= assertSame (Right [revised articleFixture])
         , testCase "a read-state change is listed afterwards and conflicts when repeated" . withCollections $ \_ root -> do
             let owner = holderOf root goldenToken
@@ -257,9 +302,10 @@ operationTests =
                 listWith owner >>= assertSame (Right [revised articleFixture])
                 changeWith owner articleIdentifier newTitle (Revision 0) >>= assertSame (Right (revised (retitled newTitle 1 articleFixture)))
                 addWith owner url newTitle >>= (@?= Right Accepted)
+                readRequest >>= issueWith owner >>= assertBool "issuing failed" . isRight
 
             observed <- readIORef samples
-            length observed @?= 4
+            length observed @?= 7
             assertBool "a sample occurred outside a transaction" (and observed)
         ]
 
@@ -303,7 +349,7 @@ applicationTests =
             let owner = holderOf root goldenToken
             missing <- requireRight (parseArticleId "123e4567-e89b-42d3-a456-426614174099")
 
-            retitleWith owner missing (articleTitle (storedArticle articleFixture)) >>= assertLeft ArticleMissing
+            retitleWith owner missing (articleTitle (storedArticle articleFixture)) >>= assertLeft NothingToRetitle
         , testCase "a read-only route runs with only the reader under an owner bearer" . withCollections $ \_ root -> do
             let owner = holderOf root goldenToken
             withPresented owner (readOnlyRoute . presentedReader) >>= assertSame (Right [articleTitle (storedArticle articleFixture)])
@@ -313,7 +359,7 @@ applicationTests =
 readOnlyRoute :: (e <: es) => ArticleReader e -> Eff es (Either Failure [Title])
 readOnlyRoute reader = fmap (map (articleTitle . revisedValue) . listingArticles) <$> listArticles reader (View Everything 1) Nothing
 
-data RetitleFailure = ReadFailed Failure | ArticleMissing | EditFailed EditFailure
+data RetitleFailure = ReadFailed Failure | NothingToRetitle | EditFailed EditFailure
     deriving stock (Eq, Show)
 
 -- | Read one article and change its title at the revision just read.
@@ -322,7 +368,7 @@ retitleArticle reader writer identifier title = do
     stored <- readArticle reader identifier
     case stored of
         Left failure -> pure (Left (ReadFailed failure))
-        Right Nothing -> pure (Left ArticleMissing)
+        Right Nothing -> pure (Left NothingToRetitle)
         Right (Just (Revised _ current)) -> first EditFailed <$> changeTitle writer identifier title current
 
 retitleWith :: Holder -> ArticleId -> Title -> IO (Either RetitleFailure (Revised Article))
@@ -400,15 +446,22 @@ markWith holder identifier state expected = withPresented holder $ \presented ->
 deleteWith :: Holder -> ArticleId -> IO (Either Failure ())
 deleteWith holder identifier = withPresented holder $ \presented -> deleteArticle (presentedWriter presented) identifier
 
+issueWith :: Holder -> LinkRequest -> IO (Either Failure IssueResult)
+issueWith holder request = withPresented holder $ \presented -> issueLink (presentedIssuer presented) request
+
+-- | A link that reads the collection for one day.
+readRequest :: IO LinkRequest
+readRequest = LinkRequest (Set.singleton ReadArticles) LinkToCollection <$> requireRight (mkLifetime 1)
+
 assertRevision :: Integer -> Either EditFailure (Revised Article) -> Assertion
 assertRevision expected result = fmap revision result @?= Right (Revision expected)
 
 holderOf :: CollectionDirectory -> Text.Text -> Holder
 holderOf root = Holder (CollectionHost root (pure instant) fixedBytes 5000)
 
--- | A generator that returns the bytes from 0xf0 to 0xff each time, which are enough for one identifier.
+-- | A generator that returns the bytes from 0xf0 to 0xff each time, and repeats them for a secret.
 fixedBytes :: Int -> IO ByteString.ByteString
-fixedBytes count = pure . ByteString.pack $ take count [0xf0 ..]
+fixedBytes count = pure . ByteString.pack . take count $ cycle [0xf0 ..]
 
 -- | A collections directory containing collection A with its owner grant and one article.
 withCollections :: (FilePath -> CollectionDirectory -> IO a) -> IO a
@@ -441,6 +494,14 @@ addDelegatedReader path = do
         insertGrant connection collection (delegated childIdentifier rootIdentifier [ReadArticles, Delegate] 1 (ByteString.replicate 32 2))
         insertGrant connection collection (delegated grandchild childIdentifier [ReadArticles] 2 zeroDigest)
     requireRight inserted
+
+-- | Add as many links without permissions below the owner link, in one transaction.
+addLinks :: FilePath -> Int -> IO ()
+addLinks path count = do
+    parent <- requireRight (toCapabilityBytes rootIdentifier)
+    requireRight =<< withExistingFile path (\connection -> SQL.execute connection statement (count, parent))
+  where
+    statement = "WITH RECURSIVE number(value) AS (SELECT 1 UNION ALL SELECT value + 1 FROM number WHERE value < ?) INSERT INTO capability (id, token_hash, parent_id, expires_at, depth) SELECT randomblob(16), randomblob(32), ?, 0, 1 FROM number"
 
 revokeChild :: Connection -> IO ()
 revokeChild connection = SQL.execute connection "DELETE FROM capability WHERE id = ?" . Only =<< requireRight (toCapabilityBytes childIdentifier)

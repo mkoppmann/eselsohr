@@ -18,6 +18,7 @@ Each operation opens the collection the bearer names, runs one protected operati
 A capability holds the bearer but no checked authority: every operation reloads the bearer’s grants in a fresh transaction, so revocation and expiry apply to the next call.
 The capabilities catch no exceptions; unexpected exceptions and cancellation propagate after the brackets roll back an open transaction and close the connection, so a cancelled change can already be stored.
 An addition draws the article’s identifier from the random generator of the host, whose quota limits the articles of each collection.
+Issuing a link draws its identifier and its secret there, while the limits on the number of links are fixed.
 A missing collection file and a denied bearer give the same denial, and "Eselsohr.Store.Runtime.Result" translates every other failure.
 -}
 module Eselsohr.Store.Runtime
@@ -37,6 +38,7 @@ import Bluefin.IO (IOE, effIO)
 import Data.Text (Text)
 import Eselsohr.Article (Article, ArticleState, Title)
 import Eselsohr.Id (ArticleId, CollectionId)
+import Eselsohr.Link (LinkRequest)
 import Eselsohr.Listing (Focus, Listing, View)
 import Eselsohr.Store
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
@@ -44,6 +46,7 @@ import Eselsohr.Store.Runtime.Result (editResult, operationResult, revised)
 import Eselsohr.Store.SQLite.Articles qualified as SQLite
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, parseBearer)
 import Eselsohr.Store.SQLite.Grants qualified as Grants
+import Eselsohr.Store.SQLite.Links qualified as Links
 import Eselsohr.Store.SQLite.Open (withExistingCollection)
 import Eselsohr.WebUrl (WebUrl)
 
@@ -70,6 +73,7 @@ data Presented e = Presented
     , presentedGrant :: GrantReader e
     , presentedReader :: ArticleReader e
     , presentedWriter :: ArticleWriter e
+    , presentedIssuer :: LinkIssuer e
     }
 
 -- | The capabilities of the presented text, or 'Nothing' if it is not a well-formed bearer.
@@ -93,6 +97,7 @@ bound io host bearer =
                 , changeReadStateImpl = \identifier state expected -> effIO io (changeStoredState host bearer identifier state expected)
                 , deleteArticleImpl = effIO io . deleteStored host bearer
                 }
+        , presentedIssuer = LinkIssuer (effIO io . issueStored host bearer)
         }
 
 describeBound :: CollectionHost -> Bearer -> IO (Either Failure GrantView)
@@ -135,4 +140,10 @@ deleteStored :: CollectionHost -> Bearer -> ArticleId -> IO (Either Failure ())
 deleteStored host bearer identifier = do
     result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
         SQLite.deleteArticle connection bearer (hostClock host) identifier
+    pure (operationResult result)
+
+issueStored :: CollectionHost -> Bearer -> LinkRequest -> IO (Either Failure IssueResult)
+issueStored host bearer request = do
+    result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
+        Links.issueLink connection bearer (hostClock host) Links.linkLimits (hostRandomBytes host) request
     pure (operationResult result)

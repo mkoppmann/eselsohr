@@ -2,14 +2,14 @@
 
 {- |
 Module      : Eselsohr.Store
-Description : Capabilities to read and change articles for one presented bearer
+Description : Capabilities to read and change articles and to issue links for one presented bearer
 
-With an t'ArticleReader' application code reads articles, with an t'ArticleWriter' it changes them, and with a t'GrantReader' it learns what the bound grant permits.
-All three are values bound to one presented bearer, and a function can use only those that its caller passes to it.
+With an t'ArticleReader' application code reads articles, with an t'ArticleWriter' it changes them, with a t'GrantReader' it learns what the bound grant permits, and with a t'LinkIssuer' it issues links below this grant.
+All four are values bound to one presented bearer, and a function can use only those that its caller passes to it.
 Each operation is one complete protected operation, which authenticates the bearer, checks current authority, and runs in one transaction.
 Application code names no collection, connection, path, or clock, and this module provides no way to bind a bearer.
 Holding a capability proves no current authority, because the bound bearer determines what each operation may do.
-Code that receives only an t'ArticleReader' and a t'GrantReader' cannot change articles, whatever their bearer permits.
+Code that receives only an t'ArticleReader' and a t'GrantReader' can neither change articles nor issue links, whatever their bearer permits.
 The type parameter is the scope of the computation that a capability was made for, which keeps cooperating code without unrestricted IO from returning or storing the capability beyond it.
 
 'readArticle' returns one article of the bound collection, or 'Nothing' if it doesn’t exist.
@@ -23,6 +23,9 @@ Many additions can tell it more: how many places are free, roughly how many arti
 Results pair each article with its stored revision as t'Revised', outside the article value.
 'describeGrant' returns a t'GrantView' of what the bound grant permits: its permissions, its scope, and its expiration, if any, and nothing about its identity, ancestors, or issuer.
 It requires no permission, only a valid grant, so a holder can learn which forms to offer before attempting an operation.
+'issueLink' requires Delegate and stores a new link with the permissions, scope, and lifetime of a t'LinkRequest'.
+It denies permissions and a scope beyond the bound grant, while a lifetime beyond its deadline ends there.
+Only its t'IssuedLink' contains the new bearer, so a caller that loses it can’t get it again.
 A submitted revision is untrusted concurrency metadata: it is compared with storage only after authorization, and any mismatch is a conflict, even if the edit would change nothing.
 
 > retitle :: (e1 <: es, e2 <: es) => ArticleReader e1 -> ArticleWriter e2 -> ArticleId -> Title -> Eff es (Maybe (Either EditFailure (Revised Article)))
@@ -49,6 +52,7 @@ module Eselsohr.Store
       -- * Describing grants
     , GrantReader (..)
     , GrantView (..)
+    , grantView
     , describeGrant
 
       -- * Reading articles
@@ -63,14 +67,22 @@ module Eselsohr.Store
     , changeTitle
     , changeReadState
     , deleteArticle
+
+      -- * Issuing links
+    , LinkIssuer (..)
+    , IssueResult (..)
+    , IssuedLink (..)
+    , issueLink
     ) where
 
 import Bluefin.Compound (Generic, Handle, OneWayCoercible (..), OneWayCoercibleHandle (..), gOneWayCoercible, mapHandle)
 import Bluefin.Eff (Eff, type (<:))
+import Data.Text (Text)
 import Data.Time (UTCTime)
 import Eselsohr.Article (Article, ArticleState, Title)
-import Eselsohr.Capability (Permissions, Scope)
+import Eselsohr.Capability (GrantSnapshot (..), Permissions, Scope)
 import Eselsohr.Id (ArticleId)
+import Eselsohr.Link (LinkRequest)
 import Eselsohr.Listing (Focus, Listing, View)
 import Eselsohr.WebUrl (WebUrl)
 
@@ -131,6 +143,9 @@ data GrantView = GrantView
     , viewExpiresAt :: Maybe UTCTime
     }
     deriving stock (Eq, Show)
+
+grantView :: GrantSnapshot -> GrantView
+grantView grant = GrantView (grantPermissions grant) (grantScope grant) (grantExpiresAt grant)
 
 -- | Describe the bound grant.
 describeGrant :: (e <: es) => GrantReader e -> Eff es (Either Failure GrantView)
@@ -201,3 +216,38 @@ changeReadState = changeReadStateImpl . mapHandle
 -- | Delete an article, if it still exists, and the grants scoped to it.
 deleteArticle :: (e <: es) => ArticleWriter e -> ArticleId -> Eff es (Either Failure ())
 deleteArticle = deleteArticleImpl . mapHandle
+
+------------------------------------------------------------------------
+-- Issuing links
+------------------------------------------------------------------------
+
+-- | The authority to issue links below the bound grant.
+newtype LinkIssuer e = LinkIssuer
+    { issueLinkImpl :: LinkRequest -> Eff e (Either Failure IssueResult)
+    }
+    deriving stock (Generic)
+    deriving (Handle) via OneWayCoercibleHandle LinkIssuer
+
+instance (e <: es) => OneWayCoercible (LinkIssuer e) (LinkIssuer es) where
+    oneWayCoercibleImpl = gOneWayCoercible
+
+-- | What an authorized request for a link led to; only the first case stored one.
+data IssueResult
+    = Issued IssuedLink
+    | -- | The link was to be limited to an article that the collection doesn’t store, which a holder learns even without ReadArticles.
+      ArticleMissing
+    | -- | The collection has reached the limit of links for the bound grant.
+      LinkLimitReached
+    deriving stock (Eq)
+
+-- | A new link, whose bearer isn’t stored and which has no text representation, so that nothing shows it by accident.
+data IssuedLink = IssuedLink
+    { issuedBearer :: Text
+    , issuedGrant :: GrantView
+    -- ^ What the link permits, with its deadline, which can be earlier than requested.
+    }
+    deriving stock (Eq)
+
+-- | Issue a link below the bound grant.
+issueLink :: (e <: es) => LinkIssuer e -> LinkRequest -> Eff es (Either Failure IssueResult)
+issueLink = issueLinkImpl . mapHandle

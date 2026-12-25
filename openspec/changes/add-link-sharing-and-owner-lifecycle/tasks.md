@@ -39,7 +39,7 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
   - Security constraints: none, since an index changes no result.
   - Execution: changes the schema, so no other open pull request may change it.
   - Verified on x86-64 Linux: `scripts/check.sh` passed.
-- [ ] 2.2 Issue a child link in a protected operation.
+- [x] 2.2 Issue a child link in a protected operation.
   - Goal: a holder with Delegate can get a new bearer that never carries more than its own link, before any page offers this.
   - Scope: a pure function that proposes the child from the request, the acting grant, and the time; the policy check of the whole proposed chain; the identifier, the secret, and the hash in the write transaction; the limit on the number of links, with its open decision; a Store capability of its own for issuing, whose results are the new bearer with its deadline, a missing article, and a reached limit; the deltas for `application-store` and `protected-article-operations`.
   - Non-goals: a route or a page, petnames, and the defaults of slice 3.
@@ -48,6 +48,7 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
   - Completion checks: `scripts/check.sh` with property tests that the policy accepts a proposed child exactly if the acting grant has Delegate, is above the last depth, and covers the permissions and the scope, and that no child outlives its parent; SQLite tests of each bound with stored grants, of a revocation and an expiration while the issuance waits for the write lock, of a missing article, of a number of links below and at the limit of the owner and of other holders, of two connections that compete for the last place, of a full collection, which denies a request beyond the presenting link and doesn’t tell whether an article exists, of rollback after a failure and a cancellation, and of the database file and its journal, which contain neither the secret nor the bearer.
   - Security constraints: the caller chooses neither the parent, the depth, the identifier, the deadline, nor the secret; whatever it requests, the policy decides about exactly the grant that is stored.
   - Execution: no change to the manifests except for the new modules, and none to the schema.
+  - Verified on x86-64 Linux: `scripts/check.sh` passed.
 - [ ] 2.3 Show a new link once.
   - Goal: a request with a bearer and the chosen values issues a link and shows its URL in the response, and nowhere else.
   - Scope: the POST route `/b/<bearer>/link` with a repeated field for the permissions, one for the scope, which contains either `collection` or the identifier of an article, and one for the days; the page with the URL, formed from the public origin, and its deadline; 409 with the holder’s page and a message for a missing article and for a reached limit; the delta for `web-interface`; the new page in `scripts/screenshots.js`.
