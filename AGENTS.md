@@ -86,8 +86,7 @@ Label a pull request `review-first` if it changes authorization, grants, bearer 
 
 A pull request that changes a page shows it in its description, on a phone in light and dark colors and on a desktop.
 `node scripts/screenshots.js DIRECTORY` takes these screenshots with invented articles; extend it if they don’t show the change.
-Before opening the pull request, commit them to its branch, push, link them as `https://raw.githubusercontent.com/mkoppmann/eselsohr/HASH/PATH`, and remove this commit again, so that `rewrite` never contains them.
-GitHub still serves such a commit, but doesn’t promise for how long.
+Before opening the pull request, push them with `scripts/pull-request.sh images DIRECTORY` and link the addresses that it prints.
 
 Each commit message gives the reason for its change: the problem, the decision, and the rejected alternatives.
 Keep the subject under 52 characters, wrap the body at 80, and leave out measured figures and AI attribution trailers.
