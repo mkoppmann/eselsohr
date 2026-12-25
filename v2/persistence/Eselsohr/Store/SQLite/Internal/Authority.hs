@@ -4,6 +4,7 @@ Description : Stored grant validation inside protected transactions
 
 'authorize' resolves the transaction's bearer to a stored grant and loads that grant's ancestry within the delegation depth limit.
 It checks that the chain ends at the sole stored root, then samples the transaction's clock and checks expiration and operation policy.
+'authorizeAll' does the same for an edit that consists of several operations, all of them at one time.
 'authorizeAt' performs the same checks and also returns the acting grant together with the sampled time, so an operation can describe this grant or record the instant at which it was authorized without sampling the clock again.
 'authorizeChild' authorizes the issuance of a child that depends on both, and returns this child and the time.
 'authorizeChain' returns the whole checked chain, with which the policy can then decide about each link that an operation has loaded.
@@ -14,6 +15,7 @@ The connection, bearer, and clock come from the current transaction.
 -}
 module Eselsohr.Store.SQLite.Internal.Authority
     ( authorize
+    , authorizeAll
     , authorizeAt
     , authorizeChild
     , authorizeChain
@@ -38,6 +40,12 @@ import Eselsohr.Store.SQLite.Internal.Transaction
 
 authorize :: Operation -> Tx mode tx ()
 authorize = void . authorizeAt
+
+-- | Authorize every operation for the one time sample of the check, or fail if the policy denies one of them.
+authorizeAll :: NonEmpty Operation -> Tx mode tx ()
+authorizeAll operations = do
+    chain <- loadAuthority
+    for_ operations (permit chain)
 
 -- | Authorize the operation and return the acting grant at the start of the checked chain and the one time sample of the check.
 authorizeAt :: Operation -> Tx mode tx (GrantSnapshot, UTCTime)

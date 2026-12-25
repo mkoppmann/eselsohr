@@ -2,7 +2,7 @@
 Module      : Eselsohr.Store.SQLite.Articles
 Description : Protected article reads, additions, edits, and deletions
 
-'readArticle', 'listArticles', 'previewAddition', 'addArticle', 'changeTitle', 'changeReadState', and 'deleteArticle' operate on an existing collection connection, a presented bearer, and a trusted clock.
+'readArticle', 'listArticles', 'previewAddition', 'addArticle', 'editArticle', 'changeReadState', and 'deleteArticle' operate on an existing collection connection, a presented bearer, and a trusted clock.
 Each operation loads current grants, samples the clock once, and checks permissions inside its transaction.
 The caller supplies the clock: the runtime passes the host clock, and tests pass fixed or controlled ones.
 
@@ -31,7 +31,8 @@ It removes the article whatever its revision and contents are, and the schema re
 It returns the same result if no such article exists, so a success tells a holder without ReadArticles nothing about an identifier.
 
 Results include stored revisions alongside article values.
-Title and read-state changes compare the submitted revision with storage; an edit that changes the article advances it once, while a matching no-op leaves it unchanged.
+'editArticle' changes the title, the tags, or both, and requires the permission for each t'Change' of the edit, so an edit with one that the grant doesn’t permit changes nothing.
+It and 'changeReadState' compare the submitted revision with storage; an edit that changes the article advances it once, while a matching no-op leaves it unchanged.
 -}
 module Eselsohr.Store.SQLite.Articles
     ( StoreError (..)
@@ -52,11 +53,11 @@ module Eselsohr.Store.SQLite.Articles
     , addArticle
     , randomArticleId
 
-      -- * Changing titles
-    , changeTitle
+      -- * Changing titles and tags
+    , editArticle
     , runWriteTransaction
-    , checkTitleChange
-    , writeTitle
+    , checkEdit
+    , writeEdit
 
       -- * Changing read states
     , changeReadState
@@ -74,12 +75,13 @@ import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.Foldable (toList)
 import Data.Int (Int64)
+import Data.List.NonEmpty (NonEmpty)
 import Data.Set qualified as Set
 import Data.Time (UTCTime)
 import Data.Traversable (for)
 import Database.SQLite.Simple (Connection, Only (..))
 import Database.SQLite.Simple qualified as SQL
-import Eselsohr.Article (Article, ArticleState, Title, articleId, newArticle, rename, setReadState)
+import Eselsohr.Article (Article (..), ArticleState, Change (..), Title, applyChange, newArticle, renderTag, setReadState, tagList)
 import Eselsohr.Authorization (Operation (..))
 import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId)
@@ -87,7 +89,7 @@ import Eselsohr.Listing
 import Eselsohr.Store (AddResult (..))
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection)
 import Eselsohr.Store.SQLite.Codec
-import Eselsohr.Store.SQLite.Internal.Authority (authorize, authorizeAt)
+import Eselsohr.Store.SQLite.Internal.Authority (authorize, authorizeAll, authorizeAt)
 import Eselsohr.Store.SQLite.Internal.Random (randomUuidBytes)
 import Eselsohr.Store.SQLite.Internal.Transaction
 import Eselsohr.WebUrl (WebUrl, renderWebUrl)
@@ -293,25 +295,29 @@ randomArticleId randomBytes = do
     either (const (fail "random bytes did not form a UUIDv4")) pure (fromArticleBytes bytes)
 
 ------------------------------------------------------------------------
--- Changing titles
+-- Changing titles and tags
 ------------------------------------------------------------------------
 
-type role TitleChangeRequest nominal
-data TitleChangeRequest tx = TitleChangeRequest ArticleId Title Integer
+type role EditRequest nominal
+data EditRequest tx = EditRequest ArticleId (NonEmpty Change) Integer
 
-changeTitle :: Connection -> Bearer -> IO UTCTime -> ArticleId -> Title -> Integer -> IO (Either StoreError StoredArticle)
-changeTitle connection bearer clock identifier title revision =
-    runWriteTransaction connection bearer clock $ checkTitleChange identifier title revision >>= writeTitle
+editArticle :: Connection -> Bearer -> IO UTCTime -> ArticleId -> NonEmpty Change -> Integer -> IO (Either StoreError StoredArticle)
+editArticle connection bearer clock identifier changes revision =
+    runWriteTransaction connection bearer clock $ checkEdit identifier changes revision >>= writeEdit
 
-checkTitleChange :: ArticleId -> Title -> Integer -> WriteTx tx (TitleChangeRequest tx)
-checkTitleChange identifier title revision = do
+checkEdit :: ArticleId -> NonEmpty Change -> Integer -> WriteTx tx (EditRequest tx)
+checkEdit identifier changes revision = do
     TxContext _ bearer _ <- askContext
-    authorize (RenameArticle (bearerCollection bearer) identifier)
-    pure (TitleChangeRequest identifier title revision)
+    authorizeAll (operation (bearerCollection bearer) <$> changes)
+    pure (EditRequest identifier changes revision)
+  where
+    operation collection = \case
+        NewTitle _ -> RenameArticle collection identifier
+        NewTags _ -> TagArticle collection identifier
 
--- | Target, title, and expected revision come only from this transaction's checked request.
-writeTitle :: TitleChangeRequest tx -> WriteTx tx StoredArticle
-writeTitle (TitleChangeRequest identifier title expected) = storeEdit identifier expected (rename title)
+-- | Target, changes, and expected revision come only from this transaction's checked request.
+writeEdit :: EditRequest tx -> WriteTx tx StoredArticle
+writeEdit (EditRequest identifier changes expected) = storeEdit identifier expected (\article -> foldl' (flip applyChange) article changes)
 
 ------------------------------------------------------------------------
 -- Changing read states
@@ -338,7 +344,7 @@ writeReadState (ReadStateChangeRequest identifier state expected) = storeEdit id
 -- Storing edits
 ------------------------------------------------------------------------
 
-{- | Apply an edit of the title or read state to an article at the expected revision, and store the result if it differs.
+{- | Apply an edit of the title, tags, or read state to an article at the expected revision, and store the result if it differs.
 This authorizes nothing, so only the functions that execute a checked request call it.
 -}
 storeEdit :: ArticleId -> Integer -> (Article -> Article) -> WriteTx tx StoredArticle
@@ -358,8 +364,13 @@ storeEdit identifier expected edit = do
         liftTxIO (SQL.execute connection "UPDATE article SET title = ?, title_folded = ?, state = ?, revision = ? WHERE id = ? AND revision = ?" parameters)
         count <- liftTxIO (SQL.changes connection)
         checked $ unless (count == 1) (Left StoreCorrupt)
+        when (tagsOf result /= tagsOf current) . liftTxIO $ do
+            SQL.execute connection "DELETE FROM article_tag WHERE article_id = ?" (Only bytes)
+            SQL.executeMany connection "INSERT INTO article_tag (article_id, tag) VALUES (?, ?)" [(bytes, renderTag tag) | tag <- tagsOf result]
 
     pure result
+  where
+    tagsOf = tagList . articleTags . storedArticle
 
 applyEdit :: (Article -> Article) -> Integer -> StoredArticle -> Either StoreError StoredArticle
 applyEdit edit expected current

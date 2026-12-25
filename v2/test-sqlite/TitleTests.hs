@@ -1,8 +1,8 @@
 {- |
 Module      : TitleTests
-Description : Protected title and read-state change tests
+Description : Tests of the protected edits of titles, tags, and read states
 
-'titleTests' covers stored authority, sealed request inputs, and title edits with expected revisions.
+'titleTests' covers stored authority, sealed request inputs, and edits of the title and tags with expected revisions.
 Cases check conflicts, matching no-ops, counter exhaustion, and preservation of other article fields.
 'stateTests' checks the same rules for read-state edits, which share the storage of edits and the transaction runner with title edits.
 
@@ -13,10 +13,12 @@ module TitleTests (titleTests, stateTests) where
 import BearerTests (goldenDigest, goldenToken, otherDigest, otherToken, zeroDigest, zeroToken)
 import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (AsyncException (..), MaskingState (..), bracket, bracket_, fromException, getMaskingState, mask_, throwIO, try)
-import Control.Monad (filterM, forM_, void, when, (>=>))
+import Control.Monad (filterM, foldM_, forM_, void, when, (>=>))
 import Data.ByteString (ByteString)
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Int (Int64)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Time (UTCTime)
@@ -39,7 +41,7 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
 
 titleTests :: TestTree
-titleTests = testGroup "Protected title change" [authorityTests, revisionTests, transactionTests]
+titleTests = testGroup "Protected edit of title and tags" [authorityTests, revisionTests, tagTests, transactionTests]
 
 ------------------------------------------------------------------------
 -- Authority and sealed payload
@@ -53,7 +55,7 @@ authorityTests =
             title <- requireRight (mkTitle "quotes ' \" ; -- ? & # é 😀")
             let expected = renamed title 1 articleFixture
 
-            changeTitle connection bearer (pure instant) articleIdentifier title 0 >>= assertSame (Right expected)
+            writeAt connection bearer articleIdentifier title 0 >>= assertSame (Right expected)
             assertStored connection expected
             assertStored connection secondArticle
             requireRight =<< withExistingFile path (`assertStored` expected)
@@ -103,11 +105,11 @@ authorityTests =
                         bearer
                         (pure instant)
                         ( do
-                            first <- checkTitleChange articleIdentifier newTitle 0
-                            second <- checkTitleChange secondIdentifier otherTitle 7
+                            first <- checkEdit articleIdentifier (titled newTitle) 0
+                            second <- checkEdit secondIdentifier (titled otherTitle) 7
 
-                            firstResult <- writeTitle first
-                            secondResult <- writeTitle second
+                            firstResult <- writeEdit first
+                            secondResult <- writeEdit second
                             pure (firstResult, secondResult)
                         )
 
@@ -122,9 +124,9 @@ authorityTests =
                     bearer
                     (pure instant)
                     ( do
-                        stale <- checkTitleChange articleIdentifier newTitle 1
-                        _ <- checkTitleChange articleIdentifier newTitle 0
-                        writeTitle stale
+                        stale <- checkEdit articleIdentifier (titled newTitle) 1
+                        _ <- checkEdit articleIdentifier (titled newTitle) 0
+                        writeEdit stale
                     )
 
             assertLeft StoreConflict result
@@ -136,9 +138,9 @@ authorityTests =
                     bearer
                     (pure instant)
                     ( do
-                        request <- checkTitleChange articleIdentifier newTitle 0
-                        _ <- writeTitle request
-                        writeTitle request
+                        request <- checkEdit articleIdentifier (titled newTitle) 0
+                        _ <- writeEdit request
+                        writeEdit request
                     )
 
             assertLeft StoreConflict result
@@ -256,13 +258,109 @@ revisionTests =
                     bearer
                     (pure instant)
                     ( do
-                        _ <- checkTitleChange articleIdentifier newTitle 0 >>= writeTitle
-                        checkTitleChange secondIdentifier newTitle 7 >>= writeTitle
+                        _ <- checkEdit articleIdentifier (titled newTitle) 0 >>= writeEdit
+                        checkEdit secondIdentifier (titled newTitle) 7 >>= writeEdit
                     )
 
             assertLeft StoreCorrupt result
             assertStored connection articleFixture
             assertStored connection secondArticle
+        ]
+
+------------------------------------------------------------------------
+-- Tags
+------------------------------------------------------------------------
+
+tagTests :: TestTree
+tagTests =
+    testGroup
+        "Tags"
+        [ testCase "an edit replaces the title and the tags of one article at one revision" . withTitleDatabase $ \path connection bearer -> do
+            let edit title tags = editArticle connection bearer (pure instant) articleIdentifier (NewTitle title :| [NewTags (tagsFrom tags)])
+                first = renamed newTitle 1 (tagged (tagsFrom "haskell, security") 1 articleFixture)
+                second = tagged (tagsFrom "Über") 2 first
+                third = tagged noTags 3 second
+            edit newTitle "security, haskell" 0 >>= assertSame (Right first)
+            assertStored connection first
+            edit newTitle "über" 1 >>= assertSame (Right second)
+            assertStored connection second
+            edit newTitle "" 2 >>= assertSame (Right third)
+            requireRight =<< withExistingFile path (`assertStored` third)
+            assertStored connection secondArticle
+            SQL.query connection "SELECT count(*) FROM article_tag WHERE article_id = ?" (Only articleBytes) >>= (@?= [Only (0 :: Int)])
+        , testCase "an edit needs Read and the permission for each value that it names, also if it changes nothing" $
+            forM_ ((<>) <$> filterM (const [False, True]) [ReadArticles, ChangeTitles, ChangeTags] <*> [[], [AddArticles, ChangeReadState, DeleteArticles]]) $ \permissions ->
+                withTitleDatabase $ \_ connection _ -> do
+                    bearer <- installState connection permissions
+                    let title = articleTitle (storedArticle articleFixture)
+                        edits =
+                            [ (titled title, [ChangeTitles])
+                            , (onlyTags storedTags, [ChangeTags])
+                            , (NewTitle title :| [NewTags storedTags], [ChangeTitles, ChangeTags])
+                            , (titled newTitle, [ChangeTitles])
+                            , (onlyTags (tagsFrom "new"), [ChangeTags])
+                            , (NewTitle otherTitle :| [NewTags noTags], [ChangeTitles, ChangeTags])
+                            , (NewTags (tagsFrom "last") :| [NewTitle title], [ChangeTitles, ChangeTags])
+                            ]
+                        attempt current (changes, needed) = do
+                            result <- editArticle connection bearer (pure instant) articleIdentifier changes (storedRevision current)
+                            if all (`elem` permissions) (ReadArticles : needed)
+                                then let expected = edited changes current in assertSame (Right expected) result >> pure expected
+                                else assertLeft StoreDenied result >> assertStored connection current >> pure current
+                    foldM_ attempt articleFixture edits
+
+                    forM_ edits $ \(changes, _) ->
+                        editArticle connection bearer (pure instant) secondIdentifier changes 7 >>= assertLeft StoreDenied
+                    assertStored connection secondArticle
+        , testCase "an edit of title and tags samples the time once" . withTitleDatabase $ \_ connection _ -> do
+            bearer <- installState connection [ReadArticles, ChangeTitles, ChangeTags]
+            calls <- newIORef (0 :: Int)
+            let clock = modifyIORef' calls (+ 1) >> pure instant
+            void (requireRight =<< editArticle connection bearer clock articleIdentifier (NewTitle newTitle :| [NewTags noTags]) 0)
+            readIORef calls >>= (@?= 1)
+        , testCase "a checked request keeps its tags after another check" . withTitleDatabase $ \_ connection bearer -> do
+            result <- runWriteTransaction connection bearer (pure instant) $ do
+                first <- checkEdit articleIdentifier (onlyTags (tagsFrom "first")) 0
+                second <- checkEdit secondIdentifier (onlyTags (tagsFrom "second")) 7
+                (,) <$> writeEdit first <*> writeEdit second
+            assertSame (Right (tagged (tagsFrom "first") 1 articleFixture, tagged (tagsFrom "second") 8 secondArticle)) result
+            mapM_ (assertStored connection) [tagged (tagsFrom "first") 1 articleFixture, tagged (tagsFrom "second") 8 secondArticle]
+        , testCase "a conflict changes no tags, also for those that are stored" . withTitleDatabase $ \_ connection bearer -> do
+            forM_ ((,) <$> [6, 8] <*> [storedTags, tagsFrom "new", noTags]) $ \(revision, tags) ->
+                tagAt connection bearer secondIdentifier tags revision >>= assertLeft StoreConflict
+            assertStored connection secondArticle
+        , testCase "the last revision admits only stored tags, for which nothing is written" . withTitleDatabase $ \_ connection bearer -> do
+            SQL.execute connection "UPDATE article SET revision = ? WHERE id = ?" (limit, articleBytes)
+            before <- totalChanges connection
+            tagAt connection bearer articleIdentifier storedTags limit >>= assertSame (Right articleFixture{storedRevision = limit})
+            forM_ [tagsFrom "new", noTags] $ \tags -> tagAt connection bearer articleIdentifier tags limit >>= assertLeft StoreRevisionExhausted
+            totalChanges connection >>= (@?= before)
+            assertStored connection articleFixture{storedRevision = limit}
+        , testCase "another title or read state writes no tags" . withTitleDatabase $ \_ connection bearer -> do
+            SQL.execute_ connection "CREATE TRIGGER keep_tags BEFORE DELETE ON article_tag BEGIN SELECT RAISE(ABORT, 'fixture'); END"
+            writeAt connection bearer articleIdentifier newTitle 0 >>= assertSame (Right (renamed newTitle 1 articleFixture))
+            markAt connection bearer articleIdentifier Read 1 >>= assertSame (Right (marked Read 2 (renamed newTitle 1 articleFixture)))
+            tagAt connection bearer articleIdentifier noTags 2 >>= assertLeft StoreFault
+        , testCase "a failure between the statements of a change rolls all of them back" . withTitleDatabase $ \_ connection bearer -> do
+            SQL.execute_ connection "CREATE TRIGGER reject_tag BEFORE INSERT ON article_tag WHEN NEW.tag = 'second' BEGIN SELECT RAISE(ABORT, 'fixture'); END"
+            editArticle connection bearer (pure instant) articleIdentifier (NewTitle newTitle :| [NewTags (tagsFrom "first, second")]) 0 >>= assertLeft StoreFault
+            assertStored connection articleFixture
+            assertAutocommit connection
+        , testCase "an exception after a change of the tags restores them" . withTitleDatabase $ \_ connection bearer -> do
+            calls <- newIORef (0 :: Int)
+            let clock = do
+                    modifyIORef' calls (+ 1)
+                    count <- readIORef calls
+                    when (count == 2) (throwIO CallbackFailure)
+                    pure instant
+            result <-
+                try @CallbackFailure $
+                    runWriteTransaction connection bearer clock $ do
+                        _ <- checkEdit articleIdentifier titleAndTags 0 >>= writeEdit
+                        checkEdit secondIdentifier (titled newTitle) 7 >>= writeEdit
+            either (const (pure ())) (const (assertFailure "exception was swallowed")) result
+            assertStored connection articleFixture
+            assertAutocommit connection
         ]
 
 ------------------------------------------------------------------------
@@ -321,8 +419,8 @@ transactionTests =
                     bearer
                     (pure instant)
                     ( do
-                        _ <- checkTitleChange articleIdentifier newTitle 0 >>= writeTitle
-                        checkTitleChange secondIdentifier newTitle 6 >>= writeTitle
+                        _ <- checkEdit articleIdentifier (titled newTitle) 0 >>= writeEdit
+                        checkEdit secondIdentifier (titled newTitle) 6 >>= writeEdit
                     )
 
             assertLeft StoreConflict result
@@ -355,8 +453,8 @@ transactionTests =
                         bearer
                         clock
                         ( do
-                            _ <- checkTitleChange articleIdentifier newTitle 0 >>= writeTitle
-                            checkTitleChange secondIdentifier newTitle 7 >>= writeTitle
+                            _ <- checkEdit articleIdentifier (titled newTitle) 0 >>= writeEdit
+                            checkEdit secondIdentifier (titled newTitle) 7 >>= writeEdit
                         )
 
             case result of
@@ -380,8 +478,8 @@ transactionTests =
                         bearer
                         clock
                         ( do
-                            _ <- checkTitleChange articleIdentifier newTitle 0 >>= writeTitle
-                            checkTitleChange secondIdentifier newTitle 7 >>= writeTitle
+                            _ <- checkEdit articleIdentifier titleAndTags 0 >>= writeEdit
+                            checkEdit secondIdentifier (titled newTitle) 7 >>= writeEdit
                         )
 
             bracket (forkFinally action (putMVar finished)) killThread $ \thread -> do
@@ -446,8 +544,8 @@ transactionTests =
                     bearer
                     (pure instant)
                     ( do
-                        _ <- checkTitleChange articleIdentifier newTitle 0 >>= writeTitle
-                        checkTitleChange secondIdentifier newTitle 7 >>= writeTitle
+                        _ <- checkEdit articleIdentifier (titled newTitle) 0 >>= writeEdit
+                        checkEdit secondIdentifier (titled newTitle) 7 >>= writeEdit
                     )
 
             assertLeft StoreFault result
@@ -661,8 +759,22 @@ secondArticle = articleFixture{storedArticle = (storedArticle articleFixture){ar
 titleChild :: StoredGrant
 titleChild = childFixture{storedGrant = (storedGrant childFixture){grantExpiresAt = Just deadline, grantPermissions = Set.fromList [ReadArticles, ChangeTitles]}, storedTokenHash = zeroDigest}
 
+tagsFrom :: Text -> Tags
+tagsFrom = either (error . show) id . parseTags
+
+tagged :: Tags -> Integer -> StoredArticle -> StoredArticle
+tagged tags revision current = StoredArticle (retag tags (storedArticle current)) revision
+
 renamed :: Title -> Integer -> StoredArticle -> StoredArticle
 renamed title revision current = StoredArticle (rename title (storedArticle current)) revision
+
+-- | The article after the changes, at the next revision if one of them differs from it.
+edited :: NonEmpty Change -> StoredArticle -> StoredArticle
+edited changes current
+    | article == storedArticle current = current
+    | otherwise = StoredArticle article (storedRevision current + 1)
+  where
+    article = foldl' (flip applyChange) (storedArticle current) changes
 
 marked :: ArticleState -> Integer -> StoredArticle -> StoredArticle
 marked state revision current = StoredArticle (setReadState state (storedArticle current)) revision
@@ -700,7 +812,23 @@ writeAt :: Connection -> Bearer -> ArticleId -> Title -> Integer -> IO (Either S
 writeAt = writeWithClock (pure instant)
 
 writeWithClock :: IO UTCTime -> Connection -> Bearer -> ArticleId -> Title -> Integer -> IO (Either StoreError StoredArticle)
-writeWithClock clock connection bearer = changeTitle connection bearer clock
+writeWithClock clock connection bearer identifier = editArticle connection bearer clock identifier . titled
+
+-- | The tags of both articles.
+storedTags :: Tags
+storedTags = articleTags (storedArticle articleFixture)
+
+tagAt :: Connection -> Bearer -> ArticleId -> Tags -> Integer -> IO (Either StoreError StoredArticle)
+tagAt connection bearer identifier = editArticle connection bearer (pure instant) identifier . onlyTags
+
+titleAndTags :: NonEmpty Change
+titleAndTags = NewTitle newTitle :| [NewTags (tagsFrom "new")]
+
+titled :: Title -> NonEmpty Change
+titled = NonEmpty.singleton . NewTitle
+
+onlyTags :: Tags -> NonEmpty Change
+onlyTags = NonEmpty.singleton . NewTags
 
 markAt :: Connection -> Bearer -> ArticleId -> ArticleState -> Integer -> IO (Either StoreError StoredArticle)
 markAt connection bearer = changeReadState connection bearer (pure instant)

@@ -102,8 +102,8 @@ bound io host bearer =
                     operation $ \connection -> SQLite.previewAddition connection bearer clock (hostQuota host) url
                 , addArticleImpl = \url title ->
                     operation $ \connection -> SQLite.addArticle connection bearer clock (hostQuota host) (SQLite.randomArticleId randomBytes) url title
-                , changeTitleImpl = \identifier title (Revision expected) ->
-                    edit $ \connection -> SQLite.changeTitle connection bearer clock identifier title expected
+                , editArticleImpl = \identifier changes (Revision expected) ->
+                    edit $ \connection -> SQLite.editArticle connection bearer clock identifier changes expected
                 , changeReadStateImpl = \identifier state (Revision expected) ->
                     edit $ \connection -> SQLite.changeReadState connection bearer clock identifier state expected
                 , deleteArticleImpl = \identifier ->

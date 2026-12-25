@@ -2,7 +2,7 @@
 Module      : PageTests
 Description : Tests of the pure bearer page
 
-The tests render the page for grant descriptions directly and check which sections appear: the add form only for whole-collection AddArticles, articles only with ReadArticles, title and read-state forms only with ReadArticles and their own permission, a deletion form with DeleteArticles for each listed article or for the one article of a grant without ReadArticles, a message for empty collections, the neutral text when nothing is permitted, and the deadline of an expiring grant.
+The tests render the page for grant descriptions directly and check which sections appear: the add form only for whole-collection AddArticles, articles only with ReadArticles, the forms for the title, the tags, and the read state only with ReadArticles and their own permission, a deletion form with DeleteArticles for each listed article or for the one article of a grant without ReadArticles, a message for empty collections, the neutral text when nothing is permitted, and the deadline of an expiring grant.
 For every set of permissions and both scopes, they compare the checks for these forms with the operation policy; issuing links also needs a permission about articles.
 They also check the submission notice, the submitted values and messages of additions and edits that were not applied, and the decoding and validation of the forms.
 -}
@@ -12,19 +12,21 @@ import Control.Monad (forM_, void)
 import Data.ByteString.Char8 qualified as Char8
 import Data.Either (isRight)
 import Data.List (subsequences)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Set qualified as Set
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8)
 import Data.Time (UTCTime (..), fromGregorian)
-import Eselsohr.Article (ArticleState (..), mkTitle, newArticle, setReadState)
+import Eselsohr.Article (ArticleState (..), Change (..), mkTitle, newArticle, parseTags, setReadState)
 import Eselsohr.Authorization (Operation (..), decide)
 import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Permissions, Scope (..), validateChain)
 import Eselsohr.Id (ArticleId, CollectionId, parseArticleId, parseCapabilityId, parseCollectionId)
 import Eselsohr.Link (LinkRequest (..), LinkScope (..), mkLifetime, renderLinkName)
 import Eselsohr.Listing (Filter (..), View (..))
 import Eselsohr.Store (Revised (..), Revision (..))
-import Eselsohr.Web.Form (AddInput (..), AddProblem (..), RejectedEdit (..), StateInput (..), TitleInput (..), TitleProblem (..), decodeAddForm, decodeDeleteForm, decodeLinkForm, decodeStateForm, decodeTitleForm, validateAdd)
-import Eselsohr.Web.Offer (mayAddArticles, mayChangeReadState, mayChangeTitle, mayDeleteArticle, mayInspectLinks, mayIssueLinks, mayRevokeLinks)
+import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditField (..), EditInput (..), EditProblem (..), RejectedEdit (..), StateInput (..), decodeAddForm, decodeDeleteForm, decodeEditForm, decodeLinkForm, decodeStateForm, validateAdd, validateEdit)
+import Eselsohr.Web.Offer (mayAddArticles, mayChangeReadState, mayChangeTags, mayChangeTitle, mayDeleteArticle, mayInspectLinks, mayIssueLinks, mayRevokeLinks)
 import Eselsohr.Web.Page (PageExtras (..), plainPage)
 import Eselsohr.WebUrl (parseWebUrl)
 import Test.Tasty (TestTree, testGroup)
@@ -78,10 +80,10 @@ pageTests =
             void (validateAdd "" "") @?= Left [InvalidUrl, InvalidTitle]
             void (validateAdd "ftp://example.com/" "A title") @?= Left [InvalidUrl]
             void (validateAdd "https://example.com/" (Text.replicate 501 "a")) @?= Left [InvalidTitle]
-        , testCase "ReadArticles and ChangeTitles show a title form for each article" $ do
+        , testCase "ReadArticles and ChangeTitles show a form with the title of each article" $ do
             let editor = Set.fromList [ReadArticles, ChangeTitles]
                 html = render (viewOf editor whole Nothing) [listed]
-            assertContains html "action=\"/b/token/title#426614174002\""
+            assertContains html "action=\"/b/token/edit#426614174002\""
             assertContains html "name=\"edition\" value=\"123e4567-e89b-42d3-a456-426614174002.3\""
             assertContains html "name=\"title\""
             assertContains html "value=\"Listed\""
@@ -92,7 +94,7 @@ pageTests =
                 read' = page Read
             forM_ [unread, read'] $ \html -> do
                 assertContains html "action=\"/b/token/state\""
-                assertMissing html "/b/token/title"
+                assertMissing html "/b/token/edit"
             assertContains unread "name=\"read\" value=\"123e4567-e89b-42d3-a456-426614174002.3\""
             assertContains unread ">Mark as read</button>"
             assertContains read' "name=\"unread\" value=\"123e4567-e89b-42d3-a456-426614174002.3\""
@@ -100,8 +102,8 @@ pageTests =
         , testCase "the checks for the forms agree with the operation policy, and only useful grants issue links, for all permissions and scopes" $
             forM_ ((,) <$> map Set.fromList (subsequences [minBound .. maxBound]) <*> [whole, oneArticle]) $ \(permissions, scope) -> do
                 let view = viewOf permissions scope Nothing
-                    offered = [mayAddArticles view, mayInspectLinks view, mayRevokeLinks view] <> [may view target | target <- [article, otherArticle], may <- [mayChangeTitle, mayChangeReadState, mayDeleteArticle]]
-                    onArticles = [operation collection target | target <- [article, otherArticle], operation <- [RenameArticle, ChangeArticleReadState, DeleteArticle]]
+                    offered = [mayAddArticles view, mayInspectLinks view, mayRevokeLinks view] <> [may view target | target <- [article, otherArticle], may <- [mayChangeTitle, mayChangeTags, mayChangeReadState, mayDeleteArticle]]
+                    onArticles = [operation collection target | target <- [article, otherArticle], operation <- [RenameArticle, TagArticle, ChangeArticleReadState, DeleteArticle]]
                     permitted = permittedBy permissions scope
                 (permissions, scope, offered) @?= (permissions, scope, map permitted ([AddArticle collection, InspectDescendants, RevokeDescendants] <> onArticles))
 
@@ -113,11 +115,11 @@ pageTests =
             assertContains html "action=\"/b/token/delete\""
             assertContains html "name=\"article\" value=\"123e4567-e89b-42d3-a456-426614174002\""
             assertContains html ">Delete</button>"
-            mapM_ (assertMissing html) ["426614174002.", "/b/token/title", "/b/token/state"]
+            mapM_ (assertMissing html) ["426614174002.", "/b/token/edit", "/b/token/state"]
             assertMissing (render (viewOf (Set.fromList [ReadArticles, DeleteArticles]) oneArticle Nothing) [listed]) "but not see it"
         , testCase "a listed article has one deletion form for each scope and state, also beside a rejected edit" $ do
             let deleter = viewOf (Set.fromList [ReadArticles, ChangeTitles, DeleteArticles])
-                rejected = RejectedTitle (TitleInput article (Revision 1) "Submitted") TitleStale
+                rejected = RejectedInput (EditInput article (Revision 1) (NonEmpty.singleton (TitleField, "Submitted"))) StaleInput
             forM_ ((,,) <$> [whole, oneArticle] <*> [Unread, Read] <*> [Nothing, Just rejected]) $ \(scope, state, rejection) -> do
                 let shown = listed{revisedValue = setReadState state (revisedValue listed)}
                     html = renderedPage plainPage{extrasRejected = rejection} (View Everything 1) (deleter scope (Just (day 1))) [shown]
@@ -136,26 +138,28 @@ pageTests =
             decodeDeleteForm "article=123e4567-e89b-42d3-a456-426614174002&edition=x&_method=PUT" @?= Just article
             decodeDeleteForm "article=123e4567-e89b-42d3-a456-426614174002&article=123e4567-e89b-42d3-a456-426614174003" @?= Just article
             mapM_ (\body -> decodeDeleteForm body @?= Nothing) ["", "edition=123e4567-e89b-42d3-a456-426614174002.0", "article=", "article=x", "article=%FF"]
-        , testCase "a rejected title edit appears in the form of its article, or as a notice without one" $ do
-            let editor = viewOf (Set.fromList [ReadArticles, ChangeTitles]) whole Nothing
-                rejected problem = plainPage{extrasRejected = Just (RejectedTitle (TitleInput article (Revision 1) "\"><script>") problem)}
+        , testCase "a rejected edit appears in the form of its article, or as a notice without one" $ do
+            let editor = viewOf (Set.fromList [ReadArticles, ChangeTitles, ChangeTags]) whole Nothing
+                rejected problem = plainPage{extrasRejected = Just (RejectedInput (EditInput article (Revision 1) ((TitleField, "\"><script>") :| [(TagsField, "<b>\"")])) problem)}
                 page problem = renderedPage (rejected problem) firstPage editor
-                stale = page TitleStale [listed]
-                invalid = page TitleInvalid [listed]
-                missing = page TitleStale []
+                stale = page StaleInput [listed]
+                invalid = page (InvalidFields [TitleField]) [listed]
+                missing = page StaleInput []
             assertContains stale "This article changed after you opened the page"
             assertContains stale "value=\"123e4567-e89b-42d3-a456-426614174002.3\""
             assertContains invalid "The title must"
             assertContains invalid "value=\"123e4567-e89b-42d3-a456-426614174002.1\""
-            mapM_ (\html -> assertContains html "value=\"&quot;&gt;&lt;script&gt;\"" >> assertMissing html "no longer exists") [stale, invalid]
+            forM_ [stale, invalid] $ \html -> do
+                mapM_ (assertContains html) ["value=\"&quot;&gt;&lt;script&gt;\"", "value=\"&lt;b&gt;&quot;\""]
+                assertMissing html "no longer exists"
             assertContains missing "The article you edited no longer exists."
             assertMissing missing "script"
-        , testCase "a stale read-state edit appears in a message and leaves the title form alone" $ do
+        , testCase "a stale read-state edit appears in a message and leaves the form for the title alone" $ do
             let editor = viewOf (Set.fromList [ReadArticles, ChangeTitles, ChangeReadState]) whole Nothing
                 page = renderedPage plainPage{extrasRejected = Just (StaleState article)} firstPage editor
                 stale = page [listed]
             assertContains stale "so your last change was not saved. It is now marked as unread."
-            assertMissing stale "its title was not replaced"
+            assertMissing stale "your edit was not saved"
             assertContains stale "value=\"Listed\""
             assertContains (page []) "The article you edited no longer exists."
         , testCase "read-state form decoding accepts only the two states" $ do
@@ -182,16 +186,25 @@ pageTests =
             forM_ [("", Nothing), ("&name=", Nothing), ("&name=+%09+", Nothing), ("&name=%C2%85%E2%80%8B", Nothing), ("&name=+Book++club+", Just "Book club"), ("&name=" <> Char8.replicate 100 'a', Just (Text.replicate 100 "a"))] $ \(fields, name) ->
                 decode fields @?= Just name
             mapM_ (\fields -> decode fields @?= Nothing) ["&name=%FF", "&name=a%00", "&name=" <> Char8.replicate 101 'a', "&name=a&name=a", "&name=&name=a"]
-        , testCase "title form decoding rejects malformed articles and revisions but keeps any title" $ do
-            let decode fields = decodeTitleForm ("edition=123e4567-e89b-42d3-a456-426614174002" <> fields)
-                expected number = Just . TitleInput article (Revision number)
-            decode ".0&title=+A+title+&_method=DELETE" @?= expected 0 " A title "
-            decode ".7" @?= expected 7 ""
-            decode ".9223372036854775808&title=x" @?= expected 9223372036854775808 "x"
-            mapM_ (\value -> decodeTitleForm ("title=x&edition" <> value) @?= Nothing) malformedEditions
-            decode ".0&title=%FF" @?= Nothing
-            mapM_ (\body -> decodeTitleForm body @?= Nothing) ["title=x", "article=123e4567-e89b-42d3-a456-426614174002&title=x"]
-            decode ".0&title=x&edition=123e4567-e89b-42d3-a456-426614174002.0" @?= Nothing
+        , testCase "an edit has one article and revision, and a title, tags, or both, which can be any text" $ do
+            let edition = "edition=123e4567-e89b-42d3-a456-426614174002"
+                decoded number = Just . EditInput article (Revision number)
+            decodeEditForm (edition <> ".0&title=+A+title+&_method=DELETE") @?= decoded 0 (NonEmpty.singleton (TitleField, " A title "))
+            decodeEditForm (edition <> ".7&tags=") @?= decoded 7 (NonEmpty.singleton (TagsField, ""))
+            decodeEditForm (edition <> ".9223372036854775808&tags=+One%2C,two&title=") @?= decoded 9223372036854775808 ((TitleField, "") :| [(TagsField, " One,,two")])
+            forM_ ["", "&title=%FF", "&title=x&tags=%FF", "&title=x&title=x", "&tags=&tags=", "&title=x&tags=&tags=a", "&title=x&" <> edition <> ".0"] $ \fields ->
+                (fields, decodeEditForm (edition <> ".0" <> fields)) @?= (fields, Nothing)
+            mapM_ (\value -> decodeEditForm ("title=x&edition" <> value) @?= Nothing) malformedEditions
+            mapM_ (\body -> decodeEditForm body @?= Nothing) ["title=x", "article=123e4567-e89b-42d3-a456-426614174002&title=x"]
+        , testCase "an edit is valid if each of its values is, and otherwise names those that are not" $ do
+            let validated = validateEdit . EditInput article (Revision 0)
+                (title, tags) = (valid (mkTitle "New"), valid (parseTags "a, b"))
+            validated (NonEmpty.singleton (TitleField, " New ")) @?= Right (NonEmpty.singleton (NewTitle title))
+            validated (NonEmpty.singleton (TagsField, "B,a")) @?= Right (NonEmpty.singleton (NewTags tags))
+            validated ((TitleField, "New") :| [(TagsField, "a,b")]) @?= Right (NewTitle title :| [NewTags tags])
+            validated ((TitleField, "") :| [(TagsField, "")]) @?= Left [TitleField]
+            validated ((TitleField, "New") :| [(TagsField, "\0")]) @?= Left [TagsField]
+            validated ((TitleField, "") :| [(TagsField, "\0")]) @?= Left [TitleField, TagsField]
         , testCase "an expiring grant shows its deadline and the time left" $
             assertContains
                 (render (viewOf (Set.singleton ReadArticles) whole (Just (UTCTime (fromGregorian 2026 1 5) 3600))) [])

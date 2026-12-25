@@ -23,7 +23,7 @@ The add form has no fragment, since a new article is the first of the list.
 
 A grant with AddArticles on the whole collection, as 'mayAddArticles' decides, sees the add form, which posts to @/b/\<bearer\>/add@.
 A grant that may change the read state of a listed article, as 'mayChangeReadState' decides, sees a button for the opposite state, which posts the identifier, the stored revision, and this state to @/b/\<bearer\>/state@.
-A grant that may change the title of a listed article, as 'mayChangeTitle' decides, sees a title form, which posts the article’s identifier, its stored revision, and the new title to @/b/\<bearer\>/title@.
+A grant that may change the title or the tags of a listed article, as 'mayChangeTitle' and 'mayChangeTags' decide, sees a form with the fields that it may change, which posts them with the article’s identifier and its stored revision to @/b/\<bearer\>/edit@.
 A grant that may delete a listed article, as 'mayDeleteArticle' decides, sees a deletion form, which posts the identifier to @/b/\<bearer\>/delete@.
 Its checkbox makes the browser ask for a confirmation, which the server never receives.
 Without ReadArticles, a grant limited to one article sees this form on a page without the title or URL, while one for the whole collection can’t name an article and sees no form.
@@ -35,7 +35,7 @@ If such a grant may see the links below it, as 'mayInspectLinks' decides, it als
 Without the button there is no such link either, because the grant can create no links, or only for articles that its page doesn’t show.
 Below the list, the owner, whom 'mayDeleteCollection' recognizes, sees a link to the page that deletes the collection.
 
-The title and deletion forms of a listed article are folded, and so is the add form if the holder may read the articles of the collection and there are some.
+The forms that edit or delete a listed article are folded, and so is the add form if the holder may read the articles of the collection and there are some.
 Every control in the list refers to the title of its article, because its own text is the same for each of them.
 
 t'PageExtras' adds what a submission led to: the fixed notice that an article was submitted, after the redirect of an addition, or the submitted values with a message for each problem, after a submission that was not applied.
@@ -43,10 +43,10 @@ The title of the page then starts by saying that nothing was saved, and a field 
 The message about a full collection stands above the fields of the add form, because it is about neither of them.
 The submitted values appear only as escaped text in the form they came from, which is unfolded.
 The message about a stored URL contains the title of the article that the listing found, with a link to the place of this article in the list of all articles.
-A rejected title is shown at the form of its article, and a rejected read state in a message with a link to the article.
+A rejected edit is shown at the form of its article, and a rejected read state in a message with a link to the article.
 If the page doesn’t contain the article, a notice says that it no longer exists, because a listing for a rejected edit is the page of its article.
-After a stale title edit the form carries the stored revision, so submitting it again replaces the title that the page now shows, and the field doesn’t count as invalid.
-After an invalid title it keeps the submitted revision, so an article that changed in the meantime still conflicts.
+After a stale edit the form carries the stored revision, so submitting it again replaces what the page now shows, and no field counts as invalid.
+After an invalid title or invalid tags it keeps the submitted revision, so an article that changed in the meantime still conflicts.
 The reason why a request for a link created none stands at the top of the page.
 
 An expiring grant also shows its deadline and the time left, as 'expiration' writes them.
@@ -64,18 +64,18 @@ import Control.Monad (unless, when, zipWithM_)
 import Data.ByteString.Lazy (LazyByteString)
 import Data.Foldable (toList)
 import Data.List (find, intersperse)
-import Data.Maybe (isJust)
+import Data.Maybe (fromMaybe, isJust)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (defaultTimeLocale, formatTime)
-import Eselsohr.Article (Article (..), ArticleState (..), renderTag, renderTitle, tagList)
+import Eselsohr.Article (Article (..), ArticleState (..), renderTag, renderTags, renderTitle, tagList)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId, renderArticleId)
 import Eselsohr.Link (LinkScope (..))
 import Eselsohr.Listing (Filter (..), Listing (..), Sizes (..), View (..), listingPages, withNeighbors)
 import Eselsohr.Store (DescribedGrant (..), GrantView (..), Revised (..))
-import Eselsohr.Web.Form (AddInput (..), AddProblem (..), LinkProblem (..), RejectedEdit (..), TitleInput (..), TitleProblem (..), emptyAddInput, rejectedArticle, renderEdition)
+import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditField (..), EditInput (..), EditProblem (..), LinkProblem (..), RejectedEdit (..), emptyAddInput, rejectedArticle, renderEdition, submittedText)
 import Eselsohr.Web.Html (ariaLabel, describedBy, document, invalidValue, pageLinks, pageTitle, unknownLanguage)
 import Eselsohr.Web.Offer
 import Eselsohr.Web.View (renderView, viewFields)
@@ -170,7 +170,7 @@ addForm presented input listing
   where
     form = form_ [method_ "post", action_ ("/b/" <> presented <> "/add" <> foldMap (renderView . listingView) listing)] $ do
         when (FullCollection `elem` inputProblems input) $ p_ [class_ "error"] (problemText FullCollection)
-        field "url-problem" "URL" [InvalidUrl, StoredUrl] [type_ "url", name_ "url", maxlength_ "8192", value_ (inputUrl input)]
+        field "url-problem" "URL" [InvalidUrl, StoredUrl] [type_ "url", name_ "url", required_ "", maxlength_ "8192", value_ (inputUrl input)]
         field "title-problem" "Title" [InvalidTitle] (titleField (inputTitle input))
         button_ [class_ "main"] "Add"
     field identifier label problems attributes =
@@ -208,7 +208,7 @@ collectionList presented rejected view listing = do
         Just (StaleState _) -> False
         _ -> True
     -- Another read state removes an article from the unread list, and a deletion removes it from both.
-    places article neighbor = Places{isTarget, afterTitle = same, afterState = if chosen == OnlyUnread then next else same, afterDeletion = next}
+    places article neighbor = Places{isTarget, afterEdit = same, afterState = if chosen == OnlyUnread then next else same, afterDeletion = next}
       where
         same = placeOf article
         next = maybe (renderView shown) placeOf neighbor
@@ -257,7 +257,7 @@ This is the query of the list and the fragment of the article at which the holde
 -}
 data Places = Places
     { isTarget :: Bool
-    , afterTitle :: Text
+    , afterEdit :: Text
     , afterState :: Text
     , afterDeletion :: Text
     }
@@ -271,18 +271,18 @@ articleList presented rejected view = \case
     [] -> p_ "No articles yet."
     articles -> ul_ (zipWithM_ item [1 :: Int ..] articles)
   where
-    item number (places, listed) = articleItem presented places (rejectedTitle listed) view ("t" <> Text.show number) listed
-    rejectedTitle listed = case rejected of
-        Just (RejectedTitle input problem) | titleArticle input == articleId (revisedValue listed) -> Just (input, problem)
+    item number (places, listed) = articleItem presented places (rejectedInput listed) view ("t" <> Text.show number) listed
+    rejectedInput listed = case rejected of
+        Just (RejectedInput input problem) | editedArticle input == articleId (revisedValue listed) -> Just (input, problem)
         _ -> Nothing
 
 concerns :: RejectedEdit -> Revised Article -> Bool
 concerns rejected listed = rejectedArticle rejected == articleId (revisedValue listed)
 
-{- | A listed article with the forms that the grant permits, and its rejected title if there is one.
-Its own title gets the given identifier, which is short because many controls refer to it.
+{- | A listed article with the forms that the grant permits, and its rejected edit if there is one.
+Its title gets the given identifier, which is short because many controls refer to it.
 -}
-articleItem :: Text -> Places -> Maybe (TitleInput, TitleProblem) -> GrantView -> Text -> Revised Article -> Html ()
+articleItem :: Text -> Places -> Maybe (EditInput, EditProblem) -> GrantView -> Text -> Revised Article -> Html ()
 articleItem presented places rejected view heading listed@(Revised article _) = li_ ([id_ (articleAnchor identifier) | isTarget places] <> [class_ "unread" | articleState article == Unread]) $ do
     h2_ $ a_ (id_ heading : unknownLanguage <> [href_ (renderWebUrl (articleUrl article)), rel_ "noreferrer"]) (toHtml (renderTitle (articleTitle article)))
     p_ [class_ "quiet"] $ do
@@ -294,14 +294,14 @@ articleItem presented places rejected view heading listed@(Revised article _) = 
     when (mayChangeReadState view identifier) (stateForm presented (afterState places) heading listed)
     when (coversCollection view && mayShare view (LinkToArticle identifier)) $
         submitButton "article" (renderArticleId identifier) [heading] [form_ "share"] "Share"
-    when (mayTitle || mayDelete) . details_ [open_ "" | isJust rejected] $ do
-        summary_ (describedBy [heading]) (if mayTitle then "Edit" else "Delete")
-        when mayTitle (titleForm presented (afterTitle places) rejected heading listed)
+    when (mayEdit || mayDelete) . details_ [open_ "" | isJust rejected] $ do
+        summary_ (describedBy [heading]) (if mayEdit then "Edit" else "Delete")
+        when mayEdit (editForm presented (afterEdit places) rejected view heading listed)
         when mayDelete (deleteForm presented (afterDeletion places) [heading] identifier)
   where
     identifier = articleId article
     tags = tagList (articleTags article)
-    mayTitle = mayChangeTitle view identifier
+    mayEdit = mayChangeTitle view identifier || mayChangeTags view identifier
     mayDelete = mayDeleteArticle view identifier
 
 stateText :: ArticleState -> Text
@@ -318,22 +318,26 @@ stateForm presented place heading (Revised article stored) =
         Unread -> ("read", "Mark as read")
         Read -> ("unread", "Mark as unread")
 
--- | The title form of a listed article, showing its rejected title again if there is one.
-titleForm :: Text -> Text -> Maybe (TitleInput, TitleProblem) -> Text -> Revised Article -> Html ()
-titleForm presented place rejected heading (Revised article stored) = articleForm presented "title" place $ do
-    textField "edit-problem" (titleProblemText <$> problem) [heading] "Title" $
-        titleField title <> [invalidValue | problem == Just TitleInvalid]
-    submitButton "edition" (renderEdition (articleId article) expected) [heading] [class_ "main"] "Change title"
+-- | The form for what the grant may change of a listed article, its title, its tags, or both, showing the rejected values again if there are any.
+editForm :: Text -> Text -> Maybe (EditInput, EditProblem) -> GrantView -> Text -> Revised Article -> Html ()
+editForm presented place rejected view heading (Revised article stored) = articleForm presented "edit" place $ do
+    when stale $
+        div_ [id_ "stale-edit", class_ "error"] "This article changed after you opened the page, so your edit was not saved. Submit the form again to replace what is shown above with the values below."
+    when (mayChangeTitle view identifier) $
+        field TitleField "edit-title-problem" (problemText InvalidTitle) "Title" (titleField (text TitleField (renderTitle (articleTitle article))))
+    when (mayChangeTags view identifier) $
+        field TagsField "edit-tags-problem" "Separate the tags by commas: at most ten, each with at most 50 characters and no control characters." "Tags, separated by commas" (tagsField (text TagsField (renderTags (articleTags article))))
+    submitButton "edition" (renderEdition identifier expected) [heading] [class_ "main"] "Save"
   where
-    (problem, title, expected) = case rejected of
-        Just (input, TitleInvalid) -> (Just TitleInvalid, titleText input, titleRevision input)
-        Just (input, TitleStale) -> (Just TitleStale, titleText input, stored)
-        Nothing -> (Nothing, renderTitle (articleTitle article), stored)
-
-titleProblemText :: TitleProblem -> Html ()
-titleProblemText = \case
-    TitleInvalid -> problemText InvalidTitle
-    TitleStale -> "This article changed after you opened the page, so its title was not replaced. Submit the form again to replace the title shown above."
+    identifier = articleId article
+    (stale, expected, invalid) = case rejected of
+        Nothing -> (False, stored, [])
+        Just (_, StaleInput) -> (True, stored, [])
+        Just (input, InvalidFields fields) -> (False, editedRevision input, fields)
+    text name current = fromMaybe current (rejected >>= submittedText name . fst)
+    field name problem message label attributes =
+        let isInvalid = name `elem` invalid
+         in textField problem (if isInvalid then Just message else Nothing) (["stale-edit" | stale] <> [heading]) label (attributes <> [invalidValue | isInvalid])
 
 ------------------------------------------------------------------------
 -- Forms of one article
@@ -365,7 +369,7 @@ submitButton name value context attributes = button_ (attributes <> [name_ name,
 -- Fields
 ------------------------------------------------------------------------
 
-{- | A required text field after the message about its submitted value, if there is one.
+{- | A text field after the message about its submitted value, if there is one.
 The field refers to this message, which gets the first identifier, and to the elements with the other identifiers.
 -}
 textField :: Text -> Maybe (Html ()) -> [Text] -> Html () -> [Attribute] -> Html ()
@@ -374,8 +378,12 @@ textField problem message context label attributes = do
     label_ $ do
         label
         " "
-        input_ (required_ "" : attributes <> describedBy ([problem | isJust message] <> context))
+        input_ (attributes <> describedBy ([problem | isJust message] <> context))
 
 -- | The attributes of a field for a title.
 titleField :: Text -> [Attribute]
-titleField title = [name_ "title"] <> unknownLanguage <> [maxlength_ "4096", value_ title]
+titleField title = [name_ "title", required_ ""] <> unknownLanguage <> [maxlength_ "4096", value_ title]
+
+-- | The attributes of a field for tags.
+tagsField :: Text -> [Attribute]
+tagsField tags = [name_ "tags"] <> unknownLanguage <> [maxlength_ "4096", value_ tags]

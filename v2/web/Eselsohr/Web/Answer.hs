@@ -21,9 +21,9 @@ Submissions are read and decoded with "Eselsohr.Web.Form" before any Store call;
 An addition runs 'submitArticle' and redirects with 303 to the first page of the list with the @added@ flag, such as @/b/\<bearer\>?added@, for a grant without ReadArticles also if the collection already contains the URL.
 A grant with ReadArticles receives 409 for such a URL, every grant that may add receives 409 for a full collection, and invalid input gives 422, each with the same page of the list, the submitted values, and a message for each problem.
 
-A title edit runs 'submitTitle' and redirects with 303 to the submitted view, such as @/b/\<bearer\>?all&page=2@.
-An invalid title gives 422 and a stale edit 409, both with the page that lists the article and the submitted title, or with the submitted view and a notice when the article no longer exists.
-A read-state edit runs 'submitState' and answers like a title edit that is applied or stale, but has no text to show again.
+An edit of the title, the tags, or both runs 'submitEdit' and redirects with 303 to the submitted view, such as @/b/\<bearer\>?all&page=2@.
+An invalid title or invalid tags give 422 and a stale edit 409, both with the page that lists the article and the submitted values, or with the submitted view and a notice when the article no longer exists.
+A change of the read state runs 'submitState' and answers like an edit that is applied or stale, but has no text to show again.
 
 A decodable submission that the grant doesn’t permit receives the invalid-link page, whether its values are valid or not.
 
@@ -72,8 +72,8 @@ import Eselsohr.Listing (Filter, View (..))
 import Eselsohr.Store (Failure (..), GrantView (..), IssuedLink (..), StoreFault (..))
 import Eselsohr.Store.Runtime (Collections, Presented (..), present)
 import Eselsohr.Web.DeletionPage (renderDeletionPage)
-import Eselsohr.Web.Form (AddInput (..), AddProblem (..), RejectedEdit (..), TitleProblem (..), decodeAddForm, decodeConfirmation, decodeDeleteForm, decodeLinkForm, decodeRevokeForm, decodeStateForm, decodeTitleForm)
-import Eselsohr.Web.Handler (ChangeOutcome (..), DeletionOutcome (..), LinkOutcome (..), PageContent (..), Reserved (..), SubmitOutcome (..), showDeletion, showLinks, showPage, showShared, submitArticle, submitCollectionDeletion, submitDeletion, submitLink, submitRevocation, submitState, submitTitle)
+import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditProblem (..), RejectedEdit (..), decodeAddForm, decodeConfirmation, decodeDeleteForm, decodeEditForm, decodeLinkForm, decodeRevokeForm, decodeStateForm)
+import Eselsohr.Web.Handler (ChangeOutcome (..), DeletionOutcome (..), LinkOutcome (..), PageContent (..), Reserved (..), SubmitOutcome (..), showDeletion, showLinks, showPage, showShared, submitArticle, submitCollectionDeletion, submitDeletion, submitEdit, submitLink, submitRevocation, submitState)
 import Eselsohr.Web.Html (Page (..), renderPage)
 import Eselsohr.Web.LinkPage (renderLinkPage)
 import Eselsohr.Web.LinksPage (linksAddress, renderLinksPage)
@@ -108,7 +108,7 @@ answer origin collections messages nextChunk request
                 submission decode submit result = withForm size nextChunk decode (submit >=> respondWith messages collection result)
             case action of
                 AddArticle -> submission decodeAddForm (uncurry (submitArticle grants reader writer firstPage)) (submitResult bearer (viewFilter view))
-                ChangeTitle -> submission decodeTitleForm (submitTitle grants reader writer view) (changeResult bearer view)
+                EditArticle -> submission decodeEditForm (submitEdit grants reader writer view) (changeResult bearer view)
                 ChangeReadState -> submission decodeStateForm (submitState grants reader writer view) (changeResult bearer view)
                 DeleteArticle -> submission decodeDeleteForm (submitDeletion grants writer) (deleteResult bearer view)
                 IssueLink -> submission decodeLinkForm (submitLink grants reader issuer view) (linkResult origin bearer view)
@@ -130,7 +130,7 @@ answer origin collections messages nextChunk request
 -- Request bodies
 ------------------------------------------------------------------------
 
--- | 160 KiB, which admits a title and URL at their input limits in four-byte characters, each percent-encoded.
+-- | 160 KiB, which admits a title with a URL or with tags at their input limits in four-byte characters, each percent-encoded.
 bodyLimit :: Word64
 bodyLimit = 160 * 1024
 
@@ -195,8 +195,8 @@ changeResult bearer view = \case
     ChangeMalformed -> badRequest
   where
     rejectedStatus = \case
-        RejectedTitle _ TitleInvalid -> status422
-        RejectedTitle _ TitleStale -> status409
+        RejectedInput _ (InvalidFields _) -> status422
+        RejectedInput _ StaleInput -> status409
         StaleState _ -> status409
 
 -- | The redirect to the submitted view, or to the deletion notice if the grant ended with its article.

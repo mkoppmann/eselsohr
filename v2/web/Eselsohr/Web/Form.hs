@@ -3,17 +3,20 @@ Module      : Eselsohr.Web.Form
 Description : Decoding and validating the submitted forms
 
 The decoders read the fields of an @application/x-www-form-urlencoded@ body.
-Only @&@ separates fields, a missing field counts as empty, other fields such as @_method@ or @goto@ are ignored, and a field that is not UTF-8 text makes the whole body undecodable.
+Only @&@ separates fields, other fields such as @_method@ or @goto@ are ignored, and a field that is not UTF-8 text makes the whole body undecodable.
 
-'decodeAddForm' reads the @url@ and @title@ fields.
+'decodeAddForm' reads the @url@ and @title@ fields, and a missing one counts as empty.
 'validateAdd' checks both values with the domain constructors, after trimming the whitespace around the URL, and reports every field that fails as a t'AddProblem'.
 An t'AddInput' keeps the submitted text and its problems, which also include a URL that the collection already contains and a full collection, so that the add form can show them again; 'emptyAddInput' is the form before any submission.
 
 The button of an edit sends what 'renderEdition' writes, an article with the revision that the page shows, because every article repeats its buttons, and hidden fields would make the page larger.
-'decodeTitleForm' reads it from the field @edition@, and the new title from @title@.
+'decodeEditForm' reads it from the field @edition@, and the new values from @title@ and @tags@.
+A holder sees only the fields that it may change, so a missing one changes nothing, whereas an empty @tags@ removes all tags.
 'decodeStateForm' reads it from the field @read@ or @unread@, whose name is the new state.
-A body without exactly one well-formed edition is undecodable, because the server rendered it, whereas the title stays the text that the holder typed.
-A t'RejectedEdit' is an edit that was not applied, so that the page can show the reason, and the title form a submitted title again.
+A body without exactly one well-formed edition is undecodable, because the server rendered it, whereas the title and the tags stay the texts that the holder typed.
+So is an edit without either of these two, or with one of them repeated, because no form sends it.
+'validateEdit' checks the texts with the domain constructors and names each that fails as an t'EditField'.
+A t'RejectedEdit' is an edit that was not applied, so that the page can show the reason, and the form the submitted values again.
 
 'decodeDeleteForm' reads only the @article@ field, because a deletion applies to any revision.
 'decodeConfirmation' reads whether a submission that deletes the whole collection contains the @confirm@ field of its checkbox.
@@ -37,12 +40,15 @@ module Eselsohr.Web.Form
 
       -- * Editing articles
     , renderEdition
-    , TitleInput (..)
-    , decodeTitleForm
+    , EditInput (..)
+    , EditField (..)
+    , decodeEditForm
+    , submittedText
+    , validateEdit
     , StateInput (..)
     , decodeStateForm
     , RejectedEdit (..)
-    , TitleProblem (..)
+    , EditProblem (..)
     , rejectedArticle
 
       -- * Deleting articles and collections
@@ -59,17 +65,22 @@ module Eselsohr.Web.Form
     , decodeRevokeForm
     ) where
 
+import Control.Monad (guard)
+import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
-import Data.Either (isLeft)
+import Data.Either (isLeft, lefts)
+import Data.Foldable (toList)
+import Data.Functor ((<&>))
 import Data.List (find)
+import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8')
 import Data.Text.Read (decimal)
-import Eselsohr.Article (ArticleState (..), Title, mkTitle)
+import Eselsohr.Article (ArticleState (..), Change (..), Title, mkTitle, parseTags)
 import Eselsohr.Capability (Permission (..))
 import Eselsohr.Id (ArticleId, CapabilityId, parseArticleId, parseCapabilityId, renderArticleId)
 import Eselsohr.Link (Lifetime, LinkName, LinkNameError (..), LinkRequest (..), LinkScope (..), mkLifetime, mkLinkName)
@@ -117,17 +128,39 @@ parseEdition text = case Text.splitOn "." text of
     [article, number] -> (,) <$> either (const Nothing) Just (parseArticleId article) <*> (Revision <$> parseNumber number)
     _ -> Nothing
 
--- | A submitted title for an article that the holder saw at a revision.
-data TitleInput = TitleInput
-    { titleArticle :: ArticleId
-    , titleRevision :: Revision
-    , titleText :: Text
+-- | What an edit can change by a text.
+data EditField = TitleField | TagsField
+    deriving stock (Eq, Show)
+
+-- | The submitted texts for an article that the holder saw at a revision, at most one for each field.
+data EditInput = EditInput
+    { editedArticle :: ArticleId
+    , editedRevision :: Revision
+    , editedTexts :: NonEmpty (EditField, Text)
     }
     deriving stock (Eq, Show)
 
--- | The fields of a title edit, or 'Nothing' when one is not UTF-8 text or the edition is missing, repeated, or malformed.
-decodeTitleForm :: ByteString -> Maybe TitleInput
-decodeTitleForm body = uncurry TitleInput <$> (singleField "edition" body >>= parseEdition) <*> textField "title" body
+-- | The edition and the submitted texts, or 'Nothing' when one is not UTF-8 text or repeated, the edition is missing or malformed, or there is neither a title nor tags.
+decodeEditForm :: ByteString -> Maybe EditInput
+decodeEditForm body = do
+    (article, revision) <- singleField "edition" body >>= parseEdition
+    title <- textFields "title" body
+    tags <- textFields "tags" body
+    guard (length title <= 1 && length tags <= 1)
+    EditInput article revision <$> nonEmpty (map (TitleField,) title <> map (TagsField,) tags)
+
+-- | The submitted text of a field, or 'Nothing' if the edit doesn’t name it.
+submittedText :: EditField -> EditInput -> Maybe Text
+submittedText field = lookup field . toList . editedTexts
+
+-- | The changes of an edit, or the fields that are not valid.
+validateEdit :: EditInput -> Either [EditField] (NonEmpty Change)
+validateEdit input = first (const (lefts (toList checked))) (sequence checked)
+  where
+    checked = editedTexts input <&> \(field, text) -> first (const field) (validated field text)
+    validated = \case
+        TitleField -> fmap NewTitle . first (const ()) . mkTitle
+        TagsField -> fmap NewTags . first (const ()) . parseTags
 
 -- | A submitted read state for an article that the holder saw at a revision.
 data StateInput = StateInput
@@ -147,16 +180,16 @@ decodeStateForm body = do
         _ -> Nothing
 
 -- | An edit that was not applied; a submitted read state is always valid, so it can only be stale.
-data RejectedEdit = RejectedTitle TitleInput TitleProblem | StaleState ArticleId
+data RejectedEdit = RejectedInput EditInput EditProblem | StaleState ArticleId
     deriving stock (Eq, Show)
 
--- | The title is not valid, or the article changed or disappeared after the holder saw it.
-data TitleProblem = TitleInvalid | TitleStale
+-- | These fields are not valid, or the article changed or disappeared after the holder saw it.
+data EditProblem = InvalidFields [EditField] | StaleInput
     deriving stock (Eq, Show)
 
 rejectedArticle :: RejectedEdit -> ArticleId
 rejectedArticle = \case
-    RejectedTitle input _ -> titleArticle input
+    RejectedInput input _ -> editedArticle input
     StaleState article -> article
 
 ------------------------------------------------------------------------

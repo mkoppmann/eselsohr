@@ -10,7 +10,7 @@ Description : The route table of the web interface
 > GET  /b/<bearer>/links              LinksPage
 > GET  /b/<bearer>/delete-collection  DeletionPage
 > POST /b/<bearer>/add                BearerAction AddArticle
-> POST /b/<bearer>/title              BearerAction ChangeTitle
+> POST /b/<bearer>/edit               BearerAction EditArticle
 > POST /b/<bearer>/state              BearerAction ChangeReadState
 > POST /b/<bearer>/delete             BearerAction DeleteArticle
 > POST /b/<bearer>/link               BearerAction IssueLink
@@ -49,7 +49,7 @@ data Route
     deriving stock (Eq, Show)
 
 -- | A mutation submitted to a bearer through an explicit POST route.
-data Action = AddArticle | ChangeTitle | ChangeReadState | DeleteArticle | IssueLink | RevokeLink | DeleteCollection
+data Action = AddArticle | EditArticle | ChangeReadState | DeleteArticle | IssueLink | RevokeLink | DeleteCollection
     deriving stock (Eq, Show)
 
 route :: Method -> [Text] -> Maybe Route
@@ -72,7 +72,7 @@ route method segments = case segments of
 action :: Text -> Maybe Action
 action = \case
     "add" -> Just AddArticle
-    "title" -> Just ChangeTitle
+    "edit" -> Just EditArticle
     "state" -> Just ChangeReadState
     "delete" -> Just DeleteArticle
     "link" -> Just IssueLink

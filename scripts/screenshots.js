@@ -10,7 +10,6 @@ const fs = require('node:fs')
 const net = require('node:net')
 const os = require('node:os')
 const path = require('node:path')
-const { DatabaseSync } = require('node:sqlite')
 const { chromium } = require('playwright')
 
 // Enough articles for three pages, older than the others.
@@ -68,7 +67,7 @@ const states = {
   'stored-url-': async (page) => {
     await addAgain(page, letters[3])
   },
-  'stale-title-': async (page, owner) => {
+  'stale-edit-': async (page, owner) => {
     await article(page, 5).getByText('Edit').click()
     await article(page, 5).getByLabel('Title').fill('The night train, and why it is so slow')
     const other = await open(page.context().browser())
@@ -77,7 +76,7 @@ const states = {
       await article(other, 5).getByRole('button', { name: `Mark as ${state}`, exact: true }).click()
     }
     await other.close()
-    await article(page, 5).getByRole('button', { name: 'Change title' }).click()
+    await article(page, 5).getByRole('button', { name: 'Save' }).click()
     await page.getByText('This article changed').waitFor()
   },
   'full-': async (page, _, full) => {
@@ -205,14 +204,11 @@ async function firstArticle(address) {
   return (await (await fetch(address)).text()).match(/name="article" value="([^"]+)"/)[1]
 }
 
-// Write tags into the file of a collection, because no page changes them yet.
-function addTags(data, owner, tagged) {
-  const digits = Buffer.from(owner.split('.').at(-2), 'base64url').toString('hex')
-  const name = digits.replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-')
-  const file = new DatabaseSync(path.join(data, 'collections', `${name}.sqlite`))
-  const insertion = file.prepare('INSERT INTO article_tag (article_id, tag) SELECT id, ? FROM article WHERE url = ?')
-  for (const [url, , tags = []] of tagged) for (const tag of tags) assert.equal(insertion.run(tag, url).changes, 1)
-  file.close()
+// Change the tags of the first listed article with a request like that of its form.
+async function tagFirst(address, tags) {
+  const [, edition] = (await (await fetch(address)).text()).match(/name="edition" value="([^"]+)"/)
+  const response = await fetch(`${address}/edit`, { method: 'POST', body: new URLSearchParams({ edition, tags: tags.join() }), redirect: 'manual' })
+  if (response.status !== 303) throw new Error(`Changing tags gave ${response.status}.`)
 }
 
 const everything = 'read add title tags state delete delegate inspect revoke'
@@ -498,11 +494,11 @@ async function main(target) {
       server.once('exit', () => reject(new Error('The server did not start.')))
     })
     for (const [collection, added] of [[owner, common], [extreme, extremes], [full, [...common, last]], [unwanted, articles]]) {
-      for (const [url, title] of added) {
+      for (const [url, title, tags] of added) {
         const response = await fetch(`${collection}/add`, { method: 'POST', body: new URLSearchParams({ url, title }), redirect: 'manual' })
         if (response.status !== 303) throw new Error(`Adding an article gave ${response.status}.`)
+        if (tags) await tagFirst(collection, tags)
       }
-      addTags(data, collection, added)
     }
 
     fs.mkdirSync(target, { recursive: true })

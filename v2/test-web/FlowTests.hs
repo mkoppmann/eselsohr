@@ -36,12 +36,16 @@ flowTests =
 
             added <- open host ("/b/" <> ownerToken owner) >>= submit host "Add" [("url", "https://example.com/a?b=1&c=2"), ("title", "\"First\" & <only>")]
             links added @?= [("https://example.com/a?b=1&c=2", "\"First\" & <only>")]
-            renamed <- submit host "Change title" [("title", "Second")] added
+            renamed <- submit host "Save" [("title", "Second"), ("tags", "Haskell, reading  list,,haskell")] added
             links renamed @?= [("https://example.com/a?b=1&c=2", "Second")]
+            map content (elements ["bdi"] renamed) @?= ["haskell", "reading list"]
             read' <- submit host "Mark as read" [] renamed
             links read' @?= []
             unread <- follow host "All (1)" read' >>= submit host "Mark as unread" []
             map formButton (forms unread) @?= map formButton (forms added)
+            map content (elements ["bdi"] unread) @?= ["haskell", "reading list"]
+            untagged <- submit host "Save" [("tags", "")] unread
+            (links untagged, elements ["bdi"] untagged) @?= (links renamed, [])
 
             deleted <- submit host "Delete" [] unread
             links deleted @?= []
@@ -90,7 +94,7 @@ flowTests =
             (first', shownPage afterFirst) @?= (Just "Article 49", ["Page 2 of 3"])
             (second', afterSecond) <- listed "Article 49" afterFirst >>= submitAt host "Mark as read" []
             (second', shownPage afterSecond) @?= (Just "Article 48", ["Page 2 of 3"])
-            (renamed, afterTitle) <- listed "Article 48" afterSecond >>= submitAt host "Change title" [("title", "Renamed")]
+            (renamed, afterTitle) <- listed "Article 48" afterSecond >>= submitAt host "Save" [("title", "Renamed")]
             (renamed, shownPage afterTitle) @?= (Just "Renamed", ["Page 2 of 3"])
             (deleted, afterDeletion) <- listed "Renamed" afterTitle >>= submitAt host "Delete" []
             (deleted, shownPage afterDeletion) @?= (Just "Article 47", ["Page 2 of 3"])
@@ -112,10 +116,10 @@ flowTests =
             outdated <- open host ("/b/" <> ownerToken owner) >>= follow host "Older" >>= listed "Article 21"
             _ <- submit host "Mark as read" [] outdated
 
-            (place, rejected) <- submitExpecting 409 host "Change title" [("title", "Submitted")] outdated
+            (place, rejected) <- submitExpecting 409 host "Save" [("title", "Submitted")] outdated
             (place, shownPage rejected) @?= (Just "Article 21", ["Page 2 of 3"])
             map content (elements ["title"] rejected) @?= ["Not saved: All articles, page 2 of 3 - Eselsohr"]
-            (again, accepted) <- listed "Article 21" rejected >>= submitAt host "Change title" []
+            (again, accepted) <- listed "Article 21" rejected >>= submitAt host "Save" []
             (again, shownPage accepted) @?= (Just "Submitted", ["Page 2 of 3"])
             length (links accepted) @?= 50
         , testCase "a read state that is rejected names its article at the top, where a browser stays because the fragment has no target" . withCollections $ \_ host -> do
@@ -155,18 +159,18 @@ flowTests =
             sharing <- open host ("/b/" <> ownerToken owner) >>= send host "Share this collection" []
             device <- send (at 0 host) "Create link for a device" [] sharing >>= newLink
             page <- open (at 89 host) device
-            map formButton (forms page) @?= ["Add", "Mark as read", "Change title", "Delete"]
+            map formButton (forms page) @?= ["Add", "Mark as read", "Save", "Delete"]
             assertInvalid (at 90 host) device
 
             sharer <- send (at 0 host) "Create link for a device" [("permission", "delegate inspect revoke")] sharing >>= newLink >>= open (at 0 host)
-            map formButton (forms sharer) @?= ["Add", "Share this collection", "Mark as read", "Share", "Change title", "Delete"]
+            map formButton (forms sharer) @?= ["Add", "Share this collection", "Mark as read", "Share", "Save", "Delete"]
         , testCase "a holder chooses permissions, a lifetime, and a name" . withCollections $ \_ host -> do
             owner <- newCollection host
             addArticles owner [numberedArticle 1]
             sharing <- open host ("/b/" <> ownerToken owner) >>= send host "Share this collection" []
             shared <- send (at 0 host) "Create link" [("permission", "add"), ("permission", "title"), ("days", "30"), ("name", "Book club")] sharing >>= newLink
             page <- open (at 29 host) shared
-            map formButton (forms page) @?= ["Add", "Change title"]
+            map formButton (forms page) @?= ["Add", "Save"]
             assertInvalid (at 30 host) shared
         , testCase "a contributor and a friend add articles through links of which neither shows any" . withCollections $ \_ host -> do
             owner <- newCollection host
