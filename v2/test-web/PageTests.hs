@@ -3,22 +3,26 @@ Module      : PageTests
 Description : Tests of the pure bearer page
 
 The tests render the page for grant descriptions directly and check which sections appear: the add form only for whole-collection AddArticles, articles only with ReadArticles, title and read-state forms only with ReadArticles and their own permission, a deletion form with DeleteArticles for each listed article or for the one article of a grant without ReadArticles, a message for empty collections, the neutral text when nothing is permitted, and the deadline of an expiring grant.
+For every set of permissions and both scopes, they compare the checks for these forms with the operation policy.
 They also check the submission notice, the submitted values and messages of additions and edits that were not applied, and the decoding and validation of the forms.
 -}
 module PageTests (pageTests) where
 
 import Control.Monad (forM_, void)
 import Data.ByteString.Lazy qualified as LazyByteString
+import Data.Either (isRight)
+import Data.List (subsequences)
 import Data.Set qualified as Set
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8)
 import Data.Time (UTCTime (..), fromGregorian)
 import Eselsohr.Article (ArticleState (..), mkTitle, newArticle, setReadState)
-import Eselsohr.Capability (Permission (..), Scope (..))
-import Eselsohr.Id (ArticleId, CollectionId, parseArticleId, parseCollectionId)
+import Eselsohr.Authorization (Operation (..), decide)
+import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Permissions, Scope (..), validateChain)
+import Eselsohr.Id (ArticleId, CollectionId, parseArticleId, parseCapabilityId, parseCollectionId)
 import Eselsohr.Store (GrantView (..), Revised (..), Revision (..))
 import Eselsohr.Web.Form (AddInput (..), FieldProblem (..), RejectedEdit (..), StateInput (..), TitleInput (..), TitleProblem (..), decodeAddForm, decodeDeleteForm, decodeStateForm, decodeTitleForm, validateAdd)
-import Eselsohr.Web.Page (PageExtras (..), mayChangeReadState, mayChangeTitle, mayDeleteArticle, plainPage, renderBearerPage)
+import Eselsohr.Web.Page (PageExtras (..), mayAddArticles, mayChangeReadState, mayChangeTitle, mayDeleteArticle, plainPage, renderBearerPage)
 import Eselsohr.WebUrl (parseWebUrl)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
@@ -93,17 +97,12 @@ pageTests =
             assertContains unread ">Mark as read</button>"
             assertContains read' "name=\"state\" value=\"unread\""
             assertContains read' ">Mark as unread</button>"
-        , testCase "an edit needs Read, its own permission, and the scope" . forM_ [(mayChangeTitle, ChangeTitles), (mayChangeReadState, ChangeReadState)] $ \(mayChange, own) -> do
-            let editor = Set.fromList [ReadArticles, own]
-                may permissions scope = mayChange (GrantView permissions scope Nothing)
-            [may editor whole article, may editor oneArticle article] @?= [True, True]
-            may editor oneArticle otherArticle @?= False
-            [may (Set.delete permission (Set.fromList [minBound .. maxBound])) whole article | permission <- [ReadArticles, own]] @?= [False, False]
-        , testCase "a deletion needs its permission and the scope, but not Read" $ do
-            let may permissions scope = mayDeleteArticle (GrantView permissions scope Nothing)
-                alone = Set.singleton DeleteArticles
-            [may alone whole article, may alone oneArticle article, may alone oneArticle otherArticle] @?= [True, True, False]
-            may (Set.delete DeleteArticles (Set.fromList [minBound .. maxBound])) whole article @?= False
+        , testCase "the checks for the forms agree with the operation policy for all permissions and scopes" $
+            forM_ ((,) <$> map Set.fromList (subsequences [minBound .. maxBound]) <*> [whole, oneArticle]) $ \(permissions, scope) -> do
+                let view = GrantView permissions scope Nothing
+                    offered = mayAddArticles view : [may view target | target <- [article, otherArticle], may <- [mayChangeTitle, mayChangeReadState, mayDeleteArticle]]
+                    operations = AddArticle collection : [operation collection target | target <- [article, otherArticle], operation <- [RenameArticle, ChangeArticleReadState, DeleteArticle]]
+                (permissions, scope, offered) @?= (permissions, scope, map (permittedBy permissions scope) operations)
         , testCase "ReadArticles and DeleteArticles show a deletion form without a revision for each article" $ do
             let html = render (GrantView (Set.fromList [ReadArticles, DeleteArticles]) whole Nothing) (Just [listed])
             assertContains html "action=\"/b/token/delete\""
@@ -180,6 +179,14 @@ pageTests =
     whole = WholeCollection collection
     oneArticle = OneArticle collection article
     listed = Revised (newArticle article (valid (mkTitle "Listed")) (valid (parseWebUrl "https://example.com/")) (day 0)) (Revision 3)
+
+-- | Whether the policy permits an operation to a child of the root grant.
+permittedBy :: Permissions -> Scope -> Operation -> Bool
+permittedBy permissions scope operation = isRight (decide (day 0) chain operation)
+  where
+    chain = valid (validateChain (day 0) collection (grantId child) [child, root])
+    root = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174004")) Nothing (WholeCollection collection) (Set.fromList [minBound .. maxBound]) Nothing 0
+    child = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174005")) (Just (grantId root)) scope permissions (Just (day 1)) 1
 
 collection :: CollectionId
 collection = valid (parseCollectionId "123e4567-e89b-42d3-a456-426614174000")
