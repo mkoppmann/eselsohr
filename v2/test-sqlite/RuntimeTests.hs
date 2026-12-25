@@ -137,12 +137,14 @@ operationTests =
 
             addWith owner url title >>= (@?= Right Accepted)
             readWith owner generated >>= assertSame (Right (Just (Revised (newArticle generated title url instant) (Revision 0))))
-        , testCase "an addition respects the quota of the host" . withCollections $ \_ root -> do
+        , testCase "an addition and its preview respect the quota of the host" . withCollections $ \_ root -> do
             let holder limit = Holder (CollectionHost root (pure instant) fixedBytes limit) goldenToken
                 add limit = addWith (holder limit) (articleUrl stored) (articleTitle stored)
+                preview limit = previewWith (holder limit) (articleUrl stored)
                 stored = storedArticle articleFixture
-            add 1 >>= (@?= Right CollectionFull)
-            add 2 >>= (@?= Right AlreadyStored)
+            forM_ [preview, add] $ \attempt -> do
+                attempt 1 >>= (@?= Right CollectionFull)
+                attempt 2 >>= (@?= Right AlreadyStored)
         , testCase "a lowered quota keeps every article available until enough are deleted" . withCollections $ \_ root -> do
             let owner = holderOf root goldenToken
                 limited = Holder (CollectionHost root (pure instant) fixedBytes 1) goldenToken
@@ -252,6 +254,7 @@ operationTests =
 
             withPresented other (describeGrant . presentedGrant) >>= (@?= Left Denied)
             listWith other >>= assertLeft Denied
+            previewWith other (articleUrl stored) >>= (@?= Left Denied)
             addWith other (articleUrl stored) (articleTitle stored) >>= (@?= Left Denied)
             issueWith other readRequest >>= assertLeft Denied
             inspectWith other >>= assertLeft Denied
@@ -275,6 +278,7 @@ operationTests =
             newTitle <- requireRight (mkTitle "Not allowed")
             url <- requireRight (parseWebUrl "https://example.com/not-allowed")
 
+            previewWith reader url >>= (@?= Left Denied)
             addWith reader url newTitle >>= (@?= Left Denied)
             changeWith reader articleIdentifier newTitle (Revision 0) >>= assertLeft (OperationFailed Denied)
             markWith reader articleIdentifier Read (Revision 0) >>= assertLeft (OperationFailed Denied)
@@ -341,6 +345,7 @@ operationTests =
                     owner = Holder (CollectionHost root (instant <$ sample) (\count -> sample >> fixedBytes count) 5000) goldenToken
                 listWith owner >>= assertSame (Right [revised articleFixture])
                 changeWith owner articleIdentifier newTitle (Revision 0) >>= assertSame (Right (revised (retitled newTitle 1 articleFixture)))
+                previewWith owner url >>= (@?= Right Accepted)
                 addWith owner url newTitle >>= (@?= Right Accepted)
                 issueWith owner readRequest >>= assertBool "issuing failed" . isRight
                 inspectWith owner >>= assertBool "listing failed" . isRight
@@ -348,7 +353,7 @@ operationTests =
                 deleteCollectionWith owner >>= (@?= Right ())
 
             observed <- readIORef samples
-            length observed @?= 10
+            length observed @?= 11
             assertBool "a sample occurred outside a transaction" (and observed)
         ]
 
@@ -474,6 +479,9 @@ readWith holder identifier = withPresented holder $ \presented -> readArticle (p
 listWith :: Holder -> IO (Either Failure [Revised Article])
 listWith holder = withPresented holder $ \presented ->
     fmap listingArticles <$> listArticles (presentedReader presented) (View Everything 1) Nothing
+
+previewWith :: Holder -> WebUrl -> IO (Either Failure AddResult)
+previewWith holder url = withPresented holder $ \presented -> previewAddition (presentedWriter presented) url
 
 addWith :: Holder -> WebUrl -> Title -> IO (Either Failure AddResult)
 addWith holder url title = withPresented holder $ \presented -> addArticle (presentedWriter presented) url title
