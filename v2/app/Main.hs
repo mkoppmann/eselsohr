@@ -93,7 +93,7 @@ withConfig run = do
 
 serve :: Config -> CollectionDirectory -> IO ()
 serve config directory = do
-    served <- try @IOException (Server.serve config (CollectionHost directory getCurrentTime getEntropy (configQuota config)) (Server.writeMessage stderr))
+    served <- try @IOException (Server.serve config (CollectionHost directory getCurrentTime getEntropy (configQuota config)) Nothing (Server.writeMessage stderr))
     case served of
         Left err -> failWith ("The server stopped: " <> Text.pack (show err))
         Right () -> pure ()

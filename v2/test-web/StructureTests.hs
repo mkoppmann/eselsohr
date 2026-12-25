@@ -52,10 +52,15 @@ structureTests =
                 assertEqual name folds (openFolds page)
                 [message | (message, around) <- elementsIn ["p", "div"] page, attribute "class" message == Just "error", fold@(Element "details" _ _) <- around, isNothing (attribute "open" fold)] @?= []
                 assertEqual name fields [(field, isJust (attribute "aria-invalid" input), message) | input <- elements ["input"] page, Just field <- [attribute "name" input], message <- messages input]
+        , testCase "the add form requires a title, or says next to an optional one what happens without it" $
+            forM_ ((,) <$> [plainPage, plainPage{extrasInput = AddInput "" "" [InvalidTitle]}] <*> [False, True]) $ \(extras, optional) -> do
+                let page = render [AddArticles] whole extras{extrasTitleOptional = optional} firstPage []
+                [(attribute "name" input, isJust (attribute "required" input), hinted page input) | input <- elements ["input"] page]
+                    @?= [(Just "url", True, False), (Just "title", not optional, optional)]
         , testCase "the title of the page starts with a problem, but not after an addition that was applied" $
             forM_ ((,) <$> submissions <*> [(whole, "Unread articles", "Collection"), (one, "Article", "Article")]) $ \((name, extras, _, _), (scope, title, heading)) -> do
                 let page = render [ReadArticles] scope extras firstPage [first']
-                    problem = if name `elem` ["none", "applied addition"] then "" else "Not saved: "
+                    problem = if name `elem` ["none", "optional title", "applied addition"] then "" else "Not saved: "
                 assertEqual name [problem <> title <> " - Eselsohr"] (map content (elements ["title"] page))
                 map content (elements ["h1"] page) @?= [heading]
         , testCase "a listed article names its state, its host, and its day" $ do
@@ -149,9 +154,9 @@ structureTests =
             [element | (element, _) <- showing, (attribute "lang" element, attribute "dir" element) /= (Just "", Just "auto")] @?= []
             [element | (element@(Element "a" _ _), around) <- showing, content element `notElem` [content block | block@(Element name _ _) <- around, name `elem` ["h2", "p"]]] @?= []
             [name | (Element name _ _, _) <- showing, name `notElem` ["a", "input"]] @?= []
-        , testCase "a URL and a title are required, but tags are not, and titles and tags are of unknown language" . overEveryPage $ \_ page -> do
-            let fields = [(attribute "name" field, isJust (attribute "required" field), attribute "lang" field) | field <- elements ["input"] page, isJust (attribute "maxlength" field)]
-            filter (`notElem` [(Just "url", True, Nothing), (Just "title", True, Just ""), (Just "tags", False, Just "")]) fields @?= []
+        , testCase "only a URL and a title without the hint are required, and titles and tags are of unknown language" . overEveryPage $ \_ page -> do
+            let fields = [(attribute "name" field, isJust (attribute "required" field), hinted page field, attribute "lang" field) | field <- elements ["input"] page, isJust (attribute "maxlength" field)]
+            filter (`notElem` [(Just "url", True, False, Nothing), (Just "title", True, False, Just ""), (Just "title", False, True, Just ""), (Just "tags", False, False, Just "")]) fields @?= []
         , testCase "every reader sees the tags of an article, each as text of unknown language in an element of its own" . overEveryPage $ \articles page -> do
             let shown nodes = [(content tag, attribute "lang" tag) | tag <- elements ["bdi"] nodes]
             [shown [item] | item <- elements ["li"] page] @?= [[(renderTag tag, Just "") | tag <- tagList (articleTags article)] | article <- articles]
@@ -234,9 +239,11 @@ A fold has the titles that its label refers to, and a field whether it is marked
 submissions :: [(String, PageExtras, [([Text], Text)], [(Text, Bool, Text)])]
 submissions =
     [ ("none", plainPage, [], [])
+    , ("optional title", plainPage{extrasTitleOptional = True}, [], [])
     , ("applied addition", plainPage{extrasSubmitted = True}, [], [])
     , ("invalid URL", addition [InvalidUrl], [add], [("url", True, "The URL must")])
     , ("invalid addition", addition [InvalidUrl, InvalidTitle], [add], [("url", True, "The URL must"), ("title", True, "The title mu")])
+    , ("invalid optional title", (addition [InvalidTitle]){extrasTitleOptional = True}, [add], [("title", True, "The title ca")])
     , ("stored URL", plainPage{extrasInput = AddInput "https://second.example/b" "Submitted" [StoredUrl]}, [add], [("url", True, "This collect")])
     , ("full collection", addition [FullCollection], [add], [])
     , ("invalid title", edit (InvalidFields [TitleField]), [second], [("title", True, "The title mu")])
@@ -277,6 +284,10 @@ one = case whole of
 first', second' :: Article
 first' = retag (valid (parseTags "<i>economy</i>, \x2069\x202e trains")) $ newArticle (valid (parseArticleId "123e4567-e89b-42d3-a456-426614174002")) (valid (mkTitle "<b>First</b> &amp; \x2069\x202e")) (valid (parseWebUrl "https://first.example/a")) (day 2)
 second' = newArticle (valid (parseArticleId "123e4567-e89b-42d3-a456-426614174003")) (valid (mkTitle "\"><script>\x2069\x202e")) (valid (parseWebUrl "https://second.example/b")) (day 1)
+
+-- | Whether an input refers to the text about an empty title.
+hinted :: [Node] -> Node -> Bool
+hinted page input = or [all (`Text.isInfixOf` content text) ["Leave this empty", "a few seconds", "such as example.org"] | text <- described page input]
 
 titleOf :: Article -> Text
 titleOf = renderTitle . articleTitle

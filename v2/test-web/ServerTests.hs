@@ -30,6 +30,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Config (Config (..), Listener (..), parsePublicOrigin)
+import Eselsohr.Fetch (PublicWeb (..))
 import Eselsohr.Id (renderCollectionId)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Web.Answer (bodyLimit, readDeclaredBody)
@@ -356,7 +357,7 @@ headerTests =
 
 serveTests :: TestTree
 serveTests =
-    testCase "serve announces its public origin and writes nothing else" . withStored $ \host owner -> do
+    testCase "serve announces its public origin, writes nothing else, and passes on the handler that finds titles" . withStored $ \host owner -> do
         (port, reserved) <- openFreePort
         close reserved
         origin <- either (assertFailure . show) pure (parsePublicOrigin "https://example.org")
@@ -365,11 +366,12 @@ serveTests =
             logMessage message = writeMessage stderr message >> void (tryPutMVar started ())
             accepted = [served | served <- servedRequests, servedStatus served < 400]
 
-        (replies, written) <- capturingStandardError . bracket (forkIOWithUnmask (\unmask -> unmask (serve config host logMessage))) killThread $ \_ -> do
+        (replies, written) <- capturingStandardError . bracket (forkIOWithUnmask (\unmask -> unmask (serve config host (Just (\_ -> PublicWeb (\_ -> pure Nothing))) logMessage))) killThread $ \_ -> do
             timeout 5000000 (takeMVar started) >>= maybe (assertFailure "the server did not start within five seconds") pure
             forM accepted $ exchange (fromIntegral port) . servedRequest "evil.example" foreignOrigin (ownerToken owner)
 
         map rawStatus replies @?= map servedStatus accepted
+        mapM_ ((`assertContains` "Title (optional)") . rawBody) (take 1 replies)
         written @?= "Eselsohr listens on 127.0.0.1:" <> Char8.pack (show port) <> " for https://example.org.\n"
 
 -- | Headers in which a proxy or a client can name another origin.

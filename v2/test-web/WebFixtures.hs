@@ -8,7 +8,7 @@ Description : Real collections, in-process requests, and assertions for web test
 'holdExclusive', 'holdWriteLock', and 'holdAfterFirstTransaction' lock a collection for an action, and 'clockWithSamples' is a clock that jumps between the transactions of one request.
 'addLinks' fills a collection with links, and 'storedGrants' lists what each of its grants permits.
 
-'application' is the one of the server with the public origin @https:\/\/eselsohr.example@, and 'runApplication' calls a WAI application in process and collects its status, headers, and body, so tests can exercise the whole application, including its middleware, without a listener.
+'application' is the one of the server with the public origin @https:\/\/eselsohr.example@, 'applicationWithTitles' the one of a server that can find the titles of pages, and 'runApplication' calls a WAI application in process and collects its status, headers, and body, so tests can exercise the whole application, including its middleware, without a listener.
 'capturingMessages' supplies a sink for operator messages, while 'capturingStandardError' returns whatever the process writes there, also past this sink.
 
 'viewOf' describes a grant without a Store, and 'renderedPage' renders a page for such a description from the articles in the scope of the grant.
@@ -44,6 +44,7 @@ module WebFixtures
       -- * Requests
     , Exchange (..)
     , application
+    , applicationWithTitles
     , runApplication
     , pageRequest
     , formRequest
@@ -65,6 +66,7 @@ module WebFixtures
     , valid
     ) where
 
+import Bluefin.IO (effIO)
 import Control.Exception (bracket)
 import Control.Monad (when)
 import Crypto.Random.Entropy (getEntropy)
@@ -82,9 +84,10 @@ import Data.Time (UTCTime (..), addDays, fromGregorian, getCurrentTime)
 import Data.Word (Word8)
 import Database.SQLite.Simple (Connection, Only (..))
 import Database.SQLite.Simple qualified as SQL
-import Eselsohr.Article (Article (..), mkTitle, newArticle)
+import Eselsohr.Article (Article (..), Title, mkTitle, newArticle)
 import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Permissions, Scope (..))
-import Eselsohr.Config (parsePublicOrigin)
+import Eselsohr.Config (PublicOrigin, parsePublicOrigin)
+import Eselsohr.Fetch (PublicWeb (..))
 import Eselsohr.Id (ArticleId, CapabilityId, CollectionId, parseArticleId, parseCapabilityId, renderArticleId)
 import Eselsohr.Listing (Focus (..), View)
 import Eselsohr.Store (DescribedGrant (..), GrantView (..), Revised (..), grantView)
@@ -96,7 +99,7 @@ import Eselsohr.Store.SQLite.Open (CollectionDirectory, collectionPath, mkCollec
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), rejectedArticle)
 import Eselsohr.Web.Page (PageExtras (..), Readable (..), renderBearerPage)
 import Eselsohr.Web.Server qualified as Server
-import Eselsohr.WebUrl (parseWebUrl)
+import Eselsohr.WebUrl (WebUrl, parseWebUrl)
 import GHC.IO.Handle (hDuplicate, hDuplicateTo)
 import ListingModel (listingOf)
 import Network.HTTP.Types (ResponseHeaders, statusCode)
@@ -294,9 +297,16 @@ data Exchange = Exchange
     , exchangeBody :: ByteString
     }
 
--- | The application with the public origin of the tests.
+-- | The application with the public origin of the tests, which can’t find titles.
 application :: (Text -> IO ()) -> CollectionHost -> Application
-application = Server.application (valid (parsePublicOrigin "https://eselsohr.example"))
+application logMessage = Server.application testOrigin logMessage Nothing
+
+-- | The same application with an action that finds the title of a page.
+applicationWithTitles :: (WebUrl -> IO (Maybe Title)) -> CollectionHost -> Application
+applicationWithTitles find' = Server.application testOrigin ignoreMessages (Just (\io -> PublicWeb (effIO io . find')))
+
+testOrigin :: PublicOrigin
+testOrigin = valid (parsePublicOrigin "https://eselsohr.example")
 
 runApplication :: Application -> Request -> IO Exchange
 runApplication app request = do

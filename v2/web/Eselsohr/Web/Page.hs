@@ -38,7 +38,7 @@ Below the list, the owner, whom 'mayDeleteCollection' recognizes, sees a link to
 The forms that edit or delete a listed article are folded, and so is the add form if the holder may read the articles of the collection and there are some.
 Every control in the list refers to the title of its article, because its own text is the same for each of them.
 
-t'PageExtras' adds what a submission led to: the fixed notice that an article was submitted, after the redirect of an addition, or the submitted values with a message for each problem, after a submission that was not applied.
+t'PageExtras' adds whether the server can find a title, which makes the one in the add form optional, and what a submission led to: the fixed notice that an article was submitted, after the redirect of an addition, or the submitted values with a message for each problem, after a submission that was not applied.
 The title of the page then starts by saying that nothing was saved, and a field refers to the message about it.
 The message about a full collection stands above the fields of the add form, because it is about neither of them.
 The submitted values appear only as escaped text in the form they came from, which is unfolded.
@@ -91,17 +91,18 @@ data Readable
     | ReadableCollection (Listing (Revised Article))
     | ReadableArticle (Maybe (Revised Article))
 
--- | Whether the page shows a submission notice, and the input of a submission that was not applied.
+-- | Whether the title of a new article may stay empty, whether the page shows a submission notice, and the input of a submission that was not applied.
 data PageExtras = PageExtras
-    { extrasSubmitted :: Bool
+    { extrasTitleOptional :: Bool
+    , extrasSubmitted :: Bool
     , extrasInput :: AddInput
     , extrasRejected :: Maybe RejectedEdit
     , extrasLink :: Maybe LinkProblem
     }
 
--- | A page without a notice or submitted values.
+-- | A page that requires a title, without a notice or submitted values.
 plainPage :: PageExtras
-plainPage = PageExtras False emptyAddInput Nothing Nothing
+plainPage = PageExtras False False emptyAddInput Nothing Nothing
 
 renderBearerPage :: Text -> PageExtras -> DescribedGrant -> Readable -> LazyByteString
 renderBearerPage presented extras (DescribedGrant instant view) readable = renderBS . document title heading $ do
@@ -110,7 +111,7 @@ renderBearerPage presented extras (DescribedGrant instant view) readable = rende
     mapM_ (p_ [class_ "error"] . linkProblemText) (extrasLink extras)
     mapM_ (staleState presented (listingView <$> listing)) stale
     mapM_ (\deadline -> p_ [class_ "quiet"] ("This link " <> toHtml (expiration instant deadline) <> ".")) (viewExpiresAt view)
-    when mayAdd (addForm presented (extrasInput extras) listing)
+    when mayAdd (addForm presented (extrasTitleOptional extras) (extrasInput extras) listing)
     when (mayShare view (ownScope view)) . div_ [class_ "actions"] $ do
         shareButton presented view (listingView <$> listing)
         when (mayInspectLinks view) (a_ [href_ ("/b/" <> presented <> "/links")] "Created links")
@@ -159,8 +160,8 @@ shareButton presented view listed = form_ [id_ "share", method_ "get", action_ (
 ------------------------------------------------------------------------
 
 -- | The add form beside a listing with the input of a rejected addition, folded unless it has a message or the holder sees no articles in the collection.
-addForm :: Text -> AddInput -> Maybe (Listing (Revised Article)) -> Html ()
-addForm presented input listing
+addForm :: Text -> Bool -> AddInput -> Maybe (Listing (Revised Article)) -> Html ()
+addForm presented titleOptional input listing
     | maybe 0 (sizeAll . listingSizes) listing == 0 = section_ $ do
         h2_ "Add an article"
         form
@@ -170,14 +171,21 @@ addForm presented input listing
   where
     form = form_ [method_ "post", action_ ("/b/" <> presented <> "/add" <> foldMap (renderView . listingView) listing)] $ do
         when (FullCollection `elem` inputProblems input) $ p_ [class_ "error"] (problemText FullCollection)
-        field "url-problem" "URL" [InvalidUrl, StoredUrl] [type_ "url", name_ "url", required_ "", maxlength_ "8192", value_ (inputUrl input)]
-        field "title-problem" "Title" [InvalidTitle] (titleField (inputTitle input))
+        field "url-problem" [InvalidUrl, StoredUrl] [] "URL" [type_ "url", name_ "url", required_ "", maxlength_ "8192", value_ (inputUrl input)]
+        if titleOptional
+            then do
+                field "title-problem" [InvalidTitle] ["title-hint"] "Title (optional)" title
+                p_ [id_ "title-hint", class_ "quiet"] "Leave this empty to use the title of the web page, which can take a few seconds to find. If there is none, the article is named after its website, such as example.org."
+            else field "title-problem" [InvalidTitle] [] "Title" (required_ "" : title)
         button_ [class_ "main"] "Add"
-    field identifier label problems attributes =
+    title = titleField (inputTitle input)
+    field identifier problems context label attributes =
         let problem = find (`elem` problems) (inputProblems input)
-         in textField identifier (message <$> problem) [] label (attributes <> [invalidValue | isJust problem])
+         in textField identifier (message <$> problem) context label (attributes <> [invalidValue | isJust problem])
     message problem = do
-        problemText problem
+        if titleOptional && problem == InvalidTitle
+            then "The title can have at most 500 characters once spaces are joined, and no control characters."
+            else problemText problem
         when (problem == StoredUrl) (mapM_ (\(place, Revised article _) -> articleLink presented place article) (listing >>= listingFound))
 
 problemText :: AddProblem -> Html ()
@@ -324,7 +332,7 @@ editForm presented place rejected view heading (Revised article stored) = articl
     when stale $
         div_ [id_ "stale-edit", class_ "error"] "This article changed after you opened the page, so your edit was not saved. Submit the form again to replace what is shown above with the values below."
     when (mayChangeTitle view identifier) $
-        field TitleField "edit-title-problem" (problemText InvalidTitle) "Title" (titleField (text TitleField (renderTitle (articleTitle article))))
+        field TitleField "edit-title-problem" (problemText InvalidTitle) "Title" (required_ "" : titleField (text TitleField (renderTitle (articleTitle article))))
     when (mayChangeTags view identifier) $
         field TagsField "edit-tags-problem" "Separate the tags by commas: at most ten, each with at most 50 characters and no control characters." "Tags, separated by commas" (tagsField (text TagsField (renderTags (articleTags article))))
     submitButton "edition" (renderEdition identifier expected) [heading] [class_ "main"] "Save"
@@ -382,7 +390,7 @@ textField problem message context label attributes = do
 
 -- | The attributes of a field for a title.
 titleField :: Text -> [Attribute]
-titleField title = [name_ "title", required_ ""] <> unknownLanguage <> [maxlength_ "4096", value_ title]
+titleField title = [name_ "title"] <> unknownLanguage <> [maxlength_ "4096", value_ title]
 
 -- | The attributes of a field for tags.
 tagsField :: Text -> [Attribute]

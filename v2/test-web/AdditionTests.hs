@@ -7,23 +7,30 @@ Every bearer that may not add must receive the invalid-link page for valid and i
 A holder with ReadArticles must receive 409 with its page for a stored URL.
 For any other holder, receipts for new and stored URLs must be identical, and its receipt page must show no stored article, count, or other bearer URL.
 A full collection must answer every holder with AddArticles with 409 and its page, which differs between a new and a stored URL only in the submitted one.
+
+'titleTests' does the same with an application that can find titles, where an action of the test takes the place of the website and records each URL.
+An addition without a title must have the same response as one with a title, whether the page has one or not.
 -}
 module AdditionTests (additionTests) where
 
-import Control.Monad (forM_, (>=>))
+import Control.Concurrent (forkIO, newEmptyMVar, putMVar, takeMVar)
+import Control.Monad (forM, forM_, (>=>))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
+import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
+import Eselsohr.Article (Title, mkTitle)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Config (Listener (..))
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Web.Server (serverSettings)
+import Eselsohr.WebUrl (WebUrl, renderWebUrl)
 import Network.HTTP.Types (renderSimpleQuery)
-import Network.Wai (Request (..), RequestBodyLength (..))
+import Network.Wai (Application, Request (..), RequestBodyLength (..))
 import Network.Wai.Handler.Warp (testWithApplicationSettings)
 import RawHttp (RawResponse (..), exchange, exchangeBytes, request)
 import Test.Tasty (TestTree, testGroup)
@@ -31,9 +38,12 @@ import Test.Tasty.HUnit (Assertion, assertBool, testCase, (@?=))
 import WebFixtures
 
 additionTests :: TestTree
-additionTests =
+additionTests = testGroup "Add form" [formTests, titleTests]
+
+formTests :: TestTree
+formTests =
     testGroup
-        "Add form"
+        "Entered titles"
         [ testCase "the owner adds an article and sees it with the notice" . withCollections $ \_ host -> do
             owner <- newCollection host
             response <- submit host (ownerToken owner) [("url", "https://example.com/new"), ("title", "A new article")]
@@ -197,10 +207,139 @@ additionTests =
             assertContains page "No articles yet."
         ]
 
+titleTests :: TestTree
+titleTests =
+    testGroup
+        "Titles of pages"
+        [ testCase "an addition without a title gets the one of its page or its host, with the response of an entered title" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            contributor <- addGrant owner 1 (Set.singleton AddArticles) (WholeCollection (collectionIdentifier owner)) later
+            let titles = [] : [[("title", encodeUtf8 text)] | text <- ["", " \n", "\x200b\x3164", Text.replicate 501 "\x200b"]]
+            forM_ (zip [1 :: Int ..] [(holder, title, hasTitle) | holder <- [ownerToken owner, contributor], title <- titles, hasTitle <- [True, False]]) $ \(number, (holder, title, hasTitle)) -> do
+                let site = "site" <> Text.show number <> ".example"
+                entered <- submit host holder [("url", encodeUtf8 ("https://" <> site <> "/entered")), ("title", "Entered")]
+                exchangeStatus entered @?= 303
+                (response, requests) <- submitFinding (if hasTitle then Just ("Page of <" <> site <> ">") else Nothing) host holder (("url", encodeUtf8 ("https://" <> site <> "/empty")) : title)
+                assertSameResponse entered response
+                requests @?= ["https://" <> site <> "/empty"]
+                page <- ownerPage host owner
+                assertContains page (encodeUtf8 (">" <> (if hasTitle then "Page of &lt;" <> site <> "&gt;" else site) <> "</a>"))
+        , testCase "an entered title and invalid input cause no request" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            let long = Char8.replicate 501 'a'
+            withUnchangedPage host owner . forM_ [([("url", ""), ("title", "")], ["The URL must be"], ["The title can have"]), ([("url", ""), ("title", long)], ["The URL must be", "The title can have"], ["must contain text"]), ([("url", "https://example.com/new"), ("title", long)], ["The title can have"], ["The URL must be"]), ([("url", "https://example.com/new"), ("title", "\0")], ["The title can have"], ["The URL must be"])] $ \(fields, messages, others) -> do
+                (rejected, requests) <- submitFinding (Just "Found") host (ownerToken owner) fields
+                (exchangeStatus rejected, requests) @?= (422, [])
+                mapM_ (assertContains (exchangeBody rejected)) messages
+                mapM_ (assertMissing (exchangeBody rejected)) others
+            (response, requests) <- submitFinding (Just "Found") host (ownerToken owner) validAddition
+            (exchangeStatus response, requests) @?= (303, [])
+            page <- ownerPage host owner
+            assertContains page ">New</a>"
+        , testCase "a reader learns about a stored URL without a request, and any other holder gets the response for a new one" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Stored article" "https://example.com/stored" (day 1)
+            contributor <- addGrant owner 1 (Set.delete ReadArticles (Set.fromList [minBound .. maxBound])) (WholeCollection (collectionIdentifier owner)) later
+            withUnchangedPage host owner $ do
+                (rejected, requests) <- submitFinding (Just "Found") host (ownerToken owner) [("url", "https://example.com/stored")]
+                (exchangeStatus rejected, requests) @?= (409, [])
+                mapM_ (assertContains (exchangeBody rejected)) ["This collection already contains an article with this URL", ">Stored article</a>"]
+            forM_ [Just "Found", Nothing] $ \found -> do
+                (stored, storedRequests) <- submitFinding found host contributor [("url", "https://example.com/stored")]
+                (fresh, freshRequests) <- submitFinding found host contributor [("url", "https://example.com/fresh")]
+                (storedRequests, freshRequests) @?= (["https://example.com/stored"], ["https://example.com/fresh"])
+                assertSameResponse stored fresh
+            remaining <- ownerPage host owner
+            assertContains remaining ">Stored article</a>"
+            assertContains remaining ">Found</a>"
+        , testCase "a full collection rejects a URL without a title before a request" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Stored article" "https://example.com/stored" (day 1)
+            contributor <- addGrant owner 1 (Set.singleton AddArticles) (WholeCollection (collectionIdentifier owner)) later
+            withUnchangedPage host owner . forM_ ((,) <$> [ownerToken owner, contributor] <*> ["https://example.com/stored", "https://example.com/new"]) $ \(holder, url) -> do
+                (rejected, requests) <- submitFinding (Just "Found") host{hostQuota = 1} holder [("url", url)]
+                (exchangeStatus rejected, requests) @?= (409, [])
+                assertContains (exchangeBody rejected) "This collection is full, so nothing was added."
+        , testCase "a holder who may not add causes no request" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            let whole = WholeCollection (collectionIdentifier owner)
+            target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Target" "https://example.com/target" (day 1)
+            single <- addGrant owner 1 (Set.fromList [minBound .. maxBound]) (OneArticle (collectionIdentifier owner) target) later
+            reader <- addGrant owner 2 (Set.delete AddArticles (Set.fromList [minBound .. maxBound])) whole later
+            expired <- addGrant owner 3 (Set.singleton AddArticles) whole (day 1)
+            revoked <- addGrant owner 4 (Set.singleton AddArticles) whole later
+            removeGrant owner revoked
+            unknown <- unknownBearer owner
+            reference <- runApplication (application ignoreMessages host) (pageRequest "v2.malformed")
+            withUnchangedPage host owner . forM_ ((,) <$> [single, reader, expired, revoked, unknown, "v2.malformed"] <*> ["https://example.com/new", "https://example.com/target", ""]) $ \(holder, url) -> do
+                (response, requests) <- submitFinding (Just "Found") host holder [("url", url)]
+                assertSameResponse reference response
+                requests @?= []
+        , testCase "a link that is revoked during the request gets the invalid-link page" . withCollections $ \_ host -> forM_ [Just "Found", Nothing] $ \found -> do
+            owner <- newCollection host
+            reference <- runApplication (application ignoreMessages host) (pageRequest "v2.malformed")
+            holder <- addGrant owner 1 (Set.fromList [ReadArticles, AddArticles]) (WholeCollection (collectionIdentifier owner)) later
+            withUnchangedPage host owner $
+                submitWith (\_ -> foundTitle found <$ removeGrant owner holder) host holder [("url", "https://example.com/new")] >>= assertSameResponse reference
+        , testCase "additions that wait for their pages block neither each other nor the page of the collection" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            arrived <- newEmptyMVar
+            waiting <- forM ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"] $ \name -> do
+                answered <- newEmptyMVar
+                response <- newEmptyMVar
+                _ <- forkIO (submitWith (\_ -> putMVar arrived () >> takeMVar answered) host (ownerToken owner) [("url", "https://" <> name <> ".example/")] >>= putMVar response)
+                pure (name, answered, response)
+            forM_ waiting $ \_ -> takeMVar arrived
+            before <- ownerPage host owner
+            assertContains before "No articles yet."
+            forM_ waiting $ \(name, answered, response) -> do
+                putMVar answered Nothing
+                status <- exchangeStatus <$> takeMVar response
+                (name, status) @?= (name, 303)
+            page <- ownerPage host owner
+            forM_ waiting $ \(name, _, _) -> assertContains page (">" <> name <> ".example</a>")
+        , testCase "every page with the add form says that the title is optional" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Stored article" "https://example.com/stored" (day 1)
+            holder <- addGrant owner 1 (Set.fromList [ReadArticles, AddArticles, ChangeTitles, ChangeReadState]) (WholeCollection (collectionIdentifier owner)) later
+            issuer <- addGrant owner 2 (Set.fromList [AddArticles, ReadArticles, Delegate]) (WholeCollection (collectionIdentifier owner)) later
+            let form token action fields = formRequest token action (renderSimpleQuery False fields)
+                edition = ("edition", "123e4567-e89b-42d3-a456-426614174002.9")
+                requests =
+                    [ (200, pure (pageRequest holder))
+                    , (200, pure (pageRequest holder){pathInfo = ["b", holder, "link"]})
+                    , (200, pure (pageRequest holder){pathInfo = ["b", holder, "links"]})
+                    , (200, pure (pageRequest holder){pathInfo = ["b", holder, "delete-collection"]})
+                    , (409, form holder "add" [("url", "https://example.com/stored"), ("title", "Again")])
+                    , (409, form holder "edit" [edition, ("title", "Stale")])
+                    , (409, form holder "state" [("read", snd edition)])
+                    , (409, form issuer "link" [("permission", "read"), ("scope", "123e4567-e89b-42d3-a456-426614174009"), ("days", "7")])
+                    ]
+            forM_ requests $ \(status, makeRequest) -> do
+                pages <- forM [applicationWithTitles (const (pure Nothing)), application ignoreMessages] $ \server -> makeRequest >>= runApplication (server host)
+                map exchangeStatus pages @?= [status, status]
+                map (ByteString.isInfixOf "Title (optional)" . exchangeBody) pages @?= [True, False]
+        ]
+
 submit :: CollectionHost -> Text -> [(ByteString, ByteString)] -> IO Exchange
-submit host token fields = do
-    form <- formRequest token "add" (renderSimpleQuery False fields)
-    runApplication (application ignoreMessages host) form
+submit host = submitTo (application ignoreMessages host)
+
+submitTo :: Application -> Text -> [(ByteString, ByteString)] -> IO Exchange
+submitTo server token fields = formRequest token "add" (renderSimpleQuery False fields) >>= runApplication server
+
+-- | Submit to an application that finds titles with the action.
+submitWith :: (WebUrl -> IO (Maybe Title)) -> CollectionHost -> Text -> [(ByteString, ByteString)] -> IO Exchange
+submitWith findTitle' host = submitTo (applicationWithTitles findTitle' host)
+
+-- | Submit to an application that finds this title, or none, at every page, and return the response with the requested URLs.
+submitFinding :: Maybe Text -> CollectionHost -> Text -> [(ByteString, ByteString)] -> IO (Exchange, [Text])
+submitFinding found host token fields = do
+    requests <- newIORef []
+    response <- submitWith (\url -> foundTitle found <$ modifyIORef' requests (renderWebUrl url :)) host token fields
+    (response,) <$> readIORef requests
+
+foundTitle :: Maybe Text -> Maybe Title
+foundTitle = fmap (valid . mkTitle)
 
 -- | Replace the end of the submitted URL in the form.
 replaceValue :: Text -> Text -> ByteString -> ByteString
