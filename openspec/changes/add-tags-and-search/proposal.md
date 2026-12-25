@@ -36,6 +36,7 @@ None.
 - `article-management`: tags on the pages, the filter, and the search.
 - `web-interface`: the filter and the searched text in addresses.
 - `page-design`: tags and searched texts on small screens and for assistive technology.
+- `security-boundaries`: tags as possible secrets in the copy of a database.
 
 ## Non-goals
 
@@ -55,5 +56,5 @@ No decision is open.
 ## Impact
 
 - `Eselsohr.Article` and `Eselsohr.Listing`, the SQLite adapter with its schema, the Store and its runtime, and the pages.
-- Schema version 1 changes, so collections that were created before can’t be opened anymore. Nothing is deployed yet, and there is no migration.
+- Schema version 1 changes, so collections that were created before can’t be used anymore. Nothing is deployed yet, and there is no migration.
 - No new dependency.

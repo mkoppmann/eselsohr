@@ -100,6 +100,7 @@ Its whitespace is collapsed and trimmed like that of a title, because phones add
 | A function in Haskell that SQLite calls for each row | It folds every title again for each query and calls back into Haskell from SQLite’s code. |
 | Loading all titles and comparing them in Haskell | `add-paged-reads` ended this, because it delays other connections. |
 | `LIKE` alone | It doesn’t find “Über”. |
+| Finding each word of the text on its own | It needs a parameter for each word, while the whole text needs one. |
 
 The column is only written, together with the title, and compared; a page never shows it.
 It costs about as much space as the titles.
@@ -126,4 +127,4 @@ A rejected edit took 134 ms there in the list of all articles and 248 ms in that
 
 ## Open Questions
 
-- Whether a search looks for the submitted text as a whole or for each of its words. It starts with the whole text, which needs one parameter.
+None.

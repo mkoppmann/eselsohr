@@ -20,6 +20,7 @@ Decoding an article MUST reject stored tags that are not in the form that valida
 ### Requirement: Folded titles
 Beside each title, the schema SHALL store the same title after Unicode’s case folding, so that a search can ignore the case of letters outside of ASCII.
 Every operation that writes a title MUST write both.
+Reading an article doesn’t compare them, so a folded title that doesn’t belong to its title only changes what a search finds.
 
 #### Scenario: Title with an umlaut
 - **WHEN** an article is stored with the title `Über Straßen`
@@ -30,6 +31,14 @@ Every operation that writes a title MUST write both.
 - **THEN** the folded title is that of the new title
 
 ## MODIFIED Requirements
+
+### Requirement: Storage constraints
+The schema SHALL enforce the limits of articles and grants that SQLite can express as constraints, allow at most one root grant, and delete the descendants of a deleted grant and the grants scoped to a deleted article.
+It MUST NOT be relied on for canonical identifiers, titles, tags, and URLs, the number of tags, the permissions of the root, cycles, attenuation, deadlines, or the existence of a root, which decoding and the grant checks validate.
+
+#### Scenario: A second root
+- **WHEN** trusted SQL inserts a second grant without a parent
+- **THEN** the database rejects it
 
 ### Requirement: Stored rows are validated
 Rows SHALL only decode to values that validation accepts, without normalizing them.
