@@ -10,8 +10,9 @@ Client and server run in the same process, whose single capability is checked he
 -}
 module ServerTests (serverTests) where
 
-import Control.Concurrent (getNumCapabilities)
-import Control.Exception (ErrorCall (..), throwIO)
+import Control.Concurrent (forkIOWithUnmask, getNumCapabilities, newEmptyMVar, putMVar, takeMVar)
+import Control.Exception (ErrorCall (..), finally, throwIO)
+import Control.Monad (void)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
@@ -24,11 +25,12 @@ import Eselsohr.Store.Runtime (CollectionDirectory)
 import Eselsohr.Web.Server
 import Network.Socket (PortNumber)
 import Network.Wai (Application, Request, RequestBodyLength (..), defaultRequest, pathInfo, requestBodyLength, requestMethod, setRequestBodyChunks)
-import Network.Wai.Handler.Warp (testWithApplicationSettings, withApplicationSettings)
+import Network.Wai.Handler.Warp (setFork, testWithApplicationSettings, withApplicationSettings)
 import RawHttp
 import System.Directory (listDirectory)
+import System.Timeout (timeout)
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (Assertion, assertBool, testCase, (@?=))
+import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, testCase, (@?=))
 import Test.Tasty.QuickCheck (Gen, arbitrary, choose, elements, forAll, ioProperty, oneof, testProperty, vectorOf, (.&&.), (===))
 import WebFixtures (capturingMessages, exchangeStatus, ignoreMessages, runApplication, withCollections)
 
@@ -176,13 +178,23 @@ withServer action = withCollections $ \_ directory ->
     testWithApplicationSettings (serverSettings loopback ignoreMessages) (pure (application ignoreMessages directory)) $ \port ->
         action (exchange (fromIntegral port))
 
--- | Serve without rethrowing application exceptions, so Warp's hooks handle them, and capture operator messages.
+{- | Serve one connection without rethrowing application exceptions, so Warp's hooks handle them, and capture operator messages.
+Warp calls its exception hook after the reply and in some cases after it closed the connection, so the messages are read once the thread of the connection has ended.
+-}
 serveLogged :: ((Text -> IO ()) -> CollectionDirectory -> Application) -> (PortNumber -> IO a) -> IO (a, [Text])
 serveLogged app action = withCollections $ \_ directory -> do
     (logMessage, logged) <- capturingMessages
-    result <- withApplicationSettings (serverSettings loopback logMessage) (pure (app logMessage directory)) (action . fromIntegral)
-    messages <- logged
-    pure (result, messages)
+    ended <- newEmptyMVar
+    let settings =
+            setFork
+                (\connection -> void $ forkIOWithUnmask (\unmask -> connection unmask `finally` putMVar ended ()))
+                (serverSettings loopback logMessage)
+
+    withApplicationSettings settings (pure (app logMessage directory)) $ \port -> do
+        result <- action (fromIntegral port)
+        timeout 5000000 (takeMVar ended) >>= maybe (assertFailure "the connection did not end within five seconds") pure
+        messages <- logged
+        pure (result, messages)
 
 loopback :: Listener
 loopback = Listener "127.0.0.1" 0
