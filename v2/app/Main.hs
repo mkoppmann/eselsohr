@@ -3,9 +3,10 @@ Module      : Main
 Description : Command entry point
 
 @--version@ prints the package name and version.
-@serve@ loads the configuration from the environment, opens the collections directory, and runs the web server with the system clock and the random generator of the operating system until the process ends.
-@create-collection@ loads the same configuration, creates a collection in the collections directory with the same generator, and prints its owner URL once on standard output, formed as the public origin, @/b/@, and the owner bearer.
-A configuration error, an unusable collections directory, or a listener that cannot be resolved or bound is reported on standard error with a failing exit status before any request is served or file created.
+@serve@ loads the configuration from the environment, locks the collections directory, and runs the web server with the system clock and the random generator of the operating system until the process ends.
+@create-collection@ loads the same configuration, locks the same directory, creates a collection in it with the same generator, and prints its owner URL once on standard output, formed as the public origin, @/b/@, and the owner bearer.
+Both share the lock of "Eselsohr.Store.SQLite.Lock", so they can run at the same time.
+A configuration error, a collections directory that is unusable, belongs to another user, or is locked by a command that needs it alone, or a listener that cannot be resolved or bound is reported on standard error with a failing exit status before any request is served or collection created.
 If the owner URL cannot be printed, the command fails too and names the collection, because nobody can open it without this URL.
 Every command stops at once if standard output or standard error isn’t open for writing.
 Other arguments produce a usage message on standard error and a failing exit status.
@@ -24,7 +25,8 @@ import Eselsohr.Id (renderCollectionId)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, renderBearer)
 import Eselsohr.Store.SQLite.Create (CreateError (..), createCollection)
-import Eselsohr.Store.SQLite.Open (mkCollectionDirectory)
+import Eselsohr.Store.SQLite.Lock (LockError (..), holdSharedLock)
+import Eselsohr.Store.SQLite.Open (CollectionDirectory, mkCollectionDirectory)
 import Eselsohr.Version (version)
 import Eselsohr.Web.Server qualified as Server
 import System.Directory (doesDirectoryExist)
@@ -40,8 +42,8 @@ main = do
     args <- getArgs
     case args of
         ["--version"] -> putStrLn ("eselsohr-v2 " ++ version)
-        ["serve"] -> withConfig serve
-        ["create-collection"] -> withConfig createOwnerUrl
+        ["serve"] -> withCollections serve
+        ["create-collection"] -> withCollections createOwnerUrl
         _ -> do
             hPutStrLn stderr "Usage: eselsohr-v2 serve | eselsohr-v2 create-collection | eselsohr-v2 --version"
             exitFailure
@@ -66,6 +68,18 @@ requireOutputs = do
             Left err | not (isFullError err || isResourceVanishedError err) -> stop
             _ -> pure ()
 
+-- | Run a command with the configured collections directory, whose lock it shares until it ends.
+withCollections :: (Config -> CollectionDirectory -> IO ()) -> IO ()
+withCollections run = withConfig $ \config -> do
+    opened <- mkCollectionDirectory (collectionsDirectory config)
+    case opened of
+        Left _ -> failWith "The collections directory cannot be opened."
+        Right directory -> do
+            locked <- holdSharedLock directory
+            case locked of
+                Left err -> failWith (lockFailure err)
+                Right () -> run config directory
+
 withConfig :: (Config -> IO ()) -> IO ()
 withConfig run = do
     loaded <- runEff $ \io -> loadConfig (effIO io . lookupEnv) (effIO io . doesDirectoryExist)
@@ -73,27 +87,19 @@ withConfig run = do
         Left err -> failWith (renderConfigError err)
         Right config -> run config
 
-serve :: Config -> IO ()
-serve config = do
-    opened <- mkCollectionDirectory (collectionsDirectory config)
-    case opened of
-        Left _ -> failWith "The collections directory cannot be opened."
-        Right directory -> do
-            served <- try @IOException (Server.serve config (CollectionHost directory getCurrentTime getEntropy (configQuota config)) (Server.writeMessage stderr))
-            case served of
-                Left err -> failWith ("The server stopped: " <> Text.pack (show err))
-                Right () -> pure ()
+serve :: Config -> CollectionDirectory -> IO ()
+serve config directory = do
+    served <- try @IOException (Server.serve config (CollectionHost directory getCurrentTime getEntropy (configQuota config)) (Server.writeMessage stderr))
+    case served of
+        Left err -> failWith ("The server stopped: " <> Text.pack (show err))
+        Right () -> pure ()
 
-createOwnerUrl :: Config -> IO ()
-createOwnerUrl config = do
-    opened <- mkCollectionDirectory (collectionsDirectory config)
-    case opened of
-        Left _ -> failWith "The collections directory cannot be opened."
-        Right directory -> do
-            created <- createCollection getEntropy directory
-            case created of
-                Left err -> failWith (creationFailure err)
-                Right bearer -> showOwnerUrl (configPublicOrigin config) bearer
+createOwnerUrl :: Config -> CollectionDirectory -> IO ()
+createOwnerUrl config directory = do
+    created <- createCollection getEntropy directory
+    case created of
+        Left err -> failWith (creationFailure err)
+        Right bearer -> showOwnerUrl (configPublicOrigin config) bearer
 
 -- | Print the owner URL and flush it, because GHC ignores a failure to flush standard output at the end of the process.
 showOwnerUrl :: PublicOrigin -> Bearer -> IO ()
@@ -110,6 +116,12 @@ ownerMessage origin bearer =
         , ""
         , bearerUrl origin (renderBearer bearer)
         ]
+
+lockFailure :: LockError -> Text
+lockFailure = \case
+    ForeignDirectory -> "The collections directory belongs to another user, and only this user can run the command."
+    LockHeld -> "Another command of Eselsohr is replacing or removing collections. Try again when it has ended."
+    LockUnavailable -> "The file collections/lock in the data directory cannot be opened or locked."
 
 creationFailure :: CreateError -> Text
 creationFailure = \case
