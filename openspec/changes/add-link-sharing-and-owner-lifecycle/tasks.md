@@ -62,7 +62,7 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
 
 ## 3. Links for own devices and links to share
 
-- [ ] 3.1 Tell a holder what a new link can permit, and store a name with a link.
+- [x] 3.1 Tell a holder what a new link can permit, and store a name with a link.
   - Goal: the forms of the next task offer the permissions about links only where they have an effect, and a link can have a name, because the link list of slice 5 otherwise can’t tell two links with the same settings apart; this comes first, because it changes what the Store returns and accepts.
   - Scope: the description of a grant without Delegate, InspectLinks, and RevokeLinks where they have no effect, and with the permissions that a link below it can have, again without these three where they have no effect; an optional name in the request for a link, with at most 100 characters and otherwise the rules of a title, which goes into the petname column; the field `name` of the form; several permissions in one field `permission`, separated by spaces; the deltas for `application-store`, `link-sharing`, `protected-article-operations`, and `web-interface`.
   - Non-goals: a page or form, and showing a name anywhere.
@@ -71,6 +71,7 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
   - Completion checks: `scripts/check.sh` with a property test that the policy decides about every operation alike with and without the omitted permissions, at each depth; tests that a child with the permissions that its parent’s description names has all of them in its own; SQLite tests that a name is stored with its link and that neither the description of this link nor the result of issuing it contains the name; tests of names at the limit of the length, of blank ones, which count as none, and of malformed or repeated ones, which give 400.
   - Security constraints: the description only omits permissions, so no check becomes weaker, and it tells a holder with Delegate no more about its depth than issuing links does.
   - Execution: no change to the manifests or the schema.
+  - Verified on x86-64 Linux: `scripts/check.sh` passed.
 - [ ] 3.2 Add the page with the forms for links.
   - Goal: people who don’t know the model can share a collection or one article from a phone, and understand what the link allows before they create it.
   - Scope: a page at `GET /b/<bearer>/link` with the form for a link to share and, for the owner, the one for an own device, with the defaults of `design.md`; the same page for one article, which a button at each listed article opens; a button that opens it from the holder’s page; the choice of the permissions that a link of this scope could use; the way back to the same place in the list; shorter markup of the listed articles to make room for the new button; the deltas for `web-interface`, whose requirements about one page per bearer, about GET requests for the target of a form, and about query parameters change; the forms in `scripts/screenshots.js`; the status in `AGENTS.md`.

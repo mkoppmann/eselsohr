@@ -116,7 +116,7 @@ examples f =
             lifetime <- either (assertFailure . show) pure (mkLifetime 1)
             forM_ (treePaths (standardTree f)) $ \path -> do
                 let actor' = NonEmpty.head path
-                    proposed = proposeChild now actor' (otherRootId f) (LinkRequest allPermissions LinkToCollection lifetime)
+                    proposed = proposeChild now actor' (otherRootId f) (LinkRequest allPermissions LinkToCollection lifetime Nothing)
                 (grantDepth actor', policy now path (IssueChild proposed) == Right ()) @?= (grantDepth actor', grantDepth actor' < 4)
         , testCase "the permissions about links have an effect only with Delegate and above depth four, and for a child above depth three" $
             forM_ (treePaths (standardTree f)) $ \path -> do
@@ -458,7 +458,7 @@ genRequest f actor = do
     permissions <- Set.fromList <$> oneof [sublistOf (Set.toList (grantPermissions actor)), sublistOf (Set.toList allPermissions)]
     scope <- elements [LinkToCollection, LinkToArticle (articleA f), LinkToArticle (articleB f)]
     (days, lifetime) <- elements [(days, lifetime) | days <- [1 .. 20], Right lifetime <- [mkLifetime days]]
-    pure (days, LinkRequest permissions scope lifetime)
+    pure (days, LinkRequest permissions scope lifetime Nothing)
 
 -- | Whether a grant allows a link with the requested permissions and scope, without the production policy helpers.
 covers :: GrantSnapshot -> LinkRequest -> Bool

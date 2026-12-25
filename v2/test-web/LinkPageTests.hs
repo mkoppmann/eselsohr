@@ -5,7 +5,7 @@ Description : Tests of requests for links through the whole application
 Each test sends requests for links to the application in process, with real collections in a temporary directory, and opens the new links that the responses show.
 The page with a new link must contain exactly two bearers, the new one with the public origin and the one that was presented, and the page of the presented one may not contain the new one afterward.
 A request beyond the presenting link must receive the same response as an unknown bearer and store no grant, also while another connection writes.
-A request without exactly one valid scope and lifetime or with an unknown permission must be rejected, instead of being completed with a default.
+A request without exactly one valid scope and lifetime, with an unknown permission, or with a malformed or repeated name must be rejected, instead of being completed with a default.
 -}
 module LinkPageTests (linkPageTests) where
 
@@ -36,14 +36,14 @@ linkPageTests =
             target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Shared" "https://example.com/shared" (day 0)
             _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174003" "Private" "https://example.com/private" (day 0)
 
-            response <- askForLink host{hostClock = pure (day 0)} (ownerToken owner) [("permission", "read"), ("scope", encodeUtf8 (renderArticleId target)), ("days", "7")]
+            response <- askForLink host{hostClock = pure (day 0)} (ownerToken owner) [("permission", "read"), ("scope", encodeUtf8 (renderArticleId target)), ("days", "7"), ("name", "For a neighbor")]
             (exchangeStatus response, lookup "Location" (exchangeHeaders response)) @?= (200, Nothing)
             assertContains (exchangeBody response) "It expires on 2026-01-08 at 00:00 UTC."
             link <- newLink (ownerToken owner) response
 
             page <- exchangeBody <$> runApplication (application ignoreMessages host{hostClock = pure (day 6)}) (pageRequest link)
             mapM_ (assertContains page) [">Shared</a>", "This link expires on 2026-01-08 at 00:00 UTC."]
-            mapM_ (assertMissing page) ["Private", "<form", encodeUtf8 (ownerToken owner)]
+            mapM_ (assertMissing page) ["Private", "<form", "For a neighbor", encodeUtf8 (ownerToken owner)]
             expired <- runApplication (application ignoreMessages host{hostClock = pure (day 7)}) (pageRequest link)
             unknownPage host owner >>= assertSameResponse expired
 
@@ -157,6 +157,8 @@ linkPageTests =
         , [("permission", "read"), ("scope", "123E4567-e89b-42d3-a456-426614174002"), ("days", "7")]
         , [("permission", "owner"), ("scope", "collection"), ("days", "7")]
         , [("permission", "read"), ("permission", ""), ("scope", "collection"), ("days", "7")]
+        , [("permission", "read"), ("scope", "collection"), ("days", "7"), ("name", "a\NUL")]
+        , [("permission", "read"), ("scope", "collection"), ("days", "7"), ("name", "a"), ("name", "b")]
         ]
             <> [[("permission", "read"), ("scope", "collection"), ("days", days)] | days <- ["", "0", "-1", "1.5", " 7", "7 ", "7 days", "36501", "18446744073709551617"]]
 

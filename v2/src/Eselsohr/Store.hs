@@ -23,7 +23,7 @@ Many additions can tell it more: how many places are free, roughly how many arti
 Results pair each article with its stored revision as t'Revised', outside the article value.
 'describeGrant' returns a t'GrantView' of what the bound grant permits: its effective permissions, its scope, its expiration, if any, and the permissions that a link below it can have, and nothing about its identity, ancestors, or issuer, or its name.
 It requires no permission, only a valid grant, so a holder can learn which forms to offer before attempting an operation.
-'issueLink' requires Delegate and stores a new link with the permissions, scope, and lifetime of a t'LinkRequest'.
+'issueLink' requires Delegate and stores a new link with the permissions, scope, lifetime, and name of a t'LinkRequest'.
 It denies permissions and a scope beyond the bound grant, while a lifetime beyond its deadline ends there.
 Only its t'IssuedLink' contains the new bearer, so a caller that loses it can’t get it again.
 A submitted revision is untrusted concurrency metadata: it is compared with storage only after authorization, and any mismatch is a conflict, even if the edit would change nothing.
@@ -248,7 +248,7 @@ data IssueResult
 data IssuedLink = IssuedLink
     { issuedBearer :: Text
     , issuedGrant :: GrantView
-    -- ^ What the link permits, with its deadline, which can be earlier than requested.
+    -- ^ What the link permits, with its deadline, which can be earlier than requested, but not its name.
     }
     deriving stock (Eq)
 

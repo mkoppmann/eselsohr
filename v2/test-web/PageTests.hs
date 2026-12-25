@@ -9,6 +9,7 @@ They also check the submission notice, the submitted values and messages of addi
 module PageTests (pageTests) where
 
 import Control.Monad (forM_, void)
+import Data.ByteString.Char8 qualified as Char8
 import Data.Either (isRight)
 import Data.List (subsequences)
 import Data.Set qualified as Set
@@ -19,7 +20,7 @@ import Eselsohr.Article (ArticleState (..), mkTitle, newArticle, setReadState)
 import Eselsohr.Authorization (Operation (..), decide)
 import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Permissions, Scope (..), validateChain)
 import Eselsohr.Id (ArticleId, CollectionId, parseArticleId, parseCapabilityId, parseCollectionId)
-import Eselsohr.Link (LinkRequest (..), LinkScope (..), mkLifetime)
+import Eselsohr.Link (LinkRequest (..), LinkScope (..), mkLifetime, renderLinkName)
 import Eselsohr.Listing (Filter (..), View (..))
 import Eselsohr.Store (Revised (..), Revision (..))
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), RejectedEdit (..), StateInput (..), TitleInput (..), TitleProblem (..), decodeAddForm, decodeDeleteForm, decodeLinkForm, decodeStateForm, decodeTitleForm, validateAdd)
@@ -162,13 +163,22 @@ pageTests =
             decodeStateForm "article=123e4567-e89b-42d3-a456-426614174002&revision=-1&state=read" @?= Nothing
             decodeStateForm "revision=7&state=read" @?= Nothing
         , testCase "link form decoding reads every permission, both scopes, and the days" $ do
-            let request days permissions scope = LinkRequest (Set.fromList permissions) scope <$> either (const Nothing) Just (mkLifetime days)
+            let request days permissions scope = LinkRequest (Set.fromList permissions) scope <$> either (const Nothing) Just (mkLifetime days) <*> pure Nothing
             decodeLinkForm "permission=read&permission=add&permission=title&permission=state&permission=delete&permission=delegate&permission=inspect&permission=revoke&scope=collection&days=36500"
                 @?= request 36500 [minBound .. maxBound] LinkToCollection
             forM_ (zip ["read", "add", "title", "state", "delete", "delegate", "inspect", "revoke"] [minBound .. maxBound]) $ \(name, permission) ->
                 decodeLinkForm ("days=1&scope=123e4567-e89b-42d3-a456-426614174002&permission=" <> name) @?= request 1 [permission] (LinkToArticle article)
             decodeLinkForm "scope=collection&days=7&_method=GET&permissions=read" @?= request 7 [] LinkToCollection
             decodeLinkForm "permission=read&permission=read&scope=collection&days=7" @?= request 7 [ReadArticles] LinkToCollection
+            decodeLinkForm "permission=read+title&permission=delegate%20inspect+revoke&scope=collection&days=7" @?= request 7 [ReadArticles, ChangeTitles, Delegate, InspectLinks, RevokeLinks] LinkToCollection
+            forM_ ["", "+", "+read", "read+", "read++add", "read,add", "read%09add", "read+owner"] $ \permissions ->
+                decodeLinkForm ("scope=collection&days=7&permission=" <> permissions) @?= Nothing
+            mapM_ (\body -> decodeLinkForm body @?= Nothing) ["", "scope=collection", "days=7", "scope=collection&scope=collection&days=7", "scope=collection&days=7&days=7", "scope=collection&days=0", "scope=&days=7", "scope=collection&days=%2B7", "scope=%FF&days=7", "permission=%FF&scope=collection&days=7", "permission=Read&scope=collection&days=7"]
+        , testCase "link form decoding reads a name, which can be missing or blank, but not malformed or repeated" $ do
+            let decode fields = fmap renderLinkName . requestedName <$> decodeLinkForm ("scope=collection&days=7" <> fields)
+            forM_ [("", Nothing), ("&name=", Nothing), ("&name=+%09+", Nothing), ("&name=%C2%85%E2%80%8B", Nothing), ("&name=+Book++club+", Just "Book club"), ("&name=" <> Char8.replicate 100 'a', Just (Text.replicate 100 "a"))] $ \(fields, name) ->
+                decode fields @?= Just name
+            mapM_ (\fields -> decode fields @?= Nothing) ["&name=%FF", "&name=a%00", "&name=" <> Char8.replicate 101 'a', "&name=a&name=a", "&name=&name=a"]
         , testCase "title form decoding rejects malformed articles and revisions but keeps any title" $ do
             let decode fields = decodeTitleForm ("article=123e4567-e89b-42d3-a456-426614174002&" <> fields)
                 expected number = Just . TitleInput article (Revision number)
