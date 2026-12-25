@@ -16,4 +16,4 @@ The nightly comparison with advisories covers all of these packages, while it wo
 Changing it later means replacing the modules `Eselsohr.Fetch.Connect` and `Eselsohr.Fetch.Http` of the private library, and their tests.
 The policy, the interface for the application, and the pages name none of these libraries.
 
-Relied on by: slice 2 of the change [add-restricted-metadata-fetch](../changes/add-restricted-metadata-fetch/design.md#enforce-restrictions-at-the-actual-connection), which is implemented.
+Relied on by: slices 2 and 3 of the change [add-restricted-metadata-fetch](../changes/add-restricted-metadata-fetch/design.md#enforce-restrictions-at-the-actual-connection), which are implemented.
