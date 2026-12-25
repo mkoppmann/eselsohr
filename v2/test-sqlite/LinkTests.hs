@@ -175,7 +175,7 @@ orderTests =
                 SQL.execute_ writer "PRAGMA foreign_keys = ON"
                 SQL.execute_ writer "BEGIN IMMEDIATE"
                 SQL.execute writer "DELETE FROM capability WHERE token_hash = ?" (Only zeroDigest)
-                blockedUntil (SQL.execute_ writer "COMMIT") (issue connection holder readRequest) >>= assertLeft StoreDenied
+                blockedUntil (commitWhileWaiting writer) (issue connection holder readRequest) >>= assertLeft StoreDenied
             assertOnlyRoot connection
         , testCase "a link that expires while its issuance waits for the write lock is denied" . withLinkDatabase $ \path connection _ -> do
             holder <- installHolder connection everyPermission (WholeCollection collection) (daysAfter 30 instant)

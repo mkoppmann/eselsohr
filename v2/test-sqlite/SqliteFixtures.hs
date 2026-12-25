@@ -8,7 +8,7 @@ Both helpers keep temporary files and connections within the test callback's lif
 A t'Holder' is a bearer text and the host it is presented to, and 'withPresented' runs an application function with the capabilities that the host yields for it, as the web server does.
 
 Shared article and grant values, insertion helpers, result assertions, and bounded waits support the SQLite test groups.
-'blockedUntil' and 'awaitBlocked' test how operations wait for the locks of other connections, and 'failingOnSecondUse' interrupts a transaction after its first operation.
+'blockedUntil', 'commitWhileWaiting', and 'awaitBlocked' test how operations wait for the locks of other connections, and 'failingOnSecondUse' interrupts a transaction after its first operation.
 -}
 module SqliteFixtures
     ( -- * Fixture values
@@ -44,6 +44,7 @@ module SqliteFixtures
 
       -- * Blocked operations
     , blockedUntil
+    , commitWhileWaiting
     , awaitBlocked
     ) where
 
@@ -188,6 +189,14 @@ blockedUntil release action = do
         isEmptyMVar finished >>= assertBool "the action did not wait"
         release
         await (takeMVar finished) >>= either throwIO pure
+
+{- | Commit while an action waits for the write lock of this connection.
+Each attempt of the waiting action briefly takes a read lock, and a commit that meets it fails unless it waits too.
+-}
+commitWhileWaiting :: Connection -> IO ()
+commitWhileWaiting connection = do
+    SQL.execute_ connection "PRAGMA busy_timeout = 1000"
+    SQL.execute_ connection "COMMIT"
 
 -- | Wait until the connection can’t start to read because another one is about to commit or holds the database exclusively.
 awaitBlocked :: Connection -> IO ()
