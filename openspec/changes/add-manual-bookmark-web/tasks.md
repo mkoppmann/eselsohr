@@ -187,8 +187,8 @@ Until task 3.2 connects the Store, every bearer route answers with the invalid-l
   - The check of the grant’s description came with 4.1 and was verified on x86-64 Linux with `scripts/check.sh`, including denied additions beside a writer, a corrupt article, and an expired, revoked, or unknown bearer.
   - Unverified: a browser with JavaScript disabled, which task 7.1 reviews; timing differences between receipts for new and stored URLs; a revocation between the grant description and the addition.
 - [ ] 3.7 Tell readers about a URL that the collection already stores.
-  - Goal: a holder with ReadArticles learns that an addition was not stored and keeps the submitted title; the form of 3.6 answers with the same receipt for every holder.
-  - Scope: a result of the protected addition that names the outcome only if the acting grant has ReadArticles; its counterpart in `ArticleWriter`; the 409 page with the message and the submitted values.
+  - Goal: a holder with ReadArticles learns that an addition was not stored and keeps the submitted title; the form of 3.6 answered with the same receipt for every holder.
+  - Scope: a result of the protected addition that names the outcome only if the acting grant has ReadArticles; its counterpart in `ArticleWriter`; the 409 page with the message and the submitted values; a conflict clause that also writes for a stored URL, since the time of the response revealed one to an add-only holder.
   - Non-goals: changing the stored article, linking to it, and the collection quota.
   - Likely files: `v2/persistence/Eselsohr/Store/SQLite/Articles.hs`, `v2/src/Eselsohr/Store.hs`, `v2/runtime/Eselsohr/Store/Runtime.hs`, `v2/web/Eselsohr/Web/Answer.hs`, `v2/web/Eselsohr/Web/Handler.hs`, `v2/web/Eselsohr/Web/Page.hs`, `v2/test-sqlite/`, `v2/test-web/`.
   - Dependencies: 3.6 and `adopt-bluefin-capabilities`.

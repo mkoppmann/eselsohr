@@ -2,7 +2,7 @@
 Module      : AddTests
 Description : Protected article addition and deletion tests
 
-'addTests' checks that adding requires AddArticles on the whole collection inside the write transaction, inserts an unread article at revision zero created at the authorization instant in whole microseconds, and stores at most one article per URL with the same result for new and stored URLs.
+'addTests' checks that adding requires AddArticles on the whole collection inside the write transaction, inserts an unread article at revision zero created at the authorization instant in whole microseconds, and stores at most one article per URL, with the same result and a write to the file for new and stored URLs.
 Failure cases cover a one-article grant, a primary-key collision from a fixed generator, and rollback after an exception and after cancellation.
 
 'deletionTests' checks that deleting requires only DeleteArticles on the article, removes the grants scoped to it with their descendants and no others, and has the same result for a missing article.
@@ -24,17 +24,17 @@ import Data.Time (UTCTime (..), picosecondsToDiffTime)
 import Database.SQLite.Simple (Connection (..), Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite3.Direct qualified as Direct
-import Eselsohr.Article (Article (..), ArticleState (..), Title, mkTitle)
+import Eselsohr.Article (Article (..), ArticleState (..), Title, mkTitle, setReadState)
 import Eselsohr.Capability
 import Eselsohr.Id (ArticleId, CapabilityId, parseArticleId, parseCapabilityId)
 import Eselsohr.Store.SQLite.Articles
 import Eselsohr.Store.SQLite.Bearer (Bearer, parseBearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Schema (initializeSchema)
-import Eselsohr.WebUrl (WebUrl, parseWebUrl)
+import Eselsohr.WebUrl (WebUrl, parseWebUrl, renderWebUrl)
 import SqliteFixtures
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (Assertion, assertFailure, testCase, (@?=))
+import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, testCase, (@?=))
 
 addTests :: TestTree
 addTests =
@@ -63,11 +63,21 @@ addTests =
             identifiers <- map (articleId . storedArticle) <$> storedArticles connection
             identifiers @?= [articleIdentifier, newIdentifier]
         , testCase "a stored URL with another title leaves one unchanged article and the same result" . withAddDatabase $ \connection owner -> do
-            insertArticle connection articleFixture{storedRevision = 4}
+            insertArticle connection articleFixture{storedArticle = setReadState Read (storedArticle articleFixture), storedRevision = 4}
             before <- storedArticles connection
-            existingUrl <- requireRight (parseWebUrl "https://example.com/")
-            addArticle connection owner (pure instant) (pure newIdentifier) existingUrl newTitle >>= (@?= Right ())
+            addArticle connection owner (pure instant) (pure newIdentifier) storedUrl newTitle >>= (@?= Right ())
             storedArticles connection >>= assertSame before
+        , testCase "a stored URL is written to the file like a new one" . withDeletionDatabase $ \path connection _ -> do
+            holder <- installHolder connection [AddArticles] (WholeCollection collection)
+            freshUrl <- requireRight (parseWebUrl "https://example.com/fresh")
+            SQL.withConnection path $ \observer -> do
+                -- SQLite changes this value when another connection has written to the file.
+                let version = SQL.query_ observer "PRAGMA data_version" :: IO [Only Int64]
+                forM_ [storedUrl, freshUrl] $ \url -> do
+                    before <- version
+                    addArticle connection holder (pure instant) (pure missingIdentifier) url newTitle >>= (@?= Right ())
+                    after <- version
+                    assertBool ("nothing was written for " <> show (renderWebUrl url)) (after /= before)
         , testCase "a primary-key collision is a fault and changes nothing" . withAddDatabase $ \connection owner -> do
             insertArticle connection articleFixture
             before <- storedArticles connection
@@ -247,8 +257,9 @@ newIdentifier, missingIdentifier :: ArticleId
 missingIdentifier = either (error . show) id (parseArticleId "123e4567-e89b-42d3-a456-426614174099")
 newIdentifier = either (error . show) id (parseArticleId "123e4567-e89b-42d3-a456-426614174010")
 
-newUrl :: WebUrl
+newUrl, storedUrl :: WebUrl
 newUrl = either (error . show) id (parseWebUrl "https://example.com/new")
+storedUrl = articleUrl (storedArticle articleFixture)
 
 newTitle :: Title
 newTitle = either (error . show) id (mkTitle "A new article")

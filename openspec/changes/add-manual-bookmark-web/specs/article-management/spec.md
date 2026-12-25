@@ -51,7 +51,7 @@ Adding requires no Read permission and never fetches the URL.
 ### Requirement: Duplicate URLs
 Adding a URL whose canonical rendering matches an article already in the collection SHALL store no second article and leave the existing article unchanged.
 To a holder with ReadArticles, whose grant covers the whole collection because it may add, the response SHALL be 409 with its page, a message that the collection already contains the URL, and the submitted values filled back into the form as escaped text.
-To a holder without ReadArticles, the response MUST NOT differ according to whether such an article exists, except that only a new URL fails while storage can be read but not written.
+To a holder without ReadArticles, the response MUST NOT differ according to whether such an article exists, except that a nearly full disk can reject only a new URL.
 
 #### Scenario: Reader adds a stored URL
 - **WHEN** a holder with ReadArticles and AddArticles submits a URL that the collection already contains, with a different title

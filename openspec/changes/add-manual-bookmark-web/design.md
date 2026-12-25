@@ -270,8 +270,8 @@ Deleting an article: parse the ID; check the grant’s description; enter a writ
 Read is not required, so the response shows no article contents, and neither does the page of a holder without Read.
 The deletion reads no article either, so it also removes one whose stored values are corrupt.
 
-Adding manually: check the grant’s description, validate the submitted values, and call the protected Add operation, which checks collection-wide Add authority inside the write transaction and inserts with `INSERT ... ON CONFLICT(url) DO NOTHING`.
-If the collection already contains an article with the same canonical URL, the operation stores nothing and leaves that article unchanged.
+Adding manually: check the grant’s description, validate the submitted values, and call the protected Add operation, which checks collection-wide Add authority inside the write transaction and inserts the article.
+If the collection already contains an article with the same canonical URL, the operation adds nothing and leaves the values of that article unchanged, but writes its URL again.
 
 A holder with ReadArticles learns this from a 409 with its page, a message, and the submitted values, since the title would otherwise be discarded without notice.
 Such a grant covers the whole collection, because adding requires it, so the page already lists the article, and a one-article reader never gets this far.
@@ -287,9 +287,9 @@ The add, read-state, and delete operations run in an immediate write transaction
 
 | Choice | Alternatives | Recommendation and cost |
 | --- | --- | --- |
-| One article per URL | UNIQUE index with `ON CONFLICT(url) DO NOTHING`; SELECT then INSERT; both | The index and conflict clause. One statement serves new and stored URLs, keeping their timing close, and a primary-key collision still raises an error. A SELECT would scan the URL column on every add. |
+| One article per URL | UNIQUE index with `ON CONFLICT (url) DO UPDATE SET url = excluded.url` or `DO NOTHING`; SELECT then INSERT | The index and `DO UPDATE`. It replaces the stored URL by itself, so new and stored URLs both write to the file and wait for the disk. `DO NOTHING` skips this, which let an add-only holder recognize a stored URL by the time of a single response. A primary-key collision still raises an error. A SELECT would scan the URL column on every add. |
 | Deletion revision | none; required only for forms rendered with Read | None. A holder without Read cannot see revisions, and deletion applies to whatever the article currently is. |
-| Deleting a missing article | the same result as a deletion; not found | The same result, so a holder with DeleteArticles but without Read doesn’t learn whether an identifier exists. The exception is storage that can’t be written, where the deletion of a stored article can fail while that of a missing one succeeds, for example on a full disk. |
+| Deleting a missing article | the same result as a deletion; not found | The same result, so a holder with DeleteArticles but without Read doesn’t learn whether an identifier exists. The exception is storage that can’t be written, where the deletion of a stored article can fail while that of a missing one succeeds, for example on a full disk. The time of the response can differ too, which is accepted because identifiers are random. |
 
 The UNIQUE index on `article(url)` is added to schema version 1 in place, because no collection exists outside tests and there is no compatibility requirement.
 Stored URLs are already canonical, so the index compares canonical renderings.
@@ -364,7 +364,7 @@ The invalid-link page answers 404, an oversized body 413, a chunked form 411, a 
 - [A proxy logs bearer URLs] → Document the redaction contract for proxy access logs; the application cannot enforce it.
 - [Hand-written links drift from their routes] → Unit-test the routing function and submit every form action in HTTP tests; reconsider Servant when the route table grows.
 - [A new route bypasses the entry step] → The route function's result type admits only bearer pages and the deletion notice, and its property test covers every other path.
-- [New and stored URLs differ in timing] → One conflict-clause statement serves both; index work and page caching can still differ slightly, and the difference is not measured.
+- [New and stored URLs differ in timing] → Both write to the file and wait for the disk equally often, so a single response hardly tells them apart. A new article still changes more pages, above all with a long title, so the additions of a whole list of URLs can show whether the collection contains this list. This is accepted, since hiding it would take a write that imitates the submitted article.
 - [Plain HTML makes one-time URL display awkward] → Accept the copy or bookmark step; consider a small handwritten enhancement only for a specific problem.
 - [Tests pass against fakes that bypass production validation] → Use actual handlers, real files, and ephemeral listeners.
 
