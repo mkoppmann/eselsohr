@@ -9,6 +9,7 @@ It fails if the tree and the test pattern leave no test to run, which Tasty alon
 
 It runs one test at a time, whatever @-j@ says, so the program keeps a single capability.
 With several capabilities, GHC 9.10.3 can fail to wake a thread that waits for a thunk under evaluation in another thread, and the suite then hangs (GHC issue 26324).
+The web suite also redirects standard error for some of its tests, which would mix the output of tests that run at the same time.
 -}
 module Suite (suiteMain, suiteIngredients) where
 
