@@ -46,7 +46,7 @@ A migration SHALL take a consistent backup of the collection before applying a r
 
 ### Requirement: Transactional migration steps
 A migration SHALL apply its steps in order and advance the schema version in one transaction, which commits only after every step and check succeeds.
-It MUST keep every article, grant, and permission.
+It MUST keep every article, grant, and permission, and the migrated collection SHALL have the same schema objects, with the same SQL, as a new one.
 A failed or interrupted step leaves the collection at its previous version and contents.
 
 #### Scenario: Interrupted step
@@ -102,6 +102,14 @@ It MUST check the backup like a migrated collection before it changes anything, 
 #### Scenario: Damaged backup
 - **WHEN** the operator restores a backup that fails the integrity check
 - **THEN** the command fails, and the stored collection is unchanged
+
+### Requirement: Restore only the known schema
+A restore SHALL compare the schema objects of the backup, with their SQL, with those of a new collection of the same schema version, before it reads a table or checks the integrity.
+It MUST refuse a backup whose objects differ, since SQLite would run a foreign view, trigger, or virtual table with the queries of the application.
+
+#### Scenario: A view in place of a table
+- **WHEN** the operator restores a file in which `article` is a view
+- **THEN** the command refuses it and leaves the stored collections unchanged
 
 ### Requirement: Move to another server
 A restore SHALL also accept a data directory without a file for the collection of the backup, and create this file, readable and writable by its owner alone.

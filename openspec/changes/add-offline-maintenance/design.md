@@ -65,6 +65,13 @@ The restore takes the identity from the backup and not from the name of its file
 Everyone with a link to a collection knows its identity, so a forged backup could name the collection of someone else on the same server.
 The restore therefore replaces a stored collection only if the operator asks for it.
 
+SQLite runs the views, triggers, and virtual tables of a file with the queries of the application, and the integrity check calls the code of virtual tables.
+A forged backup could use this to reach a defect of SQLite, or to show and change other data than the queries say.
+The restore therefore first compares the schema objects of the copy, with their SQL, with those of a new collection of the same schema version.
+A migrated collection therefore needs exactly the schema of a new one, and the executable keeps the schema of each version whose backups it accepts.
+A migration that rebuilds a table creates it under its final name, because SQLite changes the stored SQL when a table is renamed.
+Checking only the identity and the version was rejected, because a file in which `article` is a view passes both.
+
 An import of articles was rejected.
 Moving a collection doesn’t need one, and each format would bring a parser for untrusted files and rules for invalid and duplicate URLs.
 
@@ -112,6 +119,7 @@ Maintenance tests also cover failure recovery and restored revocation semantics,
 
 - [An old backup restored brings back formerly revoked grants] → Operator guidance states it; preventing rollback needs external trusted state that this small design does not supply.
 - [After a move, the collection on the old server still accepts every link, also one that is revoked on the new server] → Operator guidance asks the operator to stop the old application before the backup and to delete the old copy before starting it again.
+- [A forged backup reaches a defect of SQLite before or despite the comparison of its schema] → SQLite still has to parse this schema and the file format. The command runs offline on a copy, so a crash leaves the stored collections unchanged, but a worse defect could act with the rights of the operator. Accepted, since only the operator chooses the file.
 - [Deleting a collection does not erase backups] → Explain file removal and backup retention separately from logical deletion.
 - [Backups contain article URLs and text that may themselves be sensitive] → Hash-only grant records do not disclose reusable bearer secrets, but backups still need the same protection as the data directory.
 - [Per-collection files need extra open, migration, and backup coordination] → Accepted for limiting each connection to one collection and allowing independent export; it is not operating-system isolation.

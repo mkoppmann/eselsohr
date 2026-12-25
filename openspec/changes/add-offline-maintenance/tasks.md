@@ -7,11 +7,11 @@ A `/goal` may suit a fixed, approved backup and migration failure matrix once th
 ## 1. Version checks and one transactional migration
 
 - [ ] 1.1 Add the reviewed cross-process maintenance exclusion and refuse to migrate while the application holds the data directory; verified by tests with a running application process and a concurrent maintenance command.
-- [ ] 1.2 Add explicit version checks and one ordered, transactional migration with a backup before risky steps and integrity checks before advancing the version; verified by real database tests for old supported schemas, interrupted steps, a rebuilt table whose rows others refer to, future and unknown versions, and an unchanged neighboring collection.
+- [ ] 1.2 Add explicit version checks and one ordered, transactional migration with a backup before risky steps and integrity checks before advancing the version; verified by real database tests for old supported schemas, interrupted steps, a rebuilt table whose rows others refer to, a migrated schema that equals a new one, future and unknown versions, and an unchanged neighboring collection.
 
 ## 2. Consistent backup and restore
 
-- [ ] 2.1 Add backup through the SQLite backup API and restore of one collection; verified by tests that back up during application use, restore over a file with a leftover journal and in a data directory without the collection, also from a renamed file and beside a journal without its file, refuse to replace a stored collection unless asked to, keep the previous state after a damaged backup and an interruption at each step, and show that a backup taken before a revocation restores the revoked grant.
+- [ ] 2.1 Add backup through the SQLite backup API and restore of one collection; verified by tests that back up during application use, restore over a file with a leftover journal and in a data directory without the collection, also from a renamed file and beside a journal without its file, refuse to replace a stored collection unless asked to, refuse a backup with a view, a trigger, or a virtual table, keep the previous state after a damaged backup and an interruption at each step, and show that a backup taken before a revocation restores the revoked grant.
 - [ ] 2.2 Write operator guidance stating that restoring a backup can restore revoked authority and that deleting a collection does not erase backups, and describing a move to another server: stop the old application before the backup, and delete the old copy with its journal before starting it again; verified by following the guidance against a test collection.
 
 ## 3. Article-only export
