@@ -169,7 +169,7 @@ Backup and restore check a copy in the same way, so that every complete backup c
 1. The header names a rollback journal, and the file is as long as the size and the number of its pages there say.
 2. The schema version is supported.
 3. The text encoding and the schema objects, with their SQL, equal those of a new collection.
-4. The identity is valid.
+4. The identity is valid, and for a backup the one in the name of the stored file.
 5. The integrity check and the foreign-key check pass, and the entries of each index with repeated keys are in order.
 6. Exactly one owner grant is stored.
 7. Each other grant is one level deeper than the one it comes from.

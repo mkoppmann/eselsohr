@@ -25,7 +25,7 @@ import Data.Time (UTCTime, addUTCTime, nominalDay)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Database.SQLite.Simple (Only (..))
 import Database.SQLite.Simple qualified as SQL
-import Eselsohr.Id (renderCollectionId)
+import Eselsohr.Id (CollectionId, renderCollectionId)
 import Eselsohr.Store.SQLite.Backup (BackupError (..))
 import Eselsohr.Store.SQLite.BackupDirectory
 import Eselsohr.Store.SQLite.Check (CopyError (..), checkCopy)
@@ -200,6 +200,14 @@ runTests =
             remaining target >>= (@?= [daysAgo 32])
             runAt (inDays 30) root target >>= (@?= Just [])
             remaining target >>= (@?= [])
+        , testCase "the deletion of another collection, whose file has this name, keeps all backups" . withCollections $ \root target -> do
+            deleted <- withExistingFile (collectionPath root collection) $ \connection -> deleteCollection connection (bearerOf 1) (pure now)
+            deleted @?= Right (Right ())
+            setIdentity (collectionPath root collection) otherCollection
+            setModificationTime (collectionPath root collection) (begun (daysAgo 31))
+            place target [daysAgo 32]
+            runAt now root target >>= (@?= Just [(collection, NotBackedUp (Refused InvalidIdentity))])
+            remaining target >>= (@?= [daysAgo 32])
         , testCase "a clock that jumps ahead costs two backups, and is reported once it is right" . withCollections $ \root target -> do
             place target (map daysAgo [5, 4 .. 1])
             let ahead = addUTCTime (365 * nominalDay) now
@@ -259,9 +267,12 @@ withCollections :: (CollectionDirectory -> FilePath -> IO a) -> IO a
 withCollections use = withStoredFile $ \_ root -> do
     let path = collectionPath root otherCollection
     copyFile (collectionPath root collection) path
-    SQL.withConnection path $ \connection ->
-        SQL.execute connection "UPDATE collection_meta SET collection_id = ?" (Only (valid (toCollectionBytes otherCollection)))
+    setIdentity path otherCollection
     withSystemTempDirectory "eselsohr-backups" (use root)
+
+setIdentity :: FilePath -> CollectionId -> IO ()
+setIdentity path identity = SQL.withConnection path $ \connection ->
+    SQL.execute connection "UPDATE collection_meta SET collection_id = ?" (Only (valid (toCollectionBytes identity)))
 
 {- | The journal of an interrupted write to this database and others, which names the file that lists their journals.
 SQLite deletes this file once no journal needs it anymore. The format is described at <https://www.sqlite.org/fileformat2.html#the_rollback_journal>.

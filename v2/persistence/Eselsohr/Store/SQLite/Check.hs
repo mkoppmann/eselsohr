@@ -3,6 +3,7 @@ Module      : Eselsohr.Store.SQLite.Check
 Description : Checking a copy of a collection
 
 'checkCopy' decides whether a file is a complete collection with the schema of a new one, and says which collection it is.
+'checkCopyOf' also refuses the file of another collection than the expected one.
 
 A file from elsewhere can define views, triggers, and virtual tables, which SQLite would run with the queries of the application.
 The first checks therefore read only the header, the schema version, and the definitions, and nothing reads a table before these definitions turned out to be those of a new collection.
@@ -14,11 +15,12 @@ The checks don’t show who made the file either.
 module Eselsohr.Store.SQLite.Check
     ( CopyError (..)
     , checkCopy
+    , checkCopyOf
     , inOrder
     ) where
 
 import Control.Exception (IOException, handle)
-import Control.Monad (unless)
+import Control.Monad (unless, void)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
@@ -41,7 +43,7 @@ data CopyError
       WrongLength
     | UnsupportedVersion
     | ForeignSchema
-    | -- | The identity is missing, repeated, or malformed, or its page is damaged.
+    | -- | The identity is missing, repeated, malformed, or not the expected one, or its page is damaged.
       InvalidIdentity
     | Damaged
     | -- | The owner deleted the collection, so it contains neither grants nor articles.
@@ -58,7 +60,14 @@ The check moves the position of the handle.
 The connection has to come from 'Eselsohr.Store.SQLite.Open.withExistingFile', whose settings keep SQLite from trusting a foreign schema.
 -}
 checkCopy :: Handle -> Connection -> IO (Either CopyError CollectionId)
-checkCopy file connection = do
+checkCopy = checkMatching (const True)
+
+-- | Check a file that should contain this collection. 'Deleted' then means that its owner deleted this one.
+checkCopyOf :: CollectionId -> Handle -> Connection -> IO (Either CopyError ())
+checkCopyOf expected file connection = void <$> checkMatching (== expected) file connection
+
+checkMatching :: (CollectionId -> Bool) -> Handle -> Connection -> IO (Either CopyError CollectionId)
+checkMatching matches file connection = do
     known <- inOrder [checkHeader file, distrustPages connection, checkVersion connection, checkSchema connection]
     case known of
         Left err -> pure (Left err)
@@ -67,6 +76,7 @@ checkCopy file connection = do
             case identity of
                 Left InvalidMetadata -> pure (Left InvalidIdentity)
                 Left _ -> pure (Left Damaged)
+                Right collection | not (matches collection) -> pure (Left InvalidIdentity)
                 Right collection -> fmap (collection <$) (inOrder [checkIntegrity connection, checkIndexes connection, checkOwner connection, checkDepths connection])
 
 -- | Run steps until one of them fails.
