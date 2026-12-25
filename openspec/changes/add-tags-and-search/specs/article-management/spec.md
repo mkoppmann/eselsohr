@@ -37,41 +37,54 @@ The limits are part of the address, stay in place when the holder changes the li
 ## MODIFIED Requirements
 
 ### Requirement: Title edit
-The page SHALL offer a form for the title and the tags of each listed article when the grant has ReadArticles and ChangeTitles.
-Submitting it replaces both, and the tags stand in one field, separated by commas.
-This change MUST be denied without ReadArticles, and a successful change redirects to the holder's page.
-When the title or the tags fail validation, the response SHALL be 422 with the holder’s page, a message at the article that names the field, and the submitted title, tags, and revision filled back into its form as escaped text.
+The page SHALL offer a form for each listed article, with a field for its title when the grant has ReadArticles and ChangeTitles, and with a field for its tags when the grant has ReadArticles and ChangeTags.
+The tags stand in this field separated by commas, and an empty one removes them.
+A submission SHALL change what its fields name and nothing else, and a successful one redirects to the holder's page.
+A submission without either field, or with one of them repeated, SHALL receive 400.
+When the title or the tags fail validation, neither changes, and the response SHALL be 422 with the holder’s page, a message at the article that names the field, and the submitted values and revision filled back into its form as escaped text.
 Both are validated before the article and its revision are compared with storage, so an invalid one receives 422 whatever these are, with a notice if the article no longer exists.
-A holder who may not change the article’s title MUST receive the same response for valid and invalid titles and tags, also while another connection writes to the collection.
+A submission that names something which the holder may not change MUST be denied and change nothing, with the same response for valid and invalid titles and tags, also while another connection writes to the collection.
 
 #### Scenario: Title change without Read
 - **WHEN** a holder with ChangeTitles but without ReadArticles submits a title change
 - **THEN** the request is denied and the article is unchanged
 
 #### Scenario: Authorized title change
-- **WHEN** a holder with both permissions submits a new valid title with the current revision
-- **THEN** the title changes, the revision increments once, and the response redirects to the holder's page
+- **WHEN** a holder with ReadArticles and ChangeTitles submits a new valid title with the current revision
+- **THEN** the title changes, the tags stay, the revision increments once, and the response redirects to the holder's page
 
 #### Scenario: Invalid title
-- **WHEN** a holder with both permissions submits an empty title
+- **WHEN** a holder with ReadArticles and ChangeTitles submits an empty title
 - **THEN** the article is unchanged, and the 422 response shows the message and the submitted title in that article’s form
 
 #### Scenario: Change the tags
-- **WHEN** a holder with both permissions submits `Haskell, security` as the tags of an article with the current title and revision
-- **THEN** the article appears with the tags `haskell` and `security`, and its revision increments once
+- **WHEN** a holder with ReadArticles and ChangeTags submits `Haskell, security` as the tags of an article with the current revision
+- **THEN** the article appears with the tags `haskell` and `security` and its old title, and its revision increments once
+
+#### Scenario: Change title and tags
+- **WHEN** a holder with ReadArticles, ChangeTitles, and ChangeTags submits a new title and other tags with the current revision
+- **THEN** both change, and the revision increments once
+
+#### Scenario: Tags without the permission
+- **WHEN** a holder with ReadArticles and ChangeTitles, but without ChangeTags, submits a new title together with valid or invalid tags
+- **THEN** the request is denied in the same way, and neither the title nor the tags change
+
+#### Scenario: Remove the tags
+- **WHEN** a holder with ReadArticles and ChangeTags submits an empty field for tags with the current revision
+- **THEN** the article has no tags, and its revision increments once
 
 #### Scenario: Too many tags
-- **WHEN** a holder with both permissions submits eleven different tags
+- **WHEN** a holder with ReadArticles and ChangeTags submits eleven different tags
 - **THEN** the article is unchanged, and the 422 response shows the message and the submitted values in the form of this article
 
 #### Scenario: Article outside the scope of an editor
-- **WHEN** a holder with both permissions on one article submits a valid or an invalid title for another article
+- **WHEN** a holder with ReadArticles and ChangeTitles on one article submits a valid or an invalid title for another article
 - **THEN** the request is denied and the other article is unchanged
 
 ### Requirement: Stale edits rejected
 Title and read-state edits SHALL compare the submitted revision with storage after authorization and reject a mismatch, even when the edit would change nothing.
 A matching no-op MUST keep the revision unchanged.
-A stale edit SHALL receive 409 with the holder’s page, which shows the stored article and offers the form again with the stored revision and any submitted title and tags.
+A stale edit SHALL receive 409 with the holder’s page, which shows the stored article and offers the form again with the stored revision and the submitted title or tags.
 The message about a stale title or stale tags stands at its form, and the message about a stale read state at the top of the page, with a link to the article if the page has a list.
 An authorized and valid edit of an article that no longer exists SHALL receive 409 and the holder’s page with a notice.
 A malformed article identifier, revision, or read state, and an out-of-range revision of an authorized and valid edit, SHALL receive 400.
@@ -89,11 +102,11 @@ A malformed article identifier, revision, or read state, and an out-of-range rev
 - **THEN** the article stays unread, and the 409 response shows the new title and a message at the top of the page
 
 #### Scenario: Edit a missing article
-- **WHEN** a holder with both permissions on the whole collection submits a title for an article that the collection does not contain
+- **WHEN** a holder with ReadArticles and ChangeTitles on the whole collection submits a title for an article that the collection does not contain
 - **THEN** nothing changes, and the 409 response says that the article no longer exists
 
 #### Scenario: Matching no-op
-- **WHEN** a holder submits the current title and tags or the current read state with the current revision
+- **WHEN** a holder submits the current title, tags, or read state with the current revision
 - **THEN** the article and its revision are unchanged
 
 ### Requirement: Unread articles first

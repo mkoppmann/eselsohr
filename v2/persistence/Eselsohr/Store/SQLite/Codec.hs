@@ -200,8 +200,8 @@ fromGrantRows collection GrantRow{..} rows = do
     parent <- traverse (fromUuidBytes parseCapabilityId) rowParentId
     scope <- maybe (Right (WholeCollection collection)) (fmap (OneArticle collection) . fromUuidBytes parseArticleId) rowScopeArticleId
 
-    let boundedRows = take 9 rows
-    unless (length boundedRows <= 8) (Left InvalidValue)
+    let boundedRows = take 10 rows
+    unless (length boundedRows <= 9) (Left InvalidValue)
     permissions <- traverse readPermission boundedRows
 
     let permissionSet = Set.fromList permissions
@@ -228,6 +228,7 @@ permissionText = \case
     ReadArticles -> "read"
     AddArticles -> "add"
     ChangeTitles -> "title"
+    ChangeTags -> "tags"
     ChangeReadState -> "state"
     DeleteArticles -> "delete"
     Delegate -> "delegate"

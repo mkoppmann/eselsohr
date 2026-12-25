@@ -1,38 +1,43 @@
 ## MODIFIED Requirements
 
 ### Requirement: Sealed requests
-The authorization SHALL seal the exact inputs of an operation in a private request, which is the only source of target and values for its execution, such as the article of a read, the page and the limits of a list, or the article, title, tags, and expected revision of a title change.
+The authorization SHALL seal the exact inputs of an operation in a private request, which is the only source of target and values for its execution, such as the article of a read, the page and the limits of a list, or the article, the new title and tags, and the expected revision of an edit.
 A sealed request MUST only be executable in the transaction that checked it, and a read transaction can’t execute writes.
 The storage component exposes neither the connection nor the context of a transaction, nor a way to run a single action outside it.
 A seal is neither a reusable token nor a proof of single use.
 
 #### Scenario: Execute exactly the checked request
 - **WHEN** a title change is authorized for one article and title, and another request is checked in the same transaction
-- **THEN** executing the first one still uses its own article, title, tags, and expected revision
+- **THEN** executing the first one still uses its own article, title, and expected revision
 
 #### Scenario: Forge or move a request
 - **WHEN** code outside the authorization constructs a sealed request or uses one from another transaction
 - **THEN** it does not compile
 
 ### Requirement: Changing a title
-A title change SHALL look at the submitted revision and the article only after the authorization, so that a denied request learns nothing about either.
-It also replaces the tags of the article, so both have one revision.
+One operation SHALL change the title of an article, its tags, or both, so that both have one revision.
+It requires ReadArticles, ChangeTitles for a new title, and ChangeTags for new tags, checked at the same time, and changes nothing unless all of them are granted.
+It SHALL look at the submitted revision and the article only after the authorization, so that a denied request learns nothing about either.
 A submitted revision supplies no authority, and one that storage can’t represent is reported as invalid.
 
 #### Scenario: Title and tags together
-- **WHEN** an authorized change submits a new title and other tags at the current revision
+- **WHEN** an authorized edit names a new title and other tags at the current revision
 - **THEN** the article has both, and its revision is incremented once
 
-#### Scenario: Only the tags differ
-- **WHEN** an authorized change submits the current title with other tags at the current revision
-- **THEN** the tags change, and the revision is incremented once
+#### Scenario: Only the tags
+- **WHEN** a grant with ReadArticles and ChangeTags submits other tags at the current revision
+- **THEN** the tags change, the title stays, and the revision is incremented once
+
+#### Scenario: One permission is missing
+- **WHEN** a grant with ReadArticles and only one of ChangeTitles and ChangeTags submits a new title and other tags
+- **THEN** the operation is denied, and the article keeps its title, tags, and revision
 
 #### Scenario: Revision check after authorization
 - **WHEN** a grant without ChangeTitles submits an out-of-range revision
 - **THEN** the operation is denied instead of reporting the revision
 
 #### Scenario: A missing article
-- **WHEN** an authorized title change names an article that does not exist
+- **WHEN** an authorized edit names an article that does not exist
 - **THEN** it reports that the article was not found
 
 ## ADDED Requirements

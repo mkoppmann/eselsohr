@@ -115,7 +115,7 @@ loadGrant grant = do
     case rows of
         [] -> pure Nothing
         [row] -> do
-            permissions <- liftTxIO (SQL.query connection "SELECT capability_id, permission FROM capability_permission WHERE capability_id = ? LIMIT 9" (Only identifier))
+            permissions <- liftTxIO (SQL.query connection "SELECT capability_id, permission FROM capability_permission WHERE capability_id = ? LIMIT 10" (Only identifier))
             Just . storedGrant <$> decoded (fromGrantRows (bearerCollection bearer) row permissions)
         _ -> checked (Left StoreCorrupt)
 

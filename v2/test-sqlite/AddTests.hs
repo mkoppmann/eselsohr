@@ -45,7 +45,7 @@ import Eselsohr.WebUrl (WebUrl, parseWebUrl, renderWebUrl)
 import Numeric.Natural (Natural)
 import SqliteFixtures
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
+import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, testCase, (@?=))
 
 addTests :: TestTree
 addTests =
@@ -85,8 +85,8 @@ addTests =
             addArticle connection owner (pure instant) quota (pure newIdentifier) storedUrl newTitle >>= (@?= Right AlreadyStored)
             storedArticles connection >>= assertSame before
             assertAutocommit connection
-        , testCase "a grant with ReadArticles learns that its URL was already stored" $ checkAdditions AlreadyStored [AddArticles, ReadArticles]
-        , testCase "any other grant gets the same result for a new and a stored URL" $ checkAdditions Accepted [AddArticles]
+        , withAndWithoutTags "a grant with ReadArticles learns that its URL was already stored" $ checkAdditions AlreadyStored . ([AddArticles, ReadArticles] <>)
+        , withAndWithoutTags "any other grant gets the same result for a new and a stored URL" $ checkAdditions Accepted . ([AddArticles] <>)
         , testCase "a URL that is stored while the addition waits for the write lock counts as stored" . withDeletionDatabase $ \path connection owner -> do
             SQL.execute_ connection "DELETE FROM article"
             SQL.withConnection path $ \writer -> do
@@ -223,8 +223,8 @@ previewTests :: TestTree
 previewTests =
     testGroup
         "Preview of an addition"
-        [ testCase "a preview for a grant with ReadArticles returns what the addition after it returns" $ checkPreviews AlreadyStored [AddArticles, ReadArticles]
-        , testCase "a preview for any other grant returns what the addition after it returns" $ checkPreviews Accepted [AddArticles]
+        [ withAndWithoutTags "a preview for a grant with ReadArticles returns what the addition after it returns" $ checkPreviews AlreadyStored . ([AddArticles, ReadArticles] <>)
+        , withAndWithoutTags "a preview for any other grant returns what the addition after it returns" $ checkPreviews Accepted . ([AddArticles] <>)
         , testCase "a preview writes nothing" . withDeletionDatabase $ \path connection owner ->
             SQL.withConnection path $ \observer -> do
                 before <- dataVersion observer
@@ -430,9 +430,13 @@ scopedGrant = either (error . show) id (parseCapabilityId "123e4567-e89b-42d3-a4
 scopedChild = either (error . show) id (parseCapabilityId "123e4567-e89b-42d3-a456-426614174023")
 otherGrant = either (error . show) id (parseCapabilityId "123e4567-e89b-42d3-a456-426614174024")
 
--- | Every set of the permissions that decide neither about an addition nor about its result.
+-- | Every set of the permissions that decide neither about an addition nor about its result, without ChangeTags.
 otherPermissionSets :: [[Permission]]
-otherPermissionSets = filterM (const [False, True]) (filter (`notElem` [AddArticles, ReadArticles]) [minBound .. maxBound])
+otherPermissionSets = filterM (const [False, True]) (filter (`notElem` [AddArticles, ReadArticles, ChangeTags]) [minBound .. maxBound])
+
+-- | A test for the 'otherPermissionSets' and one for the same sets with ChangeTags, because one for all of them can take too long on a slow disk.
+withAndWithoutTags :: String -> ([Permission] -> Assertion) -> TestTree
+withAndWithoutTags name check = testGroup name [testCase "without ChangeTags" (check []), testCase "with ChangeTags" (check [ChangeTags])]
 
 -- | A quota that none of the tests reaches.
 quota :: Natural

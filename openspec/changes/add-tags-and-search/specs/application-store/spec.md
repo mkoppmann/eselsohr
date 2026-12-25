@@ -30,3 +30,27 @@ Everything that one call returns MUST come from the same state of the collection
 #### Scenario: Named article is missing
 - **WHEN** application code names an article or a URL that the collection does not store
 - **THEN** it receives the requested page
+
+### Requirement: Own-grant description
+A separate read-only grant interface SHALL describe the bound bearer’s own grant: its permissions, its scope, its expiration, if any, and the permissions that a link below it could have, which are none if the grant can’t issue links.
+The result SHALL also contain the time of its transaction, since application code has no clock to tell how much time is left.
+Both sets SHALL leave out Delegate, InspectLinks, and RevokeLinks where they have no effect, because the grant or the link below it lacks Delegate or is at depth four.
+The description MUST NOT reveal the grant’s petname, its ancestors, or any other grant.
+It tells a holder who can issue links whether its grant is at depth three, which the holder could also find out by issuing links below each other, and nobody else anything about the depth.
+An unknown, expired, or revoked bearer and a bearer for a missing collection MUST all be denied in the same way.
+
+#### Scenario: Describe a one-article grant
+- **WHEN** application code describes a bound bearer whose grant has DeleteArticles on one article
+- **THEN** it receives that permission, the article’s scope, the grant’s expiration, and the time of the transaction, and no petname or ancestor
+
+#### Scenario: Describe a grant that can issue one more level
+- **WHEN** application code describes a grant at depth three with every permission
+- **THEN** it receives all of them for the grant, and all except Delegate, InspectLinks, and RevokeLinks for a link below it
+
+#### Scenario: Describe a grant at the last depth
+- **WHEN** application code describes a grant at depth four with every permission
+- **THEN** it receives all of them except Delegate, InspectLinks, and RevokeLinks for the grant, and none for a link below it
+
+#### Scenario: Describe a revoked grant
+- **WHEN** application code describes a bound bearer whose ancestor has been revoked
+- **THEN** it is denied

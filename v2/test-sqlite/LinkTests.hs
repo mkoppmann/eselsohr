@@ -151,7 +151,7 @@ boundTests =
             depths @?= [0, 1, 2, 3, 4]
 
             described <- describeGrant connection fourth (pure instant) >>= requireRight
-            (viewPermissions (describedGrant described), viewIssuable (describedGrant described)) @?= (Set.fromList [ReadArticles, AddArticles, ChangeTitles, ChangeReadState, DeleteArticles], Set.empty)
+            (viewPermissions (describedGrant described), viewIssuable (describedGrant described)) @?= (Set.fromList [ReadArticles, AddArticles, ChangeTitles, ChangeTags, ChangeReadState, DeleteArticles], Set.empty)
         , testCase "expired and revoked bearers issue nothing" . withLinkDatabase $ \_ connection _ -> do
             holder <- installHolder connection everyPermission (WholeCollection collection) parentDeadline
             issueLink connection holder (pure parentDeadline) linkLimits fixedBytes readRequest >>= assertLeft StoreDenied
@@ -369,7 +369,7 @@ missingIdentifier = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174099"
 assertOnlyRoot :: Connection -> Assertion
 assertOnlyRoot connection = do
     storedGrants connection >>= (@?= [rootIdentifier]) . map (grantId . storedGrant)
-    SQL.query_ connection "SELECT count(*) FROM capability_permission" >>= (@?= [Only (8 :: Int)])
+    SQL.query_ connection "SELECT count(*) FROM capability_permission" >>= (@?= [Only (9 :: Int)])
     SQL.query_ connection "PRAGMA foreign_key_check" >>= (@?= ([] :: [[SQL.SQLData]]))
     assertAutocommit connection
 

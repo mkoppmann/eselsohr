@@ -215,7 +215,7 @@ function addTags(data, owner, tagged) {
   file.close()
 }
 
-const everything = 'read add title state delete delegate inspect revoke'
+const everything = 'read add title tags state delete delegate inspect revoke'
 
 async function addLinks(owner) {
   const target = await firstArticle(owner)

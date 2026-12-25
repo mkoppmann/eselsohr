@@ -2,7 +2,7 @@
 Module      : Capabilities
 Description : Permission and scope inclusion tests
 
-'capabilityTests' checks permission inclusion against membership across all 256 permission sets.
+'capabilityTests' checks permission inclusion against membership across all 512 permission sets.
 Scope tests compare representative collections and articles by the targets they contain, including repeated article IDs in different collections.
 -}
 module Capabilities (capabilityTests) where
@@ -26,12 +26,12 @@ permissionTests :: TestTree
 permissionTests =
     testGroup
         "Permission"
-        [ testCase "the vocabulary has exactly the eight approved permissions" $ do
+        [ testCase "the vocabulary has exactly the nine approved permissions" $ do
             [minBound .. maxBound] @?= permissions
-            Set.size (Set.fromList permissions) @?= 8
-            length permissionSets @?= 256
-        , testCase "all 65,536 pairs agree with pointwise membership" $ do
-            length permissionPairs @?= 65536
+            Set.size (Set.fromList permissions) @?= 9
+            length permissionSets @?= 512
+        , testCase "all 262,144 pairs agree with pointwise membership" $ do
+            length permissionPairs @?= 262144
             forM_ permissionPairs $ \((candidateList, candidate), (parentList, parent)) ->
                 assertEqual
                     (show (candidate, parent))
@@ -43,7 +43,7 @@ permissionTests =
         , testCase "antisymmetry over every pair" $
             forM_ permissionPairs $ \((_, candidate), (_, parent)) ->
                 assertEqual (show (candidate, parent)) (candidate == parent) (permissionsSubsetOf candidate parent && permissionsSubsetOf parent candidate)
-        , testCase "transitivity over all 65,536 nested subset chains" $ do
+        , testCase "transitivity over all 262,144 nested subset chains" $ do
             let chains =
                     [ (Set.fromList child, Set.fromList middle, Set.fromList parent)
                     | parent <- subsequences permissions
@@ -51,7 +51,7 @@ permissionTests =
                     , child <- subsequences middle
                     ]
 
-            length chains @?= 65536
+            length chains @?= 262144
             forM_ chains $ \(child, middle, parent) ->
                 assertBool (show (child, middle, parent)) (permissionsSubsetOf child middle && permissionsSubsetOf middle parent && permissionsSubsetOf child parent)
         , testCase "empty and full sets bound every permission set" $
@@ -74,7 +74,7 @@ permissionTests =
         ]
 
 permissions :: [Permission]
-permissions = [ReadArticles, AddArticles, ChangeTitles, ChangeReadState, DeleteArticles, Delegate, InspectLinks, RevokeLinks]
+permissions = [ReadArticles, AddArticles, ChangeTitles, ChangeTags, ChangeReadState, DeleteArticles, Delegate, InspectLinks, RevokeLinks]
 
 permissionSets :: [([Permission], Permissions)]
 permissionSets = [(values, Set.fromList values) | values <- subsequences permissions]

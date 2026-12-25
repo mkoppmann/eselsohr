@@ -45,7 +45,7 @@ createTests =
         [ testCase "a new collection has its identity, schema, and one owner grant" . withDirectory $ \_ root -> do
             bearer <- requireRight =<< createCollection getEntropy root
             rows <- requireRight =<< withExistingCollection root (bearerCollection bearer) grantRows
-            rows @?= ([[SQLBlob (bearerHash bearer), SQLNull, SQLNull, SQLNull, SQLInteger 0, SQLNull]], [Only 8])
+            rows @?= ([[SQLBlob (bearerHash bearer), SQLNull, SQLNull, SQLNull, SQLInteger 0, SQLNull]], [Only 9])
         , testCase "the file is readable and writable by its owner only" . withDirectory $ \_ root -> do
             bearer <- requireRight =<< createCollection getEntropy root
             status <- getFileStatus (collectionPath root (bearerCollection bearer))

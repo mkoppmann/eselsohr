@@ -165,7 +165,7 @@ holderTests =
         [ testCase "each holder sees the links below its own, and nothing about any other" . withCollections $ \_ host -> do
             owner <- newCollection host
             target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Secret title" "https://example.com/secret" (day 0)
-            let everything = ["read", "add", "title", "state", "delete", "delegate", "inspect", "revoke"]
+            let everything = ["read", "add", "title", "tags", "state", "delete", "delegate", "inspect", "revoke"]
                 article = encodeUtf8 (renderArticleId target)
             tablet <- issue host (ownerToken owner) "Tablet" everything "collection"
             neighbor <- issue host (ownerToken owner) "Neighbor" ["add", "delegate", "inspect"] "collection"
@@ -211,7 +211,7 @@ holderTests =
             let host = running{hostClock = pure (day 0)}
             owner <- newCollection host
             target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Title" "https://example.com/" (day 0)
-            let choices = [(permissions, scope) | permissions <- ["read add title state delete delegate inspect revoke", "read", "add state", "delete title", "delegate", "inspect"], scope <- ["collection", encodeUtf8 (renderArticleId target)]]
+            let choices = [(permissions, scope) | permissions <- ["read add title tags state delete delegate inspect revoke", "read", "add state", "delete title", "delegate", "inspect"], scope <- ["collection", encodeUtf8 (renderArticleId target)]]
                 sentences page = map content (elements ["li"] page) <> [sentence | sentence <- map content (elements ["p"] page), any (`Text.isPrefixOf` sentence) ["Whoever has", "To ", "Deleting"]] <> [Text.concat (drop 1 (Text.splitOn " expires " text)) | text <- map content (elements ["p"] page), " expires in " `Text.isInfixOf` text]
             shown <- forM choices $ \(permissions, scope) -> sentences . parsePage . exchangeBody <$> requestLink host (ownerToken owner) "" [permissions] scope
             entries <- listed . parsePage . exchangeBody <$> linksPage host (ownerToken owner)
@@ -323,7 +323,7 @@ revocationTests =
             another >>= (@?= 200) . exchangeStatus
         ]
   where
-    everything = ["read", "add", "title", "state", "delete", "delegate", "inspect", "revoke"]
+    everything = ["read", "add", "title", "tags", "state", "delete", "delegate", "inspect", "revoke"]
     namesOf host bearer = map fst . parsedItems <$> linksPage host bearer
     parsedItems response = [(Text.concat (map content (elements ["h2"] [item])), identifier) | item <- listed (parsePage (exchangeBody response)), Just identifier <- [attribute "id" item]]
 

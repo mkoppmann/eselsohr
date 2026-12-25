@@ -198,7 +198,7 @@ storageTests =
             -- The unknown one sorts last, so a query for only as many rows as there are permissions would miss it.
             SQL.execute connection "INSERT INTO capability_permission SELECT (SELECT id FROM capability WHERE depth = ?), permission FROM (SELECT permission FROM capability_permission JOIN capability ON capability_id = id WHERE depth = 0 UNION SELECT 'zzz')" (Only depth)
             [Only count] <- SQL.query connection "SELECT count(*) FROM capability_permission JOIN capability ON capability_id = id WHERE depth = ?" (Only depth)
-            count @?= (9 :: Int)
+            count @?= (10 :: Int)
             bearer <- requireRight (parseBearer zeroToken)
             listAt connection bearer >>= assertLeft StoreCorrupt
         , testCase "duplicate article IDs fail both reads" . withReadDatabase $ \_ connection bearer -> do

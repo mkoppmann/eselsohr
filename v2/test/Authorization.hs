@@ -46,13 +46,14 @@ permissionTable :: Fixtures -> TestTree
 permissionTable f =
     testGroup
         "Permission table"
-        [ testCase "every operation agrees with the table over all 256 permission sets" $
+        [ testCase "every operation agrees with the table over all 512 permission sets" $
             forM_ allRights $ \rights -> forM_ scopes $ \scope -> do
                 let path = actorPath f rights scope
                 forM_ (cases f path) $ \(operation, expected) ->
                     assertEqual (show (rights, scope, operation)) expected (policy now path operation == Right ())
-        , testCase "removing rights never enables an operation when shared grants agree" $
-            forM_ allRights $ \strong -> forM_ (map Set.fromList (subsequences (Set.toList strong))) $ \weak ->
+        , -- What holds for one permission holds for several, which are removed one after the other.
+          testCase "removing a permission never enables an operation when shared grants agree" $
+            forM_ allRights $ \strong -> forM_ [Set.delete permission strong | permission <- Set.toList strong] $ \weak ->
                 forM_ scopes $ \scope -> do
                     let strongPath = actorPath f strong scope
                         weakPath = actorPath f weak scope
@@ -78,6 +79,7 @@ cases f path =
         ++ concat
             [ [ (ReadArticlesIn (OneArticle collection article), has ReadArticles && inside collection article)
               , (RenameArticle collection article, has ReadArticles && has ChangeTitles && inside collection article)
+              , (TagArticle collection article, has ReadArticles && has ChangeTags && inside collection article)
               , (ChangeArticleReadState collection article, has ReadArticles && has ChangeReadState && inside collection article)
               , (DeleteArticle collection article, has DeleteArticles && inside collection article)
               ]
@@ -140,7 +142,7 @@ examples f =
         , testCase "delete-only access deletes in scope but cannot read or edit" $ do
             let path = actorPath f (Set.singleton DeleteArticles) articleScope
             policy now path (DeleteArticle collection article) @?= Right ()
-            forM_ [ReadArticlesIn articleScope, RenameArticle collection article, ChangeArticleReadState collection article, DeleteArticle collection (articleB f)] $ \operation ->
+            forM_ [ReadArticlesIn articleScope, RenameArticle collection article, TagArticle collection article, ChangeArticleReadState collection article, DeleteArticle collection (articleB f)] $ \operation ->
                 policy now path operation @?= Left OperationDenied
         , testCase "add-only access does not read or mint Read authority" $ do
             let path = actorPath f (Set.fromList [AddArticles, Delegate]) whole
@@ -442,7 +444,7 @@ fixtureOperations f =
     concat
         [ [DescribeOwnGrant, InspectDescendants, RevokeDescendants, ReadArticlesIn (WholeCollection collection), AddArticle collection, DeleteCollection collection]
             ++ concat
-                [ [ReadArticlesIn (OneArticle collection article), RenameArticle collection article, ChangeArticleReadState collection article, DeleteArticle collection article]
+                [ [ReadArticlesIn (OneArticle collection article), RenameArticle collection article, TagArticle collection article, ChangeArticleReadState collection article, DeleteArticle collection article]
                 | article <- [articleA f, articleB f]
                 ]
         | collection <- [collectionA f, collectionB f]

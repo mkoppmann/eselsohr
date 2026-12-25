@@ -6,15 +6,15 @@ Eselsohr is meant for one large collection instead of several small ones, but it
 Tags let its owner group articles by topic, and a search finds a known article without paging through the list.
 
 This change has no number among the milestones.
-Its first task comes before the backups of `add-offline-maintenance`, which fix the schema of version 1.
+Its tasks 1.1 and 2.2 change the schema of version 1, which is possible while nobody uses Eselsohr 2 yet.
 
 ## What Changes
 
-- Give each article up to ten tags, which are edited together with its title.
+- Give each article up to ten tags, which are edited in the form for its title.
 - Show the tags of an article wherever its title is listed for a reader.
 - Filter the lists of a collection by one tag, chosen from those in use.
 - Search the titles and URLs of a collection for a text, without regard to upper and lower case, also beyond ASCII.
-- Let the permission to change titles cover tags too, which is the open decision [tag-permission](../../decisions/tag-permission.md).
+- Add a ninth permission, ChangeTags, to the grants and to the forms for links.
 
 ## Capabilities
 
@@ -26,10 +26,13 @@ None.
 
 - `article-model`: an article has tags, and an edit replaces them.
 - `validated-values`: what a tag is, and how several of them are written in one line.
-- `operation-policy`: the permission that covers tags.
+- `capability-grants`: the permission to change tags.
+- `operation-policy`: what this permission allows.
+- `collection-administration` and `collection-deletion`: the number of permissions, which their requirements no longer name.
+- `link-sharing`: the permissions of a link for an own device, among them the one to change tags.
 - `collection-storage`: how tags are stored, and the form of a title that the search compares.
 - `protected-article-operations`: the edit of title and tags, and lists that are limited to a tag or a searched text.
-- `application-store`: the same lists, and the tags in use, for application code.
+- `application-store`: the same lists, the tags in use, and the described permissions, for application code.
 - `article-management`: tags on the pages, the filter, and the search.
 - `web-interface`: the filter and the searched text in addresses.
 
@@ -46,7 +49,7 @@ None.
 The tasks for the pages change the same modules as the review of `add-link-sharing-and-owner-lifecycle` and follow it.
 The deltas for the addresses in `web-interface` are written with the task of the filter, after that change has been archived, because both modify the same requirements.
 D3 applies: the edit and the list each have a sealed request of their own.
-One decision is open, [tag-permission](../../decisions/tag-permission.md).
+No decision is open.
 
 ## Impact
 

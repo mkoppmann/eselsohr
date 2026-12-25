@@ -36,6 +36,7 @@ data Operation
     | ReadArticlesIn Scope
     | AddArticle CollectionId
     | RenameArticle CollectionId ArticleId
+    | TagArticle CollectionId ArticleId
     | ChangeArticleReadState CollectionId ArticleId
     | DeleteArticle CollectionId ArticleId
     | IssueChild GrantSnapshot
@@ -63,6 +64,7 @@ decide instant chain operation = do
         ReadArticlesIn scope -> require [ReadArticles] scope
         AddArticle target -> require [AddArticles] (WholeCollection target)
         RenameArticle target article -> require [ReadArticles, ChangeTitles] (OneArticle target article)
+        TagArticle target article -> require [ReadArticles, ChangeTags] (OneArticle target article)
         ChangeArticleReadState target article -> require [ReadArticles, ChangeReadState] (OneArticle target article)
         DeleteArticle target article -> require [DeleteArticles] (OneArticle target article)
         IssueChild child -> do

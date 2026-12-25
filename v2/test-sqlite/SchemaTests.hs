@@ -261,7 +261,7 @@ constraintTests =
             SQL.execute_ connection "DELETE FROM article"
             SQL.query_ connection "SELECT depth FROM capability" >>= (@?= [Only (0 :: Int)])
             SQL.query_ connection "SELECT count(*) FROM article_tag" >>= (@?= [Only (0 :: Int)])
-            SQL.query_ connection "SELECT count(*) FROM capability_permission" >>= (@?= [Only (8 :: Int)])
+            SQL.query_ connection "SELECT count(*) FROM capability_permission" >>= (@?= [Only (9 :: Int)])
 
             SQL.execute_ connection "DELETE FROM capability"
             SQL.query_ connection "SELECT count(*) FROM capability_permission" >>= (@?= [Only (0 :: Int)])
