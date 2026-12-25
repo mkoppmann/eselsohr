@@ -58,6 +58,8 @@ The dependency inputs are the project file and the freeze file.
 The package description is left out, because a new module in it would cost a build of every dependency.
 A new dependency also changes the freeze file; if that is forgotten, its package is built again on every run, but nothing outdated is reused.
 The cache contains only Cabal’s store, so the replacement itself is always built from the current source.
+The version of the runner image is left out as well, because GitHub updates it under the same name, and a key with it would cost a build of every dependency each time.
+Libraries compiled by an earlier C compiler of the same system release are therefore reused, as on any development machine; no run with a newer image than its cache has been observed yet.
 There is no fallback to the store of older pins.
 Cabal identifies the packages in it by their inputs and would not confuse them, but the outdated ones would be carried from cache to cache.
 
@@ -100,6 +102,9 @@ The legacy Fourmolu and HLint jobs use pinned versions, since a new release woul
 
 The image is still scanned once a week, since new vulnerabilities appear without a change.
 This run starts from the default branch, whose legacy application is the one on `main`.
+GitHub stops it after 60 days without activity in the repository.
+The last scan of `main` was on 2026-08-07, 64 days after its last commit.
+The workflow is enabled again, but no scheduled scan of `rewrite` has been observed yet.
 Both scanners report to the code scanning alerts and don’t fail on a finding, so `gate` shows that a scan took place, not that it found nothing.
 
 ### Compiler version
@@ -131,6 +136,7 @@ Both this workflow and `rewrite.yml` call `build.yml`, since a copy of its steps
 Its runner needs several minutes for the installation of GHC alone, which would delay every merge, and a nightly run narrows a failure down to the merges of one day.
 A weekly run would usually start without a cache, since GitHub deletes those that weren’t used for seven days.
 A change that depends on the platform is checked on its branch before the merge.
+Its schedule stops after 60 days without activity as well, which matters less, since nothing changes meanwhile.
 
 The runner is named by its version, because `macos-latest` would move to another system without a commit, and the cache key would not show it.
 
@@ -142,6 +148,8 @@ The runner is named by its version, because `macos-latest` would move to another
 - [The legacy build resolves its dependencies anew and can fail without a change] → Accept it for changes that affect the legacy application, since repairing its dependencies is no goal; the cutover removes it.
 - [A push to `rewrite` cancels the legacy checks of the previous one and may skip its own] → Accept it, since `gate` has already covered each pull request; only the combination of several merges goes unchecked.
 - [Pinning improves repeatability, not dependency trust] → Review pin updates deliberately.
+- [Only OpenSpec itself is pinned, and npm chooses the versions of its dependencies on each run] → Accept it, since npm runs no installation scripts, and a lock file would be one more set of pins to maintain. In CI, its job only has a read-only token, but cloud sessions run the same code and may push to branches.
+- [The weekly scan stops when the repository rests, although new vulnerabilities still appear] → Accept it, since a workflow that enables itself again needs a token with write access; enable it on the Actions page after a longer pause.
 
 ## Open Questions
 

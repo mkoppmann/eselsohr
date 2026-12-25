@@ -1,10 +1,10 @@
 ## ADDED Requirements
 
 ### Requirement: Native Linux continuous integration
-Pushes and pull requests SHALL run Build and Test natively on Linux for the `eselsohr-v2` project selected by `cabal-v2.project`, using the pinned GHC and Cabal versions.
+Pull requests and pushes to `rewrite` SHALL run Build and Test natively on x86-64 Linux for the `eselsohr-v2` project selected by `cabal-v2.project`, using the pinned GHC and Cabal versions.
 The formatting and linting checks MUST run in parallel with Build and Test rather than gating them.
 A run MUST NOT report success when a test suite selects no tests.
-A local review of the workflow file is not a runner pass.
+HLS is not part of these runs.
 
 #### Scenario: Pull request changes replacement source
 - **WHEN** a pull request changes a file in `v2/`
@@ -35,9 +35,11 @@ A newer push to the same branch or pull request SHALL cancel the replacement wor
 - **THEN** the first run is cancelled and the second run proceeds
 
 ### Requirement: Cache keys reflect build inputs
-CI caches SHALL be keyed by the operating system, architecture, compiler version, Cabal version, and dependency inputs, including `cabal-v2.project` and `cabal-v2.project.freeze`.
-CI MUST use the committed dependency pins rather than updating or freezing dependencies before restoring a cache.
+The replacement workflows SHALL key their cache by the operating system, architecture, compiler version, Cabal version, and dependency inputs, which are `cabal-v2.project` and `cabal-v2.project.freeze`.
+They MUST use the committed dependency pins rather than updating or freezing dependencies before restoring a cache.
 A key MUST NOT name inputs, such as a compiler matrix, that the workflow does not have.
+The key leaves out the C compiler and the system libraries of the runner, which GitHub updates under an unchanged name.
+No run has used a cache from before such an update yet.
 
 #### Scenario: Dependency pins change
 - **WHEN** a commit changes the freeze file or the project file
@@ -53,6 +55,8 @@ Legacy-only, shared-configuration, and packaging changes MUST still trigger the 
 Required check names and path filters MUST NOT leave a required check pending forever or let a merge pass without the relevant checks.
 A path that is not known to belong to the replacement counts as legacy.
 The scanners report their findings without failing the run.
+GitHub stops the weekly schedule after 60 days without activity in the repository.
+Not observed yet are a weekly scan of `rewrite`, legacy checks that pass on a push to `rewrite`, a pull request from a fork, and one whose base changed.
 
 #### Scenario: Replacement-only change
 - **WHEN** a change touches only files in `v2/`
@@ -76,9 +80,21 @@ The scanners report their findings without failing the run.
 
 ### Requirement: Native macOS continuous verification
 A manual or scheduled workflow SHALL run Build, Test, and Version on an actual macOS runner with native GHCup tools and without Nix.
-Linux emulation is not evidence for macOS.
-A passing seed build does not establish storage or TLS security on that platform.
+It covers one version of macOS on Apple Silicon, and `gate` does not wait for it.
+GitHub stops its schedule after 60 days without activity in the repository.
 
 #### Scenario: Run the macOS workflow
 - **WHEN** the macOS workflow is started manually or by its schedule
 - **THEN** Build, Test, and Version run natively on macOS and the run fails if any of them fails
+
+## MODIFIED Requirements
+
+### Requirement: Native macOS verification
+The build, the tests, the version command, the offline build, formatting, linting, and HLS SHALL pass on Apple Silicon macOS from empty Cabal caches, with the Xcode Command Line Tools, GHCup, and no Nix.
+The macOS workflow only runs the build, the tests, and the version command.
+The other checks last passed there before the move to GHC 9.12.5, with which HLS failed for three test sources; the fix is only verified on Linux.
+No platform besides this one and x86-64 Linux is verified.
+
+#### Scenario: Fresh macOS checkout
+- **WHEN** a contributor on Apple Silicon macOS installs the native tools, runs `cabal update`, and runs the checks
+- **THEN** every command succeeds and the solved plan matches the freeze file
