@@ -57,6 +57,26 @@ At the largest revision, an edit that changes the article MUST be rejected.
 - **WHEN** a read-state change submits an older revision with the current read state
 - **THEN** it reports a conflict
 
+### Requirement: Deleting the collection
+The deletion of the collection SHALL require that the acting grant is the root, and delete every article, tag, grant, and permission in its transaction, also malformed ones and those that refer to nothing.
+The identity and the schema version stay, and the operation MUST NOT remove or replace the file.
+
+#### Scenario: Link with every permission
+- **WHEN** a grant below the root deletes the collection, whatever its permissions are
+- **THEN** the operation is denied and nothing changes
+
+#### Scenario: Operation that waits for the deletion
+- **WHEN** an addition or any other operation with a link of the collection waits while the deletion commits
+- **THEN** it is denied, and the collection stays without articles and grants
+
+#### Scenario: Operation that began before the deletion
+- **WHEN** an addition or any other operation began before the deletion
+- **THEN** it finishes, and the deletion removes what it stored
+
+#### Scenario: Cancelled deletion
+- **WHEN** a deletion is cancelled while its commit waits for another connection
+- **THEN** every article and every grant still exists
+
 ## ADDED Requirements
 
 ### Requirement: Limited lists
