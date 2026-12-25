@@ -129,6 +129,13 @@ bearerPageTests =
             assertContains (exchangeBody page) "&lt;script&gt;"
             assertContains (exchangeBody page) "href=\"https://example.com/?a=1&amp;b=2\""
             assertMissing (exchangeBody page) "a=1&b=2"
+        , testCase "a title that reverses the text direction has a block of its own" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            -- The first character ends the isolation by dir="auto", so the second one would reach the text after the link.
+            _ <- addArticle owner articleA "a\x2069\x202e" "https://example.com/a" (day 1)
+
+            page <- ownerPage host owner
+            assertContains page ("dir=\"auto\">" <> encodeUtf8 "a\x2069\x202e" <> "</a></div>(unread, added ")
         , testCase "malformed, oversized, unknown, expired, and revoked bearers get the same response" . withCollections $ \path host -> do
             owner <- newCollection host
             expired <- addGrant owner 4 (Set.singleton ReadArticles) (WholeCollection (collectionIdentifier owner)) (day 1)
