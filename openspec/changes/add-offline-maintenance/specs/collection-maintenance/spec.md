@@ -92,12 +92,39 @@ Backups and restores MUST NOT store recoverable bearer URLs.
 - **THEN** the restored collection contains the articles, grant hashes, and grant metadata from the time of the backup
 
 ### Requirement: Restore without a leftover journal
-A restore SHALL replace the collection file together with any leftover journal, because SQLite would apply this journal to the restored file.
-It MUST check the restored collection like a migration before it reports success.
+A restore SHALL replace the collection file together with any leftover journal, because SQLite would apply this journal to the restored file, also if only the journal is left.
+It MUST check the backup like a migrated collection before it changes anything, and a restore that fails or is interrupted SHALL leave the collection as it was before, or no file if there was none.
 
 #### Scenario: Restore after an interrupted write
 - **WHEN** the operator restores a backup over a file whose last write was interrupted and left a journal
 - **THEN** the restored collection has the contents of the backup
+
+#### Scenario: Damaged backup
+- **WHEN** the operator restores a backup that fails the integrity check
+- **THEN** the command fails, and the stored collection is unchanged
+
+### Requirement: Move to another server
+A restore SHALL also accept a data directory without a file for the collection of the backup, and create this file, readable and writable by its owner alone.
+The identity in the backup determines the collection, whatever the name of the backup file is.
+If this collection already has a file, the restore MUST refuse and name the collection, unless the operator explicitly asks to replace it.
+The restored links keep their secrets, permissions, and deadlines, and work with the public origin of the new server.
+Operator guidance SHALL state that the old copy keeps accepting these links until the operator deletes it, also after they are revoked on the new server.
+
+#### Scenario: Restore on another server
+- **WHEN** the operator restores a backup of the current schema version in the data directory of another server and opens the owner URL with the public origin of this server
+- **THEN** the page shows the articles of the backup
+
+#### Scenario: Renamed backup file
+- **WHEN** the operator restores a backup whose file was renamed
+- **THEN** the collection is stored under its own identity
+
+#### Scenario: Backup of a stored collection
+- **WHEN** the operator restores a backup without asking for a replacement, and the data directory contains a collection with the identity in the backup
+- **THEN** the command names this collection and leaves it unchanged
+
+#### Scenario: Revocation after a move
+- **WHEN** a link is revoked on the new server while the old server still has its copy
+- **THEN** the old server still accepts the link, as the operator guidance states
 
 ### Requirement: Article-only export
 An article-only export SHALL contain the collection's articles and MUST exclude grant hashes and grant metadata.
