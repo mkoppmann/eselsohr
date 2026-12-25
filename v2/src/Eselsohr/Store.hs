@@ -14,11 +14,11 @@ The type parameter is the scope of the computation that a capability was made fo
 
 'listArticles' selects all articles or one article of the bound collection; an authorized selection of a missing article returns an empty list.
 'addArticle' adds a validated URL and title to the bound collection and returns nothing, so an add-only holder learns neither whether the URL was already stored nor anything else about the collection.
-'changeTitle' takes the t'Revision' the caller last read and returns the stored article with its resulting revision.
+'changeTitle' and 'changeReadState' take the t'Revision' the caller last read and return the stored article with its resulting revision.
 Results pair each article with its stored revision as t'Revised', outside the article value.
 'describeGrant' returns a t'GrantView' of what the bound grant permits: its permissions, its scope, and its expiration, if any, and nothing about its identity, ancestors, or issuer.
 It requires no permission, only a valid grant, so a holder can learn which forms to offer before attempting an operation.
-A submitted revision is untrusted concurrency metadata: it is compared with storage only after authorization, and any mismatch is a conflict, even for an unchanged title.
+A submitted revision is untrusted concurrency metadata: it is compared with storage only after authorization, and any mismatch is a conflict, even if the edit would change nothing.
 
 > retitle :: (e1 <: es, e2 <: es) => ArticleReader e1 -> ArticleWriter e2 -> ArticleId -> Title -> Eff es (Maybe (Either EditFailure (Revised Article)))
 > retitle reader writer identifier title = do
@@ -55,12 +55,13 @@ module Eselsohr.Store
     , ArticleWriter (..)
     , addArticle
     , changeTitle
+    , changeReadState
     ) where
 
 import Bluefin.Compound (Generic, Handle, OneWayCoercible (..), OneWayCoercibleHandle (..), gOneWayCoercible, mapHandle)
 import Bluefin.Eff (Eff, type (<:))
 import Data.Time (UTCTime)
-import Eselsohr.Article (Article, Title)
+import Eselsohr.Article (Article, ArticleState, Title)
 import Eselsohr.Capability (Permissions, Scope)
 import Eselsohr.Id (ArticleId)
 import Eselsohr.WebUrl (WebUrl)
@@ -156,6 +157,7 @@ listArticles = listArticlesImpl . mapHandle
 data ArticleWriter e = ArticleWriter
     { addArticleImpl :: WebUrl -> Title -> Eff e (Either EditFailure ())
     , changeTitleImpl :: ArticleId -> Title -> Revision -> Eff e (Either EditFailure (Revised Article))
+    , changeReadStateImpl :: ArticleId -> ArticleState -> Revision -> Eff e (Either EditFailure (Revised Article))
     }
     deriving stock (Generic)
     deriving (Handle) via OneWayCoercibleHandle ArticleWriter
@@ -170,3 +172,7 @@ addArticle = addArticleImpl . mapHandle
 -- | Change the title of an article read at the expected revision.
 changeTitle :: (e <: es) => ArticleWriter e -> ArticleId -> Title -> Revision -> Eff es (Either EditFailure (Revised Article))
 changeTitle = changeTitleImpl . mapHandle
+
+-- | Change the read state of an article read at the expected revision.
+changeReadState :: (e <: es) => ArticleWriter e -> ArticleId -> ArticleState -> Revision -> Eff es (Either EditFailure (Revised Article))
+changeReadState = changeReadStateImpl . mapHandle

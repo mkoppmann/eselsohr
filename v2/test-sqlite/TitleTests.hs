@@ -1,18 +1,19 @@
 {- |
 Module      : TitleTests
-Description : Protected title change and revision tests
+Description : Protected title and read-state change tests
 
 'titleTests' covers stored authority, sealed request inputs, and title edits with expected revisions.
 Cases check conflicts, matching no-ops, counter exhaustion, and preservation of other article fields.
+'stateTests' checks the same rules for read-state edits, which share the storage of edits and the transaction runner with title edits.
 
 Concurrency and failure tests check writer ordering, revocation, rollback after an earlier update, cancellation, and the caller's exception masking state.
 -}
-module TitleTests (titleTests) where
+module TitleTests (titleTests, stateTests) where
 
 import BearerTests (goldenDigest, goldenToken, otherDigest, otherToken, zeroDigest, zeroToken)
 import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (AsyncException (..), MaskingState (..), bracket, bracket_, fromException, getMaskingState, mask_, throwIO, try)
-import Control.Monad (forM_, void, when, (>=>))
+import Control.Monad (filterM, forM_, void, when, (>=>))
 import Data.ByteString (ByteString)
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Int (Int64)
@@ -513,6 +514,116 @@ transactionTests =
         ]
 
 ------------------------------------------------------------------------
+-- Read-state changes
+------------------------------------------------------------------------
+
+stateTests :: TestTree
+stateTests =
+    testGroup
+        "Protected read-state change"
+        [ testCase "the owner marks an article read and unread, and nothing else changes" . withTitleDatabase $ \path connection bearer -> do
+            forM_ [(Read, 1), (Unread, 2)] $ \(state, revision) -> do
+                let expected = marked state revision articleFixture
+                changeReadState connection bearer (pure instant) articleIdentifier state (revision - 1) >>= assertSame (Right expected)
+                requireRight =<< withExistingFile path (`assertStored` expected)
+                assertStored connection secondArticle
+            assertAutocommit connection
+        , testCase "only Read and ChangeReadState together permit a change or a no-op" $
+            forM_ (filterM (const [False, True]) [ReadArticles, ChangeReadState, ChangeTitles, AddArticles]) $ \permissions ->
+                withTitleDatabase $ \_ connection _ -> do
+                    bearer <- installState connection permissions
+                    forM_ [(Unread, 0), (Read, 1)] $ \(state, resulting) -> do
+                        result <- markAt connection bearer articleIdentifier state 0
+                        if ReadArticles `elem` permissions && ChangeReadState `elem` permissions
+                            then assertSame (Right (marked state resulting articleFixture)) result
+                            else assertLeft StoreDenied result >> assertStored connection articleFixture
+        , testCase "article-scoped authority cannot change a different article" . withTitleDatabase $ \_ connection _ -> do
+            bearer <- installState connection [ReadArticles, ChangeReadState]
+            markAt connection bearer secondIdentifier Read 7 >>= assertLeft StoreDenied
+            assertStored connection secondArticle
+        , testCase "expired and revoked bearers are denied" . withTitleDatabase $ \_ connection _ -> do
+            bearer <- installState connection [ReadArticles, ChangeReadState]
+            changeReadState connection bearer (pure deadline) articleIdentifier Read 0 >>= assertLeft StoreDenied
+            revokeAncestor connection
+            markAt connection bearer articleIdentifier Read 0 >>= assertLeft StoreDenied
+            assertStored connection articleFixture
+        , testCase "a grant that expires while its edit waits for the write lock is denied" . withTitleDatabase $ \path connection _ -> do
+            bearer <- installState connection [ReadArticles, ChangeReadState]
+            now <- newIORef instant
+            SQL.withConnection path $ \holder -> do
+                SQL.execute_ holder "BEGIN IMMEDIATE"
+                let release = writeIORef now deadline >> SQL.execute_ holder "ROLLBACK"
+                blockedUntil release (changeReadState connection bearer (readIORef now) articleIdentifier Read 0) >>= assertLeft StoreDenied
+            assertStored connection articleFixture
+        , testCase "a denial precedes article reads and revision checks" . withTitleDatabase $ \_ connection _ -> do
+            bearer <- installState connection [ReadArticles, ChangeTitles]
+            SQL.execute_ connection "PRAGMA foreign_keys = OFF"
+            SQL.execute_ connection "DROP TABLE article"
+            SQL.execute_ connection "PRAGMA foreign_keys = ON"
+            forM_ [-1, 0, 1, limit + 1] (markAt connection bearer articleIdentifier Read >=> assertLeft StoreDenied)
+        , testCase "a checked request keeps its article, state, and revision after another check" . withTitleDatabase $ \_ connection bearer -> do
+            result <- runWriteTransaction connection bearer (pure instant) $ do
+                first <- checkReadStateChange articleIdentifier Read 0
+                second <- checkReadStateChange secondIdentifier Unread 7
+                (,) <$> writeReadState first <*> writeReadState second
+            assertSame (Right (marked Read 1 articleFixture, secondArticle)) result
+
+            stale <- runWriteTransaction connection bearer (pure instant) $ do
+                first <- checkReadStateChange articleIdentifier Unread 0
+                _ <- checkReadStateChange articleIdentifier Unread 1
+                writeReadState first
+            assertLeft StoreConflict stale
+            assertStored connection (marked Read 1 articleFixture)
+        , testCase "older and newer revisions conflict for changes and no-ops" . withTitleDatabase $ \_ connection bearer -> do
+            forM_ ((,) <$> [6, 8] <*> [Read, Unread]) $ \(revision, state) ->
+                markAt connection bearer secondIdentifier state revision >>= assertLeft StoreConflict
+            assertStored connection secondArticle
+        , testCase "an article at the same revision stays unchanged" . withTitleDatabase $ \_ connection bearer -> do
+            SQL.execute_ connection "UPDATE article SET revision = 7"
+            markAt connection bearer articleIdentifier Read 7 >>= assertSame (Right (marked Read 8 articleFixture))
+            assertStored connection secondArticle
+        , testCase "title and read-state changes share the revision and keep each other's field" . withTitleDatabase $ \_ connection bearer -> do
+            let both = marked Read 2 (renamed newTitle 1 articleFixture)
+            writeAt connection bearer articleIdentifier newTitle 0 >>= assertSame (Right (renamed newTitle 1 articleFixture))
+            markAt connection bearer articleIdentifier Read 0 >>= assertLeft StoreConflict
+            markAt connection bearer articleIdentifier Read 1 >>= assertSame (Right both)
+            writeAt connection bearer articleIdentifier otherTitle 2 >>= assertSame (Right (renamed otherTitle 3 both))
+            assertStored connection (renamed otherTitle 3 both)
+        , testCase "a missing article and a revision outside the stored range are reported" . withTitleDatabase $ \_ connection bearer -> do
+            markAt connection bearer missingIdentifier Read 0 >>= assertLeft StoreNotFound
+            forM_ [-1, limit + 1] (markAt connection bearer articleIdentifier Read >=> assertLeft StoreInvalidRevision)
+            assertStored connection articleFixture
+        , testCase "the last revision admits only no-ops, which perform no UPDATE" . withTitleDatabase $ \_ connection bearer -> do
+            SQL.execute connection "UPDATE article SET revision = ? WHERE id = ?" (limit - 1, articleBytes)
+            let expected = marked Read limit articleFixture
+            markAt connection bearer articleIdentifier Read (limit - 1) >>= assertSame (Right expected)
+
+            before <- totalChanges connection
+            markAt connection bearer articleIdentifier Read limit >>= assertSame (Right expected)
+            markAt connection bearer articleIdentifier Unread limit >>= assertLeft StoreRevisionExhausted
+            totalChanges connection >>= (@?= before)
+            assertStored connection expected
+        , testCase "a conflict or an exception after an UPDATE rolls it back" . withTitleDatabase $ \_ connection bearer -> do
+            calls <- newIORef (0 :: Int)
+            let clock = do
+                    modifyIORef' calls (+ 1)
+                    count <- readIORef calls
+                    when (count == 4) (throwIO CallbackFailure)
+                    pure instant
+                markBoth second = runWriteTransaction connection bearer clock $ do
+                    _ <- checkReadStateChange articleIdentifier Read 0 >>= writeReadState
+                    checkReadStateChange secondIdentifier Read second >>= writeReadState
+
+            markBoth 6 >>= assertLeft StoreConflict
+            assertStored connection articleFixture
+            thrown <- try @CallbackFailure (markBoth 7)
+            either (@?= CallbackFailure) (const (assertFailure "exception was swallowed")) thrown
+            assertStored connection articleFixture
+            assertStored connection secondArticle
+            assertAutocommit connection
+        ]
+
+------------------------------------------------------------------------
 -- Fixtures and database checks
 ------------------------------------------------------------------------
 
@@ -546,6 +657,9 @@ titleChild = childFixture{storedGrant = (storedGrant childFixture){grantExpiresA
 renamed :: Title -> Integer -> StoredArticle -> StoredArticle
 renamed title revision current = StoredArticle (rename title (storedArticle current)) revision
 
+marked :: ArticleState -> Integer -> StoredArticle -> StoredArticle
+marked state revision current = StoredArticle (setReadState state (storedArticle current)) revision
+
 withTitleDatabase :: (FilePath -> Connection -> Bearer -> IO a) -> IO a
 withTitleDatabase use = withEmptyDatabase $ \path _ connection -> do
     requireRight =<< initializeSchema connection collection
@@ -558,6 +672,12 @@ withTitleDatabase use = withEmptyDatabase $ \path _ connection -> do
 installChild :: Connection -> IO Bearer
 installChild connection = do
     insertGrant connection collection titleChild
+    requireRight (parseBearer zeroToken)
+
+-- | Install a grant with the permissions on the first article.
+installState :: Connection -> [Permission] -> IO Bearer
+installState connection permissions = do
+    insertGrant connection collection titleChild{storedGrant = (storedGrant titleChild){grantPermissions = Set.fromList permissions}}
     requireRight (parseBearer zeroToken)
 
 installGrandchild :: Connection -> IO Bearer
@@ -574,6 +694,9 @@ writeAt = writeWithClock (pure instant)
 
 writeWithClock :: IO UTCTime -> Connection -> Bearer -> ArticleId -> Title -> Integer -> IO (Either StoreError StoredArticle)
 writeWithClock clock connection bearer = changeTitle connection bearer clock
+
+markAt :: Connection -> Bearer -> ArticleId -> ArticleState -> Integer -> IO (Either StoreError StoredArticle)
+markAt connection bearer = changeReadState connection bearer (pure instant)
 
 assertStored :: Connection -> StoredArticle -> IO ()
 assertStored connection expected = do

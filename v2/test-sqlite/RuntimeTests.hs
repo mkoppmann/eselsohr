@@ -31,7 +31,7 @@ import Data.Time (UTCTime)
 import Database.SQLite.Simple (Connection, Only (..), SQLError (..))
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite3 qualified as SQLite
-import Eselsohr.Article (Article (..), Title, mkTitle, rename)
+import Eselsohr.Article (Article (..), ArticleState (..), Title, mkTitle, rename, setReadState)
 import Eselsohr.Capability
 import Eselsohr.Id
 import Eselsohr.Store
@@ -168,14 +168,21 @@ operationTests =
             let owner = holderOf root goldenToken
 
             readWith owner AllArticles >>= assertLeft (ReadFault Unavailable)
-        , testCase "a bearer without ChangeTitles is denied and nothing changes" . withCollections $ \directory root -> do
+        , testCase "a read-only bearer can change neither title nor read state" . withCollections $ \directory root -> do
             addDelegatedReader (collectionFile directory collection)
             let reader = holderOf root zeroToken
                 owner = holderOf root goldenToken
             newTitle <- requireRight (mkTitle "Not allowed")
 
             changeWith reader articleIdentifier newTitle (Revision 0) >>= assertLeft EditDenied
+            markWith reader articleIdentifier Read (Revision 0) >>= assertLeft EditDenied
             readWith owner AllArticles >>= assertSame (Right [revised articleFixture])
+        , testCase "a read-state change is listed afterwards and conflicts when repeated" . withCollections $ \_ root -> do
+            let owner = holderOf root goldenToken
+                expected = revised (StoredArticle (setReadState Read (storedArticle articleFixture)) 1)
+            markWith owner articleIdentifier Read (Revision 0) >>= assertSame (Right expected)
+            markWith owner articleIdentifier Read (Revision 0) >>= assertLeft EditConflict
+            readWith owner AllArticles >>= assertSame (Right [expected])
         , testCase "revoking an ancestor denies the next call" . withCollections $ \directory root -> do
             let path = collectionFile directory collection
             addDelegatedReader path
@@ -356,6 +363,10 @@ readWith holder selection = withPresented holder $ \presented -> listArticles (p
 changeWith :: Holder -> ArticleId -> Title -> Revision -> IO (Either EditFailure (Revised Article))
 changeWith holder identifier title expected = withPresented holder $ \presented ->
     changeTitle (presentedWriter presented) identifier title expected
+
+markWith :: Holder -> ArticleId -> ArticleState -> Revision -> IO (Either EditFailure (Revised Article))
+markWith holder identifier state expected = withPresented holder $ \presented ->
+    changeReadState (presentedWriter presented) identifier state expected
 
 holderOf :: CollectionDirectory -> Text.Text -> Holder
 holderOf root = Holder (CollectionHost root (pure instant))

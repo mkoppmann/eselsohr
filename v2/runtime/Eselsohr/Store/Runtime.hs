@@ -48,7 +48,7 @@ import Bluefin.Compound (useImplIn)
 import Bluefin.Eff (Eff, (:&), type (<:))
 import Bluefin.IO (IOE, effIO)
 import Data.Text (Text)
-import Eselsohr.Article (Article, Title)
+import Eselsohr.Article (Article, ArticleState, Title)
 import Eselsohr.Capability (Scope (..))
 import Eselsohr.Id (ArticleId, CollectionId)
 import Eselsohr.Store
@@ -105,6 +105,7 @@ bound io host bearer =
             ArticleWriter
                 { addArticleImpl = \url title -> effIO io (addStored host bearer url title)
                 , changeTitleImpl = \identifier title expected -> effIO io (changeStoredTitle host bearer identifier title expected)
+                , changeReadStateImpl = \identifier state expected -> effIO io (changeStoredState host bearer identifier state expected)
                 }
         }
 
@@ -131,6 +132,12 @@ changeStoredTitle :: CollectionHost -> Bearer -> ArticleId -> Title -> Revision 
 changeStoredTitle (CollectionHost directory clock) bearer identifier title (Revision expected) = do
     result <- withExistingCollection directory (bearerCollection bearer) $ \connection ->
         SQLite.changeTitle connection bearer clock identifier title expected
+    pure (editResult result)
+
+changeStoredState :: CollectionHost -> Bearer -> ArticleId -> ArticleState -> Revision -> IO (Either EditFailure (Revised Article))
+changeStoredState (CollectionHost directory clock) bearer identifier state (Revision expected) = do
+    result <- withExistingCollection directory (bearerCollection bearer) $ \connection ->
+        SQLite.changeReadState connection bearer clock identifier state expected
     pure (editResult result)
 
 -- | The scope of a selection within the bound collection.
