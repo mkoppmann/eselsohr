@@ -107,7 +107,7 @@ Its unit has the type `oneshot`, because systemd would otherwise count a backup 
 The README contains such a script for all collections.
 A command of our own for this was rejected, because it would also need names, a place, and a time for old backups, which backup programs already have.
 
-Backup, export, and root reset wait up to ten seconds until they can open or read a blocked collection, instead of the half second of a request, because nobody waits for a page and a missing backup is worse than a late one.
+Backup and export wait up to ten seconds until they can open or read a blocked collection, instead of the half second of a request, because nobody waits for a page and a missing backup is worse than a late one.
 They repeat opening and reading together, so they hold no lock of SQLite during this wait, and one free moment is enough.
 They look for it every millisecond, because additions that follow each other without a pause leave the collection free only between two commits.
 With a disk that was slowed down to 20 ms for each synchronization, the growing pauses of a request made a backup beside such additions wait for seconds, and these short ones for a tenth of a second.
@@ -222,8 +222,6 @@ A power loss is covered only as far as the file system keeps the order that sync
 
 The tests stop a restore after each step, over intact, interrupted, and damaged collections.
 By hand, it was also ended at each of its system calls, and each of those that read, write, or change files failed once.
-The reset is the exception that needs a careful message: if the file system fails at the end of the commit, SQLite reports an error for a stored change.
-The command then says that the previous URL may have ended and that another reset issues a new one.
 
 ### Migration waits for the second schema version
 
@@ -294,21 +292,19 @@ A title can only change the direction in which its own line is displayed.
 
 ### Root reset
 
-The owner may inspect its own root metadata and manage all proper descendants, but root revocation and replacement belong to the CLI reset.
-CLI root reset revokes the old tree and issues a new one-time owner URL.
-As with any issuance, the new URL is shown once and only its hash is stored.
+`eselsohr-v2 reset-owner COLLECTION` revokes every link to a collection and prints a new owner URL.
+Only the operator can do this, since whoever stole the owner link could otherwise lock the owner out.
 
-The reset shares the lock with the application, because it is an ordinary write transaction, and every operation checks its grant again in its own.
-A stolen owner URL can thus be ended without a pause for the other collections.
+- It is one write transaction with the settings of a protected write, so it runs beside the application.
+- It requires exactly one owner grant, so it never gives an owner to a deleted collection.
+- It deletes all rows with grants without decoding them, so malformed ones don’t prevent it.
+- Opening the collection and starting the transaction each wait up to ten seconds, but the commit only as long as a request, because it keeps out new reads meanwhile.
+- SQLite can report an error after the change is stored. The command then says that the previous links may have ended; another reset is right in both cases.
 
-The revocation and the new root are committed in one transaction, because a collection that was left without a grant in between would look deleted.
-This transaction requires exactly one stored root, so a reset can’t give a new owner to a collection that was deleted or damaged.
-An operator who wants such a collection back restores a backup.
-Like a protected write, the reset needs synchronized journals, since a power loss could otherwise bring a stolen owner link back.
-If the new URL can’t be printed, another reset replaces it.
-
-A reset hands over a whole collection, but every holder of a link can name the collection, and the operator has no account to compare with.
-Whom the operator should believe, and whether an owner gets another way back, is the open decision [owner-recovery](../../decisions/owner-recovery.md).
+Links below the owner link end too, because somebody with a stolen owner link could have created them.
+A recovery code for the owner would be another secret with all rights, which can be lost or leaked like the link.
+Every holder of a link can name the collection, so the operator has to recognize the owner by other means.
+`create-collection` prints the identifier of the collection, so operators can note whose it is.
 
 ### Deleted-file cleanup
 
@@ -354,4 +350,3 @@ Within one process, GHC itself refuses to open the lock file twice if one of the
 
 - Whether a command for migrations is needed before there is a second schema version: [first-migration](../../decisions/first-migration.md).
 - How long operators should keep backups: [backup-retention](../../decisions/backup-retention.md).
-- How an owner who lost the owner link gets access again: [owner-recovery](../../decisions/owner-recovery.md).
