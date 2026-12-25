@@ -224,7 +224,18 @@ Until task 3.2 connects the Store, every bearer route answers with the invalid-l
 
 ## 6. Response and leakage tests
 
-- [ ] 6.1 Test that bearer URLs stay out of logs and exception messages on every error path, including malformed request lines, that absolute links use the configured public origin despite spoofed Host and forwarded headers, that form POSTs with `Origin: null` succeed, and that no response sets a cookie; verified by Test with captured logs.
+- [x] 6.1 Test that links stay secret and that request headers decide nothing.
+  - Goal: one table of requests covers the served routes of a bearer, and the tests make them fail for each reason that a route can meet; it comes before the remaining routes, which then only add their requests.
+  - Scope: the reply and all output on standard error for denied bearers, unknown paths and methods, rejected bodies, storage faults before and inside a route, an exception whose text contains the bearer URL, and requests that Warp rejects; the same reply and effect with a foreign Host, forwarded headers, a null or foreign Origin, and a valid bearer in a cookie or an Authorization header; no cookie in any response; `serve` with its startup message; no HTTP/2.
+  - Non-goals: routes that aren’t served yet, access logs of a proxy, and timing.
+  - Likely files: `v2/web/Eselsohr/Web/Server.hs`, `v2/test-web/ServerTests.hs`, `v2/test-web/RawHttp.hs`, `v2/test-web/WebFixtures.hs`.
+  - Dependencies: 4.1; the manifests stay unchanged, because another change owns them.
+  - Completion checks: `scripts/check.sh`, and deliberate mistakes that each make a test fail, among them a logged exception text, an access log, Warp’s default exception hook, a cookie, a redirect to the forwarded host, a check of the Origin header, and a bearer taken from a cookie.
+  - Security constraints: the tests read standard error itself instead of only the sink for operator messages, since Warp can write there as well.
+  - Verified on x86-64 Linux with GHC 9.10.3 and Cabal 3.16.1.0: `scripts/check.sh` passed with 106, 139, and 226 tests, no served route leaked a bearer, and all deliberate mistakes above made a test fail.
+    The tests of an unsplittable request line, an oversized header block, and an uncaught exception moved into the new ones, with the same expectations.
+  - No response contains an absolute link to Eselsohr yet; the only one is the owner URL that `create-collection` prints from the configured origin, without a request.
+  - Unverified: standard output, which the test runner uses itself; slow requests and Warp’s timeouts, which were only tried by hand.
 
 ## 7. Review
 

@@ -3,9 +3,10 @@ Module      : WebFixtures
 Description : Real collections and in-process requests for web tests
 
 'withCollections' supplies a host with a fresh temporary collections directory and the system clock, and 'newCollection' creates a collection in it through the production creation code, returning its identifier, file, and owner bearer text.
-'addGrant', 'addArticle', 'removeGrant', 'corruptArticle', and 'exhaustRevision' change a collection directly through SQLite, outside the protected operations, to set up delegated grants, articles, revocations, malformed rows, and articles at the last revision.
+'addGrant', 'addArticle', 'removeGrant', 'corruptArticle', 'exhaustRevision', and 'damage' change a collection directly through SQLite, outside the protected operations, to set up delegated grants, articles, revocations, malformed rows, articles at the last revision, and collections that no request can use.
 
 'runApplication' calls a WAI application in process and collects its status, headers, and body, so tests can exercise the whole application, including its middleware, without a listener.
+'capturingMessages' supplies a sink for operator messages, while 'capturingStandardError' returns whatever the process writes there, also past this sink.
 -}
 module WebFixtures
     ( -- * Collections
@@ -18,6 +19,7 @@ module WebFixtures
     , removeGrant
     , corruptArticle
     , exhaustRevision
+    , damage
     , holdExclusive
     , holdWriteLock
 
@@ -28,8 +30,10 @@ module WebFixtures
     , formRequest
     , ignoreMessages
     , capturingMessages
+    , capturingStandardError
     ) where
 
+import Control.Exception (bracket)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Builder (toLazyByteString)
@@ -50,10 +54,12 @@ import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Create (createCollection)
 import Eselsohr.Store.SQLite.Open (collectionPath, withExistingCollection)
 import Eselsohr.WebUrl (parseWebUrl)
+import GHC.IO.Handle (hDuplicate, hDuplicateTo)
 import Network.HTTP.Types (ResponseHeaders, statusCode)
 import Network.Wai (Application, Request, RequestBodyLength (..), defaultRequest, pathInfo, requestBodyLength, requestHeaders, requestMethod, responseHeaders, responseStatus, responseToStream, setRequestBodyChunks)
 import Network.Wai.Internal (ResponseReceived (..))
-import System.IO.Temp (withSystemTempDirectory)
+import System.IO (BufferMode (..), SeekMode (..), hClose, hSeek, hSetBuffering, stderr)
+import System.IO.Temp (withSystemTempDirectory, withSystemTempFile)
 import Test.Tasty.HUnit (assertFailure)
 
 ------------------------------------------------------------------------
@@ -123,6 +129,10 @@ exhaustRevision collection identifier = do
     bytes <- requireRight (toArticleBytes identifier)
     withDatabase collection $ \connection ->
         SQL.execute connection "UPDATE article SET revision = 9223372036854775807 WHERE id = ?" (Only bytes)
+
+-- | Run a statement that makes the collection corrupt or unavailable.
+damage :: Collection -> SQL.Query -> IO ()
+damage collection statement = withDatabase collection (`SQL.execute_` statement)
 
 -- | Delete the grant of a bearer, as a revocation does.
 removeGrant :: Collection -> Text -> IO ()
@@ -213,3 +223,15 @@ capturingMessages :: IO (Text -> IO (), IO [Text])
 capturingMessages = do
     messages <- newIORef []
     pure (\message -> atomicModifyIORef' messages (\logged -> (logged <> [message], ())), readIORef messages)
+
+{- | Send standard error to a file while the action runs, and return what it received.
+This redirects the whole process, so it relies on "Suite" running one test at a time.
+-}
+capturingStandardError :: IO a -> IO (a, ByteString)
+capturingStandardError action = withSystemTempFile "eselsohr-stderr" $ \_ file -> do
+    result <- bracket (hDuplicate stderr <* redirect file) (\original -> redirect original >> hClose original) (const action)
+    hSeek file AbsoluteSeek 0
+    (result,) <$> ByteString.hGetContents file
+  where
+    -- Production writes to standard error without a buffer, which a redirected handle would have.
+    redirect target = hDuplicateTo target stderr >> hSetBuffering stderr NoBuffering

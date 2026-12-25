@@ -8,13 +8,15 @@ Warp keeps the connection open after its own error responses even when the reque
 Well-formed requests carry @Connection: close@ so that replies without a length end too.
 
 The reply is split into its status code, its headers with case-insensitive names, and the bytes after the header block.
-'exchangeBytes' returns the raw reply instead, which is empty when the server closes without answering.
+'exchangeMaybe' returns 'Nothing' when the server closes without answering, and 'exchangeBytes' returns the raw reply, which is empty then.
 -}
 module RawHttp
     ( RawResponse (..)
     , exchange
+    , exchangeMaybe
     , exchangeBytes
     , request
+    , requestTo
     , header
     ) where
 
@@ -33,14 +35,18 @@ data RawResponse = RawResponse
     , rawHeaders :: [(CI ByteString, ByteString)]
     , rawBody :: ByteString
     }
-    deriving stock (Show)
+    deriving stock (Eq, Show)
 
 -- | A well-formed request with a method, path, extra header lines, and body.
 request :: ByteString -> ByteString -> [ByteString] -> ByteString -> ByteString
-request method path headers body =
+request = requestTo "localhost"
+
+-- | A request whose @Host@ header names the given host.
+requestTo :: ByteString -> ByteString -> ByteString -> [ByteString] -> ByteString -> ByteString
+requestTo host method path headers body =
     ByteString.concat
         [ method <> " " <> path <> " HTTP/1.1\r\n"
-        , "Host: localhost\r\n"
+        , "Host: " <> host <> "\r\n"
         , "Connection: close\r\n"
         , ByteString.concat (map (<> "\r\n") headers)
         , "\r\n"
@@ -49,6 +55,11 @@ request method path headers body =
 
 exchange :: PortNumber -> ByteString -> IO RawResponse
 exchange port bytes = exchangeBytes port bytes >>= either fail pure . parseResponse
+
+exchangeMaybe :: PortNumber -> ByteString -> IO (Maybe RawResponse)
+exchangeMaybe port bytes = do
+    reply <- exchangeBytes port bytes
+    if ByteString.null reply then pure Nothing else Just <$> either fail pure (parseResponse reply)
 
 exchangeBytes :: PortNumber -> ByteString -> IO ByteString
 exchangeBytes port bytes = do
