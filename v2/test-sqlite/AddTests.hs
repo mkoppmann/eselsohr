@@ -82,7 +82,7 @@ addTests =
             SQL.withConnection path $ \writer -> do
                 SQL.execute_ writer "BEGIN IMMEDIATE"
                 insertArticle writer otherArticle
-                blockedUntil (SQL.execute_ writer "COMMIT") (addArticle connection owner (pure instant) quota (pure missingIdentifier) newUrl newTitle) >>= (@?= Right AlreadyStored)
+                blockedUntil (commitWhileWaiting writer) (addArticle connection owner (pure instant) quota (pure missingIdentifier) newUrl newTitle) >>= (@?= Right AlreadyStored)
             storedArticles connection >>= assertSame [otherArticle]
         , testCase "a stored URL is written to the file like a new one" . withDeletionDatabase $ \path connection _ -> do
             holder <- installHolder connection [AddArticles] (WholeCollection collection)
@@ -274,7 +274,7 @@ deletionTests =
                 SQL.execute_ writer "PRAGMA foreign_keys = ON"
                 SQL.execute_ writer "BEGIN IMMEDIATE"
                 SQL.execute writer "DELETE FROM capability WHERE token_hash = ?" (Only zeroDigest)
-                blockedUntil (SQL.execute_ writer "COMMIT") (deleteArticle connection holder (pure instant) articleIdentifier) >>= (@?= Left StoreDenied)
+                blockedUntil (commitWhileWaiting writer) (deleteArticle connection holder (pure instant) articleIdentifier) >>= (@?= Left StoreDenied)
             storedArticles connection >>= assertSame [articleFixture, otherArticle]
         , testCase "a checked request keeps its article after another check" . withDeletionDatabase $ \_ connection owner -> do
             result <- runWriteTransaction connection owner (pure instant) $ do
