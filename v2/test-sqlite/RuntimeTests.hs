@@ -166,11 +166,11 @@ operationTests =
             request <- LinkRequest (Set.singleton ReadArticles) (LinkToArticle articleIdentifier) <$> requireRight (mkLifetime 1) <*> pure Nothing
             issued <- issueWith (holderOf root goldenToken) request >>= requireRight
             text <- case issued of
-                Issued (IssuedLink text described) -> text <$ (described @?= view)
+                Issued (IssuedLink text issued' described) -> text <$ ((issued', described) @?= (instant, view))
                 _ -> assertFailure "no link was issued"
 
             let reader = holderOf root text
-            withPresented reader (describeGrant . presentedGrant) >>= (@?= Right view)
+            withPresented reader (describeGrant . presentedGrant) >>= (@?= Right (DescribedGrant instant view))
             withPresented reader (pure . presentedCollection) >>= (@?= collection)
             readWith reader articleIdentifier >>= assertSame (Right (Just (revised articleFixture)))
             other <- requireRight (parseArticleId "123e4567-e89b-42d3-a456-426614174099")
@@ -232,7 +232,7 @@ operationTests =
             listWith other >>= assertSame (Right [revised articleFixture])
         , testCase "the presented grant is described and its collection named" . withCollections $ \_ root -> do
             let owner = holderOf root goldenToken
-            withPresented owner (describeGrant . presentedGrant) >>= (@?= Right ownerView)
+            withPresented owner (describeGrant . presentedGrant) >>= (@?= Right (DescribedGrant instant ownerView))
             withPresented owner (pure . presentedCollection) >>= (@?= collection)
         , testCase "a missing collection is denied without creating a file" . withCollections $ \directory root -> do
             let other = holderOf root otherToken

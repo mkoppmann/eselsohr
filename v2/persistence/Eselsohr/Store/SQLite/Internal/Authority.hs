@@ -4,9 +4,8 @@ Description : Stored grant validation inside protected transactions
 
 'authorize' resolves the transaction's bearer to a stored grant and loads that grant's ancestry within the delegation depth limit.
 It checks that the chain ends at the sole stored root, then samples the transaction's clock and checks expiration and operation policy.
-'authorizeActor' performs the same checks and also returns the acting grant, so an operation can describe the grant it has just authorized.
-'authorizeAt' returns the acting grant together with the sampled time, so an operation can record the instant at which it was authorized without sampling the clock again.
-'authorizeChild' authorizes the issuance of a child that depends on both, and returns this child.
+'authorizeAt' performs the same checks and also returns the acting grant together with the sampled time, so an operation can describe this grant or record the instant at which it was authorized without sampling the clock again.
+'authorizeChild' authorizes the issuance of a child that depends on both, and returns this child and the time.
 'authorizeChain' returns the whole checked chain, with which the policy can then decide about each link that an operation has loaded.
 'authorizeRevocation' authorizes the revocation of one stored link, whose path it loads only after it has checked that the acting grant can revoke links at all.
 
@@ -15,7 +14,6 @@ The connection, bearer, and clock come from the current transaction.
 -}
 module Eselsohr.Store.SQLite.Internal.Authority
     ( authorize
-    , authorizeActor
     , authorizeAt
     , authorizeChild
     , authorizeChain
@@ -41,11 +39,7 @@ import Eselsohr.Store.SQLite.Internal.Transaction
 authorize :: Operation -> Tx mode tx ()
 authorize = void . authorizeAt
 
--- | Authorize the operation and return the acting grant at the start of the checked chain.
-authorizeActor :: Operation -> Tx mode tx GrantSnapshot
-authorizeActor = fmap fst . authorizeAt
-
--- | Authorize the operation and return the acting grant and the one time sample of the check.
+-- | Authorize the operation and return the acting grant at the start of the checked chain and the one time sample of the check.
 authorizeAt :: Operation -> Tx mode tx (GrantSnapshot, UTCTime)
 authorizeAt operation = do
     chain <- authorizeChain operation
@@ -58,13 +52,14 @@ authorizeChain operation = do
     permit chain operation
     pure chain
 
--- | Authorize the child that the caller proposes for the sampled time and the acting grant, and return exactly this child.
-authorizeChild :: (UTCTime -> GrantSnapshot -> GrantSnapshot) -> WriteTx tx GrantSnapshot
+-- | Authorize the child that the caller proposes for the sampled time and the acting grant, and return exactly this child and time.
+authorizeChild :: (UTCTime -> GrantSnapshot -> GrantSnapshot) -> WriteTx tx (GrantSnapshot, UTCTime)
 authorizeChild propose = do
     chain <- loadAuthority
-    let child = propose (chainCheckedAt chain) (NonEmpty.head (chainGrants chain))
+    let instant = chainCheckedAt chain
+        child = propose instant (NonEmpty.head (chainGrants chain))
     permit chain (IssueChild child)
-    pure child
+    pure (child, instant)
 
 -- | Authorize the revocation of a link with its stored path, and return this link, or 'Nothing' if it doesn’t exist.
 authorizeRevocation :: CapabilityId -> WriteTx tx (Maybe GrantSnapshot)

@@ -21,8 +21,9 @@ Many additions can tell it more: how many places are free, roughly how many arti
 'changeTitle' and 'changeReadState' take the t'Revision' the caller last read and return the stored article with its resulting revision.
 'deleteArticle' takes no revision and returns the same result whether or not the article existed; it also removes the grants scoped to the article, so a bearer limited to it is denied from then on.
 Results pair each article with its stored revision as t'Revised', outside the article value.
-'describeGrant' returns a t'GrantView' of what the bound grant permits: its effective permissions, its scope, its expiration, if any, and the permissions that a link below it can have, and nothing about its identity, ancestors, or issuer, or its name.
+'describeGrant' returns a t'DescribedGrant' with a t'GrantView' of what the bound grant permits: its effective permissions, its scope, its expiration, if any, and the permissions that a link below it can have, and nothing about its identity, ancestors, or issuer, or its name.
 It requires no permission, only a valid grant, so a holder can learn which forms to offer before attempting an operation.
+Every result with a deadline also contains the time of its transaction, so that a caller without a clock can tell how much time is left.
 'issueLink' requires Delegate and stores a new link with the permissions, scope, lifetime, and name of a t'LinkRequest'.
 It denies permissions and a scope beyond the bound grant, while a lifetime beyond its deadline ends there.
 Only its t'IssuedLink' contains the new bearer, so a caller that loses it can’t get it again.
@@ -58,6 +59,7 @@ module Eselsohr.Store
       -- * Describing grants
     , GrantReader (..)
     , GrantView (..)
+    , DescribedGrant (..)
     , grantView
     , describeGrant
 
@@ -146,7 +148,7 @@ data EditFailure
 
 -- | The authority to describe the bound grant.
 newtype GrantReader e = GrantReader
-    { describeGrantImpl :: Eff e (Either Failure GrantView)
+    { describeGrantImpl :: Eff e (Either Failure DescribedGrant)
     }
     deriving stock (Generic)
     deriving (Handle) via OneWayCoercibleHandle GrantReader
@@ -169,8 +171,16 @@ data GrantView = GrantView
 grantView :: GrantSnapshot -> GrantView
 grantView grant = GrantView (effectivePermissions grant) (grantScope grant) (grantExpiresAt grant) (issuablePermissions grant)
 
+-- | What the bound grant permits, as of the time at which it was read.
+data DescribedGrant = DescribedGrant
+    { describedAt :: UTCTime
+    -- ^ The time of the transaction, which was before the expiration.
+    , describedGrant :: GrantView
+    }
+    deriving stock (Eq, Show)
+
 -- | Describe the bound grant.
-describeGrant :: (e <: es) => GrantReader e -> Eff es (Either Failure GrantView)
+describeGrant :: (e <: es) => GrantReader e -> Eff es (Either Failure DescribedGrant)
 describeGrant = describeGrantImpl . mapHandle
 
 ------------------------------------------------------------------------
@@ -265,6 +275,8 @@ data IssueResult
 -- | A new link, whose bearer isn’t stored and which has no text representation, so that nothing shows it by accident.
 data IssuedLink = IssuedLink
     { issuedBearer :: Text
+    , issuedAt :: UTCTime
+    -- ^ The time from which the deadline was computed, in whole microseconds like the deadline itself.
     , issuedGrant :: GrantView
     -- ^ What the link permits, with its deadline, which can be earlier than requested, but not its name.
     }

@@ -265,6 +265,7 @@ test-suite eselsohr-v2-web-test
         StructureTests
         StyleTests
         ViewTests
+        WordingTests
         WebFixtures
     build-tool-depends: eselsohr-v2:eselsohr-v2
     build-depends:

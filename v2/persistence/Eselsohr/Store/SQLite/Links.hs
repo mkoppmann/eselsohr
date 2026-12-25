@@ -10,6 +10,8 @@ The caller chooses only what a t'LinkRequest' contains.
 In one write transaction, 'checkIssuance' completes this to a child of the acting grant with 'proposeChild' and a fresh identifier, lets the operation policy decide about the whole chain with this child, and then draws the secret.
 The t'IssuanceRequest' seals the child and its bearer, so 'writeLink' stores exactly the grant that was checked.
 The clock is sampled once, and the deadline is based on this time without its fraction of a microsecond, which storage can’t represent.
+The result contains the same time, since with the exact one, the time left would be a fraction of a microsecond below the requested days.
+If the deadline is that of the parent, the time left is too long by this fraction instead.
 
 If the collection stores as many links as the limit of the holder, including the owner link and expired ones, the result is 'LinkLimitReached'.
 The limit of the owner is higher, so no other holder can keep the owner from issuing links.
@@ -52,8 +54,8 @@ linkLimits = LinkLimits{ownerLimit = 1000, holderLimit = 900}
 
 type role IssuanceRequest nominal
 
--- | The checked child with the hash of its bearer, and this bearer.
-data IssuanceRequest tx = IssuanceRequest StoredGrant Bearer
+-- | The checked child with the hash of its bearer, this bearer, and the time on which the deadline is based.
+data IssuanceRequest tx = IssuanceRequest StoredGrant Bearer UTCTime
 
 issueLink :: Connection -> Bearer -> IO UTCTime -> LinkLimits -> (Int -> IO ByteString) -> LinkRequest -> IO (Either StoreError IssueResult)
 issueLink connection bearer clock limits randomBytes request =
@@ -66,10 +68,10 @@ checkIssuance :: (Int -> IO ByteString) -> LinkRequest -> WriteTx tx (IssuanceRe
 checkIssuance randomBytes request = do
     TxContext _ bearer _ <- askContext
     identifier <- liftTxIO (randomUuidBytes randomBytes) >>= generated . fromCapabilityBytes
-    child <- authorizeChild $ \instant acting -> proposeChild (wholeMicroseconds instant) acting identifier request
+    (child, instant) <- authorizeChild $ \sampled acting -> proposeChild (wholeMicroseconds sampled) acting identifier request
 
     issued <- liftTxIO (randomBytes 32) >>= generated . newBearer (bearerCollection bearer)
-    pure (IssuanceRequest (StoredGrant child (bearerHash issued) (renderLinkName <$> requestedName request)) issued)
+    pure (IssuanceRequest (StoredGrant child (bearerHash issued) (renderLinkName <$> requestedName request)) issued (wholeMicroseconds instant))
   where
     -- Only a generator that returns a wrong number of bytes gives malformed values.
     generated :: Either e a -> WriteTx tx a
@@ -77,7 +79,7 @@ checkIssuance randomBytes request = do
 
 -- | Whether the collection has reached the limit of the holder who issues this link.
 isFull :: LinkLimits -> IssuanceRequest tx -> WriteTx tx Bool
-isFull limits (IssuanceRequest child _) = do
+isFull limits (IssuanceRequest child _ _) = do
     TxContext connection _ _ <- askContext
     counts <- liftTxIO (SQL.query_ connection "SELECT count(*) FROM capability")
     checked $ case counts of
@@ -89,14 +91,14 @@ isFull limits (IssuanceRequest child _) = do
 
 -- | Store the child of the checked request, unless its article doesn’t exist, and return its bearer.
 writeLink :: IssuanceRequest tx -> WriteTx tx IssueResult
-writeLink (IssuanceRequest child issued) = do
+writeLink (IssuanceRequest child issued instant) = do
     TxContext connection bearer _ <- askContext
     exists <- scopeExists (grantScope grant)
     if exists
         then do
             rows <- decoded (toGrantRows (bearerCollection bearer) child)
             liftTxIO (insertGrantRows connection rows)
-            pure . Issued $ IssuedLink (renderBearer issued) (grantView grant)
+            pure . Issued $ IssuedLink (renderBearer issued) instant (grantView grant)
         else pure ArticleMissing
   where
     grant = storedGrant child

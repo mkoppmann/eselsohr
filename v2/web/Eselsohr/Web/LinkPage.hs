@@ -20,15 +20,14 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Link (LinkName, renderLinkName)
-import Eselsohr.Store (GrantView (..))
+import Eselsohr.Store (GrantView (..), IssuedLink (..))
 import Eselsohr.Web.Html (document)
-import Eselsohr.Web.Page (renderDeadline)
-import Eselsohr.Web.Wording (Subject (..), permissionTexts, withoutReading)
+import Eselsohr.Web.Wording (Subject (..), expiration, permissionTexts, withoutReading)
 import Lucid
 
--- | The page with the address of the holder’s own page, and the URL, the name, and the grant of the new link.
-renderLinkPage :: Text -> Text -> Maybe LinkName -> GrantView -> LazyByteString
-renderLinkPage back url name granted = renderBS . document heading heading $ do
+-- | The page with the address of the holder’s own page, and the URL, the name, and the other properties of the new link.
+renderLinkPage :: Text -> Text -> Maybe LinkName -> IssuedLink -> LazyByteString
+renderLinkPage back url name (IssuedLink _ instant granted) = renderBS . document heading heading $ do
     div_ [class_ "notice"] $ do
         "Copy this link now. Eselsohr does not store it and cannot show it again."
         p_ (a_ [href_ url, rel_ "noreferrer noopener"] (toHtml url))
@@ -38,7 +37,7 @@ renderLinkPage back url name granted = renderBS . document heading heading $ do
             p_ "Whoever has the link can"
             ul_ [class_ "plain"] (mapM_ (li_ . toHtml . snd) texts)
     unless (ReadArticles `Set.member` permissions) (mapM_ (p_ . toHtml) (withoutReading subject permissions))
-    mapM_ (\end -> p_ [class_ "quiet"] ("The link expires on " <> toHtml (renderDeadline end) <> ".")) (viewExpiresAt granted)
+    mapM_ (\deadline -> p_ [class_ "quiet"] ("The link " <> toHtml (expiration instant deadline) <> ".")) (viewExpiresAt granted)
     mapM_ (\chosen -> p_ [class_ "quiet"] "Its name:" >> p_ [lang_ "", dir_ "auto"] (toHtml (renderLinkName chosen))) name
     nav_ (a_ [href_ back] "Back to your page")
   where

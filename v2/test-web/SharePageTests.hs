@@ -23,7 +23,7 @@ import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId, parseArticleId, parseCollectionId, renderArticleId)
 import Eselsohr.Link (LinkScope (..))
 import Eselsohr.Listing (Filter (..), View (..))
-import Eselsohr.Store (GrantView (..))
+import Eselsohr.Store (DescribedGrant (..), GrantView (..))
 import Eselsohr.Store.Runtime (CollectionHost)
 import Eselsohr.Web.Page (mayShare, ownScope)
 import Eselsohr.Web.SharePage (Shared (..), renderSharePage)
@@ -52,7 +52,7 @@ sharePageTests =
                 noChoice = "Without a choice, the link allows nothing."
                 told view = [Text.strip (content element) | (element, around) <- elementsIn ["h1", "h2", "p", "label", "button", "a"] view, null [() | Element "fieldset" _ _ <- around] || Text.strip (content element) == noChoice]
                 holderOf permissions scope = viewAt 1 permissions scope (Just (day 9))
-                own = ["Your own link expires on 2026-01-10 at 00:00 UTC, and the new one no later.", named "Book club", "Whoever opens the link doesn’t see its name, but those who gave you your own link may."]
+                own = ["Your own link expires in 9 days, on 2026-01-10 at 00:00 UTC, and the new one no later.", named "Book club", "Whoever opens the link doesn’t see its name, but those who gave you your own link may."]
             told (render (viewAt 0 everything whole Nothing) SharedCollection)
                 @?= ["Share this collection", "With someone else", everyone, days, named "Book club", "Whoever opens the link doesn’t see its name.", "Create link"]
                     <> ["With one of your own devices", "Use the new link on your phone or computer instead of the link with which you opened this page. That one allows everything and never expires, so keep it in a safe place."]
@@ -89,7 +89,7 @@ sharePageTests =
             let reader = viewAt 1 (Set.fromList [ReadArticles, Delegate]) whole Nothing
                 addresses shared grant = (mapMaybe (attribute "action") (elements ["form"] page), mapMaybe (attribute "href") (elements ["a"] page))
                   where
-                    page = parsePage (LazyByteString.toStrict (renderSharePage "token" (View Everything 2) grant shared))
+                    page = parsePage (LazyByteString.toStrict (renderSharePage "token" (View Everything 2) (DescribedGrant (day 0) grant) shared))
                 place = renderArticleId article
             addresses SharedCollection reader{viewExpiresAt = Just (day 9)} @?= (["/b/token/link?all&page=2"], ["/b/token?all&page=2"])
             addresses (SharedArticle article (Just title)) reader @?= (["/b/token/link?all&page=2&article=" <> place], ["/b/token?all&page=2#" <> place])
@@ -192,7 +192,7 @@ overEveryPage check =
     pages = [(whole, SharedCollection), (whole, SharedArticle article (Just title)), (one, SharedArticle article Nothing), (whole, SharedNothing)]
 
 render :: GrantView -> Shared -> [Node]
-render view = parsePage . LazyByteString.toStrict . renderSharePage "token" (View OnlyUnread 1) view
+render view = parsePage . LazyByteString.toStrict . renderSharePage "token" (View OnlyUnread 1) (DescribedGrant (day 0) view)
 
 whole, one :: Scope
 whole = WholeCollection (valid (parseCollectionId "123e4567-e89b-42d3-a456-426614174000"))

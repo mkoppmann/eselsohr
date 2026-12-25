@@ -105,7 +105,7 @@ bound io host bearer =
         , presentedRevoker = LinkRevoker (effIO io . revokeStored host bearer)
         }
 
-describeBound :: CollectionHost -> Bearer -> IO (Either Failure GrantView)
+describeBound :: CollectionHost -> Bearer -> IO (Either Failure DescribedGrant)
 describeBound host bearer = do
     result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
         Grants.describeGrant connection bearer (hostClock host)

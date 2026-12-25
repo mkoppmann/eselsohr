@@ -24,6 +24,7 @@ import Suite (suiteMain)
 import Test.Tasty (localOption, testGroup)
 import Test.Tasty.Runners (NumThreads (..))
 import ViewTests (viewTests)
+import WordingTests (wordingTests)
 
 main :: IO ()
-main = suiteMain . localOption (NumThreads 1) $ testGroup "Web" [configTests, routeTests, styleTests, viewTests, pageTests, structureTests, bearerPageTests, listTests, additionTests, editFormTests, deletionFormTests, sharePageTests, linkPageTests, flowTests, serverTests, executableTests]
+main = suiteMain . localOption (NumThreads 1) $ testGroup "Web" [configTests, routeTests, styleTests, viewTests, wordingTests, pageTests, structureTests, bearerPageTests, listTests, additionTests, editFormTests, deletionFormTests, sharePageTests, linkPageTests, flowTests, serverTests, executableTests]

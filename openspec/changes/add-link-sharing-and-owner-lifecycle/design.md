@@ -241,6 +241,7 @@ The time left is rounded down, since a link that ends earlier than announced is 
 Every Store operation that returns a deadline also returns the time of its transaction, from which the page computes the time left.
 For a new link, this is the time in whole microseconds from which its deadline was computed, since the time left would otherwise be a fraction of a microsecond below the chosen days and round down to one day less.
 A clock for the web component was rejected, because this component has no other use for one, and a later reading would show a new link of seven days with six days left.
+Whoever opens this link a moment later does read six days, which is accepted, because the exact deadline beside it stays the same.
 
 ### Revocation
 

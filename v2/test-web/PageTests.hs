@@ -188,10 +188,10 @@ pageTests =
             mapM_ (\number -> decode ("title=x&revision=" <> number) @?= Nothing) ["", "-1", "%2B1", "1x", "1.0", "10000000000000000000", "%FF"]
             decode "revision=0&title=%FF" @?= Nothing
             decodeTitleForm "article=123E4567-e89b-42d3-a456-426614174002&revision=0&title=x" @?= Nothing
-        , testCase "an expiring grant shows its deadline" $
+        , testCase "an expiring grant shows its deadline and the time left" $
             assertContains
-                (render (viewOf (Set.singleton ReadArticles) whole (Just (UTCTime (fromGregorian 2026 10 5) 3600))) [])
-                "This link expires on 2026-10-05 at 01:00 UTC."
+                (render (viewOf (Set.singleton ReadArticles) whole (Just (UTCTime (fromGregorian 2026 1 5) 3600))) [])
+                "This link expires in 4 days, on 2026-01-05 at 01:00 UTC."
         ]
   where
     render = renderedPage plainPage firstPage

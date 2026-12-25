@@ -23,7 +23,7 @@ import Eselsohr.Article (Article (..), ArticleState (..), mkTitle, newArticle, r
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (parseArticleId, parseCollectionId, renderArticleId)
 import Eselsohr.Listing (Filter (..), View (..))
-import Eselsohr.Store (Revised (..), Revision (..))
+import Eselsohr.Store (DescribedGrant (..), Revised (..), Revision (..))
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), LinkProblem (..), RejectedEdit (..), TitleInput (..), TitleProblem (..))
 import Eselsohr.Web.Page (PageExtras (..), Readable (..), plainPage, renderBearerPage)
 import Eselsohr.WebUrl (parseWebUrl, renderWebUrl)
@@ -120,7 +120,7 @@ structureTests =
                 articles = [article{articleTitle = valid (mkTitle (Text.replicate 11 "Word " <> "Words")), articleUrl = valid (parseWebUrl url)} | article <- map numberedArticle [1 .. 150]]
                 listing = listingOf revisedValue (map (`Revised` Revision 3) articles) (View Everything 2) Nothing
                 bearer = Text.justifyLeft 69 'x' "v2."
-                size = LazyByteString.length (renderBearerPage bearer plainPage (viewOf (Set.fromList [minBound .. maxBound]) whole Nothing) (ReadableCollection listing))
+                size = LazyByteString.length (renderBearerPage bearer plainPage (DescribedGrant (day 0) (viewOf (Set.fromList [minBound .. maxBound]) whole Nothing)) (ReadableCollection listing))
             assertBool (show size <> " bytes") (size < 100000)
         , testCase "a holder who may issue links finds a button at each article of a list, which belongs to the form with the view" $ do
             let page = render [ReadArticles, Delegate] whole plainPage (View Everything 2) (map numberedArticle [1 .. 60])

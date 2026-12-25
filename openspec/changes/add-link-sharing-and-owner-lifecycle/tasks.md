@@ -92,7 +92,7 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
   - Security constraints: the page shows the permissions, scope, and deadline that the Store returned, and only the name, which the Store doesn’t return, comes from the request.
   - Execution: no change to the manifests or the schema.
   - Verified on x86-64 Linux: `scripts/check.sh` and `scripts/screenshots.js` passed; a test compares the page with the one that the new link opens, for all combinations of permissions; axe-core found no violation of WCAG level A or AA in Chromium, Firefox, and WebKitGTK; and Orca read the page in Firefox.
-- [ ] 3.4 Show the time left beside each deadline.
+- [x] 3.4 Show the time left beside each deadline.
   - Goal: holders understand a deadline without converting it from UTC.
   - Scope: the time of the transaction in the result of every operation that returns a deadline, for a new link in the precision of its deadline; the time left on the holder’s page, on the page with the forms, and on the page of a new link; the deltas for `application-store` and `protected-article-operations`.
   - Non-goals: a clock for the web component, and a time that changes while the page is open.
@@ -100,7 +100,8 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
   - Dependencies: 3.3.
   - Completion checks: `scripts/check.sh` with unit tests on both sides of each change of unit and of the deadline, and HTTP tests with a fixed clock, one of them for a new link with the default lifetime and a clock finer than a microsecond; screenshots.
   - Security constraints: the time left is only shown, and the Store alone decides whether a link is valid.
-  - Execution: no change to the manifests or the schema.
+  - Execution: no change to the manifests except for the new test module, and none to the schema.
+  - Verified on x86-64 Linux: `scripts/check.sh` and `scripts/screenshots.js` passed; axe-core found no violation of WCAG level A or AA in Chromium, Firefox, and WebKitGTK; and Orca read the time left in Firefox.
 
 ## 4. Add-only contribution
 

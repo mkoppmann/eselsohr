@@ -30,18 +30,17 @@ import Data.Maybe (isJust, isNothing)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Time (UTCTime)
 import Eselsohr.Article (Title, renderTitle)
 import Eselsohr.Capability (Permission (..), Permissions)
 import Eselsohr.Id (ArticleId)
 import Eselsohr.Link (LinkScope (..))
 import Eselsohr.Listing (View)
-import Eselsohr.Store (GrantView (..))
+import Eselsohr.Store (DescribedGrant (..), GrantView (..))
 import Eselsohr.Web.Form (permissionName, scopeName)
 import Eselsohr.Web.Html (document)
-import Eselsohr.Web.Page (describedBy, renderDeadline, returnAddress, shareable)
+import Eselsohr.Web.Page (describedBy, returnAddress, shareable)
 import Eselsohr.Web.View (renderShared)
-import Eselsohr.Web.Wording (aboutLinks, permissionTexts, subjectOf, withoutReading)
+import Eselsohr.Web.Wording (aboutLinks, expiration, permissionTexts, subjectOf, withoutReading)
 import Lucid
 
 -- | What the new links of a page are about.
@@ -53,17 +52,17 @@ data Shared
       SharedNothing
 
 -- | The page for the bearer, whose holder came from this view of the list.
-renderSharePage :: Text -> View -> GrantView -> Shared -> LazyByteString
-renderSharePage presented listed view = \case
+renderSharePage :: Text -> View -> DescribedGrant -> Shared -> LazyByteString
+renderSharePage presented listed described@(DescribedGrant _ view) = \case
     SharedCollection -> page "Share this collection" (back Nothing) $ do
         when owner (h2_ "With someone else")
-        shareForm (action Nothing) LinkToCollection view
+        shareForm (action Nothing) LinkToCollection described
         when owner $ do
             h2_ "With one of your own devices"
             deviceForm (action Nothing)
     SharedArticle identifier title -> page "Share this article" (back (Just identifier)) $ do
         mapM_ (p_ [lang_ "", dir_ "auto"] . strong_ . toHtml . renderTitle) title
-        shareForm (action (Just identifier)) (LinkToArticle identifier) view
+        shareForm (action (Just identifier)) (LinkToArticle identifier) described
     SharedNothing ->
         page "Share this article" (back Nothing) $
             p_ [class_ "error"] "This article no longer exists, so it can’t be shared."
@@ -81,8 +80,8 @@ page heading address content = renderBS . document heading heading $ do
 -- Forms
 ------------------------------------------------------------------------
 
-shareForm :: Text -> LinkScope -> GrantView -> Html ()
-shareForm action scope view = do
+shareForm :: Text -> LinkScope -> DescribedGrant -> Html ()
+shareForm action scope (DescribedGrant instant view) = do
     p_ "The link works for everyone who has it, also if it is forwarded, until it expires."
     linkForm action scope $ do
         fieldset_ $ do
@@ -91,7 +90,7 @@ shareForm action scope view = do
             unless (null notes) (p_ [class_ "quiet", id_ "without-reading"] (toHtml (Text.unwords notes)))
             unless (ReadArticles `Set.member` offered) (p_ [class_ "quiet"] "Without a choice, the link allows nothing.")
         daysField 7 ["own-deadline" | isJust deadline]
-        mapM_ (p_ [class_ "quiet", id_ "own-deadline"] . ownDeadline) deadline
+        mapM_ (\end -> p_ [class_ "quiet", id_ "own-deadline"] ("Your own link " <> toHtml (expiration instant end) <> ", and the new one no later.")) deadline
         nameField "Book club" ["name-readers"]
         p_ [class_ "quiet", id_ "name-readers"] (if isJust deadline then "Whoever opens the link doesn’t see its name, but those who gave you your own link may." else "Whoever opens the link doesn’t see its name.")
         button_ [class_ "main"] "Create link"
@@ -101,9 +100,6 @@ shareForm action scope view = do
     notes = withoutReading subject offered
     reading = checked_ : describedBy ["without-reading" | not (null notes)]
     deadline = viewExpiresAt view
-
-ownDeadline :: UTCTime -> Html ()
-ownDeadline deadline = "Your own link expires on " <> toHtml (renderDeadline deadline) <> ", and the new one no later."
 
 -- | The form of the owner for a link that takes the place of the owner link on a device.
 deviceForm :: Text -> Html ()

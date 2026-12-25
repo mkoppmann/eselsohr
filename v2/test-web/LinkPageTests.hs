@@ -37,13 +37,13 @@ linkPageTests =
             target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Shared" "https://example.com/shared" (day 0)
             _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174003" "Private" "https://example.com/private" (day 0)
 
-            response <- askForLink host{hostClock = pure (day 0)} (ownerToken owner) [("permission", "read"), ("scope", encodeUtf8 (renderArticleId target)), ("days", "7"), ("name", "For a neighbor")]
+            response <- askForLink host{hostClock = pure (addUTCTime 0.0000009 (day 0))} (ownerToken owner) [("permission", "read"), ("scope", encodeUtf8 (renderArticleId target)), ("days", "7"), ("name", "For a neighbor")]
             (exchangeStatus response, lookup "Location" (exchangeHeaders response)) @?= (200, Nothing)
-            assertContains (exchangeBody response) "The link expires on 2026-01-08 at 00:00 UTC."
+            assertContains (exchangeBody response) "The link expires in 7 days, on 2026-01-08 at 00:00 UTC."
             link <- newLink (ownerToken owner) response
 
             page <- exchangeBody <$> runApplication (application ignoreMessages host{hostClock = pure (day 6)}) (pageRequest link)
-            mapM_ (assertContains page) [">Shared</a>", "This link expires on 2026-01-08 at 00:00 UTC."]
+            mapM_ (assertContains page) [">Shared</a>", "This link expires in 1 day, on 2026-01-08 at 00:00 UTC."]
             mapM_ (assertMissing page) ["Private", "<form", "For a neighbor", encodeUtf8 (ownerToken owner)]
             expired <- runApplication (application ignoreMessages host{hostClock = pure (day 7)}) (pageRequest link)
             unknownPage host owner >>= assertSameResponse expired
@@ -106,7 +106,7 @@ linkPageTests =
             owner <- newCollection host
             holder <- addGrant owner 1 (Set.fromList [ReadArticles, Delegate]) (WholeCollection (collectionIdentifier owner)) (addUTCTime 3600 (day 3))
             response <- askForLink host{hostClock = pure (day 0)} holder collectionRequest
-            assertContains (exchangeBody response) "The link expires on 2026-01-04 at 01:00 UTC."
+            assertContains (exchangeBody response) "The link expires in 3 days, on 2026-01-04 at 01:00 UTC."
         , testCase "the way back and the page of a refused request keep the list and its page" . withCollections $ \_ host -> do
             owner <- newCollection host
             addArticles owner (map numberedArticle [1 .. 120])
