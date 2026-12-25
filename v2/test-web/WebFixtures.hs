@@ -3,13 +3,14 @@ Module      : WebFixtures
 Description : Real collections, in-process requests, and assertions for web tests
 
 'withCollections' supplies a host with a fresh temporary collections directory, the system clock, and the random generator of the operating system, and 'newCollection' creates a collection in it through the production creation code, returning its identifier, file, and owner bearer text.
-'addGrant', 'addArticle', 'removeGrant', 'corruptArticle', 'exhaustRevision', and 'damage' change a collection directly through SQLite, outside the protected operations, to set up delegated grants, articles, revocations, malformed rows, articles at the last revision, and collections that no request can use.
+'addGrant', 'addArticle', 'addArticles', 'removeGrant', 'corruptArticle', 'exhaustRevision', and 'damage' change a collection directly through SQLite, outside the protected operations, to set up delegated grants, articles, revocations, malformed rows, articles at the last revision, and collections that no request can use.
+'numberedArticle' makes articles for long lists.
 'holdExclusive', 'holdWriteLock', and 'holdAfterFirstTransaction' lock a collection for an action, and 'clockWithSamples' is a clock that jumps between the transactions of one request.
 
 'runApplication' calls a WAI application in process and collects its status, headers, and body, so tests can exercise the whole application, including its middleware, without a listener.
 'capturingMessages' supplies a sink for operator messages, while 'capturingStandardError' returns whatever the process writes there, also past this sink.
 
-'ownerPage' returns the page of the owner, 'withUnchangedPage' checks that an action doesn’t change it, and 'assertSameResponse', 'assertContains', and 'assertMissing' compare whole responses or search the HTML of a page.
+'ownerPage' returns the page of the owner with all articles, 'withUnchangedPage' checks that an action doesn’t change it, and 'assertSameResponse', 'assertContains', and 'assertMissing' compare whole responses or search the HTML of a page.
 -}
 module WebFixtures
     ( -- * Collections
@@ -19,6 +20,8 @@ module WebFixtures
     , addGrant
     , unknownBearer
     , addArticle
+    , addArticles
+    , numberedArticle
     , removeGrant
     , corruptArticle
     , exhaustRevision
@@ -47,6 +50,9 @@ module WebFixtures
     , assertSameResponse
     , assertContains
     , assertMissing
+
+      -- * Values
+    , valid
     ) where
 
 import Control.Exception (bracket)
@@ -59,11 +65,12 @@ import Data.ByteString.Char8 qualified as Char8
 import Data.ByteString.Lazy qualified as LazyByteString
 import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Text (Text)
+import Data.Text qualified as Text
 import Data.Time (UTCTime (..), addDays, fromGregorian, getCurrentTime)
 import Data.Word (Word8)
 import Database.SQLite.Simple (Connection, Only (..))
 import Database.SQLite.Simple qualified as SQL
-import Eselsohr.Article (mkTitle, newArticle)
+import Eselsohr.Article (Article, mkTitle, newArticle)
 import Eselsohr.Capability (GrantSnapshot (..), Permissions, Scope)
 import Eselsohr.Id (ArticleId, CollectionId, parseArticleId)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
@@ -75,7 +82,7 @@ import Eselsohr.Web.Server (application)
 import Eselsohr.WebUrl (parseWebUrl)
 import GHC.IO.Handle (hDuplicate, hDuplicateTo)
 import Network.HTTP.Types (ResponseHeaders, statusCode)
-import Network.Wai (Application, Request, RequestBodyLength (..), defaultRequest, pathInfo, requestBodyLength, requestHeaders, requestMethod, responseHeaders, responseStatus, responseToStream, setRequestBodyChunks)
+import Network.Wai (Application, Request, RequestBodyLength (..), defaultRequest, pathInfo, queryString, requestBodyLength, requestHeaders, requestMethod, responseHeaders, responseStatus, responseToStream, setRequestBodyChunks)
 import Network.Wai.Internal (ResponseReceived (..))
 import System.Directory (copyFile, doesFileExist, renameFile)
 import System.IO (BufferMode (..), SeekMode (..), hClose, hSeek, hSetBuffering, stderr)
@@ -130,9 +137,21 @@ addArticle collection identifierText titleText urlText created = do
     identifier <- requireRight (parseArticleId identifierText)
     title <- requireRight (mkTitle titleText)
     url <- requireRight (parseWebUrl urlText)
-    row <- requireRight (toArticleRow (StoredArticle (newArticle identifier title url created) 0))
-    withDatabase collection $ \connection -> insertArticleRow connection row
+    addArticles collection [newArticle identifier title url created]
     pure identifier
+
+-- | Add articles at revision zero in one transaction.
+addArticles :: Collection -> [Article] -> IO ()
+addArticles collection articles = do
+    rows <- mapM (requireRight . toArticleRow . (`StoredArticle` 0)) articles
+    withDatabase collection $ \connection -> SQL.withTransaction connection (mapM_ (insertArticleRow connection) rows)
+
+-- | An unread article with this number in its identifier, title, and URL, added on this day.
+numberedArticle :: Int -> Article
+numberedArticle number = newArticle (valid (parseArticleId identifier)) (valid (mkTitle ("Article " <> shown))) (valid (parseWebUrl ("https://example.com/" <> shown))) (day (fromIntegral number))
+  where
+    identifier = "123e4567-e89b-42d3-a456-" <> Text.justifyRight 12 '0' shown
+    shown = Text.show number
 
 -- | Add an article row whose title is not canonical, so reading it is corruption.
 corruptArticle :: Collection -> Text -> UTCTime -> IO ()
@@ -292,8 +311,9 @@ capturingStandardError action = withSystemTempFile "eselsohr-stderr" $ \_ file -
 -- Pages
 ------------------------------------------------------------------------
 
+-- | The first page of all articles of the owner.
 ownerPage :: CollectionHost -> Collection -> IO ByteString
-ownerPage host owner = exchangeBody <$> runApplication (application ignoreMessages host) (pageRequest (ownerToken owner))
+ownerPage host owner = exchangeBody <$> runApplication (application ignoreMessages host) (pageRequest (ownerToken owner)){queryString = [("all", Nothing)]}
 
 -- | The owner sees the same page before and after the action.
 withUnchangedPage :: CollectionHost -> Collection -> IO a -> IO a
@@ -313,3 +333,11 @@ assertContains html needle = assertBool ("missing " <> Char8.unpack needle) (nee
 
 assertMissing :: ByteString -> ByteString -> Assertion
 assertMissing html needle = assertBool ("unexpected " <> Char8.unpack needle) . not $ needle `ByteString.isInfixOf` html
+
+------------------------------------------------------------------------
+-- Values
+------------------------------------------------------------------------
+
+-- | The value of a constructor whose input the test wrote itself.
+valid :: (Show e) => Either e a -> a
+valid = either (error . show) id

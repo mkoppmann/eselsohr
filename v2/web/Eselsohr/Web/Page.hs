@@ -6,9 +6,13 @@ Description : The page of a presented bearer
 It is a pure function: the page shows only what the grant permits, and every link and form target is built from the presented bearer text.
 Its heading names the grant's scope, a collection or an article.
 
-A grant with ReadArticles sees its articles newest first, each with its title as a heading that links to its URL, its read state, the host of the URL, and the day it was added; titles and URLs are escaped text.
+A grant with ReadArticles sees its articles, each with its title as a heading that links to its URL, its read state, the host of the URL, and the day it was added; titles and URLs are escaped text.
 Nobody records the language or the direction of a title, so every element that shows one declares both as unknown.
 A title also has a block of its own, because the effect of characters that reverse the direction ends only with a block; one title could otherwise reverse the text after it.
+
+If this grant covers the whole collection, the page shows one page of the unread or of all articles, as the t'View' of the request selects, with links to both lists and to the neighboring pages.
+The links contain nothing of the request except this view and the bearer.
+Only this page has lists, counts, and page numbers, and on every other page the view changes nothing.
 
 A grant with AddArticles on the whole collection, as 'mayAddArticles' decides, sees the add form, which posts to @/b/\<bearer\>/add@.
 A grant that may change the read state of a listed article, as 'mayChangeReadState' decides, sees a button for the opposite state, which posts the identifier, the stored revision, and this state to @/b/\<bearer\>/state@.
@@ -18,13 +22,14 @@ Its checkbox makes the browser ask for a confirmation, which the server never re
 Without ReadArticles, a grant limited to one article sees this form on a page without the title or URL, while one for the whole collection can’t name an article and sees no form.
 A grant that permits none of this sees a page without articles or forms.
 
-The title and deletion forms of a listed article are folded, and so is the add form on a page that lists articles.
+The title and deletion forms of a listed article are folded, and so is the add form if the holder may read the articles of the collection and there are some.
 Every control in the list refers to the title of its article, because its own text is the same for each of them.
 
-t'PageExtras' adds what a submission led to: the fixed notice that an article was submitted, after the redirect of an addition, or the submitted values with a message for each problem, after a submission that was not applied.
+t'PageExtras' adds the view and what a submission led to: the fixed notice that an article was submitted, after the redirect of an addition, or the submitted values with a message for each problem, after a submission that was not applied.
 The title of the page then starts by saying that nothing was saved, and a field refers to the message about it.
 The submitted values appear only as escaped text in the form they came from, which is unfolded.
-A rejected edit is shown at the form of its article, or as a notice when the page no longer lists that article.
+The message about a stored URL contains the title of its article, with a link to the place of this article in the list of all articles.
+A rejected edit is shown at the form of its article, on the page that lists it, or as a notice when the article no longer exists.
 After a stale title edit the form carries the stored revision, so submitting it again replaces the title that the page now shows, and the field doesn’t count as invalid.
 After an invalid title it keeps the submitted revision, so an article that changed in the meantime still conflicts.
 
@@ -42,9 +47,8 @@ module Eselsohr.Web.Page
 
 import Control.Monad (mfilter, when, zipWithM_)
 import Data.ByteString.Lazy (LazyByteString)
-import Data.List (find, sortOn)
-import Data.Maybe (isJust)
-import Data.Ord (Down (..))
+import Data.List (find)
+import Data.Maybe (fromMaybe, isJust)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -53,35 +57,45 @@ import Eselsohr.Article (Article (..), ArticleState (..), renderTitle)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId, renderArticleId)
 import Eselsohr.Store (GrantView (..), Revised (..), Revision (..))
-import Eselsohr.Web.Form (AddInput (..), FieldProblem (..), RejectedEdit (..), TitleInput (..), TitleProblem (..), emptyAddInput, rejectedArticle)
+import Eselsohr.Web.Form (AddInput (..), FieldProblem (..), RejectedEdit (..), TitleInput (..), TitleProblem (..), emptyAddInput, parseSubmittedUrl, rejectedArticle)
 import Eselsohr.Web.Html (document)
+import Eselsohr.Web.View (Filter (..), Listing (..), View (..), cutList, pageWith, renderView)
 import Eselsohr.WebUrl (renderWebUrl, urlHost)
 import Lucid
 import Lucid.Base (makeAttribute)
 
--- | Whether the page shows a submission notice, and the input of a submission that was not applied.
+-- | The selected view, whether the page shows a submission notice, and the input of a submission that was not applied.
 data PageExtras = PageExtras
-    { extrasSubmitted :: Bool
+    { extrasView :: View
+    , extrasSubmitted :: Bool
     , extrasInput :: AddInput
     , extrasRejected :: Maybe RejectedEdit
     }
 
--- | The page without a notice or submitted values.
+-- | The first page of the unread articles without a notice or submitted values.
 plainPage :: PageExtras
-plainPage = PageExtras False emptyAddInput Nothing
+plainPage = PageExtras (View OnlyUnread 1) False emptyAddInput Nothing
 
 renderBearerPage :: Text -> PageExtras -> GrantView -> Maybe [Revised Article] -> LazyByteString
 renderBearerPage presented extras view articles = renderBS . document title heading $ do
     when (extrasSubmitted extras) $ p_ [class_ "notice"] "Your article was submitted."
     when missing $ p_ [class_ "error"] "The article you edited no longer exists."
     mapM_ expiration (viewExpiresAt view)
-    when mayAdd (addForm presented (extrasInput extras) (not (all null articles)))
-    mapM_ (articleList presented (extrasRejected extras) view) articles
+    when mayAdd (addForm presented (extrasInput extras) (fromMaybe [] articles))
+    case listing of
+        Just shown -> collectionList presented (extrasRejected extras) view shown
+        Nothing -> mapM_ (articleList presented (extrasRejected extras) view) articles
     mapM_ (unseenArticle presented) unseen
     when (not mayAdd && null articles && null unseen) $
         p_ "This link offers no actions on this page."
   where
     mayAdd = mayAddArticles view
+    -- A page with a single article has no other lists or pages.
+    listing = if wholeCollection (viewScope view) then cutList selected <$> articles else Nothing
+    -- An edit that was not applied is shown at its article, whatever the request selects.
+    selected = fromMaybe (extrasView extras) $ do
+        rejected <- extrasRejected extras
+        articles >>= pageWith (viewFilter (extrasView extras)) (rejectedArticle rejected)
     -- The one article of a grant that may delete but not read it.
     unseen = case (articles, viewScope view) of
         (Nothing, OneArticle _ identifier) | mayDeleteArticle view identifier -> Just identifier
@@ -89,7 +103,7 @@ renderBearerPage presented extras view articles = renderBS . document title head
     missing = any (\rejected -> not (any (any (concerns rejected)) articles)) (extrasRejected extras)
     unsaved = isJust (extrasRejected extras) || not (null (inputProblems (extrasInput extras)))
     heading = if wholeCollection (viewScope view) then "Collection" else "Article"
-    title = if unsaved then "Not saved: " <> heading else heading
+    title = (if unsaved then "Not saved: " else "") <> maybe heading listTitle listing
 
 -- | Whether the grant may add articles, which needs AddArticles on the whole collection.
 mayAddArticles :: GrantView -> Bool
@@ -130,14 +144,14 @@ expiration deadline = p_ [class_ "quiet"] ("This link expires on " <> toHtml (fo
 -- Adding articles
 ------------------------------------------------------------------------
 
--- | The add form with the input of a rejected addition, folded beside articles unless it has a message.
-addForm :: Text -> AddInput -> Bool -> Html ()
-addForm presented input besideArticles
-    | besideArticles = details_ [open_ "" | not (null (inputProblems input))] $ do
-        summary_ "Add an article"
-        form
-    | otherwise = section_ $ do
+-- | The add form with the input of a rejected addition, folded unless it has a message or the holder sees no articles in the collection.
+addForm :: Text -> AddInput -> [Revised Article] -> Html ()
+addForm presented input articles
+    | null articles = section_ $ do
         h2_ "Add an article"
+        form
+    | otherwise = details_ [open_ "" | not (null (inputProblems input))] $ do
+        summary_ "Add an article"
         form
   where
     form = form_ [method_ "post", action_ ("/b/" <> presented <> "/add")] $ do
@@ -146,7 +160,17 @@ addForm presented input besideArticles
         button_ [class_ "main"] "Add"
     field identifier label problems attributes =
         let problem = find (`elem` problems) (inputProblems input)
-         in textField identifier (problemText <$> problem) [] label (attributes <> [invalidValue | isJust problem])
+         in textField identifier (message <$> problem) [] label (attributes <> [invalidValue | isJust problem])
+    message problem = do
+        problemText problem
+        when (problem == StoredUrl) (storedArticle presented (inputUrl input) articles)
+
+-- | The title of the article with the submitted URL, as a link to its place in the list of all articles.
+storedArticle :: Text -> Text -> [Revised Article] -> Html ()
+storedArticle presented url articles = sequence_ $ do
+    article <- find ((== parseSubmittedUrl url) . Right . articleUrl) (map revisedValue articles)
+    place <- pageWith Everything (articleId article) articles
+    pure . p_ $ a_ [lang_ "", dir_ "auto", href_ (listAddress presented place <> "#" <> renderArticleId (articleId article))] (toHtml (renderTitle (articleTitle article)))
 
 problemText :: FieldProblem -> Html ()
 problemText = \case
@@ -158,12 +182,45 @@ problemText = \case
 -- Listed articles
 ------------------------------------------------------------------------
 
-articleList :: Text -> Maybe RejectedEdit -> GrantView -> [Revised Article] -> Html ()
-articleList presented rejected view articles = case sortOn (Down . articleCreatedAt . revisedValue) articles of
-    [] -> p_ "No articles yet."
-    sorted -> ul_ (zipWithM_ item [1 :: Int ..] sorted)
+-- | The links to both lists of a collection, one page of the selected list, and the links to its other pages.
+collectionList :: Text -> Maybe RejectedEdit -> GrantView -> Listing -> Html ()
+collectionList presented rejected view listing = do
+    nav_ [ariaLabel "Lists"] $ do
+        listLink OnlyUnread "Unread" (listingUnread listing)
+        listLink Everything "All" (listingAll listing)
+    if null (listingArticles listing) && listingAll listing > 0
+        then p_ "No unread articles."
+        else articleList presented rejected view (listingArticles listing)
+    when (listingPages listing > 1) . nav_ [class_ "pages", ariaLabel "Pages"] $ do
+        when (page > 1) (pageLink "prev" "Newer" (page - 1))
+        span_ (toHtml (pageOf listing))
+        when (page < listingPages listing) (pageLink "next" "Older" (page + 1))
   where
-    item number listed = articleItem presented (mfilter (`concerns` listed) rejected) view ("title-" <> Text.pack (show number)) listed
+    View chosen page = listingView listing
+    listLink list name size =
+        a_ (href_ (listAddress presented (View list 1)) : [makeAttribute "aria-current" "true" | list == chosen]) (name <> " (" <> toHtml (Text.show size) <> ")")
+    pageLink relation name number = a_ [href_ (listAddress presented (View chosen number)), rel_ relation] name
+
+-- | The name of the selected list, and the page if it has more than one.
+listTitle :: Listing -> Text
+listTitle listing = name <> (if listingPages listing > 1 then ", " <> Text.toLower (pageOf listing) else "")
+  where
+    name = case viewFilter (listingView listing) of
+        OnlyUnread -> "Unread articles"
+        Everything -> "All articles"
+
+pageOf :: Listing -> Text
+pageOf listing = "Page " <> Text.show (viewPage (listingView listing)) <> " of " <> Text.show (listingPages listing)
+
+listAddress :: Text -> View -> Text
+listAddress presented view = "/b/" <> presented <> renderView view
+
+articleList :: Text -> Maybe RejectedEdit -> GrantView -> [Revised Article] -> Html ()
+articleList presented rejected view = \case
+    [] -> p_ "No articles yet."
+    articles -> ul_ (zipWithM_ item [1 :: Int ..] articles)
+  where
+    item number listed = articleItem presented (mfilter (`concerns` listed) rejected) view ("title-" <> Text.show number) listed
 
 concerns :: RejectedEdit -> Revised Article -> Bool
 concerns rejected listed = rejectedArticle rejected == articleId (revisedValue listed)
@@ -249,7 +306,7 @@ deleteForm presented context identifier = articleForm presented "delete" identif
 editForm :: Text -> Text -> Article -> Revision -> Html () -> Html ()
 editForm presented verb article (Revision expected) fields =
     articleForm presented verb (articleId article) $ do
-        input_ [type_ "hidden", name_ "revision", value_ (Text.pack (show expected))]
+        input_ [type_ "hidden", name_ "revision", value_ (Text.show expected)]
         fields
 
 -- | A form that posts the identifier of an article to an action of the bearer.
@@ -268,7 +325,7 @@ The field refers to this message, which gets the first identifier, and to the el
 -}
 textField :: Text -> Maybe (Html ()) -> [Text] -> Html () -> [Attribute] -> Html ()
 textField problem message context label attributes = do
-    mapM_ (p_ [id_ problem, class_ "error"]) message
+    mapM_ (div_ [id_ problem, class_ "error"]) message
     label_ $ do
         label
         " "
@@ -280,6 +337,9 @@ titleField title = [type_ "text", name_ "title", lang_ "", dir_ "auto", maxlengt
 
 describedBy :: [Text] -> [Attribute]
 describedBy identifiers = [makeAttribute "aria-describedby" (Text.unwords identifiers) | not (null identifiers)]
+
+ariaLabel :: Text -> Attribute
+ariaLabel = makeAttribute "aria-label"
 
 -- | Marks a field whose value would be rejected again.
 invalidValue :: Attribute

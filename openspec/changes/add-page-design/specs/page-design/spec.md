@@ -41,6 +41,7 @@ Every link and control SHALL be reachable and usable with a keyboard, in the ord
 
 ### Requirement: Structure for assistive technology
 Each page SHALL declare its language, name its content in its title and in one first-level heading, and give every form field a label.
+The title of a page with a list MUST name this list and, if it has several pages, the number of this one.
 Each listed article SHALL have its own heading, and a control that the page repeats for every article MUST refer to the title of its article.
 The page MUST state in words what it also shows through color or shape, such as the read state.
 The language of a stored title is unknown, so the page MUST declare it as unknown instead of as its own.
@@ -48,6 +49,10 @@ The language of a stored title is unknown, so the page MUST declare it as unknow
 #### Scenario: Find the right button
 - **WHEN** a screen reader reaches the button that marks an article as read
 - **THEN** it can announce the title of this article together with the button
+
+#### Scenario: Next page of a list
+- **WHEN** a reader follows the link from the first to the second page of all articles
+- **THEN** the title of the new page says that it is the second page of all articles
 
 #### Scenario: Read state without colors
 - **WHEN** a holder opens a list of read and unread articles without its stylesheet

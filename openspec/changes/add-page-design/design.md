@@ -113,10 +113,12 @@ An empty list has one page, which says “No articles yet.” if the collection 
 
 Articles with the same creation time are ordered by their identifier, because the Store returns rows in no defined order and an article could otherwise appear on two pages or on none.
 The page shows the number of all and of unread articles, which a reader of the whole collection could count anyway.
+The title of the page names the list and, if it has several pages, the number of this one, because a screen reader announces it first after a link has been followed.
 Only the page of a whole-collection reader has a filter, pages, and counts.
 On every other page, the view has no effect, and links and forms contain no query.
 
 A reader who adds a stored URL may not see the article on the page it returns to, so the message names this article and links to its entry in the list of all articles, which contains it whether it has been read or not.
+This title stands in a paragraph of its own below the text, inside the element that the URL field refers to.
 The page function finds it in the list that it already has.
 
 A new pure module `Eselsohr.Web.View` holds the view, its parser, its rendering, and the function that cuts the list.

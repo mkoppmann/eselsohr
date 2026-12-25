@@ -8,7 +8,7 @@ It serves the deletion notice, the page of each bearer, and the submissions of t
 Bearer routes pass the presented text to 'present', which rejects text that is not a well-formed bearer before any file is opened.
 
 A bearer page comes from 'showPage' of "Eselsohr.Web.Handler", which receives only the two readers of the presented bearer and so can’t write, and is rendered with "Eselsohr.Web.Page".
-The @added@ query flag adds the fixed submission notice, and other query parameters are ignored.
+'parseView' reads the list and the page number from the query, the @added@ flag adds the fixed submission notice, and other query parameters are ignored.
 
 Submissions are read and decoded with "Eselsohr.Web.Form" before any Store call; an undecodable body gives 400.
 
@@ -60,6 +60,7 @@ import Eselsohr.Web.Handler (ChangeOutcome (..), PageContent (..), SubmitOutcome
 import Eselsohr.Web.Html (Page (..), renderPage)
 import Eselsohr.Web.Page (PageExtras (..), plainPage, renderBearerPage)
 import Eselsohr.Web.Route (Action (..), Route (..), route)
+import Eselsohr.Web.View (parseView)
 import Network.HTTP.Types
 import Network.Wai (Request, RequestBodyLength (..), Response, mapResponseHeaders, pathInfo, queryString, requestBodyLength, requestMethod, responseLBS)
 
@@ -91,9 +92,11 @@ answer collections messages nextChunk request
         KnownLength declared -> declared > bodyLimit
         ChunkedBody -> False
 
--- | The submission notice appears when the query names the @added@ flag.
+-- | The query selects the view of the list, and names the @added@ flag for the submission notice.
 extrasFor :: Request -> PageExtras
-extrasFor request = plainPage{extrasSubmitted = any ((== "added") . fst) (queryString request)}
+extrasFor request = plainPage{extrasView = parseView query, extrasSubmitted = any ((== "added") . fst) query}
+  where
+    query = queryString request
 
 ------------------------------------------------------------------------
 -- Request bodies
