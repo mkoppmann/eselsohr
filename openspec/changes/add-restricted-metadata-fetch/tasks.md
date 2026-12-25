@@ -152,7 +152,7 @@ Automatic fetching stays off until 6.2, so no earlier task gives the web compone
 
 ## 5. Additions without a title
 
-- [ ] 5.1 Run at most eight fetches at once.
+- [x] 5.1 Run at most eight fetches at once.
   - Goal: a burst of additions can’t take all memory or connections of the server; this comes before the form, because the form makes fetches reachable.
   - Scope: a count of the running fetches beside the one of the lookups, and a failure for a further one.
   - Non-goals: a limit for each link or client, and waiting for a free place.
@@ -161,6 +161,8 @@ Automatic fetching stays off until 6.2, so no earlier task gives the web compone
   - Completion checks: `scripts/check.sh` with a burst of twenty fetches, of which eight connect and the others fail before one of these ends; a fetch that succeeds after eight others have been cancelled, have failed, or have exceeded their memory; `scripts/pull-request.sh macos`.
   - Security constraints: every end of a fetch frees its place, also a cancellation, and the count doesn’t mask the fetch, whose limits arrive as asynchronous exceptions.
   - Execution: no change to the pins; a second reviewer tries to run more fetches at once or to lose a place.
+  - Verified on x86-64 Linux: `scripts/check.sh` passed.
+    On macOS: `scripts/pull-request.sh macos` passed.
 - [ ] 5.2 Add an article without a title.
   - Goal: a holder only has to submit a URL.
   - Scope: the host as the title of an article whose page has none; the decision between an entered and a fetched title; the handler of `PublicWeb`, or none, from the caller of the server, which makes the capability of each request from it; the field for the title, its text, and its messages.

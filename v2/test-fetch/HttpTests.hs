@@ -9,20 +9,20 @@ module HttpTests (httpTests) where
 
 import Bluefin.IO (runEff)
 import Certificates
-import Control.Concurrent (threadDelay)
-import Control.Concurrent.Async (forConcurrently)
+import Control.Concurrent (newEmptyMVar, putMVar, readMVar, takeMVar, threadDelay)
+import Control.Concurrent.Async (forConcurrently, forConcurrently_, wait, withAsync)
 import Control.Exception (evaluate)
-import Control.Monad (forever, replicateM_, unless)
+import Control.Monad (forever, replicateM, replicateM_, unless)
 import Data.ByteString (ByteString)
 import Data.ByteString.Char8 qualified as Char8
 import Data.Foldable (for_, traverse_)
-import Data.IORef (atomicModifyIORef', newIORef)
-import Data.Maybe (fromMaybe)
+import Data.IORef (atomicModifyIORef', newIORef, readIORef)
+import Data.Maybe (fromMaybe, isNothing)
 import Data.Text (Text)
 import Data.X509 (AltName (..))
 import Eselsohr.Article (renderTitle)
 import Eselsohr.Fetch (fetchTitle)
-import Eselsohr.Fetch.Address (Address (..), AnswerRefusal (..))
+import Eselsohr.Fetch.Address (Address (..), AnswerRefusal (..), publicAddress)
 import Eselsohr.Fetch.Connect
 import Eselsohr.Fetch.Http
 import Eselsohr.Fetch.Network
@@ -265,6 +265,39 @@ httpTests =
                         (parts, fetched) @?= (parts, Nothing)
                 openDescriptors >>= (@?= before)
             ]
+        , testGroup
+            "Fetches at once"
+            [ testCase "eight of twenty fetches connect, and the others fail before one of these ends" $
+                withPages (const page) $ \port _ -> do
+                    connected <- newIORef (0 :: Int)
+                    released <- newEmptyMVar
+                    let network = internet names port
+                        held address to = atomicModifyIORef' connected (\number -> (number + 1, ())) >> readMVar released >> openConnection network address to
+                    connector <- connectorOf network{openConnection = held}
+
+                    -- The second burst finds as many places as the first one.
+                    for_ [8, 16] $ \number -> do
+                        ended <- newIORef []
+                        let fetching _ = fetchFrom connector "http://site.example/" >>= \fetched -> atomicModifyIORef' ended (\others -> (fetched : others, ()))
+                        withAsync (forConcurrently_ [1 .. 20 :: Int] fetching) $ \burst -> do
+                            waitUntil ((== 12) . length <$> readIORef ended)
+                            waitUntil ((== number) <$> readIORef connected)
+                            readIORef ended >>= (@?= replicate 12 (Left TooManyFetches))
+                            putMVar released ()
+                            wait burst
+                        readIORef ended >>= (@?= replicate 8 (Right content)) . take 8
+                        readIORef connected >>= (@?= number)
+                        takeMVar released
+            , testCase "a fetch frees its place, however it ends" $
+                withPages (pages [("/", page), ("/tiny", bodyOf (html <> "\r\nTransfer-Encoding: chunked") (repeat (Char8.concat (replicate 1000 "1\r\nb\r\n"))))]) $ \port _ -> do
+                    let network = internet names port
+                        open address to = if publicAddress address == website then openConnection network address to else lasting
+                    connector <- connectorOf network{openConnection = open}
+                    for_ [("http://site.example/tiny", Just (Left TooLarge)), ("http://unknown.example/", Just (Left (NotConnected UnknownHost))), ("http://eselsohr.example/", Just (Left (NotVisited LeadsToOwnHost))), ("http://other.example/", Nothing)] $ \(url, expected) -> do
+                        ended <- replicateM 8 (timeout (if isNothing expected then 10000 else 5000000) (fetchFrom connector url))
+                        (url, ended) @?= (url, replicate 8 expected)
+                        fetchFrom connector "http://site.example/" >>= (@?= Right content)
+            ]
         ]
 
 -- | Check what happens to a fetch whose first response is this one.
@@ -285,14 +318,18 @@ redirected expected location =
 
 -- | Fetch a page at a time when the certificates are valid.
 fetch :: Network -> Text -> IO (Either PageFailure ByteString)
-fetch network url = do
-    connector <- newConnector network authority (pure issued)
-    fetchPage connector eselsohr (valid (parseWebUrl url))
+fetch network url = connectorOf network >>= (`fetchFrom` url)
+
+fetchFrom :: Connector -> Text -> IO (Either PageFailure ByteString)
+fetchFrom connector = fetchPage connector eselsohr . valid . parseWebUrl
+
+connectorOf :: Network -> IO Connector
+connectorOf network = newConnector network authority (pure issued)
 
 -- | The title that application code receives.
 titleOf :: Network -> Text -> IO (Maybe Text)
 titleOf network url = do
-    connector <- newConnector network authority (pure issued)
+    connector <- connectorOf network
     runEff $ \io -> fmap renderTitle <$> fetchTitle (publicWeb io connector eselsohr) (valid (parseWebUrl url))
 
 eselsohr :: OwnHost

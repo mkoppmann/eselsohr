@@ -26,4 +26,4 @@ A failed fetch costs only the title, which the host replaces, and nobody has ask
 
 Changing a number later changes one constant and a sentence in the spec, and a variable costs an entry in the configuration.
 
-Relied on by: the change [add-restricted-metadata-fetch](../changes/add-restricted-metadata-fetch/design.md#limits); so far, `Eselsohr.Fetch.Visit` uses the number of redirects, `Eselsohr.Fetch.Connect` the number of addresses, the time for each one, and the number of lookups, and `Eselsohr.Fetch.Http` the time, the limits before the body, the one of the body, and the memory.
+Relied on by: the change [add-restricted-metadata-fetch](../changes/add-restricted-metadata-fetch/design.md#limits); so far, `Eselsohr.Fetch.Visit` uses the number of redirects, `Eselsohr.Fetch.Connect` the number of addresses, the time for each one, and the number of lookups and fetches, and `Eselsohr.Fetch.Http` the time, the limits before the body, the one of the body, and the memory.

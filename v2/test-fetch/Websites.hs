@@ -11,6 +11,7 @@ Everything between the lookup and the connection is the code that production use
 'recording' adds a record of the addresses that were connected to, which also works for the network of the system.
 
 'openDescriptors' counts the open descriptors of the process, which only makes sense while no other test runs.
+'waitUntil' repeats a check until it succeeds, without a limit of its own.
 -}
 module Websites
     ( -- * Websites
@@ -28,13 +29,15 @@ module Websites
     , internet
     , recording
 
-      -- * Descriptors
+      -- * State of a test
     , openDescriptors
+    , waitUntil
     ) where
 
+import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (withAsync)
 import Control.Exception (Handler (..), IOException, bracket, catches)
-import Control.Monad (forever)
+import Control.Monad (forever, unless)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Lazy qualified as Lazy
@@ -144,8 +147,11 @@ recording network = do
     pure (network{openConnection = open}, reverse <$> readIORef attempts)
 
 ------------------------------------------------------------------------
--- Descriptors
+-- State of a test
 ------------------------------------------------------------------------
 
 openDescriptors :: IO Int
 openDescriptors = length <$> listDirectory "/dev/fd"
+
+waitUntil :: IO Bool -> IO ()
+waitUntil condition = condition >>= \met -> unless met (threadDelay 1000 >> waitUntil condition)

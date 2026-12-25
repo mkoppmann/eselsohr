@@ -24,6 +24,8 @@ What arrived of a longer or interrupted body is still returned, because the titl
 A fetch also ends when it has allocated 32 MiB, because the libraries can need many times the size of what they receive, for example for a page in tiny chunks or a certificate with thousands of names.
 Both of these limits arrive as asynchronous exceptions, so the caller must not mask them.
 
+At most eight fetches run at once over the same t'Connector', and a further one fails at once, so parallel fetches can’t multiply the limits any further.
+
 A t'PageFailure' contains neither a URL nor an error message, because both could contain secrets.
 
 'publicWeb' is the handler of the capability in "Eselsohr.Fetch", which only returns the title of the page.
@@ -49,7 +51,7 @@ import Data.Char (toLower)
 import Data.Maybe (fromMaybe)
 import Data.Text.Encoding (encodeUtf8)
 import Eselsohr.Fetch (PublicWeb (..))
-import Eselsohr.Fetch.Connect (ConnectFailure, Connector, connectionError, withConnection)
+import Eselsohr.Fetch.Connect (ConnectFailure, Connector, connectionError, withConnection, withFreePlace)
 import Eselsohr.Fetch.Title (pageTitle)
 import Eselsohr.Fetch.Visit (OwnHost, Visit, VisitRefusal, followRedirect, startVisit, visitUrl)
 import Eselsohr.WebUrl (WebUrl, urlHost, urlTarget)
@@ -71,7 +73,9 @@ publicWeb io connector own = PublicWeb $ \url -> effIO io $ do
 ------------------------------------------------------------------------
 
 data PageFailure
-    = -- | The submitted URL or the target of a redirect may not be requested.
+    = -- | Eight other fetches are running.
+      TooManyFetches
+    | -- | The submitted URL or the target of a redirect may not be requested.
       NotVisited VisitRefusal
     | -- | There is no connection to one of the websites.
       NotConnected ConnectFailure
@@ -91,7 +95,7 @@ data Answer
     | Finished (Either PageFailure ByteString)
 
 fetchPage :: Connector -> OwnHost -> WebUrl -> IO (Either PageFailure ByteString)
-fetchPage connector own url = withinMemory . fmap (fromMaybe (Left TooSlow)) . timeout 5000000 $ visiting (startVisit own url)
+fetchPage connector own url = fmap (fromMaybe (Left TooManyFetches)) . withFreePlace connector . withinMemory . fmap (fromMaybe (Left TooSlow)) . timeout 5000000 $ visiting (startVisit own url)
   where
     visiting = either (pure . Left . NotVisited) request
     request visit = do
