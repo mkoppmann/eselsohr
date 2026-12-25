@@ -25,6 +25,7 @@ library
         Eselsohr.Authorization
         Eselsohr.Capability
         Eselsohr.Fetch.Address
+        Eselsohr.Fetch.Visit
         Eselsohr.Id
         Eselsohr.Link
         Eselsohr.Listing
@@ -175,6 +176,7 @@ test-suite eselsohr-v2-test
     build-depends:
         base ^>=4.21.3.0,
         bluefin ^>=0.10.1.0,
+        bytestring ^>=0.12.2.0,
         containers ^>=0.7,
         eselsohr-v2,
         eselsohr-v2:test-support,
@@ -190,6 +192,7 @@ test-suite eselsohr-v2-test
         Capabilities
         Chains
         FetchAddresses
+        FetchVisits
         StoreInterface
         SuiteTests
         Values

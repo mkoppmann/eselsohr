@@ -19,15 +19,16 @@ Automatic fetching stays off until 6.2, so no earlier task gives the web compone
     For three million generated addresses, the decision agreed with the prefixes that the Go module `code.dny.dev/ssrf` 0.3.0 takes from the registries of IANA, and it accepted no address that the module `ipaddress` of Python 3.13.18 calls private, reserved, or multicast.
     It refuses more than they do: both accept the address of Azure, and Python also the blocks that the registries call globally reachable and some outside of `2000::/3`.
   - Unverified: the registries themselves, which this environment can’t open.
-- [ ] 1.2 Decide which URLs are visited.
+- [x] 1.2 Decide which URLs are visited.
   - Goal: redirects can’t lead to a URL that the first request would have refused, and they end.
   - Scope: a visit with its current URL, the redirects that are left, and the host of the public origin; its start with a `WebUrl`; the next visit from a `Location` header; the resolution of a relative reference against a `WebUrl` in `Eselsohr.WebUrl`; the limit from the open decision `fetch-limits`.
   - Non-goals: which status codes redirect, and which address a host has.
   - Likely files: `v2/src/Eselsohr/Fetch/Visit.hs` and `v2/test/FetchVisits.hs`, both new, `v2/src/Eselsohr/WebUrl.hs`, `v2/test/Values.hs`.
   - Dependencies: none.
   - Completion checks: `scripts/check.sh` with tests of the limit on both sides, of absolute, relative, scheme-relative, and empty references with dot segments, queries, and fragments, of references with another scheme, another port, userinfo, controls, backslashes, invalid UTF-8, and more than the maximum length, and of the host of Eselsohr in the first URL and in a redirect, also in other letter case, with percent encoding, and with a trailing dot; a property test that every resolved reference is a `WebUrl` that parses to itself.
-  - Security constraints: a visit can only be made by these two functions, so that no caller skips the check or restores the number of redirects.
+  - Security constraints: a visit can only be made by these two functions, so that no caller skips the check of the host; a public origin given instead of its host is an error and doesn’t disable this check.
   - Execution: no new dependency; a second reviewer tries to reach a refused URL through a redirect.
+  - Verified on x86-64 Linux: `scripts/check.sh` passed.
 
 ## 2. Address-pinned connector
 
@@ -62,7 +63,7 @@ Automatic fetching stays off until 6.2, so no earlier task gives the web compone
   - Likely files: `v2/src/Eselsohr/Fetch.hs`, `v2/fetch/`, `v2/test-fetch/`.
   - Dependencies: 1.2 and 2.2.
   - Completion checks: `scripts/check.sh` with tests against local servers behind the replaced actions: a redirect to a private address, to a name that resolves to one, to another scheme, and to the host of Eselsohr, a relative redirect, five and six redirects, response headers at and above both limits, the exact headers of each request, and an environment with proxy variables, which change nothing; `scripts/pull-request.sh macos`.
-  - Security constraints: the library follows no redirect by itself, uses no proxy, keeps no connection open, and stores no cookies.
+  - Security constraints: the library follows no redirect by itself, uses no proxy, keeps no connection open, and stores no cookies; a fetch starts one visit and always continues with the latest one, since only this ends the redirects.
   - Execution: no change to the pins; a second reviewer tries to reach a local listener through redirects.
 
 ## 3. Bounded responses and parser

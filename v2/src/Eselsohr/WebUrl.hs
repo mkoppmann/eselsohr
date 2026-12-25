@@ -5,6 +5,7 @@ Description : Validated HTTP and HTTPS bookmark URLs
 A t'WebUrl' is an absolute HTTP or HTTPS bookmark URL with a nonempty host, no user information, and an omitted or default port.
 'parseWebUrl' validates the syntax and input length, normalizes the scheme and host, removes explicit default ports, and encodes Unicode text for rendering.
 'renderWebUrl' returns the normalized URL, and 'urlHost' its host.
+'resolveReference' does the same for a reference, such as the target of a redirect, which it first resolves if it is relative.
 
 Validation performs no DNS lookup or network access.
 Local and private hosts are accepted, so a stored bookmark still needs destination checks before fetching.
@@ -13,6 +14,7 @@ module Eselsohr.WebUrl
     ( WebUrl
     , WebUrlError (..)
     , parseWebUrl
+    , resolveReference
     , renderWebUrl
     , urlHost
     ) where
@@ -41,37 +43,52 @@ data WebUrlError
     deriving stock (Eq, Show)
 
 parseWebUrl :: Text -> Either WebUrlError WebUrl
-parseWebUrl input
+parseWebUrl input = do
+    text <- checkInput input
+    uri <- maybe (Left InvalidUrlSyntax) Right (URI.parseURI text)
+    let scheme = map toLower (URI.uriScheme uri)
+    defaultPort <- case scheme of
+        "http:" -> Right "80"
+        "https:" -> Right "443"
+        _ -> Left UnsupportedScheme
+
+    auth <- maybe (Left InvalidHost) Right (URI.uriAuthority uri)
+    if null (URI.uriUserInfo auth) then Right () else Left UserInfoNotAllowed
+    let port = URI.uriPort auth
+    if null port || dropWhile (== '0') (drop 1 port) == defaultPort
+        then Right ()
+        else Left NonstandardPort
+
+    host <- normalizeHost (URI.uriRegName auth)
+    let normalized =
+            uri
+                { URI.uriScheme = scheme
+                , URI.uriAuthority = Just auth{URI.uriRegName = host, URI.uriPort = ""}
+                }
+        rendered = Text.pack (URI.uriToString id normalized "")
+
+    if Text.compareLength rendered 8192 == GT
+        then Left UrlTooLong
+        else Right (WebUrl rendered)
+
+-- | Resolve a reference against the URL of the page or response that contains it.
+resolveReference :: WebUrl -> Text -> Either WebUrlError WebUrl
+resolveReference (WebUrl base) input = do
+    text <- checkInput input
+    reference <- maybe (Left InvalidUrlSyntax) Right (URI.parseURIReference text)
+    -- Resolving an absolute reference without a host could turn a part of its path into one.
+    if null (URI.uriScheme reference)
+        then do
+            baseUri <- maybe (Left InvalidUrlSyntax) Right (URI.parseURI (Text.unpack base))
+            parseWebUrl (Text.pack (URI.uriToString id (reference `URI.relativeTo` baseUri) ""))
+        else parseWebUrl input
+
+-- | Reject input that is too long or contains forbidden characters, and encode the rest in ASCII.
+checkInput :: Text -> Either WebUrlError String
+checkInput input
     | Text.compareLength input 8192 == GT = Left UrlTooLong
     | Text.any forbiddenCharacter input = Left InvalidUrlSyntax
-    | otherwise = do
-        uri <-
-            maybe (Left InvalidUrlSyntax) Right . URI.parseURI $
-                URI.escapeURIString isAscii (Text.unpack input)
-        let scheme = map toLower (URI.uriScheme uri)
-        defaultPort <- case scheme of
-            "http:" -> Right "80"
-            "https:" -> Right "443"
-            _ -> Left UnsupportedScheme
-
-        auth <- maybe (Left InvalidHost) Right (URI.uriAuthority uri)
-        if null (URI.uriUserInfo auth) then Right () else Left UserInfoNotAllowed
-        let port = URI.uriPort auth
-        if null port || dropWhile (== '0') (drop 1 port) == defaultPort
-            then Right ()
-            else Left NonstandardPort
-
-        host <- normalizeHost (URI.uriRegName auth)
-        let normalized =
-                uri
-                    { URI.uriScheme = scheme
-                    , URI.uriAuthority = Just auth{URI.uriRegName = host, URI.uriPort = ""}
-                    }
-            rendered = Text.pack (URI.uriToString id normalized "")
-
-        if Text.compareLength rendered 8192 == GT
-            then Left UrlTooLong
-            else Right (WebUrl rendered)
+    | otherwise = Right (URI.escapeURIString isAscii (Text.unpack input))
   where
     forbiddenCharacter c =
         isControl c || isSpace c || c `elem` ['\\', '\x2028', '\x2029']
