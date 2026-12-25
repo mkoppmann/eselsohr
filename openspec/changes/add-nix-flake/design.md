@@ -8,7 +8,7 @@ The flake of the legacy package had outputs for x86-64 Linux and Intel Macs, an 
 A prototype on x86-64 Linux with nixos-unstable of 2026-12-16 answered the main questions:
 
 - 75 packages of the freeze file don’t come with GHC. In nixpkgs, 12 of them have another version, among them Warp, `network`, and a Bluefin that is too old for Eselsohr, and some others carry patches or ignore their version bounds.
-- Its GHC 9.12.5 is still the last release candidate, with which nixpkgs builds all of its Haskell programs. The libraries that come with it have the pinned versions, except for `ghc-internal` and `ghc-boot-th`, whose versions contain the one of GHC.
+- Its GHC 9.12.5 is still a release candidate, with which nixpkgs builds all of its Haskell programs. The libraries that come with it have the pinned versions, except for `ghc-internal` and `ghc-boot-th`, whose versions contain the one of GHC.
 - With the pinned versions and flags, Eselsohr builds in the sandbox of Nix, and its three test suites pass.
 - On four cores, this takes six minutes if only GHC and the C libraries come from the public cache of NixOS, and one minute if the dependencies are built already. These take 230 MB, without GHC.
 - The result needs 77 MB with all of its libraries, and doesn’t refer to GHC.
