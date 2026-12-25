@@ -197,6 +197,12 @@ After a success, it prints the identifier of the collection, which matters most 
 A backup also moves a collection to another server, where the restore creates the file.
 Its bearers stay valid there, because their digests depend on the collection and the secret and not on the public origin, so holders only replace the origin in their links.
 
+On NixOS, the module starts the command for root like a backup, with the file as its standard input.
+In a container, `docker exec` can’t run a restore like a backup, because the container only runs as long as the application, which holds the lock.
+A second container with the same volume therefore runs the command while the first one is stopped, and also makes the last backup before a move.
+It needs no log, to which Docker would otherwise write this backup.
+A command that also stops the service and starts it again was rejected, because it would have to decide what to start after a failure, and the operator has to know about the pause for all collections anyway.
+
 An import of articles was rejected.
 Moving a collection doesn’t need one, and each format would bring a parser for untrusted files and rules for invalid and duplicate URLs.
 
@@ -301,7 +307,7 @@ Within one process, GHC itself refuses to open the lock file twice if one of the
 ## Risks / Trade-offs
 
 - [An old backup restored brings back formerly revoked grants] → Operator guidance states it; preventing rollback needs external trusted state that this small design does not supply.
-- [After a move, the collection on the old server still accepts every link, also one that is revoked on the new server] → Operator guidance asks the operator to stop the old application before the backup and to delete the old copy before starting it again.
+- [After a move, the collection on the old server still accepts every link, also one that is revoked on the new server] → Operator guidance asks the operator to stop the old application before the backup and to move the file out of the collections directory before starting it again. The way back is a restore on the old server, because root shouldn’t write into a directory that the service can replace by a link.
 - [A forged backup reaches a defect of SQLite before or despite the comparison of its schema] → SQLite still has to parse this schema and the file format. The command runs offline on a copy, so a crash leaves the stored collections unchanged, but a worse defect could act with the rights of the operator. Accepted, since only the operator chooses the file.
 - [Another program replaces a collection, deletes the lock file, or swaps the collections directory while the application runs] → The lock doesn’t cover this. Operator guidance names the commands to use instead, and says to stop the application before anything else touches the directory.
 - [Deleting a collection does not erase backups] → Explain file removal and backup retention separately from logical deletion.

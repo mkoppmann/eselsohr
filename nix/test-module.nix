@@ -11,10 +11,15 @@ let
     find / '(' -path /proc -o -path '/nix/*store' ')' -prune -o '(' -type d -o -type f ')' -writable -print 2>/dev/null || true
   '';
 
-  # The script of the README that backs up all collections.
-  readme = builtins.readFile ../README.md;
-  afterFirstLine = lib.elemAt (lib.splitString "\n```shell\n#!/bin/sh\n" readme) 1;
-  backUpAll = pkgs.writeShellScript "back-up-all" (lib.head (lib.splitString "```" afterFirstLine));
+  # The block of the README that begins with these commands.
+  readme =
+    start:
+    let
+      afterStart = lib.elemAt (lib.splitString "\n```shell\n${start}\n" (builtins.readFile ../README.md)) 1;
+    in
+    "${start}\n${lib.head (lib.splitString "```" afterStart)}";
+  backUpAll = pkgs.writeShellScript "back-up-all" (readme "#!/bin/sh");
+  replace = pkgs.writeText "replace" (readme "umask 077\nsystemctl stop eselsohr");
 in
 pkgs.testers.runNixOSTest {
   name = "eselsohr";
@@ -103,12 +108,41 @@ pkgs.testers.runNixOSTest {
         assert "Another program" not in message, message
         machine.succeed("pkill sqlite3")
 
-    with subtest("Other users can’t read the collections, back one up, or create one"):
+    with subtest("Root can’t replace a collection by its backup while the service runs"):
+        before = machine.succeed(f"ls -l --inode {file}")
+        message = machine.fail(f"eselsohr-restore --replace {collection} 2>&1 </root/backup.sqlite")
+        assert "Eselsohr or one of its commands is using the collections." in message, message
+        assert machine.succeed(f"ls -l --inode {file}") == before
+
+    with subtest("The commands of the README replace a collection and keep its previous contents"):
+        machine.succeed(
+            f"sqlite3 {file} \"UPDATE article SET title = 'Native birds'\"",
+            f"sed -e s/COLLECTION/{collection}/ -e s/PREVIOUS/previous.sqlite/ -e s/BACKUP/backup.sqlite/ ${replace} >/root/replace",
+            "cd /root && sh -e replace",
+        )
+        assert machine.succeed("sqlite3 /root/previous.sqlite 'SELECT title FROM article'") == "Native birds\n"
+        machine.wait_for_open_port(7000, "::1")
+        assert "Migratory birds" in request(owner)
+
+    with subtest("Root replaces a damaged collection by its backup, which doesn’t reach the journal"):
+        machine.succeed("systemctl stop eselsohr.service", f"truncate --size=1000 {file}")
+        message = machine.fail("eselsohr-restore 2>&1 </root/backup.sqlite")
+        assert f"add --replace {collection}" in message, message
+        assert collection in machine.succeed(f"eselsohr-restore --replace {collection} </root/backup.sqlite")
+        assert machine.succeed(f"stat --format='%U %a' {file}") == "eselsohr 600\n"
+        machine.succeed("systemctl start eselsohr.service")
+        machine.wait_for_open_port(7000, "::1")
+        assert "Migratory birds" in request(owner)
+        machine.succeed("journalctl --sync", "journalctl --boot --output=export >/root/journal")
+        machine.succeed("grep --text 'Restore an Eselsohr collection' /root/journal")
+        machine.fail(f"grep --text -e 'Migratory birds' -e {secret} /root/journal")
+
+    with subtest("Other users can’t read the collections, back one up, restore one, or create one"):
         machine.succeed("runuser -u alice -- true")
         machine.fail("runuser -u alice -- ls /var/lib/eselsohr")
         machine.fail(f"runuser -u alice -- ls {collections}")
         machine.fail(f"runuser -u alice -- cat {file}")
-        for command in [f"eselsohr-backup {collection}", "eselsohr-create-collection"]:
+        for command in [f"eselsohr-backup {collection}", "eselsohr-restore", "eselsohr-create-collection"]:
             message = machine.fail(f"runuser -u alice -- {command} 2>&1")
             assert "Failed to start transient service unit" in message, message
         assert machine.succeed(f"ls {collections}/*.sqlite").strip() == file
@@ -147,12 +181,16 @@ pkgs.testers.runNixOSTest {
         machine.wait_for_open_port(7000, "::1")
         assert "Migratory birds" in request(owner)
 
-    with subtest("A collection can be created before the first start"):
+    with subtest("Collections can be created and restored before the first start"):
         machine.succeed("systemctl stop eselsohr.service", "rm -r /var/lib/eselsohr")
+        machine.succeed("eselsohr-restore </root/backup.sqlite")
+        machine.succeed("rm -r /var/lib/eselsohr")
         first = create_collection()
+        machine.succeed("eselsohr-restore </root/backup.sqlite")
         machine.succeed("systemctl start eselsohr.service")
         machine.wait_for_open_port(7000, "::1")
         request(first)
+        assert "Migratory birds" in request(owner)
 
     with subtest("A malformed option stops the service, and the journal names it"):
         # This command only fails if it notices the failure of the service in time.
@@ -169,6 +207,7 @@ pkgs.testers.runNixOSTest {
         for output in [
             machine.succeed("eselsohr-create-collection"),
             machine.succeed(f"eselsohr-backup {collection}"),
+            machine.succeed("eselsohr-restore"),
             machine.succeed(f"journalctl --output=cat _SYSTEMD_INVOCATION_ID={invocation}"),
         ]:
             assert sorted(output.split()) == expected, output
