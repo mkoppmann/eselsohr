@@ -3,23 +3,22 @@
 let
   inherit (pkgs) lib;
 
-  # Takes the place of Eselsohr and prints its user and every file and directory that it may write to.
+  # Takes the place of Eselsohr and prints its user, whether it can read the backups, and every file and directory that it may write to.
   # It leaves out the files of its own process and the Nix store, which is read-only and too large for an emulated machine.
   probe = pkgs.writeShellScriptBin "eselsohr-v2" ''
     export PATH=${pkgs.coreutils}/bin:${pkgs.findutils}/bin
     id --user --name
+    if ls /var/lib/eselsohr-backup >/dev/null 2>&1; then echo readable; fi
     find / '(' -path /proc -o -path '/nix/*store' ')' -prune -o '(' -type d -o -type f ')' -writable -print 2>/dev/null || true
   '';
 
   # The block of the README that begins with these commands.
-  readme =
-    start:
+  replace =
     let
-      afterStart = lib.elemAt (lib.splitString "\n```shell\n${start}\n" (builtins.readFile ../README.md)) 1;
+      start = "umask 077\nsystemctl stop eselsohr\n";
+      afterStart = lib.elemAt (lib.splitString "\n```shell\n${start}" (builtins.readFile ../README.md)) 1;
     in
-    "${start}\n${lib.head (lib.splitString "```" afterStart)}";
-  backUpAll = pkgs.writeShellScript "back-up-all" (readme "#!/bin/sh");
-  replace = pkgs.writeText "replace" (readme "umask 077\nsystemctl stop eselsohr");
+    pkgs.writeText "replace" "${start}${lib.head (lib.splitString "```" afterStart)}";
 in
 pkgs.testers.runNixOSTest {
   name = "eselsohr";
@@ -37,6 +36,10 @@ pkgs.testers.runNixOSTest {
         publicOrigin = "https://bookmarks.example.org";
         listen = "[::1]:7000";
         collectionQuota = 1;
+        backup = {
+          enable = true;
+          days = 7;
+        };
       };
 
       users.users.alice.isNormalUser = true;
@@ -52,7 +55,7 @@ pkgs.testers.runNixOSTest {
   testScript = { nodes, ... }: ''
     origin = "https://bookmarks.example.org"
     collections = "/var/lib/eselsohr/collections"
-    backups = "/var/backups/eselsohr"
+    backups = "/var/lib/eselsohr-backup"
 
 
     def owner_url(command: str) -> str:
@@ -155,21 +158,44 @@ pkgs.testers.runNixOSTest {
             assert "Failed to start transient service unit" in message, message
         assert machine.succeed(f"ls {collections}/*.sqlite").strip() == file
 
-    with subtest("The script of the README keeps the previous backup of a damaged collection"):
+    with subtest("The timer catches up on the daily backup, which only root and the user of the service can read"):
         owner_url("eselsohr-create-collection")
-        machine.succeed("${backUpAll}")
-        assert machine.succeed(f"stat --format=%a {backups} {backups}/*").split() == ["700", "600", "600"]
-        previous = machine.succeed(f"sha256sum {backups}/{collection}.sqlite")
         machine.succeed(
-            f"find {backups} -type f -not -name {collection}.sqlite -delete",
-            f"cp {file} /root/undamaged.sqlite",
-            f"truncate --size=-1 {file}",
+            "systemctl stop eselsohr-backup.timer",
+            "touch --date='2 days ago' /var/lib/systemd/timers/stamp-eselsohr-backup.timer",
+            "systemctl start eselsohr-backup.timer",
         )
-        message = machine.fail("${backUpAll} 2>&1")
-        assert message.count("There is no new backup") == 1 and collection in message, message
-        assert machine.succeed(f"sha256sum {backups}/{collection}.sqlite") == previous
-        assert len(machine.succeed(f"ls {backups}").split()) == 2
-        machine.succeed(f"cat /root/undamaged.sqlite >{file}")
+        machine.wait_until_succeeds(f"[ $(ls {backups}/*.sqlite | wc --lines) = 2 ]")
+        machine.wait_until_succeeds("systemctl show --property=ActiveState --value eselsohr-backup.service | grep --line-regexp inactive")
+        machine.succeed("systemctl stop eselsohr-backup.timer")
+        assert machine.succeed(f"stat --format='%U %a' {backups} {backups}/*").splitlines() == ["eselsohr 700", "eselsohr 600", "eselsohr 600"]
+        assert machine.succeed(f"sqlite3 {backups}/{collection}.*.sqlite 'SELECT title FROM article'") == "Migratory birds\n"
+        machine.fail(f"runuser -u alice -- ls {backups}")
+        machine.succeed("journalctl --sync", "journalctl --boot --output=export >/root/journal")
+        machine.succeed("grep --text 'Back up all Eselsohr collections' /root/journal")
+        machine.fail("grep --text 'Migratory birds' /root/journal")
+
+    with subtest("A daily backup that fails deletes nothing, and the next one deletes what is old"):
+        stored = machine.succeed(f"cd {backups} && ls {collection}.*").split()
+        older = [machine.succeed(f"date --utc --date='{days} days ago' +{collection}.%FT%H-%M-%SZ.sqlite").strip() for days in [10, 8]]
+        machine.succeed(*[f"install --owner=eselsohr /dev/null {backups}/{name}" for name in older])
+        machine.succeed(f"cp {file} /root/undamaged.sqlite", f"truncate --size=-1 {file}")
+        # Two backups of a collection can’t begin in the same second.
+        machine.succeed("sleep 1")
+        machine.fail("systemctl start eselsohr-backup.service")
+        machine.succeed("journalctl --sync")
+        message = machine.succeed("journalctl --unit=eselsohr-backup.service --output=cat")
+        assert f"There is no new backup of collection {collection}" in message, message
+        assert machine.succeed(f"cd {backups} && ls {collection}.*").split() == older + stored
+        machine.succeed(f"cat /root/undamaged.sqlite >{file}", "sleep 1", "systemctl start eselsohr-backup.service")
+        [first, second, _] = machine.succeed(f"cd {backups} && ls {collection}.*").split()
+        assert [first, second] == [older[1], *stored]
+        assert machine.succeed("systemctl show --property=TimeoutStartUSec --value eselsohr-backup.service") == "1h\n"
+
+    with subtest("The running service doesn’t see the backups, even if their directory is created again"):
+        machine.succeed(f"rm -r {backups}", "systemctl start eselsohr-backup.service", f"ls {backups}/{collection}.*.sqlite")
+        service = machine.succeed("systemctl show --property=MainPID --value eselsohr.service").strip()
+        assert machine.succeed(f"nsenter --target {service} --mount ls /var/lib") == "eselsohr\n"
 
     with subtest("Root can’t leave files in the directory of the service"):
         machine.succeed("install --directory --owner=eselsohr /srv/moved /srv/moved/collections")
@@ -215,21 +241,31 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds("journalctl --unit=eselsohr.service | grep ESELSOHR_PUBLIC_ORIGIN")
         machine.wait_for_closed_port(7000, "::1")
 
-    with subtest("The service and the commands can only write to the data directory"):
+    with subtest("The service and the commands can only write to the data directory, and only the daily backup can open the backups"):
         machine.succeed("/run/booted-system/specialisation/probe/bin/switch-to-configuration test")
         machine.wait_until_fails("systemctl is-active eselsohr.service")
         files = machine.succeed(f"ls {collections}/*").split()
         expected = sorted(["eselsohr", "/var/lib/eselsohr", collections, *files])
-        invocation = machine.succeed("systemctl show --property=InvocationID --value eselsohr.service").strip()
+
+
+        def journal_of(unit: str) -> str:
+            invocation = machine.succeed(f"systemctl show --property=InvocationID --value {unit}").strip()
+            machine.succeed("journalctl --sync")
+            return machine.succeed(f"journalctl --output=cat _SYSTEMD_INVOCATION_ID={invocation}")
+
+
         for output in [
             machine.succeed("eselsohr-create-collection"),
             machine.succeed(f"eselsohr-backup {collection}"),
             machine.succeed(f"eselsohr-export {collection}"),
             machine.succeed(f"eselsohr-reset-owner {collection}"),
             machine.succeed("eselsohr-restore"),
-            machine.succeed(f"journalctl --output=cat _SYSTEMD_INVOCATION_ID={invocation}"),
+            journal_of("eselsohr.service"),
         ]:
             assert sorted(output.split()) == expected, output
+        machine.succeed("systemctl start eselsohr-backup.service")
+        output = journal_of("eselsohr-backup.service")
+        assert sorted(output.split()) == sorted([*expected, "readable", backups, *machine.succeed(f"ls {backups}/*").split()]), output
 
     with subtest("The service has no io_uring, which would get around its restrictions"):
         allowed = machine.succeed("systemctl show --property=SystemCallFilter --value eselsohr.service").split()

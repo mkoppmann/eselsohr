@@ -11,6 +11,7 @@ let
   cfg = config.services.eselsohr;
 
   dataDirectory = "/var/lib/eselsohr";
+  backupDirectory = "/var/lib/eselsohr-backup";
 
   environment = {
     ESELSOHR_DATA_DIR = dataDirectory;
@@ -35,7 +36,7 @@ let
     # The memory contains bearers.
     LimitCORE = 0;
 
-    # The state directory is the only place to write to.
+    # The data directory is the only place to write to.
     # ProtectSystem leaves parts of the first three directories writable, and the others can contain files of other programs.
     ProtectSystem = "strict";
     InaccessiblePaths = [
@@ -45,6 +46,9 @@ let
       "/tmp"
       "/var/tmp"
     ];
+    # Nothing else in this directory is visible, also if it is created later, such as the one with the backups.
+    TemporaryFileSystem = "/var/lib:ro";
+    BindPaths = [ dataDirectory ];
     PrivateDevices = true;
     ProtectHome = true;
 
@@ -137,6 +141,19 @@ in
       example = 20000;
       description = "The number of articles at which a collection is full, or null for the default of Eselsohr.";
     };
+
+    backup = {
+      enable = lib.mkEnableOption "a daily backup of all collections to `${backupDirectory}`, at the time in `systemd.services.eselsohr-backup.startAt`";
+
+      days = mkOption {
+        type = types.ints.positive;
+        default = 30;
+        description = ''
+          The number of days for which one can go back to an earlier state of a collection.
+          A backup is deleted once the next one is older than this, so an existing collection always keeps its newest one.
+        '';
+      };
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -169,5 +186,25 @@ in
         LimitNOFILE = 16384;
       };
     };
+
+    systemd.services.eselsohr-backup = lib.mkIf cfg.backup.enable {
+      description = "Back up all Eselsohr collections";
+      startAt = lib.mkDefault "daily";
+      inherit environment;
+      serviceConfig = shared // {
+        ExecStart = "${lib.getExe cfg.package} backup-all --days ${toString cfg.backup.days} ${backupDirectory}";
+        Type = "oneshot";
+        # A run that doesn’t end would prevent all later ones.
+        TimeoutStartSec = "1h";
+        StateDirectory = [
+          shared.StateDirectory
+          "eselsohr-backup"
+        ];
+        BindPaths = shared.BindPaths ++ [ backupDirectory ];
+        PrivateNetwork = true;
+      };
+    };
+    # Catches up on a run during which the machine was off.
+    systemd.timers.eselsohr-backup = lib.mkIf cfg.backup.enable { timerConfig.Persistent = true; };
   };
 }
