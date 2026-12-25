@@ -9,7 +9,7 @@ This change covers milestone M7: make delegated access and its limits observable
 
 ## What Changes
 
-- Limit how many articles a collection holds, before links let others add to it.
+- Limit how many articles a collection holds, with a quota that the operator can change, before links let others add to it.
 - Issue bounded child links in a write transaction and show each new URL once.
 - Let the owner issue links for their own devices, which default to 90 days, and links to share, which default to seven.
 - Issue add-only links for contributors, who submit articles through the add-only receipt from `add-manual-bookmark-web`.
@@ -26,7 +26,8 @@ This change covers milestone M7: make delegated access and its limits observable
 ### Modified Capabilities
 
 - `article-management`: a quota of articles per collection.
-- `application-store` and `protected-article-operations`: an addition reports a full collection. Their deltas follow with the task, because they modify requirements of `add-manual-bookmark-web`, which has to be archived first.
+- `runtime-configuration`: a variable for this quota. This modifies requirements of `add-manual-bookmark-web`, which has to be archived first.
+- `application-store` and `protected-article-operations`: an addition reports a full collection. Their deltas follow with the task.
 
 ## Non-goals
 
@@ -40,12 +41,12 @@ This change covers milestone M7: make delegated access and its limits observable
 
 Depends on `add-scoped-store-effects` and `add-manual-bookmark-web` for the transaction and web foundations, on `add-page-design` for the structure and style of its forms, and on the approved pure policy in [operation-policy](../../specs/operation-policy/spec.md) and [capability-grants](../../specs/capability-grants/spec.md).
 The author approved D5, the deletion lifecycle described in `design.md`.
-The size of the collection quota is an [open decision](../../decisions/collection-quota.md) with an assumption.
+The author also approved a collection quota of 5,000 articles by default, which the operator can change.
 Owner-link recovery UX and backup retention expectations remain open human choices; see `design.md`.
 
 ## Impact
 
 - New protected issuance, inspection, revocation, and collection deletion operations in the private adapter, exposed through Store capabilities.
-- The quota check in the protected addition, with its result in the Store and its response.
+- The quota check in the protected addition, with its result in the Store and its response, and the variable that sets the quota.
 - New sharing and management pages and POST routes.
 - SQLite race tests and HTTP tests for issuance, revocation, and deletion.

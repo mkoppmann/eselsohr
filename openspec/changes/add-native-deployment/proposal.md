@@ -30,7 +30,7 @@ None.
 - Kubernetes, a mandatory container or Nix setup, automatic publication, or pushing.
 - A static or dependency-free binary as a goal in itself.
 - External production changes beyond an authorized rehearsal.
-- Defining configuration names and formats, which `add-manual-bookmark-web` proposes.
+- Defining configuration names and formats, which belong to `add-manual-bookmark-web` and `add-link-sharing-and-owner-lifecycle`.
 
 ## Dependencies and approval gates
 

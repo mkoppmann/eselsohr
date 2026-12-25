@@ -89,7 +89,7 @@ File removal and backup retention must be explained separately from logical dele
 | --- | --- | --- |
 | Central index | No index; non-secret catalogue; global grant/secret store | No index now. Operator enumeration suffices; no cross-collection product query earns a central authority. |
 
-A central database becomes reasonable if global search, quotas, accounts, or fleet-wide atomic administration become real requirements; none are currently in scope.
+A central database becomes reasonable if global search, a quota across collections, accounts, or fleet-wide atomic administration become real requirements; none are currently in scope.
 
 ### Tests
 

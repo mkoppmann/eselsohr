@@ -73,19 +73,26 @@ The owner can manage descendants and inspect its own root metadata; root revocat
 ### Collection quota
 
 An add-only link lets its holder add articles without seeing them, and without a limit it could fill the disk and slow down every page of the owner, for which the Store reads all articles.
-A collection therefore holds at most 5,000 articles, which is the assumption of an [open decision](../../decisions/collection-quota.md).
+A collection therefore holds at most 5,000 articles, unless the operator sets another quota in `ESELSOHR_COLLECTION_QUOTA`.
 Since titles and URLs have their own limits, this also bounds the space that articles take.
+The Store reads and checks 5,000 articles in about 100 ms on a cloud machine, and 10,000 would take longer on every page.
+A default of 1,000 would be too low, since a single owner seems likely to reach it over the years.
 
 | Choice | Alternatives | Reason and cost |
 | --- | --- | --- |
+| Who sets it | the operator, for all collections; a constant; the operator, for each collection | The operator, for all collections, because the right number depends on the machine. A quota for each collection would need a place to store it and a command to change it. |
+| Accepted values | any positive number; also zero for no limit; a range | Any positive number, read without a fixed size, because a large one could otherwise wrap around. Zero could mean no additions or no limit, so it is malformed. An upper bound would only restrict the operator, who is trusted. |
+| Collection above the quota | reject additions; refuse to start; delete articles | Reject additions until enough articles are deleted. Refusing to start would lock out every owner because of one collection, and the operator can’t know which articles matter. |
 | What is counted | articles per collection; articles per link | Per collection. A limit per link would need a stored origin for every article, and issuing more links would raise the total. The cost is that a contributor can use up the quota, until the owner revokes the link and deletes articles. |
 | Order of the checks | authority, quota, stored URL; authority, stored URL, quota | Quota before the stored URL. Otherwise a full collection would accept a stored URL and reject a new one, which tells an add-only holder which URLs are stored. |
 | Response | 409 with the holder’s page; the usual receipt | 409 with a message and the submitted values. A receipt for an article that was not stored would mislead the contributor. |
 
 The count and the insertion run in the same write transaction, so simultaneous additions can’t exceed the quota.
+The executable passes the quota to the Store in the `CollectionHost`, next to the directory and the clock, so web code can’t choose it and tests can use a small one.
 A holder without ReadArticles learns from one response only whether the collection is full.
-With many additions it learns more: until the collection is full, it can count the places that were free, and at the last one, it can find out whether a URL is stored, again after each deletion.
-This is accepted, because the owner sees the articles that it takes, and hiding it would need a separate allowance for every link.
+With enough additions it learns more: it can count the free places, which gives the number of articles if it knows the quota, and at the last free place, it can test URLs until one of them isn’t stored.
+This works again whenever a place becomes free, through a deletion or a higher quota.
+It is accepted, because the owner sees the articles that fill the collection, although not the URLs that were guessed correctly, and hiding it would need a separate allowance for every link.
 The Store reports it as a failure of its own, next to a denial and a fault.
 
 ### Issuance
@@ -160,5 +167,4 @@ File removal and backup retention must be explained separately from logical dele
 
 - How an owner who loses the owner link recovers access, beyond the CLI root reset, is an open human choice.
 - What backup retention operators should expect remains open.
-- The size of the collection quota, see [collection-quota](../../decisions/collection-quota.md).
 - Numeric limits on grants, such as the number of links per collection, remain decisions for the slice that needs them.
