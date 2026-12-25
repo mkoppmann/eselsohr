@@ -13,6 +13,7 @@ import BearerTests (goldenDigest, goldenToken, otherDigest, otherToken, zeroDige
 import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (AsyncException (..), MaskingState (..), bracket, bracket_, fromException, getMaskingState, mask_, throwIO, try)
 import Control.Monad (forM_, void, (>=>))
+import Data.Bifunctor (bimap)
 import Data.ByteString qualified as ByteString
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.List (sortOn)
@@ -81,7 +82,8 @@ authorityTests =
                             pure (firstResult, secondResult)
                         )
 
-            assertSame ([articleFixture], [secondArticle]) result
+            expected <- requireRight ((,) <$> toArticleRow articleFixture <*> toArticleRow secondArticle)
+            assertSame (bimap pure pure expected) result
         , testCase "unknown and add-only bearers deny before any article query" . withReadDatabase $ \_ connection _ -> do
             bearer <- requireRight (parseBearer zeroToken)
             SQL.execute_ connection "PRAGMA foreign_keys = OFF"
@@ -300,6 +302,15 @@ transactionTests =
                         assertAutocommit connection
                     )
             readAt connection bearer (OneArticle collection articleIdentifier) >>= assertSame (Right [articleFixture])
+        , testCase "a malformed article fails the read after its transaction has been committed" . withReadDatabase $ \_ connection bearer -> do
+            SQL.execute connection "UPDATE article SET url = 'invalid' WHERE id = ?" . Only =<< requireRight (toArticleBytes articleIdentifier)
+            -- Only a commit keeps this write, because a failure inside the transaction rolls it back.
+            let clock = SQL.execute_ connection "UPDATE article SET revision = 42" >> pure instant
+            forM_ [WholeCollection collection, OneArticle collection articleIdentifier] $ \scope -> do
+                SQL.execute_ connection "UPDATE article SET revision = 0"
+                readWithClock clock connection bearer scope >>= assertLeft StoreCorrupt
+                SQL.query_ connection "SELECT DISTINCT revision FROM article" >>= (@?= [Only (42 :: Int)])
+                assertAutocommit connection
         , testCase "SQLite automatic rollback preserves the original fault" . withReadDatabase $ \_ connection bearer -> do
             let clock = do
                     SQL.execute_ connection "UPDATE article SET revision = 42"

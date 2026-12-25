@@ -9,6 +9,9 @@ The caller supplies the clock: the runtime passes the host clock, and tests pass
 Each check produces a request that only this module can construct and that retains the exact checked inputs.
 Its transaction parameter prevents a request from being used in a different transaction.
 
+'readArticles' validates the stored values after its transaction has ended, because no other connection can commit a change before.
+One malformed article in the scope fails the whole read.
+
 'addArticle' also takes the quota of articles for the collection and a generator of article identifiers, which it samples at most once inside its transaction; the runtime passes 'randomArticleId' with the random generator of the host, and tests pass fixed identifiers.
 It requires AddArticles on the whole collection and inserts a new unread article at revision zero, created at the instant of its authorization truncated to the whole microseconds that storage keeps.
 If the number of stored articles has reached the quota, it inserts nothing and returns 'CollectionFull' to every grant that may add, without comparing the URL with the stored ones, because the difference would name them.
@@ -84,23 +87,22 @@ newtype ReadRequest tx = ReadRequest Scope
 
 readArticles :: Connection -> Bearer -> IO UTCTime -> Scope -> IO (Either StoreError [StoredArticle])
 readArticles connection bearer clock scope =
-    runReadTransaction connection bearer clock $ checkRead scope >>= selectArticles
+    (>>= decodeArticles) <$> runReadTransaction connection bearer clock (checkRead scope >>= selectArticles)
 
 checkRead :: Scope -> ReadTx tx (ReadRequest tx)
 checkRead scope = do
     authorize (ReadArticlesIn scope)
     pure (ReadRequest scope)
 
--- | Select articles using the checked request's scope and the transaction's connection.
-selectArticles :: ReadRequest tx -> ReadTx tx [StoredArticle]
+-- | Select the rows of the checked request's scope, which 'readArticles' validates after the transaction.
+selectArticles :: ReadRequest tx -> ReadTx tx [ArticleRow]
 selectArticles (ReadRequest scope) = do
     TxContext connection _ _ <- askContext
-    rows <- case scope of
+    case scope of
         WholeCollection _ -> liftTxIO (SQL.query_ connection "SELECT id, title, url, state, created_at, revision FROM article")
         OneArticle _ identifier -> do
             bytes <- decoded (toArticleBytes identifier)
             liftTxIO (SQL.query connection "SELECT id, title, url, state, created_at, revision FROM article WHERE id = ? LIMIT 2" (Only bytes))
-    checked (decodeArticles rows)
 
 decodeArticles :: [ArticleRow] -> Either StoreError [StoredArticle]
 decodeArticles rows = do
