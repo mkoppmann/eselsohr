@@ -155,6 +155,17 @@ The connections of `http-client` have a finalizer that can close the socket whil
 The HTTP and TLS libraries are the open decision [fetch-libraries](../../decisions/fetch-libraries.md).
 Its assumption is `http-client` with connections that the handler opens itself, and `tls`.
 
+### Requests and redirects
+
+One function of `Eselsohr.Fetch.Http` runs a whole fetch.
+It starts the visit, requests its URL over a connection of its own, and continues with the visit that `followRedirect` returns, so no caller can start again and get five more redirects.
+The connection to a site that redirects is closed before the next one is opened.
+
+The handler writes the request itself, since it always consists of the same lines, and a reader can then see everything that a website learns.
+`http-client` only reads the response, through the function below its connection manager.
+The manager would resolve names, reuse connections, follow redirects, store cookies, and read proxies from the environment, and each of these would need a setting that turns it off.
+This function is in the internal module of the library, so an update can change it, which the compiler or the tests of the limits show.
+
 ### Random bytes
 
 `tls` needs `crypton`, which also supplies the secrets of all links.
@@ -171,10 +182,13 @@ On Linux, `strace -xx -s 64 -e trace=getrandom` shows the secret of a new owner 
 
 ### Limits
 
-The numbers are the open decision [fetch-limits](../../decisions/fetch-limits.md): five redirects, five seconds in total including DNS and body reading, 100 response headers of up to 16 KiB, one MiB each for encoded and decoded response bodies, and eight fetches at once.
+The numbers are the open decision [fetch-limits](../../decisions/fetch-limits.md): five redirects, five seconds in total including DNS and body reading, 100 response headers of up to 16 KiB each, 64 KiB before the body, one MiB each for encoded and decoded response bodies, and eight fetches at once.
+The limit of 64 KiB belongs to the handler, because `http-client` counts neither interim responses nor lines that aren’t headers, and keeps the headers of any number of early hints.
+It counts the bytes at the socket instead of those that a library returns, because `tls` and `http-client` also receive bytes that they handle themselves, and a limit must not depend on how they do it.
 The status codes 301, 302, 303, 307, and 308 redirect if the response has a `Location` header.
 Accept HTML and XHTML for metadata, and fetch no images, scripts, or linked resources.
-Each request contains `Host`, `User-Agent` with the value `Eselsohr`, `Accept` for these two types, `Accept-Encoding`, whose value slice 3 decides about, and `Connection: close`, and nothing else.
+Each request contains `Host`, `User-Agent` with the value `Eselsohr`, `Accept` for these two types, `Accept-Encoding`, and `Connection: close`, and nothing else.
+Until slice 3 decides about compression, `Accept-Encoding` is `identity`, and the handler doesn’t decompress.
 Do not forward cookies, authorization, referrers, or environment proxy settings.
 
 ### Authorization around the fetch

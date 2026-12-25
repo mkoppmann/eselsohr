@@ -4,7 +4,7 @@ Description : Validated HTTP and HTTPS bookmark URLs
 
 A t'WebUrl' is an absolute HTTP or HTTPS bookmark URL with a nonempty host, no user information, and an omitted or default port.
 'parseWebUrl' validates the syntax and input length, normalizes the scheme and host, removes explicit default ports, and encodes Unicode text for rendering.
-'renderWebUrl' returns the normalized URL, and 'urlHost' its host.
+'renderWebUrl' returns the normalized URL, 'urlHost' its host, and 'urlTarget' the part of it that a request for the page contains beside the host.
 'resolveReference' does the same for a reference, such as the target of a redirect, which it first resolves if it is relative.
 
 Validation performs no DNS lookup or network access.
@@ -17,6 +17,7 @@ module Eselsohr.WebUrl
     , resolveReference
     , renderWebUrl
     , urlHost
+    , urlTarget
     ) where
 
 import Data.ByteString qualified as ByteString
@@ -135,4 +136,15 @@ renderWebUrl (WebUrl url) = url
 
 -- | The host of the normalized URL, which contains neither user information nor a port; an IPv6 address keeps its brackets.
 urlHost :: WebUrl -> Text
-urlHost = Text.takeWhile (`notElem` ['/', '?', '#']) . Text.drop 3 . snd . Text.breakOn "://" . renderWebUrl
+urlHost = fst . splitHost
+
+-- | The path and the query of the normalized URL, without the fragment.
+urlTarget :: WebUrl -> Text
+urlTarget url
+    | "/" `Text.isPrefixOf` target = target
+    | otherwise = "/" <> target
+  where
+    target = Text.takeWhile (/= '#') (snd (splitHost url))
+
+splitHost :: WebUrl -> (Text, Text)
+splitHost = Text.break (`elem` ['/', '?', '#']) . Text.drop 3 . snd . Text.breakOn "://" . renderWebUrl

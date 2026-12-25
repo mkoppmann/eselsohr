@@ -3,8 +3,8 @@ Module      : Websites
 Description : Invented websites on local ports
 
 'withListener' runs a function for each connection to a port on 127.0.0.1, one after the other, for which 'unencrypted' and 'encrypted' make one from a t'Conversation'.
-'withWebsite' and 'withTlsWebsite' send a greeting to each connection.
-The latter also records the server names that its clients ask for.
+'withWebsite' and 'withTlsWebsite' send a greeting to each connection, and 'withPages' and 'withTlsPages' answer requests and record them.
+'withTlsWebsite' also records the server names that its clients ask for.
 
 No test can start a listener with a public address, so in an 'internet', every connection to a public address leads to the port of such a website, and lookups are answered from a table.
 Everything between the lookup and the connection is the code that production uses.
@@ -21,6 +21,8 @@ module Websites
     , Conversation
     , unencrypted
     , encrypted
+    , withPages
+    , withTlsPages
 
       -- * The way to them
     , internet
@@ -34,7 +36,9 @@ import Control.Concurrent.Async (withAsync)
 import Control.Exception (Handler (..), IOException, bracket, catches)
 import Control.Monad (forever)
 import Data.ByteString (ByteString)
+import Data.ByteString qualified as ByteString
 import Data.ByteString.Lazy qualified as Lazy
+import Data.Foldable (traverse_)
 import Data.IORef (atomicModifyIORef', newIORef, readIORef)
 import Data.Text (Text)
 import Eselsohr.Fetch.Address (Address (..), publicAddress)
@@ -95,6 +99,28 @@ encrypted credential named talk connection = do
             , TLS.serverHooks = TLS.defaultServerHooks{TLS.onServerNameIndication = \name -> mempty <$ named name}
             , TLS.serverDebug = TLS.defaultDebugParams{TLS.debugKeyLogger = const (pure ())}
             }
+
+-- | Answer each request with the chunks that a function returns for it, and record the requests.
+withPages :: (ByteString -> [ByteString]) -> (PortNumber -> IO [ByteString] -> IO a) -> IO a
+withPages = answering unencrypted
+
+withTlsPages :: TLS.Credential -> (ByteString -> [ByteString]) -> (PortNumber -> IO [ByteString] -> IO a) -> IO a
+withTlsPages credential = answering (encrypted credential (const (pure ())))
+
+answering :: (Conversation -> Socket -> IO ()) -> (ByteString -> [ByteString]) -> (PortNumber -> IO [ByteString] -> IO a) -> IO a
+answering connected answer use = do
+    requests <- newIORef []
+    let respond receive send = do
+            request <- untilBlankLine receive ""
+            atomicModifyIORef' requests (\seen -> (request : seen, ()))
+            traverse_ send (answer request)
+    withListener (connected respond) (\port -> use port (reverse <$> readIORef requests))
+  where
+    untilBlankLine receive received
+        | "\r\n\r\n" `ByteString.isSuffixOf` received = pure received
+        | otherwise = do
+            chunk <- receive
+            if ByteString.null chunk then pure received else untilBlankLine receive (received <> chunk)
 
 ------------------------------------------------------------------------
 -- The way to them

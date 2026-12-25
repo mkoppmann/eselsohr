@@ -69,20 +69,25 @@ Automatic fetching stays off until 6.2, so no earlier task gives the web compone
     The listener on the server, which a connection without the handler reached, recorded no other connection.
     With `net.ipv4.ip_nonlocal_bind`, every fetch from a website with an IPv4 address failed.
   - Unverified: a second address of an interface on macOS.
-- [ ] 2.3 Request a URL and follow its redirects.
+- [x] 2.3 Request a URL and follow its redirects.
   - Goal: the response headers of the last visited URL, with every redirect checked like the first URL.
-  - Scope: a GET request over a connection of 2.2 with the headers of `design.md`; the status codes that redirect; the loop over the visits of 1.2; the limits on response headers from the open decision `fetch-limits`; the capability `PublicWeb` with its failures.
-  - Non-goals: the body, its limits, and the total time, which are slice 3, and the pages.
-  - Likely files: `v2/src/Eselsohr/Fetch.hs`, `v2/fetch/Eselsohr/Fetch/Http.hs`, `v2/test-fetch/`.
+  - Scope: a GET request over a connection of 2.2 with the headers of `design.md`; the status codes that redirect; the loop over the visits of 1.2; the limits before the body from the open decision `fetch-limits`, counted at the socket; the failures of a fetch.
+  - Non-goals: the body, its limits, and the total time, which are slice 3; the capability `PublicWeb`, whose only operation returns the title and therefore belongs to 3.2; and the pages.
+  - Likely files: `v2/fetch/Eselsohr/Fetch/Http.hs`, `v2/test-fetch/`, and `v2/src/Eselsohr/WebUrl.hs` for the target of a request.
   - Dependencies: 1.2 and 2.2.
-  - Completion checks: `scripts/check.sh` with tests against local servers behind the replaced actions: a redirect to a private address, to a name that resolves to one, to another scheme, and to the host of Eselsohr, a relative redirect, five and six redirects, response headers at and above both limits, the exact headers of each request, and an environment with proxy variables, which change nothing; `scripts/pull-request.sh macos`.
+  - Completion checks: `scripts/check.sh` with tests against local servers behind the replaced actions: a redirect to a private address, to a name that resolves to one, to another scheme, and to the host of Eselsohr, a relative redirect, five and six redirects, a response at and above each limit, also with TLS, the exact headers of each request, and an environment with proxy variables, which change nothing; `scripts/pull-request.sh macos`.
   - Security constraints: the library follows no redirect by itself, uses no proxy, keeps no connection open, and stores no cookies; a fetch starts one visit and always continues with the latest one, since only this ends the redirects.
   - Execution: no change to the pins; a second reviewer tries to reach a local listener through redirects.
+  - Verified on x86-64 Linux: `scripts/check.sh` and HLS passed.
+    On macOS: `scripts/pull-request.sh macos` passed.
+    By hand, in the virtual machines of 2.2, a website redirected to each kind of address that 2.2 tried, to a literal IPv6 address, to the host of Eselsohr, and to another scheme.
+    Every redirect that leads back to the server or to a private address was refused, the listener on the server recorded no connection from the handler, and redirects to the website itself were followed.
+  - Unverified: a website that wasn’t written for these tests.
 
 ## 3. Bounded responses and parser
 
-- [ ] 3.1 Bound total time including DNS and body reading, encoded and decoded body size, and accept only HTML and XHTML without fetching linked resources; verified by real connector tests for slow servers, oversized and compressed bodies, non-HTML responses, timeout cleanup, and cancellation.
-- [ ] 3.2 Extract the title as untrusted text; verified by tests of malformed and hostile pages, and of pages that reference images, scripts, and stylesheets, for which no request arrives.
+- [ ] 3.1 Bound total time including DNS and body reading, encoded and decoded body size, and accept only successful responses with HTML or XHTML without fetching linked resources; limit the encoded bytes with the action that `withConnection` passes, since `http-client` doesn’t return everything that it receives, such as the trailers of a chunked body; verified by real connector tests for slow servers, oversized and compressed bodies, endless trailers, non-HTML responses, timeout cleanup, and cancellation.
+- [ ] 3.2 Extract the title as untrusted text, and add the capability `PublicWeb` that returns it; verified by tests of malformed and hostile pages, and of pages that reference images, scripts, and stylesheets, for which no request arrives.
 
 ## 4. Preauthorization and final reauthorization
 
