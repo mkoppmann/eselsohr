@@ -58,7 +58,7 @@ The integration branch is `rewrite`, which is also the default branch for the ti
 
 ### Choosing the next task
 
-1. Repair what slows everyone down: a red `rewrite` branch, a stuck pull request, a flaky test, a broken tool, or a warm `gate` run above ten minutes.
+1. Repair what slows everyone down: a red `rewrite` branch, a stuck pull request (`scripts/pull-request.sh list`), a flaky test, a broken tool, or a warm `gate` run above ten minutes.
 2. Apply answers that the author gave to open decisions.
 3. Take the next open task from `openspec/changes/`, in this order: `add-native-ci`, `adopt-bluefin-capabilities`, `add-manual-bookmark-web`, `add-page-design`, `add-link-sharing-and-owner-lifecycle`, `add-restricted-metadata-fetch`, `add-offline-maintenance`, `add-native-deployment`, `cut-over-to-root-package`.
 4. Between two milestones, do a health pass: read the code, tests, specs, and docs of the finished milestone again with fresh eyes, then simplify, remove what is unused or outdated, and close gaps in the tests.
@@ -73,18 +73,19 @@ Each task gets its own branch from `rewrite`, with a short kebab-case name, and 
 1. Run `scripts/check.sh`, which is also what CI runs. Without a working toolchain, CI is the only evidence, and the description says so.
 2. Have the diff reviewed by a subagent with a fresh context. It gets the spec, the diff, and this file, but not the reasoning behind the change.
 3. For changes to authorization, grants, bearer handling, storage, or fetching, a second subagent tries to break the property that the change should guarantee. Every hole it finds becomes a failing test first.
-4. Fold each fix into the commit it belongs to and push with `--force-with-lease`, since the rebase merge keeps every commit.
-5. Rebase-merge once `gate` is green on the current head: `gh api -X PUT repos/mkoppmann/eselsohr/pulls/NUMBER/merge -f merge_method=rebase -f sha=HEAD`.
+4. Fold each fix into the commit it belongs to, since the rebase merge keeps every commit.
+5. Open the pull request with `scripts/pull-request.sh open` after the reviews, so that it only waits for `gate`, and use the same command for later pushes. If only CI can test the change, open it as a draft before the reviews.
+6. Merge it with `scripts/pull-request.sh merge` once `gate` is green, also if another thread opened it. A pull request that isn’t ready, or that only the author may merge, is a draft or has the label `blocked`.
 
 If the merge is refused, don’t look for another way around it.
-Leave the pull request open with the label `blocked`, and branch the next task from it if it depends on the change.
+Leave the pull request open with the label `blocked`, and branch the next task from it, with the same label, if it depends on the change.
 
 The description gives an overview for a reader who hasn’t seen the commits, a starting point for the review, the parts CI doesn’t cover, and links to the decisions the change relies on.
 Label a pull request `review-first` if it changes authorization, grants, bearer handling, storage, fetching, dependencies, or these instructions, or if it relies on an open decision.
 
 A pull request that changes a page shows it in its description, on a phone in light and dark colors and on a desktop.
 `node scripts/screenshots.js DIRECTORY` takes these screenshots with invented articles; extend it if they don’t show the change.
-Commit them to the branch of the pull request, push, link them as `https://raw.githubusercontent.com/mkoppmann/eselsohr/HASH/PATH`, and remove this commit again with the next push, so that `rewrite` never contains them.
+Before opening the pull request, commit them to its branch, push, link them as `https://raw.githubusercontent.com/mkoppmann/eselsohr/HASH/PATH`, and remove this commit again, so that `rewrite` never contains them.
 GitHub still serves such a commit, but doesn’t promise for how long.
 
 Each commit message gives the reason for its change: the problem, the decision, and the rejected alternatives.
@@ -106,7 +107,6 @@ Move the settled decision into the `design.md` of its change and delete the file
 - Read the error and fix its cause. Repeating the same command more than twice is not a fix.
 - Whatever fails for the second time, in any thread, gets its own pull request before the next task: a script, a cache, a clearer instruction, or a faster check.
 - Run long builds in the background with a log file and a timeout. While CI runs, work on something independent or end the turn, instead of polling.
-- After opening a pull request or pushing to it, schedule one check a few minutes later, since the event that CI has finished doesn’t always arrive.
 - Push unfinished work to its branch regularly, since a cloud sandbox can disappear between turns.
 - `scripts/cloud-setup.sh` prepares the cloud environment, and changes to it take effect when the environment’s cache is rebuilt. Domains and environment variables can only be changed by the author, so record them as a decision.
 
@@ -179,7 +179,7 @@ The contributor workflow should support Linux and macOS without requiring Nix or
 M1, the local checks of M2, and M3 to M5 are implemented: validated values, article transitions, grant validation, operation policy, a private SQLite adapter with protected article reads and title changes, and Bluefin capabilities, each bound to one presented bearer, to describe its grant and to read and write articles.
 `add-native-ci` comes next, because the work moved to cloud sessions, followed by the rest of `adopt-bluefin-capabilities`, which precedes new features, the rest of `add-manual-bookmark-web` (M6), and `add-page-design`.
 D1–D5 are approved.
-The [reach of the module rules](openspec/decisions/module-authority.md), the [size of the collection quota](openspec/decisions/collection-quota.md), and the [GHC version](openspec/decisions/ghc-version.md) are open decisions with an assumption.
+The [reach of the module rules](openspec/decisions/module-authority.md), the [size of the collection quota](openspec/decisions/collection-quota.md), the [GHC version](openspec/decisions/ghc-version.md), and [automatic merges](openspec/decisions/auto-merge.md) are open decisions with an assumption.
 
 For documentation-only changes, run `openspec validate --all --strict`, inspect new files and relative links, run `git status --short` and `git diff --check`, and check untracked files explicitly.
 `git diff` does not show their contents.
