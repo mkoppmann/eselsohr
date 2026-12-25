@@ -56,11 +56,8 @@ pageTests =
                     -- Outside of the list, the nearest page counts.
                     forM_ [(minBound, 1), (0, 1), (pages + 1, pages), (maxBound, pages)] $ \(page, nearest) ->
                         list connection bearer (View chosen page) Nothing >>= assertSame (Right (expected articles (View chosen nearest)))
-        , localOption (QuickCheckTests 40) . testProperty "a focus finds the page of every kind of article" . forAllShow collections summary $ \articles ->
-            ioProperty . withCollection articles $ \connection bearer ->
-                forM_ (everyTenth articles) $ \(StoredArticle article _) -> forM_ [View chosen 2 | chosen <- [minBound .. maxBound]] $ \view ->
-                    forM_ [Just (ShowArticle (articleId article)), Just (FindUrl (articleUrl article))] $ \focus ->
-                        list connection bearer view focus >>= assertSame (Right (listingOf storedArticle articles view focus))
+        , focusTest "an identifier finds the page of every kind of article" (ShowArticle . articleId)
+        , focusTest "a URL finds the page of every kind of article" (FindUrl . articleUrl)
         , testCase "a focus that the collection does not store changes nothing" $ do
             let stored = numbered 1
                 missing = storedArticle (numbered 2)
@@ -71,6 +68,12 @@ pageTests =
             SQL.execute connection "DELETE FROM article WHERE id = ?" . Only =<< requireRight (toArticleBytes (articleId (storedArticle (numbered 51))))
             list connection bearer (View OnlyUnread 2) Nothing >>= assertSame (Right (expected (map numbered [1 .. 50]) (View OnlyUnread 1)))
         ]
+  where
+    focusTest name focusOn = localOption (QuickCheckTests 40) . testProperty name . forAllShow collections summary $ \articles ->
+        ioProperty . withCollection articles $ \connection bearer ->
+            forM_ (everyTenth articles) $ \(StoredArticle article _) -> forM_ [View chosen 2 | chosen <- [minBound .. maxBound]] $ \view -> do
+                let focus = Just (focusOn article)
+                list connection bearer view focus >>= assertSame (Right (listingOf storedArticle articles view focus))
 
 ------------------------------------------------------------------------
 -- Authority
