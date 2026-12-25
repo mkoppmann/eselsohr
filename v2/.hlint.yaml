@@ -6,7 +6,7 @@
 - modules:
   # Some of their functions run IO without evaluating the IOE that they take, and whoever holds a file handle of Bluefin.System.IO can run any IO with it.
   - name: [Bluefin.CloneableHandle, Bluefin.IO, Bluefin.System.IO]
-    within: &adapters [Main, Eselsohr.Fetch.Connect, Eselsohr.Fetch.Http, Eselsohr.Fetch.Network, Eselsohr.Store.Runtime.**, Eselsohr.Store.SQLite.**, Eselsohr.Web.Server]
+    within: &adapters [Main, Eselsohr.Fetch.Connect, Eselsohr.Fetch.Http, Eselsohr.Fetch.Network, Eselsohr.Store.Runtime.**, Eselsohr.Store.SQLite.**, Eselsohr.Web.Server, Eselsohr.Web.UnixSocket]
     message: Only the executable and the adapters may use unrestricted IO.
 
   # Warp’s settings contain hooks in IO.
@@ -19,8 +19,8 @@
     message: Only the network handler may use connections.
 
   - name: [Network.Socket, Network.Socket.Address, Network.Socket.ByteString, Network.Socket.ByteString.Lazy, Network.Socket.Internal, Network.TLS, Network.TLS.Extra, Network.TLS.Extra.Cipher, Network.TLS.Internal, Network.TLS.QUIC]
-    within: [Eselsohr.Fetch.Connect, Eselsohr.Fetch.Network]
-    message: Only the network handler may use connections.
+    within: [Eselsohr.Fetch.Connect, Eselsohr.Fetch.Network, Eselsohr.Web.UnixSocket]
+    message: Only the network handler and the listener may use connections.
 
   - name: [Data.X509.CertificateStore, Data.X509.File]
     within: [Main, Eselsohr.Fetch.Connect]
@@ -117,9 +117,13 @@
     within: [Main, Eselsohr.Store.SQLite.Open]
     message: The executable chooses the directories.
 
-  - name: [connect, getAddrInfo, openSocket, socket]
+  - name: [getAddrInfo, openSocket]
     within: Eselsohr.Fetch.Network
     message: Lookups and connections go through the network that the executable passes.
+
+  - name: [connect, socket]
+    within: [Eselsohr.Fetch.Network, Eselsohr.Web.UnixSocket]
+    message: Only the network handler and the listener may use connections.
 
   - name: systemNetwork
     within: [Main, Eselsohr.Fetch.Network]

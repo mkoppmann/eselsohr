@@ -9,7 +9,7 @@ One pull request each, whose checks and reviews follow `AGENTS.md`.
 ## 1. Configuration contract
 
 - [x] 1.1 Reject unknown variables, and document the configuration.
-- [ ] 1.2 Listen on a Unix socket.
+- [x] 1.2 Listen on a Unix socket.
   - Goal: the permissions of files decide which local users can reach the server.
   - Scope: an absolute path in `ESELSOHR_LISTEN`, the socket with mode 0660, the replacement of an abandoned one, and the README.
   - Non-goals: the module, the container, and abstract sockets.

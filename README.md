@@ -167,10 +167,13 @@ These variables configure the server and all commands:
 
 * `ESELSOHR_DATA_DIR` (required): the data directory.
 * `ESELSOHR_PUBLIC_ORIGIN` (required): the origin of all links, with `https` unless its host is a loopback one.
-* `ESELSOHR_LISTEN`: the host and port of the server, `127.0.0.1:6979` by default.
+* `ESELSOHR_LISTEN`: the host and port of the server, `127.0.0.1:6979` by default, or the absolute path of a Unix socket.
 * `ESELSOHR_COLLECTION_QUOTA`: the number of articles at which a collection is full, `5000` by default.
 
 Any other variable that starts with `ESELSOHR_` is an error, because it is probably misspelled.
+
+Every user of the machine can connect to a port, but only the user and the group of a Unix socket can connect to it.
+Put the socket into its own directory, which belongs to the user and the group of the server and has the mode `750`, and add the user of the reverse proxy to this group.
 
 On Linux, the executable needs GMP, zlib, and a glibc at least as new as the one it was built with.
 The reverse proxy needs the same settings as on NixOS.

@@ -120,7 +120,7 @@ connectionTests =
     testGroup
         "Two requests on one connection, of which only the first is answered"
         [ testCase name . withCollections $ \_ host ->
-            testWithApplicationSettings (serverSettings loopback ignoreMessages) (pure (application ignoreMessages host)) $ \port -> do
+            testWithApplicationSettings (serverSettings ignoreMessages) (pure (application ignoreMessages host)) $ \port -> do
                 replies <- exchangeAll (fromIntegral port) (first <> request "GET" "/deleted" [] "")
                 replies @?= [status]
         | (name, first, status) <-
@@ -362,7 +362,7 @@ serveTests =
         close reserved
         origin <- either (assertFailure . show) pure (parsePublicOrigin "https://example.org")
         started <- newEmptyMVar
-        let config = Config "unused" (Listener "127.0.0.1" port) origin 5000
+        let config = Config "unused" (PortListener "127.0.0.1" port) origin 5000
             logMessage message = writeMessage stderr message >> void (tryPutMVar started ())
             accepted = [served | served <- servedRequests, servedStatus served < 400]
 
@@ -466,7 +466,7 @@ withServer action = withCollections $ \_ host -> serveHost host action
 
 serveHost :: CollectionHost -> ((ByteString -> IO RawResponse) -> IO a) -> IO a
 serveHost host action =
-    testWithApplicationSettings (serverSettings loopback ignoreMessages) (pure (application ignoreMessages host)) $ \port ->
+    testWithApplicationSettings (serverSettings ignoreMessages) (pure (application ignoreMessages host)) $ \port ->
         action (exchange (fromIntegral port))
 
 {- | Serve one connection with the operator messages on standard error, as in production, and return the reply, if there is one, and all that reaches standard error.
@@ -479,16 +479,13 @@ serveLogged host sent = capturingStandardError $ do
     let settings =
             setFork
                 (\connection -> void $ forkIOWithUnmask (\unmask -> try (connection unmask) >>= putMVar ended))
-                (serverSettings loopback (writeMessage stderr))
+                (serverSettings (writeMessage stderr))
 
     withApplicationSettings settings (pure (application (writeMessage stderr) host)) $ \port -> do
         reply <- exchangeMaybe (fromIntegral port) sent
         outcome <- timeout 5000000 (takeMVar ended) >>= maybe (assertFailure "the connection did not end within five seconds") pure
         either (throwIO @SomeException) pure outcome
         pure reply
-
-loopback :: Listener
-loopback = Listener "127.0.0.1" 0
 
 assertPageHeaders :: RawResponse -> Assertion
 assertPageHeaders response = do

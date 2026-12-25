@@ -25,7 +25,6 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Eselsohr.Article (Title, mkTitle)
 import Eselsohr.Capability (Permission (..), Scope (..))
-import Eselsohr.Config (Listener (..))
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Web.Server (serverSettings)
 import Eselsohr.WebUrl (WebUrl, renderWebUrl)
@@ -185,7 +184,7 @@ formTests =
             let body = "url=https%3A%2F%2Fexample.com%2Fnew&title=New"
                 form size = request "POST" ("/b/" <> encodeUtf8 (ownerToken owner) <> "/add") ["Content-Length: " <> Char8.pack (show size)] body
 
-            testWithApplicationSettings (serverSettings (Listener "127.0.0.1" 0) ignoreMessages) (pure (application ignoreMessages host)) $ \port -> do
+            testWithApplicationSettings (serverSettings ignoreMessages) (pure (application ignoreMessages host)) $ \port -> do
                 cutOff <- exchangeBytes (fromIntegral port) (form (ByteString.length body + 1))
                 cutOff @?= ""
                 page <- ownerPage host owner

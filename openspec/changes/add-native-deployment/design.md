@@ -75,14 +75,18 @@ The server then listens on a Unix socket, which only processes with access to it
 
 The socket gets the mode 0660, so the reverse proxy needs the group of the socket, which also comes from a directory with the setgid bit.
 On NixOS, this group is `eselsohr`, whose members still can’t open the data directory.
-The path consists of at most 103 visible ASCII characters, which is what macOS and the `network` package allow.
+The path consists of at most 103 visible ASCII characters, because macOS allows no longer ones, and `network` cuts every character to one byte.
 
 The server gives the socket its mode before it listens, so nobody can connect earlier.
+The umask would need no second step, but it applies to the whole process.
 `bindPath` of `streaming-commons` does it the other way round, and removes any file at the path.
+The `bind` of `Network.Socket` also removes files, so the server uses the one of `Network.Socket.Address`.
 
 A server that ended leaves its socket behind.
 The next one connects to it first and removes it only if the operating system refuses the connection, which it does if nobody listens.
 After any other result, such as a connection, a full queue, or a path that names something else than a socket, it fails.
+Two gaps remain: of two servers that start at the same moment, one can replace the socket of the other, and macOS refuses a connection to a full queue too.
+A lock file would close both, but systemd starts only one server, and macOS is only for development.
 
 A socket that systemd opens and passes on was rejected.
 It would survive a restart without a pause, but Docker can’t pass one on, and a request would start a stopped service again, for example during a restore.

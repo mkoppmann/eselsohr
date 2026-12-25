@@ -28,10 +28,10 @@ variableTests =
         "Variables"
         [ testCase "all values set" $
             fmap summary (parseConfig [dataDir, listen "[::1]:8080", origin "https://example.org", quota "20000"])
-                @?= Right ("/srv/eselsohr", Listener "::1" 8080, "https://example.org", 20000)
+                @?= Right ("/srv/eselsohr", PortListener "::1" 8080, "https://example.org", 20000)
         , testCase "an unset listener and an unset quota use the defaults" $
             fmap summary (parseConfig [dataDir, origin "http://localhost:6979"])
-                @?= Right ("/srv/eselsohr", Listener "127.0.0.1" 6979, "http://localhost:6979", 5000)
+                @?= Right ("/srv/eselsohr", PortListener "127.0.0.1" 6979, "http://localhost:6979", 5000)
         , testCase "a missing data directory" $
             parseConfig [origin "https://example.org"] @?= Left (MissingValue DataDirectoryVariable)
         , testCase "a missing public origin" $
@@ -69,12 +69,16 @@ listenerTests =
             map parseListener ["127.0.0.1:6979", "[::1]:6979", "[2001:db8::1]:80", "localhost:1", "Example.ORG:65535"]
                 @?= map
                     Right
-                    [ Listener "127.0.0.1" 6979
-                    , Listener "::1" 6979
-                    , Listener "2001:db8::1" 80
-                    , Listener "localhost" 1
-                    , Listener "Example.ORG" 65535
+                    [ PortListener "127.0.0.1" 6979
+                    , PortListener "::1" 6979
+                    , PortListener "2001:db8::1" 80
+                    , PortListener "localhost" 1
+                    , PortListener "Example.ORG" 65535
                     ]
+        , testCase "accepted paths of sockets" $
+            mapM_
+                (\input -> (input, parseListener (Text.pack input)) @?= (input, Right (SocketListener input)))
+                ["/run/eselsohr/socket", "/run/eselsohr:6979", "/~!", longestPath]
         , testCase "rejected listeners" $
             mapM_
                 (\input -> (input, parseListener input) @?= (input, Left (MalformedValue ListenVariable)))
@@ -96,8 +100,21 @@ listenerTests =
                 , "-host:80"
                 , "host_name:80"
                 , "*:80"
+                , "eselsohr/socket"
+                , "./socket"
+                , "unix:/run/eselsohr/socket"
+                , "@eselsohr"
+                , " /run/eselsohr/socket"
+                , "/run/esel sohr/socket"
+                , "/run/eselsohr/socket\n"
+                , "/run/eselsohr/s\NULocket"
+                , "/run/eselsohr/s\DELocket"
+                , "/run/öhr/socket"
+                , Text.pack longestPath <> "a"
                 ]
         ]
+  where
+    longestPath = '/' : replicate 102 'a'
 
 originTests :: TestTree
 originTests =

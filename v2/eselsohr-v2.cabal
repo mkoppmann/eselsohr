@@ -128,6 +128,7 @@ library web
         Eselsohr.Web.Server
         Eselsohr.Web.SharePage
         Eselsohr.Web.Style
+        Eselsohr.Web.UnixSocket
         Eselsohr.Web.View
         Eselsohr.Web.Wording
     other-modules:
@@ -147,9 +148,11 @@ library web
         filepath ^>=1.5.5.0,
         http-types ^>=0.12.6,
         lucid ^>=2.11.20260427,
+        network ^>=3.2.17.0,
         network-uri ^>=2.6.4.2,
         text ^>=2.1.4,
         time ^>=1.14,
+        unix ^>=2.8.8.0,
         wai ^>=3.2.5,
         warp ^>=3.4.22
 
@@ -360,6 +363,7 @@ test-suite eselsohr-v2-web-test
         SharePageTests
         StructureTests
         StyleTests
+        UnixSocketTests
         ViewTests
         WordingTests
         WebFixtures

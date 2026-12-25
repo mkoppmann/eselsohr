@@ -13,8 +13,9 @@ The same headers close the connection after each response.
 A reverse proxy could otherwise send the requests of several holders over one connection, and the end of one request could be taken for the start of the next one.
 Warp then waits up to two seconds for the other side to close too, because closing while a rejected body still arrives resets the connection, and the response can get lost.
 
-'serve' runs 'application' with 'serverSettings' for a configuration, the collections of a host, and the same handler, and reports the listener and public origin to the operator once Warp has bound the listener.
-'serverSettings' configures Warp for a t'Listener' and an operator-message sink.
+'serve' runs 'application' with 'serverSettings' for a configuration, the collections of a host, and the same handler, and reports the listener and public origin to the operator once the server listens.
+The listener is a port, which Warp opens, or a socket of "Eselsohr.Web.UnixSocket".
+'serverSettings' configures Warp for an operator-message sink, but not the listener.
 Warp answers malformed requests and uncaught exceptions itself, outside the application, so its exception-response hook renders the error pages with the same headers.
 Its exception hook writes only a fixed message with the exception's type, never the exception's text or the request, and skips the exceptions that Warp's default hook skips, such as malformed requests and closed connections.
 HTTP/2 is disabled, because the reverse proxy doesn’t need it, and its threads have let exceptions escape both hooks, whose text GHC then printed.
@@ -53,6 +54,7 @@ import Eselsohr.Store.Runtime (CollectionHost, withHost)
 import Eselsohr.Web.Answer (answer, pageResponse)
 import Eselsohr.Web.Html (Page (..))
 import Eselsohr.Web.Style (styleSource)
+import Eselsohr.Web.UnixSocket (withUnixSocket)
 import Network.HTTP.Types
 import Network.Wai
 import Network.Wai.Handler.Warp
@@ -97,22 +99,22 @@ addSecurityHeaders = mapResponseHeaders $ \headers ->
 -- Running the server
 ------------------------------------------------------------------------
 
--- | Serve until the process ends; failing to resolve or bind the listener throws an 'IOError'.
+-- | Serve until the process ends; failing to resolve or open the listener throws an 'IOError'.
 serve :: Config -> CollectionHost -> (forall e. Maybe (IOE e -> PublicWeb e)) -> (Text -> IO ()) -> IO ()
-serve config host web logMessage = runSettings (setBeforeMainLoop (logMessage started) settings) (application (configPublicOrigin config) logMessage web host)
+serve config host web logMessage = case configListener config of
+    PortListener name port -> runSettings (setHost (fromString (Text.unpack name)) . setPort port . announcing $ portAddress name port) served
+    SocketListener path -> withUnixSocket path $ \listener -> runSettingsSocket (announcing (Text.pack path)) listener served
   where
-    listener = configListener config
-    settings = serverSettings listener logMessage
-    started = "Eselsohr listens on " <> address listener <> " for " <> renderPublicOrigin (configPublicOrigin config) <> "."
-    address (Listener name port)
+    served = application (configPublicOrigin config) logMessage web host
+    announcing address = setBeforeMainLoop (logMessage (started address)) (serverSettings logMessage)
+    started address = "Eselsohr listens on " <> address <> " for " <> renderPublicOrigin (configPublicOrigin config) <> "."
+    portAddress name port
         | Text.any (== ':') name = "[" <> name <> "]:" <> Text.pack (show port)
         | otherwise = name <> ":" <> Text.pack (show port)
 
-serverSettings :: Listener -> (Text -> IO ()) -> Settings
-serverSettings listener logMessage =
-    setHost (fromString (Text.unpack (listenerHost listener)))
-        . setPort (listenerPort listener)
-        . setHTTP2Disabled
+serverSettings :: (Text -> IO ()) -> Settings
+serverSettings logMessage =
+    setHTTP2Disabled
         . setGracefulCloseTimeout1 2000
         . setOnException (const (logException logMessage))
         . setOnExceptionResponse exceptionResponse

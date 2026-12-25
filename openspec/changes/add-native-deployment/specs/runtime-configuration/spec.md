@@ -14,7 +14,7 @@ The message MUST name this variable and the ones that Eselsohr reads, but not th
 
 ### Requirement: Listener on a Unix socket
 If `ESELSOHR_LISTEN` is an absolute path of at most 103 visible ASCII characters, the server SHALL listen on a Unix socket with this path, which only its user and its group can open.
-A socket without a server, which an earlier start left there, MUST be replaced.
+A socket without a server, which an earlier start by the same user left there, MUST be replaced.
 If another process listens on this socket, or if the path leads to something else than a socket, the server doesn’t start and leaves it unchanged.
 
 #### Scenario: Requests through the socket
