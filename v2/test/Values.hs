@@ -89,6 +89,10 @@ titleTests =
             mapM_ (\c -> mkTitle ("a" <> Text.singleton c <> "b") @?= Left InvalidTitleCharacter) otherControls
         , testCase "preserve case, combining marks, and format characters" $
             (renderTitle <$> mkTitle "E\x301\x200b") @?= Right "E\x301\x200b"
+        , testCase "reject text without a visible character" $
+            mapM_ (\input -> (input, mkTitle (Text.pack input)) @?= (input, Left EmptyTitle)) (invisible : "\x200b \x3164" : " \x2060\n" : map pure invisible)
+        , testCase "accept an invisible character beside a visible one" $
+            mapM_ ((\input -> (renderTitle <$> mkTitle input) @?= Right input) . Text.snoc "a") invisible
         , testCase "500 Unicode code points" $
             (renderTitle <$> mkTitle (Text.replicate 500 "😀")) @?= Right (Text.replicate 500 "😀")
         , testCase "501 Unicode code points" $ mkTitle (Text.replicate 501 "😀") @?= Left TitleTooLong
@@ -105,6 +109,8 @@ titleTests =
                 Right title -> mkTitle (renderTitle title) == Right title && Text.length (renderTitle title) <= 500
         ]
   where
+    -- The first and last character of each range.
+    invisible = "\xad\x34f\x61c\x115f\x1160\x17b4\x17b5\x180b\x180f\x200b\x200f\x202a\x202e\x2060\x206f\x2800\x3164\xfe00\xfe0f\xfeff\xffa0\xfff0\xfffb\x1bca0\x1bca3\x1d173\x1d17a\xe0000\xe0fff"
     otherControls = filter (`notElem` unicodeWhitespace) $ map chr ([0 .. 31] ++ [127 .. 159])
 
 ------------------------------------------------------------------------
