@@ -105,7 +105,7 @@ Backup and restore check a copy in the same way, so that every complete backup c
 
 1. The header names a rollback journal, and the file is as long as the size and the number of its pages there say.
 2. The schema version is supported.
-3. The schema objects, with their SQL, equal those of a new collection.
+3. The text encoding and the schema objects, with their SQL, equal those of a new collection.
 4. The identity is valid.
 5. The integrity check and the foreign-key check pass.
 6. Exactly one owner grant is stored.
@@ -117,12 +117,19 @@ The version comes before the schema, because the message should name a newer ver
 SQLite runs the views, triggers, and virtual tables of a file with the queries of the application, and the integrity check calls the code of virtual tables.
 A forged backup could use this to reach a defect of SQLite, or to show and change other data than the queries say.
 The comparison of the schema therefore comes before anything reads a table.
+It also comes before the integrity check, with which SQLite [recommends](https://www.sqlite.org/security.html) to begin for a foreign file.
+From the start, SQLite checks the structure of each page that it reads.
 Checking only the identity and the version was rejected, because a file in which `article` is a view passes both.
+SQLite sorts texts by their stored bytes, so a file in UTF-16 would return the tags of an article in an order that the application takes for damage.
 The last check keeps a restore from replacing a collection with a deleted one.
+It only counts the owner grant and doesn’t decode it, because a root reset repairs a collection whose owner grant is malformed.
 
 The schema to compare with comes from a new collection in memory.
-As soon as the first backup exists, the schema of version 1 can’t change anymore, not even by an index: every change needs version 2.
-A file with a backup of version 1 in the tests keeps later builds from forgetting this.
+Nobody depends on stored collections yet, so this schema may still change without a new version and without a migration, also after the first backup.
+Earlier backups are then refused, and earlier collections have to be created again.
+Once somebody depends on them, the schema of version 1 can’t change anymore, not even by an index: every change needs version 2.
+A backup of version 1 belongs to the tests, so that no change goes unnoticed.
+As long as version 1 may change, it is enough to delete this file, because the tests write a missing one again and fail once.
 
 ### Restore
 
@@ -170,12 +177,13 @@ This was tried for the restore by ending the process after each step, over a col
 The reset is the exception that needs a careful message: if the file system fails at the end of the commit, SQLite reports an error for a stored change.
 The command then says that the previous URL may have ended and that another reset issues a new one.
 
-### Migration waits for the first schema change
+### Migration waits for the second schema version
 
 Offline migrations are agreed: a request never migrates a file, and a migration is a command of the operator.
 There is only one schema version, though, so a command would have nothing to migrate, and its tests would need an invented second version.
-The change that introduces version 2 therefore also adds the command, unless the author wants it earlier; this is the open decision [first-migration](../../decisions/first-migration.md).
-Everything that has to exist before that is part of this change: the lock, which lets the migration notice an application of this version, the fixed schema of version 1, and the refusal of other versions.
+Version 2 comes with the first change of the schema after somebody depends on stored collections.
+The change that introduces it therefore also adds the command, unless the author wants it earlier; this is the open decision [first-migration](../../decisions/first-migration.md).
+Everything that has to exist before that is part of this change: the lock, which lets the migration notice an application of this version, the check of a copy, and the refusal of other versions.
 
 The migration then works like a restore and has the same contract after an interruption:
 
@@ -262,7 +270,7 @@ Within one process, GHC itself refuses to open the lock file twice if one of the
 
 ## Open Questions
 
-- Whether a command for migrations is needed before the schema changes: [first-migration](../../decisions/first-migration.md).
+- Whether a command for migrations is needed before there is a second schema version: [first-migration](../../decisions/first-migration.md).
 - How long operators should keep backups: [backup-retention](../../decisions/backup-retention.md).
 - How an owner who lost the owner link gets access again: [owner-recovery](../../decisions/owner-recovery.md).
 - The format of the article-only export: [export-format](../../decisions/export-format.md).

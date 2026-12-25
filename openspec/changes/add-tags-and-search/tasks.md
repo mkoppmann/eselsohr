@@ -6,7 +6,7 @@ Slice 4 is outlined; expand it into bounded tasks before `/opsx:apply`.
 ## 1. Storage
 
 - [x] 1.1 Store tags and folded titles.
-  - Goal: the schema contains everything that this change needs, before `add-offline-maintenance` fixes it with the first backup; this comes first for the same reason.
+  - Goal: the schema contains the tags and what the search needs; this comes first because the other tasks build on it.
   - Scope: tags in `Eselsohr.Article`, which an article has and a read returns; the table of tags with its index, the folded title, every statement that writes a title, and the deletion of the collection.
   - Non-goals: an operation that changes tags, and any visible change.
   - Likely files: `v2/src/Eselsohr/Article.hs`, `v2/persistence/Eselsohr/Store/SQLite/Schema.hs`, `v2/persistence/Eselsohr/Store/SQLite/Codec.hs`, `v2/persistence/Eselsohr/Store/SQLite/Articles.hs`, `v2/persistence/Eselsohr/Store/SQLite/Delete.hs`, `v2/test/`, `v2/test-sqlite/`.

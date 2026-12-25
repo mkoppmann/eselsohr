@@ -68,7 +68,8 @@ No command migrates a file.
 ### Requirement: Consistent backups
 A backup SHALL write a complete copy of one collection to standard output, including grant hashes and grant metadata, in the state between two transactions.
 It MUST NOT contain recoverable bearer URLs.
-Before its first output, the command SHALL check the copy like a restore does, and fail without output if the check fails, so that every complete backup can be restored to a collection that the application can read and change.
+Before its first output, the command SHALL check the copy like a restore does, and fail without output if the check fails, so that every complete backup can be restored.
+The check doesn’t decode articles and grants, so a malformed one is backed up and restored like every other row.
 It MUST refuse to write to a terminal, and MUST NOT change the stored collection, except for SQLite’s own recovery of an interrupted transaction.
 Operator guidance MUST NOT offer copying the file of a collection in use as a backup.
 
@@ -117,17 +118,18 @@ After a power loss, this holds only as far as the file system keeps the order of
 - **THEN** the command fails, and the stored collection is unchanged
 
 ### Requirement: Restore only the known schema
-After the schema version, a restore SHALL compare the schema objects of the backup, with their SQL, with those of a new collection, before it reads a table or checks the integrity.
-It MUST refuse a backup whose objects differ, since SQLite would run a foreign view, trigger, or virtual table with the queries of the application.
+After the schema version, a restore SHALL compare the text encoding and the schema objects of the backup, with their SQL, with those of a new collection, before it reads a table or checks the integrity.
+It MUST refuse a backup that differs, since SQLite would run a foreign view, trigger, or virtual table with the queries of the application.
 It MUST also refuse a backup without exactly one owner grant, because the restored collection would count as deleted or damaged.
-The schema of a version MUST stay the same once backups of it exist, so that a later build with this version accepts them.
+Once somebody depends on stored collections, the schema of a version MUST stay the same, so that a later build with this version accepts their backups.
+Until then, the schema of version 1 may change, and a restore refuses the backups from before the change.
 
 #### Scenario: A view in place of a table
 - **WHEN** the operator restores a file in which `article` is a view
 - **THEN** the command refuses it and leaves the stored collections unchanged
 
 #### Scenario: Backup of an earlier build
-- **WHEN** the operator restores a backup that an earlier build made with the same schema version
+- **WHEN** the operator restores a backup that an earlier build made with the same schema
 - **THEN** the restore accepts it
 
 ### Requirement: Move to another server
