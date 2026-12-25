@@ -1,0 +1,55 @@
+# Proposal
+
+## Why
+
+Eselsohr is meant for one large collection instead of several small ones, but it can only order this collection by read state and time.
+Tags let its owner group articles by topic, and a search finds a known article without paging through the list.
+
+This change has no number among the milestones.
+Its first task comes before the backups of `add-offline-maintenance`, which fix the schema of version 1.
+
+## What Changes
+
+- Give each article up to ten tags, which are edited together with its title.
+- Show the tags of an article wherever its title is listed for a reader.
+- Filter the lists of a collection by one tag, chosen from those in use.
+- Search the titles and URLs of a collection for a text, without regard to upper and lower case, also beyond ASCII.
+- Let the permission to change titles cover tags too, which is the open decision [tag-permission](../../decisions/tag-permission.md).
+
+## Capabilities
+
+### New Capabilities
+
+None.
+
+### Modified Capabilities
+
+- `article-model`: an article has tags, and an edit replaces them.
+- `validated-values`: what a tag is, and how several of them are written in one line.
+- `operation-policy`: the permission that covers tags.
+- `collection-storage`: how tags are stored, and the form of a title that the search compares.
+- `protected-article-operations`: the edit of title and tags, and lists that are limited to a tag or a searched text.
+- `application-store`: the same lists, and the tags in use, for application code.
+- `article-management`: tags on the pages, the filter, and the search.
+- `web-interface`: the filter and the searched text in addresses.
+
+## Non-goals
+
+- Links that share the articles with one tag. The scope of such a link would grow and shrink with every edit, and would need its own rules for delegation and revocation.
+- Tags in the form that adds an article.
+- Renaming or merging a tag in all articles at once, colors, hierarchies, and suggestions while typing, which would need JavaScript.
+- Several tags in one filter.
+- SQLite’s full-text search, which stays out of the build, and a search in the contents of the linked pages, which Eselsohr doesn’t store.
+
+## Dependencies and approval gates
+
+The tasks for the pages change the same modules as the review of `add-link-sharing-and-owner-lifecycle` and follow it.
+The deltas for the addresses in `web-interface` are written with the task of the filter, after that change has been archived, because both modify the same requirements.
+D3 applies: the edit and the list each have a sealed request of their own.
+One decision is open, [tag-permission](../../decisions/tag-permission.md).
+
+## Impact
+
+- `Eselsohr.Article` and `Eselsohr.Listing`, the SQLite adapter with its schema, the Store and its runtime, and the pages.
+- Schema version 1 changes, so collections that were created before can’t be opened anymore. Nothing is deployed yet, and there is no migration.
+- No new dependency.

@@ -1,0 +1,56 @@
+## MODIFIED Requirements
+
+### Requirement: Sealed requests
+The authorization SHALL seal the exact inputs of an operation in a private request, which is the only source of target and values for its execution, such as the article of a read, the page and the limits of a list, or the article, title, tags, and expected revision of a title change.
+A sealed request MUST only be executable in the transaction that checked it, and a read transaction can’t execute writes.
+The storage component exposes neither the connection nor the context of a transaction, nor a way to run a single action outside it.
+A seal is neither a reusable token nor a proof of single use.
+
+#### Scenario: Execute exactly the checked request
+- **WHEN** a title change is authorized for one article and title, and another request is checked in the same transaction
+- **THEN** executing the first one still uses its own article, title, tags, and expected revision
+
+#### Scenario: Forge or move a request
+- **WHEN** code outside the authorization constructs a sealed request or uses one from another transaction
+- **THEN** it does not compile
+
+### Requirement: Changing a title
+A title change SHALL look at the submitted revision and the article only after the authorization, so that a denied request learns nothing about either.
+It also replaces the tags of the article, so both have one revision.
+A submitted revision supplies no authority, and one that storage can’t represent is reported as invalid.
+
+#### Scenario: Title and tags together
+- **WHEN** an authorized change submits a new title and other tags at the current revision
+- **THEN** the article has both, and its revision is incremented once
+
+#### Scenario: Only the tags differ
+- **WHEN** an authorized change submits the current title with other tags at the current revision
+- **THEN** the tags change, and the revision is incremented once
+
+#### Scenario: Revision check after authorization
+- **WHEN** a grant without ChangeTitles submits an out-of-range revision
+- **THEN** the operation is denied instead of reporting the revision
+
+#### Scenario: A missing article
+- **WHEN** an authorized title change names an article that does not exist
+- **THEN** it reports that the article was not found
+
+## ADDED Requirements
+
+### Requirement: Limited lists
+A list SHALL be limited to the articles with one tag, to those that contain a text in their title or in the first 2,000 characters of their URL, or to both, if its sealed request says so.
+The text is compared without regard to case, by Unicode’s case folding in titles and for the letters of ASCII in URLs, while composed and decomposed letters stay different.
+Its whitespace is normalized like that of a title, only its first 100 code points count, and one that is empty or contains a character that no title can contain limits nothing.
+The tag and the text only reach SQLite as parameters, and none of their characters has a special meaning.
+
+#### Scenario: Search for a title with an umlaut
+- **WHEN** a holder searches for `über` and the collection contains the title `Über Straßen`
+- **THEN** the list contains this article
+
+#### Scenario: Text from the keyboard of a phone
+- **WHEN** a holder searches for `haskell ` with a space at the end
+- **THEN** the list contains the articles whose titles or URLs contain `haskell`
+
+#### Scenario: Characters with a meaning in SQL patterns
+- **WHEN** a holder searches for `100%` or `[a]*`
+- **THEN** the list contains only articles whose title or URL contains exactly this text

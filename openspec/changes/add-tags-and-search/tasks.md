@@ -1,0 +1,63 @@
+# Tasks
+
+One pull request each, in the order of the numbers.
+Slice 4 is outlined; expand it into bounded tasks before `/opsx:apply`.
+
+## 1. Storage
+
+- [ ] 1.1 Store tags and folded titles.
+  - Goal: the schema contains everything that this change needs, before `add-offline-maintenance` fixes it with the first backup; this comes first for the same reason.
+  - Scope: tags in `Eselsohr.Article`, which an article has and a read returns; the table of tags with its index, the folded title, every statement that writes a title, and the deletion of the collection.
+  - Non-goals: an operation that changes tags, and any visible change.
+  - Likely files: `v2/src/Eselsohr/Article.hs`, `v2/persistence/Eselsohr/Store/SQLite/Schema.hs`, `v2/persistence/Eselsohr/Store/SQLite/Codec.hs`, `v2/persistence/Eselsohr/Store/SQLite/Articles.hs`, `v2/persistence/Eselsohr/Store/SQLite/Delete.hs`, `v2/test/`, `v2/test-sqlite/`.
+  - Dependencies: none.
+  - Completion checks: `scripts/check.sh` with properties that rendered tags are read back unchanged and that lower case is stable; SQLite tests that every read returns the tags of each article and no others, that the schema rejects repeated tags and those with a comma, that other malformed tags and too many of them are corruption, that the deletion of an article removes its tags and that of the collection every row, and that an addition and a title change keep the folded title up to date; the time of a page and of an addition before and after the change, for a full collection.
+  - Security constraints: an addition writes no row for tags, so the time of its commit tells an add-only holder no more than before.
+  - Execution: changes the schema, so no other pull request may do so at the same time; tell whoever works on `add-offline-maintenance` once it is merged.
+
+## 2. Editing
+
+- [ ] 2.1 Show the tags of an article.
+  - Goal: everyone who may read an article sees its tags, and whoever shares it knows this; the page has room for the field of the next task.
+  - Scope: the tags of each listed article; the words for ReadArticles on every page that describes a link; markup that the page can do without, such as `noopener` beside `noreferrer`.
+  - Non-goals: a change of tags, and links at them.
+  - Likely files: `v2/web/Eselsohr/Web/Page.hs`, `v2/web/Eselsohr/Web/Wording.hs`, `v2/web/Eselsohr/Web/Style.hs`, `v2/test-web/`, `scripts/screenshots.js`.
+  - Dependencies: 1.1, the review of `add-link-sharing-and-owner-lifecycle`, and the open decision [tag-permission](../../decisions/tag-permission.md).
+  - Completion checks: `scripts/check.sh` with HTTP tests of the tags for each kind of holder, and of tags with markup and with characters that reverse the direction; the size of a page of 50 articles before and after; screenshots on a phone and a desktop.
+  - Security constraints: a holder without ReadArticles sees no tag; a tag never changes how the text around it is shown.
+- [ ] 2.2 Edit the tags together with the title.
+  - Goal: a holder can organize articles, even before the filter exists.
+  - Scope: the edit of title and tags as one operation in the adapter, the Store, and the runtime; the field, its message, and the words for ChangeTitles.
+  - Non-goals: the filter, and tags in the add form.
+  - Likely files: `v2/src/Eselsohr/Store.hs`, `v2/persistence/Eselsohr/Store/SQLite/Articles.hs`, `v2/runtime/Eselsohr/Store/Runtime.hs`, `v2/web/Eselsohr/Web/Form.hs`, `v2/web/Eselsohr/Web/Handler.hs`, `v2/web/Eselsohr/Web/Page.hs`, `v2/web/Eselsohr/Web/Wording.hs`, `v2/test-sqlite/TitleTests.hs`, `v2/test-web/`, `scripts/screenshots.js`.
+  - Dependencies: 2.1.
+  - Completion checks: `scripts/check.sh` with SQLite tests of changed tags with and without another title, of a no-op, a conflict, the last revision, and a cancellation between the statements; HTTP tests of valid, invalid, and stale tags, for grants with and without each permission and for one article; the size of a page of 50 articles with two tags each; screenshots on a phone and a desktop.
+  - Security constraints: a denied holder receives the same response for valid and invalid tags.
+  - Execution: a second reviewer tries to change or read tags without the permission.
+
+## 3. Filter
+
+- [ ] 3.1 Select the articles with a tag in the database.
+  - Goal: a listing limited to a tag, and the tags in use; its page follows separately, so that both stay reviewable.
+  - Scope: the tag in the view, the steps by which a listing finds a named article, the number of all articles of the collection, and the most used tags in `Eselsohr.Listing`, the adapter, and `ListingModel`; the callers pass no tag yet.
+  - Non-goals: the searched text, which slice 4 adds at the same places.
+  - Likely files: `v2/src/Eselsohr/Listing.hs`, `v2/persistence/Eselsohr/Store/SQLite/Articles.hs`, `v2/test-support/ListingModel.hs`, `v2/test-sqlite/ListingTests.hs`.
+  - Dependencies: 1.1.
+  - Completion checks: `scripts/check.sh` with the properties of `ListingTests` over collections with tags, for every list with and without a tag; tests of a tag that no article has, of more than 200 tags in use, and of a named article that lost its tag; the time of a page for a full collection with ten tags for each article.
+  - Security constraints: a denied listing runs no query on the tags, and a grant for one article never receives the tags in use.
+- [ ] 3.2 Filter the list on the page.
+  - Goal: the holder of a large collection sees one topic at a time.
+  - Scope: the form with the tags in use, the tag in the address, in the actions of forms, and in redirects, the messages about the filter, and the title of the page; the number on the page that deletes the collection, the message about an empty one, and the fold of the add form, which must not depend on the filter; the deltas for `web-interface`.
+  - Non-goals: the search field, which slice 4 adds to the same form.
+  - Likely files: `v2/web/Eselsohr/Web/View.hs`, `v2/web/Eselsohr/Web/Page.hs`, `v2/web/Eselsohr/Web/Handler.hs`, `v2/web/Eselsohr/Web/Answer.hs`, `v2/web/Eselsohr/Web/Style.hs`, `v2/test-web/`, `scripts/screenshots.js`.
+  - Dependencies: 2.2, 3.1, and the archived `add-link-sharing-and-owner-lifecycle`, whose deltas change the same requirements of `web-interface`.
+  - Completion checks: `scripts/check.sh` with properties that an address gives back every view, also with tags that contain `&`, `#`, `%`, `+`, and emoji; HTTP tests of each form and redirect from a filtered list, of a tag without articles and one that is not among the most used, of malformed tags in the address, and of holders without ReadArticles or for one article, whose page doesn’t depend on the tag; the size of a page of 50 articles from a filtered list; screenshots on a phone and a desktop.
+  - Security constraints: a redirect contains the tag only in the form that the server renders; the page of an add-only holder is byte for byte the same with a tag in its address.
+
+## 4. Search
+
+- [ ] 4.1 Add the search of titles and URLs to the listing and to the form of the filter, with the comparison that `design.md` describes and the deltas for `web-interface`; verified by properties that compare the results with a search in Haskell, by texts with characters that have a meaning in patterns, addresses, and markup, by texts that are too long or consist of whitespace, by the time of the whole transaction for the slowest search in a full collection with a named article and beside additions, by the size of a page with a tag and a text, and by screenshots.
+
+## 5. Review
+
+- [ ] 5.1 Review the finished pages on a narrow screen, with text at 200%, with a keyboard, and with a screen reader, compare the time of a page with the state before this change, sync the specs, and archive the change.
