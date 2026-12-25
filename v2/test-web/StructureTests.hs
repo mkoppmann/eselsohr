@@ -5,10 +5,10 @@ Description : Tests of the structure of the bearer page
 The tests render the pure page and read it as a tree with "Markup".
 They compare the forms that each grant sees, the folds around them, and what a rejected submission changes with tables.
 
-The page of a whole-collection reader has a filter by tag, links to its lists and pages, and forms that return to the same place, which other tables state, and on every other page the view must change nothing.
+The page of a whole-collection reader has a form that searches its lists, links to its lists and pages, and forms that return to the same place, which other tables state, and on every other page the view must change nothing.
 One test limits the size of a page with 50 typical articles.
 
-The rules for references, labels, titles, and tags are checked on every page of 'overEveryPage', which combines the permissions that show something, both scopes, each submission, both lists, a list with a tag, and a collection with and without articles.
+The rules for references, labels, titles, and tags are checked on every page of 'overEveryPage', which combines the permissions that show something, both scopes, each submission, both lists, a list with a tag and a searched text, and a collection with and without articles.
 -}
 module StructureTests (structureTests) where
 
@@ -24,7 +24,7 @@ import Data.Text qualified as Text
 import Eselsohr.Article (Article (..), ArticleState (..), mkTitle, newArticle, parseTags, renderTag, renderTitle, retag, setReadState, tagList)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (parseArticleId, parseCollectionId, renderArticleId)
-import Eselsohr.Listing (Filter (..), Limits (..), View (..), noLimits, unlimited)
+import Eselsohr.Listing (Filter (..), Limits (..), View (..), mkSearchText, noLimits, unlimited)
 import Eselsohr.Store (DescribedGrant (..), Revised (..), Revision (..))
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditField (..), EditInput (..), EditProblem (..), LinkProblem (..), RejectedEdit (..))
 import Eselsohr.Web.Page (PageExtras (..), Readable (..), plainPage, renderBearerPage)
@@ -88,27 +88,37 @@ structureTests =
             let texts articles = map content (elements ["p"] (render [ReadArticles] whole plainPage firstPage articles))
             texts [] @?= ["No articles yet."]
             texts [setReadState Read first'] @?= ["No unread articles."]
-        , testCase "a reader of the collection chooses one of the tags in use, and can remove the filter" $ do
+        , testCase "a reader of the collection searches for a text and chooses one of the tags in use, and can clear both" $ do
             let chosen view articles = do
                     let page = render [ReadArticles] whole plainPage view articles
-                    ( [(attribute "method" form, attribute "action" form, attribute "autocomplete" form, [(attribute "name" field, attribute "value" field) | field <- elements ["input"] [form]]) | form <- elements ["form"] page]
+                    ( [(attribute "role" found, attribute "method" found, attribute "action" found, attribute "autocomplete" found, [(attribute "name" field, attribute "value" field) | field <- elements ["input"] [found]]) | found <- elements ["form"] page]
                         , [(attribute "value" option, content option, isJust (attribute "selected" option)) | option <- elements ["option"] page]
-                        , [(content notice, map (attribute "href") (elements ["a"] [notice])) | notice <- elements ["div"] page, attribute "class" notice == Just "notice"]
+                        , [(content message, map (attribute "href") (elements ["a"] [message])) | message <- elements ["div"] page, attribute "class" message == Just "notice"]
                         , map content (elements ["p"] page) \\ ["Unread, second.example, added 2026-01-02"]
                         )
-                form hidden = [(Just "get", Just "/b/token", Just "off", hidden)]
+                form fields text = [(Just "search", Just "get", Just "/b/token", Just "off", [(Just name, Just "") | name <- fields] <> [(Just "search", Just text)])]
                 tagged name = retag (valid (parseTags name)) second'
                 anyTag = (Just "", "Any", False)
-            chosen (unlimited OnlyUnread 1) [second'] @?= ([], [], [], [])
-            chosen (unlimited Everything 1) [setReadState Read (tagged "b, a")] @?= (form [(Just "all", Just "")], [anyTag, (Nothing, "a", False), (Nothing, "b", False)], [], ["Read, second.example, added 2026-01-02", "Tags: a, b"])
-            chosen (View OnlyUnread (only "b") 1) [tagged "a, b"] @?= (form [], [anyTag, (Nothing, "a", False), (Nothing, "b", True)], [("Only articles with the tag b are listed. Remove the filter", [Just "/b/token"])], ["Tags: a, b"])
-            chosen (View OnlyUnread (only "b") 1) [setReadState Read (tagged "b")] @?= (form [], [anyTag, (Nothing, "b", True)], [("Only articles with the tag b are listed. Remove the filter", [Just "/b/token"])], ["No unread articles with this tag."])
-            chosen (View Everything (only "<i>") 3) [tagged "a"] @?= (form [(Just "all", Just "")], [anyTag, (Nothing, "<i>", True), (Nothing, "a", False)], [("Only articles with the tag <i> are listed. Remove the filter", [Just "/b/token?all"])], ["No articles with this tag."])
-            chosen (View Everything (only "b") 1) [] @?= (form [(Just "all", Just "")], [anyTag, (Nothing, "b", True)], [("Only articles with the tag b are listed. Remove the filter", [Just "/b/token?all"])], ["No articles yet."])
+                a = (Nothing, "a", False)
+                notice limits = ("Only articles " <> limits <> " are listed. Clear the search", [Just "/b/token"])
+                noticeForAll limits = ("Only articles " <> limits <> " are listed. Clear the search", [Just "/b/token?all"])
+                both text name = (search text){limitTag = limitTag (only name)}
+            chosen (unlimited OnlyUnread 1) [] @?= ([], [], [], ["No articles yet."])
+            chosen (unlimited OnlyUnread 1) [second'] @?= (form [] "", [], [], [])
+            chosen (unlimited Everything 1) [setReadState Read (tagged "b, a")] @?= (form ["all"] "", [anyTag, a, (Nothing, "b", False)], [], ["Read, second.example, added 2026-01-02", "Tags: a, b"])
+
+            chosen (View OnlyUnread (only "b") 1) [tagged "a, b"] @?= (form [] "", [anyTag, a, (Nothing, "b", True)], [notice "with the tag b"], ["Tags: a, b"])
+            chosen (View OnlyUnread (search "SCRIPT") 1) [tagged "a"] @?= (form [] "SCRIPT", [anyTag, a], [notice "with “SCRIPT” in their title or URL"], ["Tags: a"])
+            chosen (View Everything (both "second" "a") 1) [tagged "a"] @?= (form ["all"] "second", [anyTag, (Nothing, "a", True)], [noticeForAll "with the tag a and with “second” in their title or URL"], ["Tags: a"])
+
+            chosen (View OnlyUnread (only "b") 1) [setReadState Read (tagged "b")] @?= (form [] "", [anyTag, (Nothing, "b", True)], [notice "with the tag b"], ["No unread articles match your search."])
+            chosen (View OnlyUnread (search "a missing text") 1) [second'] @?= (form [] "a missing text", [], [notice "with “a missing text” in their title or URL"], ["No articles match your search."])
+            chosen (View Everything (both "<i>" "<b>") 3) [tagged "a"] @?= (form ["all"] "<i>", [anyTag, (Nothing, "<b>", True), a], [noticeForAll "with the tag <b> and with “<i>” in their title or URL"], ["No articles match your search."])
+            chosen (View Everything (only "b") 1) [] @?= (form ["all"] "", [anyTag, (Nothing, "b", True)], [noticeForAll "with the tag b"], ["No articles yet."])
         , testCase "a view changes nothing on the page of any other holder" $
             forM_ [(permissions, scope) | permissions <- subsequences [minBound .. maxBound], scope <- [whole, one], scope == one || ReadArticles `notElem` permissions] $ \(permissions, scope) -> do
                 let page view = render permissions scope plainPage view [setReadState Read first']
-                forM_ [unlimited Everything 2, View OnlyUnread (only "economy") 1] $ \view -> page view @?= page (unlimited OnlyUnread 1)
+                forM_ [unlimited Everything 2, View OnlyUnread (only "economy") 1, View OnlyUnread (search "first") 1] $ \view -> page view @?= page (unlimited OnlyUnread 1)
                 elements ["nav"] (page (unlimited Everything 2)) @?= []
                 [address | element <- allElements (page (unlimited Everything 2)), name <- ["href", "action"], Just address <- [attribute name element], Text.any (`elem` ['?', '#']) address] @?= []
         , testCase "a message about a stored URL names its article and links to its place among all articles" $
@@ -139,10 +149,10 @@ structureTests =
                     found = take 1 (drop 1 (dropWhile (`notElem` elements ["h1"] page) (allElements page)))
                 [(attribute "class" message, Text.take 15 (content message)) | message <- found] @?= [(Just "error", start)]
                 mapMaybe (attribute "href") (elements ["a"] found) @?= links
-        , testCase "a page of 50 articles with two tags, and titles and URLs of 60 characters, stays small, also if a tag limits the list" . forM_ [(Nothing, 100000), (Just "economics", 104000)] $ \(limit, most) -> do
+        , testCase "a page of 50 articles with two tags, and titles and URLs of 60 characters, stays small, also if a tag and a text limit the list" . forM_ [(noLimits, 100000), (only "economics", 104000), ((search "word words"){limitTag = limitTag (only "economics")}, 108000)] $ \(limits, most) -> do
             let url = Text.justifyLeft 60 'x' "https://magazine.example.org/"
                 articles = [article{articleTitle = valid (mkTitle (Text.replicate 11 "Word " <> "Words")), articleUrl = valid (parseWebUrl url), articleTags = valid (parseTags ("economics, public transport " <> Text.show (number `mod` 50)))} | number <- [1 .. 150], let article = numberedArticle number]
-                listing = listingOf revisedValue (map (`Revised` Revision 3) articles) (View Everything (maybe noLimits only limit) 2) Nothing
+                listing = listingOf revisedValue (map (`Revised` Revision 3) articles) (View Everything limits 2) Nothing
                 bearer = Text.justifyLeft 69 'x' "v2."
                 size = LazyByteString.length (renderBearerPage bearer plainPage (DescribedGrant (day 0) (viewOf (Set.fromList [minBound .. maxBound]) whole Nothing)) (ReadableCollection listing))
             assertBool (show size <> " bytes") (size < most)
@@ -150,7 +160,7 @@ structureTests =
             let page = render [ReadArticles, Delegate] whole plainPage (unlimited Everything 2) (map numberedArticle [1 .. 60])
                 buttons = [(attribute "form" button, attribute "name" button, attribute "value" button, attribute "id" item) | (button, around) <- elementsIn ["button"] page, item@(Element "li" _ _) <- around]
             [(attribute "id" form, [(attribute "name" field, attribute "value" field) | field <- elements ["input"] [form]], map content (elements ["button"] [form])) | form <- elements ["form"] page]
-                @?= [(Just "share", [(Just "all", Just ""), (Just "page", Just "2")], ["Share this collection"])]
+                @?= [(Just "share", [(Just "all", Just ""), (Just "page", Just "2")], ["Share this collection"]), (Nothing, [(Just "all", Just ""), (Just "search", Just "")], ["Search"])]
             buttons @?= [(Just "share", Just "article", Just (renderArticleId (articleId shared)), Just (anchorOf (articleId shared))) | number <- [10, 9 .. 1], let shared = numberedArticle number]
             [content button | button <- elements ["button"] (render [ReadArticles, Delegate] one plainPage firstPage [first'])] @?= ["Share this article"]
         , testCase "a deletion form has a required confirmation, which the browser doesn’t send" $
@@ -171,15 +181,17 @@ structureTests =
             [element | (element, _) <- showing, (attribute "lang" element, attribute "dir" element) /= (Just "", Just "auto")] @?= []
             [element | (element@(Element "a" _ _), around) <- showing, content element `notElem` [content block | block@(Element name _ _) <- around, name `elem` ["h2", "p"]]] @?= []
             [name | (Element name _ _, _) <- showing, name `notElem` ["a", "input"]] @?= []
-        , testCase "only a URL and a title without the hint are required, and titles and tags are of unknown language" . overEveryPage $ \_ page -> do
+        , testCase "only a URL and a title without the hint are required, and titles, tags, and the searched text are of unknown language" . overEveryPage $ \_ page -> do
             let fields = [(attribute "name" field, isJust (attribute "required" field), hinted page field, attribute "lang" field) | field <- elements ["input"] page, isShown field, attribute "type" field /= Just "checkbox"]
-            filter (`notElem` [(Just "url", True, False, Nothing), (Just "title", True, False, Just ""), (Just "title", False, True, Just ""), (Just "tags", False, False, Just "")]) fields @?= []
+            filter (`notElem` [(Just "url", True, False, Nothing), (Just "title", True, False, Just ""), (Just "title", False, True, Just ""), (Just "tags", False, False, Just ""), (Just "search", False, False, Just "")]) fields @?= []
             filter (/= (Just "", [("Any", "en")])) [(attribute "lang" list, [(content option, language) | option <- elements ["option"] [list], Just language <- [attribute "lang" option]]) | list <- elements ["select"] page] @?= []
-        , testCase "every reader sees the tags of an article, each as text of unknown language in an element of its own" . overEveryPage $ \articles page -> do
+        , testCase "every reader sees the tags of an article and what limits the list, each as text of unknown language in an element of its own" . overEveryPage $ \articles page -> do
             let shown nodes = [(content tag, attribute "lang" tag) | tag <- elements ["bdi"] nodes]
                 notices = [notice | notice <- elements ["div"] page, attribute "class" notice == Just "notice"]
             [shown [item] | item <- elements ["li"] page] @?= [[(renderTag tag, Just "") | tag <- tagList (articleTags article)] | article <- articles]
-            length (shown page) @?= sum (map (length . tagList . articleTags) articles) + length notices
+            length (shown page) @?= sum (map (length . tagList . articleTags) articles) + length (shown notices)
+            length (shown notices) @?= 2 * length notices
+            filter ((/= Just "") . snd) (shown notices) @?= []
         ]
 
 ------------------------------------------------------------------------
@@ -189,31 +201,31 @@ structureTests =
 -- | Permissions, a scope, and the listed articles, with the action of each form and the folds around it.
 grantTable :: [([Permission], Scope, [Article], [(Text, [Text])])]
 grantTable =
-    [ ([minBound .. maxBound], whole, [first'], [folded "Add an article" "add", visible "link", filtering, visible "state", folded "Edit" "edit", folded "Edit" "delete"])
-    , ([minBound .. maxBound], whole, [setReadState Read first'], [folded "Add an article" "add", visible "link", filtering])
-    , ([minBound .. maxBound], whole, [second'], [folded "Add an article" "add", visible "link", visible "state", folded "Edit" "edit", folded "Edit" "delete"])
+    [ ([minBound .. maxBound], whole, [first'], [folded "Add an article" "add", visible "link", searching, visible "state", folded "Edit" "edit", folded "Edit" "delete"])
+    , ([minBound .. maxBound], whole, [setReadState Read first'], [folded "Add an article" "add", visible "link", searching])
+    , ([minBound .. maxBound], whole, [second'], [folded "Add an article" "add", visible "link", searching, visible "state", folded "Edit" "edit", folded "Edit" "delete"])
     , ([minBound .. maxBound], whole, [], [visible "add", visible "link"])
     , ([minBound .. maxBound], one, [first'], [visible "link", visible "state", folded "Edit" "edit", folded "Edit" "delete"])
     , (filter (/= ReadArticles) [minBound .. maxBound], whole, [], [visible "add", visible "link"])
     , (filter (/= ReadArticles) [minBound .. maxBound], one, [], [visible "link", visible "delete"])
-    , ([ReadArticles, Delegate], whole, [first'], [visible "link", filtering])
+    , ([ReadArticles, Delegate], whole, [first'], [visible "link", searching])
     , ([Delegate], whole, [], [])
-    , ([ReadArticles, AddArticles], whole, [first'], [folded "Add an article" "add", filtering])
+    , ([ReadArticles, AddArticles], whole, [first'], [folded "Add an article" "add", searching])
     , ([ReadArticles, AddArticles], one, [first'], [])
-    , ([ReadArticles, ChangeTitles], whole, [first'], [filtering, folded "Edit" "edit"])
-    , ([ReadArticles, ChangeTags], whole, [first'], [filtering, folded "Edit" "edit"])
+    , ([ReadArticles, ChangeTitles], whole, [first'], [searching, folded "Edit" "edit"])
+    , ([ReadArticles, ChangeTags], whole, [first'], [searching, folded "Edit" "edit"])
     , ([ReadArticles, ChangeTags, DeleteArticles], one, [first'], [folded "Edit" "edit", folded "Edit" "delete"])
-    , ([ReadArticles, ChangeReadState], whole, [first'], [filtering, visible "state"])
-    , ([ReadArticles, DeleteArticles], whole, [first'], [filtering, folded "Delete" "delete"])
+    , ([ReadArticles, ChangeReadState], whole, [first'], [searching, visible "state"])
+    , ([ReadArticles, DeleteArticles], whole, [first'], [searching, folded "Delete" "delete"])
     , ([ReadArticles, DeleteArticles], one, [first'], [folded "Delete" "delete"])
-    , ([ReadArticles], whole, [first'], [filtering])
+    , ([ReadArticles], whole, [first'], [searching])
     , ([ReadArticles], one, [first'], [])
     , ([DeleteArticles], whole, [], [])
     , ([], whole, [], [])
     ]
   where
-    -- The filter returns to the page itself.
-    filtering = visible "token"
+    -- The search returns to the page itself.
+    searching = visible "token"
     visible action = (action, [])
     folded name action = (action, [name])
 
@@ -233,6 +245,8 @@ listTable =
     , (map (setReadState Unread) long, unlimited OnlyUnread 2, "Unread articles, page 2 of 3", lists True 120 120, Just ("Page 2 of 3", [("Newer", "/b/token"), ("Older", "/b/token?page=3")]))
     , (second' : map withTag long, View Everything tag 2, "All articles, page 2 of 3, tag long reads", listsOf "tag=long%20reads" False 50 120, Just ("Page 2 of 3", [("Newer", "/b/token?all&tag=long%20reads"), ("Older", "/b/token?all&tag=long%20reads&page=3")]))
     , ([first'], View OnlyUnread tag 1, "Unread articles, tag long reads", listsOf "tag=long%20reads" True 0 0, Nothing)
+    , (second' : map withTag long, View Everything (search "ARTICLE  1"){limitTag = limitTag tag} 2, "All articles, search ARTICLE 1, tag long reads", listsOf "tag=long%20reads&search=ARTICLE%201" False 11 32, Nothing)
+    , (first' : long, View OnlyUnread (search "article") 1, "Unread articles, search article", listsOf "search=article" True 50 120, Nothing)
     ]
   where
     lists = listsOf ""
@@ -299,7 +313,9 @@ overEveryPage check =
     forM_ [(permissions, listed, extras) | permissions <- subsequences [ReadArticles, ChangeTitles, ChangeTags, ChangeReadState, DeleteArticles, AddArticles, Delegate], listed <- lists, (_, extras, _, _) <- submissions] $ \(permissions, (scope, view, articles), extras) ->
         check (if ReadArticles `elem` permissions then articles else []) (render permissions scope extras view articles)
   where
-    lists = [(whole, firstPage, [first', second']), (whole, unlimited Everything 1, [first', setReadState Read second']), (whole, View OnlyUnread (Limits (listToMaybe (tagList (articleTags first'))) Nothing) 1, [first']), (whole, firstPage, []), (one, firstPage, [first'])]
+    -- The title of the first article contains it.
+    hostile = valid (mkSearchText "First</b> &amp; \x2069\x202e")
+    lists = [(whole, firstPage, [first', second']), (whole, unlimited Everything 1, [first', setReadState Read second']), (whole, View OnlyUnread (Limits (listToMaybe (tagList (articleTags first'))) (Just hostile)) 1, [first']), (whole, firstPage, []), (one, firstPage, [first'])]
 
 render :: [Permission] -> Scope -> PageExtras -> View -> [Article] -> [Node]
 render permissions scope extras view = parsePage . renderedPage extras view (viewOf (Set.fromList permissions) scope Nothing) . map (`Revised` Revision 3)

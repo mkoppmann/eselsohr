@@ -79,7 +79,7 @@ One pull request each, in the order of the numbers.
   - Completion checks: `scripts/check.sh` with properties that compare every list and focus with a search in Haskell, over collections with titles beyond ASCII, with and without a tag; texts with characters that have a meaning in SQL and in patterns, that are too long, or that show nothing; the end of the searched part of a URL; the time of a page for the slowest search in a full collection, with a named article and beside additions, compared with a page without a search.
   - Security constraints: a denied listing compares no article; the text reaches SQLite only as a parameter.
   - Verified on x86-64 Linux: `scripts/check.sh` passed, and the times stand in `design.md`.
-- [ ] 4.2 Search on the page.
+- [x] 4.2 Search on the page.
   - Goal: a reader finds a known article without paging through the list, also on a phone.
   - Scope: the field in the form of the filter, which every collection with articles now has; the text in the address, in the actions of forms, and in redirects; the message about the limits, the one about a list without matches, and the title of the page; the delta for the size of a page.
   - Non-goals: a search from the page of one article, from the form for links, or from an add-only link; marking the found text in titles.
@@ -87,6 +87,7 @@ One pull request each, in the order of the numbers.
   - Dependencies: 3.2 and 4.1.
   - Completion checks: `scripts/check.sh` with properties that an address gives back every view with a text, also one that contains `&`, `#`, `%`, `+`, quotes, and emoji; HTTP tests of each form and redirect from a found list, of malformed texts in the address, and of holders without ReadArticles or for one article, whose page doesn’t depend on the text; the size of a page of 50 articles with a tag and a text; screenshots on a phone, also with text at 200%, and on a desktop.
   - Security constraints: a redirect contains the text only in the form that the server renders; the page of an add-only holder is byte for byte the same with a text in its address; the text is escaped, and its characters don’t change how the rest of the page is shown.
+  - Verified on x86-64 Linux: `scripts/check.sh` and `node scripts/screenshots.js` passed.
 
 ## 5. Review
 

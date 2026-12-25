@@ -6,10 +6,10 @@ A holder without ReadArticles MUST see no tag, and the response to an addition M
 
 #### Scenario: Link to one article
 - **WHEN** a holder with ReadArticles on one article opens its page
-- **THEN** the page shows the tags of this article, and neither a filter nor the tags of others
+- **THEN** the page shows the tags of this article, and neither the form for the search nor the tags of others
 
 ### Requirement: Filter and search
-The page of a whole-collection reader SHALL offer one form that limits both lists to the articles with a tag, chosen from the most used tags, and to those whose title or URL contains a submitted text.
+Once a collection has articles, the page of a whole-collection reader SHALL offer one form that limits both lists to the articles with a tag, chosen from the most used tags, and to those whose title or URL contains a submitted text.
 The form MUST contain the tag that limits the list, even if it is not among the most used ones or no article has it anymore.
 The page MUST say which tag and which text limit the list, offer a link that ends both limits, and tell a list without matches apart from an empty collection.
 The limits are part of the address, stay in place when the holder changes the list or the page, and hide nothing from the holder.

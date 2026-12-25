@@ -91,9 +91,10 @@ stylesheet =
       display: block; width: 100%; min-height: 2.75rem; padding: .5rem;
       border: 1px solid var(--line); background: var(--back); color: inherit; font: inherit;
     }
-    .filter { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin: .75rem 0; }
-    .filter label { flex: 1 1 10rem; min-width: 0; margin: 0; }
-    .filter button { flex: none; }
+    .search { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin: .75rem 0; }
+    .search label { flex: 1 1 16rem; min-width: 0; margin: 0; }
+    .search label + label { flex-basis: 10rem; }
+    .search button { flex: none; }
     fieldset { margin: 0 0 .75rem; padding: 0; border: 0; }
     legend { margin-bottom: .5rem; padding: 0; }
     .choice { display: flex; gap: .25rem; }
