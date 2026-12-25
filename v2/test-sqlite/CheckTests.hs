@@ -230,12 +230,17 @@ Among many numbers of rows before the entry, some put it there.
 -}
 misplaced :: String -> SQL.Query -> (ByteString, ByteString, ByteString, ByteString) -> TestTree
 misplaced name statement (before, old, after, new) = testCase name $ do
-    results <- forM [1 .. 40] $ \count -> withFilled $ \path -> do
-        change ["PRAGMA page_size = 512", "VACUUM"] path
-        SQL.withConnection path $ \connection -> SQL.withTransaction connection $ do
-            forM_ [(1, count, before), (1000, 1000, after), (1001, 1001, old)] $ \(start, end, key) ->
-                SQL.execute connection statement (start :: Int, end :: Int, key)
-            SQL.execute_ connection "REINDEX"
+    filled <- filledCollection
+    results <- forM [1 .. 40] $ \count -> withDirectory $ \directory _ -> do
+        let path = directory </> "copy.sqlite"
+        ByteString.writeFile path filled
+        SQL.withConnection path $ \connection -> do
+            -- Otherwise, this waits hundreds of times for the disk.
+            mapM_ (SQL.execute_ connection) ["PRAGMA synchronous = OFF", "PRAGMA page_size = 512", "VACUUM"]
+            SQL.withTransaction connection $ do
+                forM_ [(1, count, before), (1000, 1000, after), (1001, 1001, old)] $ \(start, end, key) ->
+                    SQL.execute connection statement (start :: Int, end :: Int, key)
+                SQL.execute_ connection "REINDEX"
         ByteString.readFile path >>= ByteString.writeFile path . replaceAll old new
 
         integrity <- SQL.withConnection path (`SQL.query_` "PRAGMA integrity_check(1)") :: IO [Only Text]
