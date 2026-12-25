@@ -5,6 +5,7 @@ Description : Operation permissions and target relationship tests
 'authorizationTests' compares operation decisions with an independent permission table across every permission set and representative scopes.
 Examples and generated grant trees cover child issuance, owner operations, descendant management, and expiration at the supplied decision time.
 Generated trees also check that every ancestor may perform the article, collection, and management operations allowed to its descendants.
+Requests for links are generated for them too, with the expected decision from the permissions, the scope, and the depth of the acting grant.
 -}
 module Authorization (authorizationTests) where
 
@@ -15,18 +16,19 @@ import Data.Either (isLeft)
 import Data.List (subsequences, tails)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (mapMaybe)
+import Data.Maybe (mapMaybe, maybeToList)
 import Data.Set qualified as Set
 import Data.Text qualified as Text
-import Data.Time (Day (..), NominalDiffTime, UTCTime (..), addUTCTime, diffUTCTime)
+import Data.Time (Day (..), NominalDiffTime, UTCTime (..), addUTCTime, diffUTCTime, nominalDay)
 import Data.Tree (Tree (..))
 import Eselsohr.Authorization
 import Eselsohr.Capability
 import Eselsohr.Id
+import Eselsohr.Link
 import System.Timeout (timeout)
 import Test.Tasty (TestTree, localOption, testGroup)
 import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure, testCase, (@?=))
-import Test.Tasty.QuickCheck (Gen, QuickCheckTests (..), chooseInt, chooseInteger, conjoin, counterexample, elements, forAll, sublistOf, testProperty, (===))
+import Test.Tasty.QuickCheck (Gen, QuickCheckTests (..), chooseInt, chooseInteger, conjoin, counterexample, elements, forAll, oneof, sublistOf, testProperty, (===))
 
 authorizationTests :: TestTree
 authorizationTests = localOption (QuickCheckTests 500) $ case fixtures of
@@ -109,7 +111,13 @@ examples :: Fixtures -> TestTree
 examples f =
     testGroup
         "Examples"
-        [ testCase "a grant without permissions may describe itself until it expires" $ do
+        [ testCase "a grant with every permission issues links unless it is at depth four" $ do
+            lifetime <- either (assertFailure . show) pure (mkLifetime 1)
+            forM_ (treePaths (standardTree f)) $ \path -> do
+                let actor' = NonEmpty.head path
+                    proposed = proposeChild now actor' (otherRootId f) (LinkRequest allPermissions LinkToCollection lifetime)
+                (grantDepth actor', policy now path (IssueChild proposed) == Right ()) @?= (grantDepth actor', grantDepth actor' < 4)
+        , testCase "a grant without permissions may describe itself until it expires" $ do
             let path = actorPath f Set.empty articleScope
             policy now path DescribeOwnGrant @?= Right ()
             case checked now path of
@@ -318,6 +326,18 @@ properties f =
                             , operation <- operations
                             , allowed path operation
                             ]
+        , testProperty "a requested link is issued exactly if the acting grant covers it, and never outlives this grant" $
+            forAll (genTree f) $ \(instant, tree) -> forAll (elements (treePaths tree)) $ \path ->
+                let actor = NonEmpty.head path
+                 in forAll (genRequest f actor) $ \(days, request) ->
+                        let child = proposeChild instant actor (otherRootId f) request
+                            requested = addUTCTime (fromInteger days * nominalDay) instant
+                            deadlines = requested : maybeToList (grantExpiresAt actor)
+                         in counterexample (show child) $
+                                conjoin
+                                    [ (policy instant path (IssueChild child) == Right ()) === covers actor request
+                                    , grantExpiresAt child === Just (minimum deadlines)
+                                    ]
         , testProperty "corrupting any generated target ancestor is rejected" $
             forAll (genTree f) $ \(instant, tree) ->
                 conjoin
@@ -393,6 +413,25 @@ genTree f = do
             let child = (childOf identifier rights (addUTCTime (fromInteger seconds) instant) parent){grantScope = scope}
             descend instant child grandchildren
         pure (Node parent children)
+
+-- | A request with its lifetime in days, whose permissions are often within those of the acting grant.
+genRequest :: Fixtures -> GrantSnapshot -> Gen (Integer, LinkRequest)
+genRequest f actor = do
+    permissions <- Set.fromList <$> oneof [sublistOf (Set.toList (grantPermissions actor)), sublistOf (Set.toList allPermissions)]
+    scope <- elements [LinkToCollection, LinkToArticle (articleA f), LinkToArticle (articleB f)]
+    (days, lifetime) <- elements [(days, lifetime) | days <- [1 .. 20], Right lifetime <- [mkLifetime days]]
+    pure (days, LinkRequest permissions scope lifetime)
+
+-- | Whether a grant allows a link with the requested permissions and scope, without the production policy helpers.
+covers :: GrantSnapshot -> LinkRequest -> Bool
+covers actor request =
+    Delegate `Set.member` grantPermissions actor
+        && grantDepth actor < 4
+        && all (`Set.member` grantPermissions actor) (requestedPermissions request)
+        && case (grantScope actor, requestedScope request) of
+            (WholeCollection _, _) -> True
+            (OneArticle _ held, LinkToArticle article) -> article == held
+            (OneArticle _ _, LinkToCollection) -> False
 
 standardTree :: Fixtures -> Tree GrantSnapshot
 standardTree f = build Nothing 0 (identifiers f)

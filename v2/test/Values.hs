@@ -1,18 +1,19 @@
 {- |
 Module      : Values
-Description : Identifier, title, and URL validation tests
+Description : Identifier, title, URL, and lifetime validation tests
 
-'valueTests' covers accepted input, normalization, rejection, and rendering for identifiers, titles, and bookmark URLs, and the host of a URL.
+'valueTests' covers accepted input, normalization, rejection, and rendering for identifiers, titles, and bookmark URLs, the host of a URL, and the bounds of a lifetime.
 Examples exercise format and length boundaries; generated inputs check round trips and stable normalization.
 -}
 module Values (valueTests) where
 
 import Data.Char (chr)
-import Data.Either (isLeft)
+import Data.Either (isLeft, isRight)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Eselsohr.Article
 import Eselsohr.Id
+import Eselsohr.Link (LifetimeError (..), mkLifetime)
 import Eselsohr.WebUrl
 import Test.Tasty (TestTree, localOption, testGroup)
 import Test.Tasty.HUnit (assertBool, testCase, (@?=))
@@ -30,7 +31,7 @@ import Test.Tasty.QuickCheck
     )
 
 valueTests :: TestTree
-valueTests = localOption (QuickCheckTests 500) $ testGroup "Values" [idTests, titleTests, urlTests]
+valueTests = localOption (QuickCheckTests 500) $ testGroup "Values" [idTests, titleTests, urlTests, lifetimeTests]
 
 ------------------------------------------------------------------------
 -- IDs
@@ -151,6 +152,19 @@ urlTests =
             case parseWebUrl input of
                 Left _ -> True
                 Right url -> parseWebUrl (renderWebUrl url) == Right url
+        ]
+
+------------------------------------------------------------------------
+-- Lifetime
+------------------------------------------------------------------------
+
+lifetimeTests :: TestTree
+lifetimeTests =
+    testGroup
+        "Lifetime"
+        [ testCase "accept 1 to 36,500 days" $ mapM_ (\days -> assertBool (show days) (isRight (mkLifetime days))) [1, 2, 36499, 36500]
+        , testCase "reject fewer or more days" $
+            mapM_ (\days -> (days, mkLifetime days) @?= (days, Left InvalidLifetime)) [-1, 0, 36501, 2 ^ (64 :: Int) + 1]
         ]
 
 ------------------------------------------------------------------------
