@@ -1,6 +1,6 @@
 {- |
 Module      : Eselsohr.Store.Runtime
-Description : Store capabilities of presented bearers and translation of SQLite results
+Description : Store capabilities of presented bearers
 
 'withHost' runs a computation with the t'Collections' of a t'CollectionHost', which the executable constructs.
 With these, 'present' turns the text of a bearer into the capabilities of its grant, or into 'Nothing' if the text is not a well-formed bearer.
@@ -18,10 +18,7 @@ Each operation opens the collection the bearer names, runs one protected operati
 A capability holds the bearer but no checked authority: every operation reloads the bearer’s grants in a fresh transaction, so revocation and expiry apply to the next call.
 The capabilities catch no exceptions; unexpected exceptions and cancellation propagate after the opening and transaction brackets roll back and close the connection.
 An addition draws the article’s identifier from the random generator of the host.
-
-'describeResult', 'readResult', 'addResult', and 'editResult' translate the result of opening a collection and running a protected operation into the application-facing results of "Eselsohr.Store".
-A missing collection file and a denied bearer both become a denial, so an unknown collection cannot be told apart from an unknown secret by its result.
-Every other opening or storage failure becomes a t'StoreFault', never a denial; results a read or an addition cannot produce are faults as well.
+A missing collection file and a denied bearer give the same denial, and "Eselsohr.Store.Runtime.Result" translates every other failure.
 -}
 module Eselsohr.Store.Runtime
     ( -- * Serving collections
@@ -32,13 +29,6 @@ module Eselsohr.Store.Runtime
       -- * Presenting bearers
     , Presented (..)
     , present
-
-      -- * Result translation
-    , describeResult
-    , readResult
-    , addResult
-    , editResult
-    , revised
     ) where
 
 import Bluefin.Compound (useImplIn)
@@ -50,13 +40,11 @@ import Eselsohr.Capability (Scope (..))
 import Eselsohr.Id (ArticleId, CollectionId)
 import Eselsohr.Store
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
-import Eselsohr.Store.SQLite.Articles (StoreError (..))
+import Eselsohr.Store.Runtime.Result (addResult, describeResult, editResult, readResult)
 import Eselsohr.Store.SQLite.Articles qualified as SQLite
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, parseBearer)
-import Eselsohr.Store.SQLite.Codec (StoredArticle (..))
 import Eselsohr.Store.SQLite.Grants qualified as Grants
-import Eselsohr.Store.SQLite.Open (OpenError, withExistingCollection)
-import Eselsohr.Store.SQLite.Open qualified as Open
+import Eselsohr.Store.SQLite.Open (withExistingCollection)
 import Eselsohr.WebUrl (WebUrl)
 
 ------------------------------------------------------------------------
@@ -138,86 +126,3 @@ selectionScope :: CollectionId -> ArticleSelection -> Scope
 selectionScope collection = \case
     AllArticles -> WholeCollection collection
     SingleArticle identifier -> OneArticle collection identifier
-
-------------------------------------------------------------------------
--- Result translation
-------------------------------------------------------------------------
-
--- | Translate an opening failure or the result of a protected grant description.
-describeResult :: Either OpenError (Either StoreError GrantView) -> Either ReadFailure GrantView
-describeResult = readOutcome id
-
--- | Translate an opening failure or the result of a protected read.
-readResult :: Either OpenError (Either StoreError [StoredArticle]) -> Either ReadFailure [Revised Article]
-readResult = readOutcome (map revised)
-
-readOutcome :: (a -> b) -> Either OpenError (Either StoreError a) -> Either ReadFailure b
-readOutcome convert = \case
-    Left err -> Left (maybe ReadDenied ReadFault (openFault err))
-    Right (Left err) -> Left (readFailure err)
-    Right (Right value) -> Right (convert value)
-
--- | Translate an opening failure or the result of a protected addition.
-addResult :: Either OpenError (Either StoreError ()) -> Either EditFailure ()
-addResult = \case
-    Left err -> Left (maybe EditDenied EditFault (openFault err))
-    Right (Left err) -> Left (addFailure err)
-    Right (Right ()) -> Right ()
-
--- | Translate an opening failure or the result of a protected edit.
-editResult :: Either OpenError (Either StoreError StoredArticle) -> Either EditFailure (Revised Article)
-editResult = \case
-    Left err -> Left (maybe EditDenied EditFault (openFault err))
-    Right (Left err) -> Left (editFailure err)
-    Right (Right article) -> Right (revised article)
-
-revised :: StoredArticle -> Revised Article
-revised (StoredArticle article number) = Revised article (Revision number)
-
--- | The fault for an opening failure, or 'Nothing' for a missing collection file.
-openFault :: OpenError -> Maybe StoreFault
-openFault = \case
-    Open.Missing -> Nothing
-    Open.Busy -> Just Busy
-    Open.InvalidMetadata -> Just Corrupt
-    Open.Unavailable -> Just Unavailable
-    Open.UnsupportedSchema -> Just Unavailable
-    Open.DatabaseFault -> Just Unavailable
-
--- Each failure is matched explicitly, so a new StoreError needs a decision here.
-readFailure :: StoreError -> ReadFailure
-readFailure = \case
-    StoreDenied -> ReadDenied
-    StoreBusy -> ReadFault Busy
-    StoreCorrupt -> ReadFault Corrupt
-    StoreFault -> ReadFault Unavailable
-    StoreTransactionActive -> ReadFault Unavailable
-    StoreNotFound -> ReadFault Unavailable
-    StoreInvalidRevision -> ReadFault Unavailable
-    StoreConflict -> ReadFault Unavailable
-    StoreRevisionExhausted -> ReadFault Unavailable
-
--- An addition takes no article identifier or revision, so those failures are faults.
-addFailure :: StoreError -> EditFailure
-addFailure = \case
-    StoreDenied -> EditDenied
-    StoreBusy -> EditFault Busy
-    StoreCorrupt -> EditFault Corrupt
-    StoreFault -> EditFault Unavailable
-    StoreTransactionActive -> EditFault Unavailable
-    StoreNotFound -> EditFault Unavailable
-    StoreInvalidRevision -> EditFault Unavailable
-    StoreConflict -> EditFault Unavailable
-    StoreRevisionExhausted -> EditFault Unavailable
-
-editFailure :: StoreError -> EditFailure
-editFailure = \case
-    StoreDenied -> EditDenied
-    StoreNotFound -> EditNotFound
-    StoreInvalidRevision -> EditInvalidRevision
-    StoreConflict -> EditConflict
-    StoreRevisionExhausted -> EditRevisionExhausted
-    StoreBusy -> EditFault Busy
-    StoreCorrupt -> EditFault Corrupt
-    StoreFault -> EditFault Unavailable
-    StoreTransactionActive -> EditFault Unavailable
