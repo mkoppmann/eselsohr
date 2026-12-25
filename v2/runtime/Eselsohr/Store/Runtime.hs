@@ -40,7 +40,7 @@ import Eselsohr.Capability (Scope (..))
 import Eselsohr.Id (ArticleId, CollectionId)
 import Eselsohr.Store
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
-import Eselsohr.Store.Runtime.Result (describeResult, editResult, readResult, unrevisedResult)
+import Eselsohr.Store.Runtime.Result (editResult, operationResult, revised)
 import Eselsohr.Store.SQLite.Articles qualified as SQLite
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, parseBearer)
 import Eselsohr.Store.SQLite.Grants qualified as Grants
@@ -91,42 +91,42 @@ bound io host bearer =
                 }
         }
 
-describeBound :: CollectionHost -> Bearer -> IO (Either ReadFailure GrantView)
+describeBound :: CollectionHost -> Bearer -> IO (Either Failure GrantView)
 describeBound host bearer = do
     result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
         Grants.describeGrant connection bearer (hostClock host)
-    pure (describeResult result)
+    pure (operationResult result)
 
-readSelection :: CollectionHost -> Bearer -> ArticleSelection -> IO (Either ReadFailure [Revised Article])
+readSelection :: CollectionHost -> Bearer -> ArticleSelection -> IO (Either Failure [Revised Article])
 readSelection host bearer selection = do
     let collection = bearerCollection bearer
     result <- withExistingCollection (hostDirectory host) collection $ \connection ->
         SQLite.readArticles connection bearer (hostClock host) (selectionScope collection selection)
-    pure (readResult result)
+    pure (map revised <$> operationResult result)
 
-addStored :: CollectionHost -> Bearer -> WebUrl -> Title -> IO (Either EditFailure AddResult)
+addStored :: CollectionHost -> Bearer -> WebUrl -> Title -> IO (Either Failure AddResult)
 addStored host bearer url title = do
     result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
         SQLite.addArticle connection bearer (hostClock host) (SQLite.randomArticleId (hostRandomBytes host)) url title
-    pure (unrevisedResult result)
+    pure (operationResult result)
 
 changeStoredTitle :: CollectionHost -> Bearer -> ArticleId -> Title -> Revision -> IO (Either EditFailure (Revised Article))
 changeStoredTitle host bearer identifier title (Revision expected) = do
     result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
         SQLite.changeTitle connection bearer (hostClock host) identifier title expected
-    pure (editResult result)
+    pure (revised <$> editResult result)
 
 changeStoredState :: CollectionHost -> Bearer -> ArticleId -> ArticleState -> Revision -> IO (Either EditFailure (Revised Article))
 changeStoredState host bearer identifier state (Revision expected) = do
     result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
         SQLite.changeReadState connection bearer (hostClock host) identifier state expected
-    pure (editResult result)
+    pure (revised <$> editResult result)
 
-deleteStored :: CollectionHost -> Bearer -> ArticleId -> IO (Either EditFailure ())
+deleteStored :: CollectionHost -> Bearer -> ArticleId -> IO (Either Failure ())
 deleteStored host bearer identifier = do
     result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
         SQLite.deleteArticle connection bearer (hostClock host) identifier
-    pure (unrevisedResult result)
+    pure (operationResult result)
 
 -- | The scope of a selection within the bound collection.
 selectionScope :: CollectionId -> ArticleSelection -> Scope

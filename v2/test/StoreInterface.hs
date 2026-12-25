@@ -31,14 +31,14 @@ storeInterfaceTests =
             assertBool "article value changed" (revisedValue stored == article)
             revision stored @?= Revision 3
         , testCase "failure values render without data" $ do
-            map show [ReadDenied, ReadFault Busy, ReadFault Corrupt, ReadFault Unavailable]
-                @?= ["ReadDenied", "ReadFault Busy", "ReadFault Corrupt", "ReadFault Unavailable"]
-            map show [EditDenied, EditNotFound, EditConflict, EditInvalidRevision, EditRevisionExhausted, EditFault Busy]
-                @?= ["EditDenied", "EditNotFound", "EditConflict", "EditInvalidRevision", "EditRevisionExhausted", "EditFault Busy"]
+            map show [Denied, Fault Busy, Fault Corrupt, Fault Unavailable]
+                @?= ["Denied", "Fault Busy", "Fault Corrupt", "Fault Unavailable"]
+            map show [OperationFailed Denied, EditNotFound, EditConflict, EditInvalidRevision, EditRevisionExhausted]
+                @?= ["OperationFailed Denied", "EditNotFound", "EditConflict", "EditInvalidRevision", "EditRevisionExhausted"]
         ]
 
 -- | Whether the bound grant may add articles to its whole collection, using only the grant description.
-_mayAdd :: (e <: es) => GrantReader e -> Eff es (Either ReadFailure Bool)
+_mayAdd :: (e <: es) => GrantReader e -> Eff es (Either Failure Bool)
 _mayAdd grants = fmap allowed <$> describeGrant grants
   where
     allowed view = AddArticles `Set.member` viewPermissions view && isWhole (viewScope view)
@@ -47,7 +47,7 @@ _mayAdd grants = fmap allowed <$> describeGrant grants
         OneArticle _ _ -> False
 
 -- | Titles of the bound collection, using only the capability to read.
-_titlesOf :: (e <: es) => ArticleReader e -> Eff es (Either ReadFailure [Title])
+_titlesOf :: (e <: es) => ArticleReader e -> Eff es (Either Failure [Title])
 _titlesOf reader = fmap (map (articleTitle . revisedValue)) <$> listArticles reader AllArticles
 
 sampleArticle :: IO Article
