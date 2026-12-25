@@ -45,6 +45,8 @@ styleTests =
         , testCase "a tag is an inline block, and a line of tags can end after a comma, but not before it" $ do
             lookup "bdi" rules @?= Just [("display", "inline-block"), ("max-width", "100%"), ("vertical-align", "bottom"), ("white-space", "normal")]
             [(selector, value) | (selector, declarations) <- rules, Just value <- [lookup "white-space" declarations]] @?= [("time", "nowrap"), (".tags span", "nowrap"), ("bdi", "normal")]
+        , testCase "a select contains what it paints, so that a long tag stays within the page" $
+            lookup "select" rules @?= Just [("contain", "paint")]
         , testCase "it names no other resource" $
             [text | text <- ["url(", "@import", "src(", "image-set("], text `Text.isInfixOf` Text.toLower stylesheet] @?= []
         , testCase "the policy allows the style element of every page and nothing else" . withCollections $ \_ host -> do
