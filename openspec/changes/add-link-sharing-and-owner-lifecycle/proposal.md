@@ -32,6 +32,7 @@ This change covers milestone M7: make delegated access and its limits observable
 - `application-store` and `protected-article-operations`: issuing a link, listing links, and revoking one are protected operations with capabilities of their own, and the description of a grant names what a link below it can permit.
 - `operation-policy`: whether a grant can inspect links at all, and whether it can revoke them, are decisions of their own.
 - `web-interface`: a request that issues a link is answered with the new link instead of a redirect.
+- `page-design`: a title that another person chose can’t cover other entries of a list.
 - `module-authority`: the executable chooses the quota like the rest of the host.
 
 ## Non-goals

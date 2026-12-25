@@ -1,5 +1,5 @@
 // Screenshots of the pages of eselsohr-v2 with invented articles, for pull requests.
-// It also fails if a page with extreme articles doesn’t fit a narrow phone, also with text of twice the size, if a link or control is covered or too small for a finger,
+// It also fails if a page with extreme articles doesn’t fit a narrow phone, also with text of twice the size, if an article covers another one, if a link or control is covered or too small for a finger,
 // if the message about a stored URL doesn’t lead to its article, if a submission loses the place in the list or hides its message, if a deletion needs no confirmation, if the form for a link accepts a lifetime beyond the limits, if a new link doesn’t open its article, if a link that only adds shows one,
 // or if Chromium reports a problem, such as a style that the policy forbids.
 // Usage: node scripts/screenshots.js DIRECTORY
@@ -31,11 +31,13 @@ const common = [...letters, ...articles]
 const quota = common.length + 1
 const last = ['https://example.com/clocks', 'The town that set its clocks by a cannon']
 
-// The longest title and URL, whose host is as long as a name can be, and the shortest title.
+// The longest title and URL, whose host is as long as a name can be, the shortest title, a title with stacked accents, and one that a browser can’t break into lines.
 const longHost = `https://${[63, 63, 63, 61].map((length) => 'w'.repeat(length)).join('.')}/`
 const extremes = [
   [longHost.padEnd(8192, 'w'), 'W'.repeat(500)],
   ['https://example.org/', 'i'],
+  ['https://example.org/accents', `m${'\u0300'.repeat(24)}`.repeat(20)],
+  ['https://example.org/joined', '\u{1f468}\u200d'.repeat(250)],
 ]
 
 const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
@@ -174,6 +176,17 @@ async function checkLayout(page) {
   assert.deepEqual(layout, { width: 320, small: [], covered: [] })
 }
 
+// An entry looks the same with and without the one below it, whose title another person can have chosen.
+async function checkPainting(page) {
+  const entries = await page.locator('main > ul > li').all()
+  for (const [index, below] of entries.slice(1).entries()) {
+    const shown = await entries[index].screenshot()
+    await below.evaluate((entry) => { entry.style.visibility = 'hidden' })
+    assert.ok(shown.equals(await entries[index].screenshot()), `entry ${index + 2} covers the one above it`)
+    await below.evaluate((entry) => { entry.style.visibility = '' })
+  }
+}
+
 // Twice the size of the browser’s own text, on which the size of all text in the stylesheet depends.
 async function enlargeText(page) {
   const session = await page.context().newCDPSession(page)
@@ -181,17 +194,19 @@ async function enlargeText(page) {
   assert.equal(await page.evaluate(() => getComputedStyle(document.body).fontSize), '32px')
 }
 
-// The forms for links to the collection and to an article with the longest title.
+// The forms for links to the collection and to articles with a title that can’t be broken into lines and with the longest one.
 async function checkShare(browser, owner) {
   const page = await open(browser, { viewport: { width: 320, height: 640 } })
   await page.goto(owner)
   await page.getByRole('button', { name: 'Share this collection' }).click()
   await page.getByRole('heading', { name: 'Share this collection' }).waitFor()
   await checkLayout(page)
-  await page.getByRole('link', { name: 'Back to your page' }).click()
-  await listed(page, extremes[0][1]).getByRole('button', { name: 'Share' }).click()
-  await page.getByText(extremes[0][1]).waitFor()
-  await checkLayout(page)
+  for (const [, title] of [extremes[3], extremes[0]]) {
+    await page.goto(owner)
+    await listed(page, title).getByRole('button', { name: 'Share' }).click()
+    await page.getByText(title).waitFor()
+    await checkLayout(page)
+  }
   await enlargeText(page)
   await checkLayout(page)
   await page.goBack()
@@ -203,6 +218,12 @@ async function checkShare(browser, owner) {
 
 async function checkExtremes(browser, owner) {
   const page = await open(browser, { viewport: { width: 320, height: 640 } })
+  // Only a read article can cover another one, because the folded corner already cuts off an unread one.
+  await page.goto(owner)
+  await listed(page, extremes[2][1]).getByRole('button', { name: 'Mark as read' }).click()
+  await page.goto(`${owner}?all`)
+  await checkPainting(page)
+  await checkLayout(page)
   await page.goto(owner)
   await checkLayout(page)
   await page.getByText('Add an article').click()
@@ -225,6 +246,9 @@ async function checkExtremes(browser, owner) {
   await confirmation.check()
   await shortest.getByRole('button', { name: 'Delete' }).click()
   await shortest.waitFor({ state: 'detached' })
+  await addAgain(page, extremes[3])
+  await checkLayout(page)
+  await page.goto(owner)
   await addAgain(page, extremes[0])
   for (const fold of await page.getByText('Edit', { exact: true }).all()) await fold.click()
   await checkLayout(page)

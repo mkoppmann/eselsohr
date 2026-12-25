@@ -27,6 +27,7 @@ styleSource :: ByteString
 styleSource = "'sha256-" <> Base64.encode (SHA256.hash (encodeUtf8 stylesheet)) <> "'"
 
 -- Safari on a phone zooms in when a form field with a font below 16 pixels gets the focus, so fields inherit the font of the page.
+-- A font can draw a title far outside its lines, for example one with many accents on a letter, and a browser can’t break one that counts as a single character, so the block around a title cuts off what leaves it.
 -- WebKit lets the Tab key stop at a hidden field if a rule gives it a box, so the rule for fields only covers those in a label.
 stylesheet :: Text
 stylesheet =
@@ -64,8 +65,9 @@ stylesheet =
 
     ul { margin: 0; padding: 0; list-style: none; }
     li { margin-bottom: .75rem; padding: .5rem .75rem .375rem; border: 1px dotted var(--line); scroll-margin-top: 1rem; }
+    li, .error, p[dir] { overflow: clip; }
     .plain { margin: .5rem 0 .5rem 1.25rem; list-style: disc; }
-    .plain li { margin: 0 0 .25rem; padding: 0; border: 0; }
+    .plain li { margin: 0 0 .25rem; padding: 0; border: 0; overflow: visible; }
     li:target { border: 1px solid var(--link); }
     li h2, li .quiet { margin: 0; }
     li a, .error a, .notice a { display: block; padding: .125rem 0; }
