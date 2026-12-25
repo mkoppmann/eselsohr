@@ -3,6 +3,7 @@
 ### Requirement: Unknown variables fail
 If the environment contains a variable that starts with `ESELSOHR_` and that Eselsohr doesn’t read, the server and every command that reads the configuration SHALL fail before doing anything else.
 The message MUST name this variable and the ones that Eselsohr reads, but not the value.
+The executable SHALL pass only variables with this prefix to the code that validates the configuration, because others can contain secrets.
 
 #### Scenario: Misspelled variable
 - **WHEN** the operator sets `ESELSOHR_COLECTION_QUOTA` to `20000`
@@ -13,7 +14,7 @@ The message MUST name this variable and the ones that Eselsohr reads, but not th
 - **THEN** it has no influence on the start
 
 ### Requirement: Listener on a Unix socket
-If `ESELSOHR_LISTEN` is an absolute path of at most 103 visible ASCII characters, the server SHALL listen on a Unix socket with this path, which only its user and its group can open.
+If `ESELSOHR_LISTEN` is an absolute path, the server SHALL listen on a Unix socket with this path, which only its user and its group can open.
 A socket without a server, which an earlier start by the same user left there, MUST be replaced.
 If another process listens on this socket, or if the path leads to something else than a socket, the server doesn’t start and leaves it unchanged.
 
@@ -39,30 +40,14 @@ If another process listens on this socket, or if the path leads to something els
 
 ## MODIFIED Requirements
 
-### Requirement: Malformed explicit values fail
-When a configuration value is set but malformed, the command SHALL fail before doing anything else.
-It MUST NOT silently fall back to a default for that value.
-
-#### Scenario: Malformed public origin
-- **WHEN** the operator supplies a public origin that is not a valid origin
-- **THEN** the command does not start
-
-#### Scenario: Malformed listener
-- **WHEN** the operator supplies a listener that is neither a valid host and port nor a valid absolute path
-- **THEN** the server does not start
-
 ### Requirement: Listener format
-`ESELSOHR_LISTEN` SHALL have the form `host:port`, where the host is a name, a dotted IPv4 address, or an IPv6 address enclosed in brackets, or be an absolute path.
-A host name MUST be resolved when the server starts, and a name that cannot be resolved stops the server.
+`ESELSOHR_LISTEN` SHALL have the form `host:port`, where the host is a name, a dotted IPv4 address, or an IPv6 address in brackets, or be an absolute path of at most 103 visible ASCII characters.
+A name MUST be resolved at the start, and the server doesn’t start if this fails.
 
 #### Scenario: IPv6 loopback
 - **WHEN** the operator sets `ESELSOHR_LISTEN` to `[::1]:6979`
 - **THEN** the server listens on the IPv6 loopback address at port 6979
 
-#### Scenario: Unresolvable host name
-- **WHEN** the operator sets `ESELSOHR_LISTEN` to a name that does not resolve
-- **THEN** the server does not start
-
 #### Scenario: Relative path
 - **WHEN** the operator sets `ESELSOHR_LISTEN` to `eselsohr/socket`
-- **THEN** the server does not start, and its message names the variable
+- **THEN** the server doesn’t start, and its message names the variable
