@@ -8,6 +8,7 @@ How the command writes a backup, and what a server can do meanwhile, is tested w
 module BackupTests
     ( backupTests
     , withStored
+    , withStoredFile
     , fill
     , rows
     , contents

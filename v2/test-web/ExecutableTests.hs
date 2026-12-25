@@ -11,6 +11,7 @@ Cabal builds it for this suite and puts it into the search path, so the suite ha
 Their only trusted authority is one of this module, so that the result doesn’t depend on the certificates of the system.
 'backupTests' back up a collection beside a running server, and try outputs and collections that make this fail.
 'exportTests' export the articles of a collection beside a running server, and try the same.
+'resetTests' replace the owner link of a collection beside a running server, and try the same.
 'restoreTests' restore such a backup in the same and in another data directory, and try inputs that are no backup.
 'lockTests' try which commands go together, where this process takes the exclusive lock, because no command holds it for long.
 Every run ends after 'limit' at the latest.
@@ -31,7 +32,7 @@ import Data.Text.Encoding (encodeUtf8)
 import Data.Time (getCurrentTime)
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Id (renderCollectionId)
-import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, parseBearer, renderBearer)
+import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, newBearer, parseBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec (fromTimestamp)
 import Eselsohr.Store.SQLite.Lock (LockError (..), holdExclusiveLock)
 import Eselsohr.Store.SQLite.Open (Wait (..), mkCollectionDirectory, requestWait)
@@ -57,7 +58,7 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 
 executableTests :: TestTree
-executableTests = testGroup "Executable" [commandTests, creationTests, serveTests, backupTests, exportTests, restoreTests, lockTests]
+executableTests = testGroup "Executable" [commandTests, creationTests, serveTests, backupTests, exportTests, resetTests, restoreTests, lockTests]
 
 ------------------------------------------------------------------------
 -- Commands and configuration
@@ -70,8 +71,8 @@ commandTests =
         [ testCase "--version prints the name and the version" $ do
             run [] ["--version"] >>= (@?= Finished ExitSuccess ("eselsohr-v2 " <> Char8.pack version <> "\n") "")
         , testCase "other arguments print the usage" $ do
-            let usage = "Usage: eselsohr-v2 serve | eselsohr-v2 create-collection | eselsohr-v2 backup COLLECTION | eselsohr-v2 export COLLECTION | eselsohr-v2 restore [--replace COLLECTION] | eselsohr-v2 --version\n"
-            finished <- mapM (run []) [[], ["--help"], ["serve", "extra"], ["create-collection", "extra"], ["backup"], ["backup", someCollection, "extra"], ["export"], ["export", someCollection, "extra"], ["restore", someCollection], ["restore", "--replace"], ["restore", "--replace", someCollection, "extra"], ["--version", "extra"]]
+            let usage = "Usage: eselsohr-v2 serve | eselsohr-v2 create-collection | eselsohr-v2 backup COLLECTION | eselsohr-v2 export COLLECTION | eselsohr-v2 reset-owner COLLECTION | eselsohr-v2 restore [--replace COLLECTION] | eselsohr-v2 --version\n"
+            finished <- mapM (run []) [[], ["--help"], ["serve", "extra"], ["create-collection", "extra"], ["backup"], ["backup", someCollection, "extra"], ["export"], ["export", someCollection, "extra"], ["reset-owner"], ["reset-owner", someCollection, "extra"], ["restore", someCollection], ["restore", "--replace"], ["restore", "--replace", someCollection, "extra"], ["--version", "extra"]]
             nub finished @?= [Finished (ExitFailure 1) "" usage]
         , testCase "an unusable configuration starts nothing and creates nothing" . withSystemTempDirectory "eselsohr-executable" $ \directory -> do
             let empty = directory </> "empty"
@@ -159,7 +160,7 @@ creationTests =
             files <- listDirectory (directory </> "collections")
             case delete "lock" files of
                 [file] | Just identifier <- Text.stripSuffix ".sqlite" (Text.pack file) -> do
-                    let message = "The owner URL could not be printed. Nobody can open collection " <> identifier <> " without it, so delete its file if the URL did not arrive.\n"
+                    let message = "The owner URL could not be printed. Reset the owner of collection " <> identifier <> " to get another URL.\n"
                     (name, finished) @?= (name, Finished (ExitFailure 1) "" (encodeUtf8 message))
                 _ -> assertFailure (name <> " left " <> show files)
         ]
@@ -332,7 +333,7 @@ backupTests =
                 finished @?= Finished (ExitFailure 1) "" "A backup is not text. Redirect it to a file or a pipe.\n"
         , testCase "a malformed identifier is refused before anything else" $
             forM_ ["", "../" <> someCollection, someCollection <> ".sqlite", map toUpper someCollection] $ \identifier -> do
-                finished <- mapM (run []) [["backup", identifier], ["export", identifier], ["restore", "--replace", identifier]]
+                finished <- mapM (run []) [["backup", identifier], ["export", identifier], ["reset-owner", identifier], ["restore", "--replace", identifier]]
                 (identifier, nub finished) @?= (identifier, pure $ Finished (ExitFailure 1) "" "The collection has to be named by its identifier, which is the name of its file without .sqlite.\n")
         , testCase "a collection without a usable copy gives a message and no output" . withData $ \directory -> do
             let refuses identifier message = run [dataDirectory directory, publicOrigin] ["backup", identifier] >>= (@?= Finished (ExitFailure 1) "" ("No backup was written. " <> message <> "\n"))
@@ -437,6 +438,104 @@ exportTests =
             ["<!DOCTYPE NETSCAPE-Bookmark-file-1>", "<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">", "<TITLE>Bookmarks</TITLE>", "<H1>Bookmarks</H1>", "<DL><p>"]
                 <> entries
                 <> ["</DL><p>"]
+
+------------------------------------------------------------------------
+-- Resetting the owner
+------------------------------------------------------------------------
+
+resetTests :: TestTree
+resetTests =
+    testGroup
+        "Resetting the owner"
+        [ testCase "a running server accepts only the new link afterward, which shows the articles" . withData $ \directory -> do
+            owner <- createOwner directory
+            neighbor <- createOwner directory
+            child <- either (assertFailure . show) pure (newBearer (bearerCollection owner) (ByteString.replicate 32 1))
+            SQL.withConnection (directory </> "collections" </> collectionFile owner) $ \connection -> do
+                SQL.execute connection "INSERT INTO capability SELECT x'123e4567e89b42d3a456426614174001', ?, id, NULL, 4000000000000000, 1, 'Shared' FROM capability WHERE parent_id IS NULL" (SQL.Only (bearerHash child))
+                SQL.execute_ connection "INSERT INTO capability_permission VALUES (x'123e4567e89b42d3a456426614174001', 'read')"
+
+            port <- freePort
+            ((before, renewed, after), reported) <- serving [] directory port $ do
+                add port owner "kept" >>= (@?= 303) . rawStatus
+                let statuses = mapM (fmap rawStatus . visit port) [owner, child, neighbor]
+                before <- statuses
+                renewed <- resetOwner directory owner
+                after <- statuses
+                page <- visit port renewed
+                (rawStatus page, "https://example.com/kept" `ByteString.isInfixOf` rawBody page) @?= (200, True)
+                pure (before, renewed, after)
+            before @?= [200, 200, 200]
+            after @?= [404, 404, 200]
+            reported @?= ("", "")
+            again <- resetOwner directory owner
+            length (nub (map renderBearer [owner, renewed, again])) @?= 3
+        , testCase "a reset waits longer than a request for a blocked collection" . withData $ \directory -> do
+            owner <- createOwner directory
+            SQL.withConnection (directory </> "collections" </> collectionFile owner) $ \connection -> do
+                SQL.execute_ connection "BEGIN IMMEDIATE"
+                let release = threadDelay (ceiling (1.4 * waitSeconds requestWait * 1000000)) >> SQL.execute_ connection "ROLLBACK"
+                void . bracket (forkIO release) killThread . const $ resetOwner directory owner
+        , testCase "an output that accepts nothing is an error, after which the previous links have ended" . withData $ \directory ->
+            forM_ brokenOutputs $ \(name, withOutput) -> do
+                owner <- createOwner directory
+                port <- freePort
+                finished <- withOutput $ \output -> runAs (\command -> command{std_out = UseHandle output}) [dataDirectory directory, publicOrigin] ["reset-owner", identifierOf owner]
+                let message = "The new owner URL could not be printed, and all previous links to collection " <> Char8.pack (identifierOf owner) <> " have ended. Run the command again to get another URL.\n"
+                (name, finished) @?= (name, Finished (ExitFailure 1) "" message)
+                renewed <- resetOwner directory owner
+                (statuses, _) <- serving [] directory port (mapM (fmap rawStatus . visit port) [owner, renewed])
+                (name, statuses) @?= (name, [404, 200])
+        , testCase "an error at the end of the commit says that the previous links may have ended" . withData $ \directory -> do
+            owner <- createOwner directory
+            let file = directory </> "collections" </> collectionFile owner
+                journal = file <> "-journal"
+            command <- executable [dataDirectory directory, publicOrigin] ["reset-owner", identifierOf owner]
+            finished <- SQL.withConnection file $ \connection -> do
+                -- The commit waits for this read, and SQLite can’t remove the journal afterward.
+                SQL.execute_ connection "BEGIN DEFERRED"
+                _ <- SQL.query_ connection "SELECT count(*) FROM article" :: IO [SQL.Only Int]
+                within "the reset did not end in time" . withCreateProcess command $ \_ output errors process -> do
+                    let awaitJournal = doesFileExist journal >>= \exists -> unless exists (threadDelay 1000 >> awaitJournal)
+                    awaitJournal
+                    removeFile journal
+                    SQL.execute_ connection "ROLLBACK"
+                    status <- waitForProcess process
+                    Finished status <$> maybe (pure "") ByteString.hGetContents output <*> maybe (pure "") ByteString.hGetContents errors
+            finished @?= Finished (ExitFailure 1) "" "Storing the new owner link ended with an error, and all previous links to the collection may have ended. Run the command again to get a new owner URL.\n"
+            void (resetOwner directory owner)
+        , testCase "a collection that can’t be reset gives a message and stays as it is" . withData $ \directory -> do
+            let refuses identifier message = run [dataDirectory directory, publicOrigin] ["reset-owner", identifier] >>= (@?= Finished (ExitFailure 1) "" ("The links were not changed. " <> message <> "\n"))
+            refuses someCollection "There is no collection with this identifier."
+            forM_
+                [ (["PRAGMA user_version = 2"], "This version of Eselsohr does not support the schema version of the collection.")
+                , (["UPDATE collection_meta SET collection_id = x'123e4567e89b42d3a456426614174000'"], "The file of the collection is damaged or contains another collection.")
+                , (["PRAGMA journal_mode = WAL"], "The new owner link could not be stored, because the command lacks space or write access, or because the collection is damaged.")
+                , (["DELETE FROM capability_permission", "DELETE FROM capability"], "The collection has no owner link, because its owner deleted it or because it is damaged.")
+                ]
+                $ \(changes, message) -> do
+                    owner <- createOwner directory
+                    let file = directory </> "collections" </> collectionFile owner
+                    SQL.withConnection file $ \connection ->
+                        forM_ changes $ \change -> SQL.query_ connection change :: IO [[SQL.SQLData]]
+                    before <- ByteString.readFile file
+                    refuses (identifierOf owner) message
+                    ByteString.readFile file >>= (@?= before)
+        ]
+
+-- | Reset the owner of a collection with the command and return the bearer in the new URL.
+resetOwner :: FilePath -> Bearer -> IO Bearer
+resetOwner directory owner = do
+    finished <- run [dataDirectory directory, publicOrigin] ["reset-owner", identifierOf owner]
+    (finishedStatus finished, finishedErrors finished) @?= (ExitSuccess, "")
+    (introduction, bearer) <- printedOwner finished
+    introduction @?= "All previous links to collection " <> Char8.pack (identifierOf owner) <> " have ended. Its new owner URL grants full access to it and cannot be shown again:"
+    identifierOf bearer @?= identifierOf owner
+    pure bearer
+
+-- | Open the page of a bearer.
+visit :: PortNumber -> Bearer -> IO RawResponse
+visit port bearer = exchange port (request "GET" (ownerPage bearer) [] "")
 
 ------------------------------------------------------------------------
 -- Restoring a collection
@@ -601,7 +700,6 @@ lockTests =
             listDirectory (directory </> "collections") >>= (@?= ["lock"])
         ]
   where
-    visit port owner = exchange port (request "GET" ("/b/" <> encodeUtf8 (renderBearer owner)) [] "")
     -- The files of the collections. While this process holds the lock, it can’t read the lock file.
     stored directory = do
         files <- filter (/= "lock") . sort <$> listDirectory (directory </> "collections")
@@ -669,13 +767,17 @@ createOwner :: FilePath -> IO Bearer
 createOwner directory = do
     finished <- run [dataDirectory directory, publicOrigin] ["create-collection"]
     (finishedStatus finished, finishedErrors finished) @?= (ExitSuccess, "")
-    case Char8.lines (finishedOutput finished) of
-        [introduction, "", url]
-            | Just bearer <- ByteString.stripPrefix "https://example.org/b/" url -> do
-                owner <- either (assertFailure . show) pure (parseBearer (Text.pack (Char8.unpack bearer)))
-                introduction @?= "Created collection " <> Char8.pack (identifierOf owner) <> ". Its owner URL grants full access to it and cannot be shown again:"
-                pure owner
-        _ -> assertFailure (show finished)
+    (introduction, owner) <- printedOwner finished
+    introduction @?= "Created collection " <> Char8.pack (identifierOf owner) <> ". Its owner URL grants full access to it and cannot be shown again:"
+    pure owner
+
+-- | The introduction of an owner URL and the bearer in it, which are all that a command printed.
+printedOwner :: Finished -> IO (ByteString, Bearer)
+printedOwner finished = case Char8.lines (finishedOutput finished) of
+    [introduction, "", url]
+        | Just bearer <- ByteString.stripPrefix "https://example.org/b/" url ->
+            (introduction,) <$> either (assertFailure . show) pure (parseBearer (Text.pack (Char8.unpack bearer)))
+    _ -> assertFailure (show finished)
 
 -- | The identifier of the collection that a bearer belongs to, as the commands take it.
 identifierOf :: Bearer -> String
@@ -686,7 +788,7 @@ collectionFile owner = identifierOf owner <> ".sqlite"
 
 -- | The arguments of every command that opens collections.
 collectionCommands :: [[String]]
-collectionCommands = [["serve"], ["create-collection"], ["backup", someCollection], ["export", someCollection], ["restore"]]
+collectionCommands = [["serve"], ["create-collection"], ["backup", someCollection], ["export", someCollection], ["reset-owner", someCollection], ["restore"]]
 
 -- | An identifier that no test stores.
 someCollection :: String

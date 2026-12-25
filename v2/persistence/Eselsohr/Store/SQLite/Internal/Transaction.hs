@@ -6,8 +6,10 @@ t'ReadTx' and t'WriteTx' sequence SQLite actions using a fixed connection, beare
 Their types distinguish read actions from write actions and bind each action to the transaction in which it can run.
 
 'runReadTransaction' opens a deferred transaction; 'runWriteTransaction' opens an immediate transaction with the required durability settings.
-Both runners check connection settings, commit successful results, and roll back failures while preserving unexpected exceptions.
+'runOperatorTransaction' writes in the same way for a command of the operator, which nothing authorizes.
+All runners check connection settings, commit successful results, and roll back failures while preserving unexpected exceptions.
 If another connection blocks the start or the commit, they wait for it with 'whileBlocked' before they fail with 'StoreBusy'.
+If the commit fails for another reason, the result is 'StoreUnconfirmed', because the change can be stored nevertheless.
 The action runs once, after the wait for the start, so its queries and its clock see the state that the other connection left behind.
 A write holds its locks while its commit waits, which keeps out other writes and new reads, so only the reads in progress delay it.
 The caller must use the connection exclusively and leave its opening callback on failure so the connection closes.
@@ -23,6 +25,7 @@ module Eselsohr.Store.SQLite.Internal.Transaction
       -- * Running transactions
     , runReadTransaction
     , runWriteTransaction
+    , runOperatorTransaction
 
       -- * Transaction actions
     , askContext
@@ -43,7 +46,7 @@ import Database.SQLite3 qualified as SQLite
 import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Codec (CodecError, catchConversionErrors)
-import Eselsohr.Store.SQLite.Open (requestWait, whileBlocked)
+import Eselsohr.Store.SQLite.Open (Wait, requestWait, whileBlocked)
 
 ------------------------------------------------------------------------
 -- Transaction types
@@ -54,6 +57,8 @@ data StoreError
     | StoreBusy
     | StoreCorrupt
     | StoreFault
+    | -- | The commit failed, but the change can be stored.
+      StoreUnconfirmed
     | StoreTransactionActive
     | StoreNotFound
     | StoreInvalidRevision
@@ -95,42 +100,51 @@ The connection, bearer, and trusted clock are fixed for the transaction.
 The caller must use the connection exclusively and leave its opening callback on failure so the connection closes.
 -}
 runReadTransaction :: Connection -> Bearer -> IO UTCTime -> (forall tx. ReadTx tx a) -> IO (Either StoreError a)
-runReadTransaction = runTransaction ReadMode
+runReadTransaction = runPresented ReadMode
 
 -- | Run the action in an IMMEDIATE transaction with the same cleanup and caller requirements as runReadTransaction.
 runWriteTransaction :: Connection -> Bearer -> IO UTCTime -> (forall tx. WriteTx tx a) -> IO (Either StoreError a)
-runWriteTransaction = runTransaction WriteMode
+runWriteTransaction = runPresented WriteMode
 
-runTransaction :: TxMode -> Connection -> Bearer -> IO UTCTime -> (forall tx. Tx mode tx a) -> IO (Either StoreError a)
-runTransaction mode connection bearer clock action = mask $ \restore -> do
-    begun <- beginTransaction mode connection
+{- | Run an action without authorization, with the same settings, cleanup, and caller requirements.
+Only its start waits this long, because a waiting commit keeps out new reads.
+-}
+runOperatorTransaction :: Wait -> Connection -> IO (Either StoreError a) -> IO (Either StoreError a)
+runOperatorTransaction = runTransaction WriteMode
+
+runPresented :: TxMode -> Connection -> Bearer -> IO UTCTime -> (forall tx. Tx mode tx a) -> IO (Either StoreError a)
+runPresented mode connection bearer clock action = case action of
+    Tx perform -> runTransaction mode requestWait connection (perform (TxContext connection bearer clock))
+
+runTransaction :: TxMode -> Wait -> Connection -> IO (Either StoreError a) -> IO (Either StoreError a)
+runTransaction mode wait connection action = mask $ \restore -> do
+    begun <- beginTransaction mode wait connection
     case begun of
         Left err -> pure (Left err)
         Right () -> do
             outcome <- try @SomeException $ do
-                let context = TxContext connection bearer clock
-                result <- restore . fmap join . storeCheck $ runBody mode context action
+                result <- restore . fmap join . storeCheck $ runBody mode connection action
                 commitOnSuccess connection result
 
             finishTransaction connection outcome
 
-beginTransaction :: TxMode -> Connection -> IO (Either StoreError ())
-beginTransaction mode connection = do
-    ready <- join <$> waitCheck (checkReady mode connection)
+beginTransaction :: TxMode -> Wait -> Connection -> IO (Either StoreError ())
+beginTransaction mode wait connection = do
+    ready <- join <$> waitCheck wait (checkReady mode connection)
     case ready of
         Left err -> pure (Left err)
         Right () -> do
             let begin = case mode of
                     ReadMode -> "BEGIN DEFERRED"
                     WriteMode -> "BEGIN IMMEDIATE"
-            waitCheck (SQL.execute_ connection begin)
+            waitCheck wait (SQL.execute_ connection begin)
 
-runBody :: TxMode -> TxContext -> Tx mode tx a -> IO (Either StoreError a)
-runBody mode context@(TxContext connection _ _) (Tx perform) = do
-    settings <- join <$> waitCheck (lockForReading connection >> checkSettings mode connection)
+runBody :: TxMode -> Connection -> IO (Either StoreError a) -> IO (Either StoreError a)
+runBody mode connection action = do
+    settings <- join <$> waitCheck requestWait (lockForReading connection >> checkSettings mode connection)
     case settings of
         Left err -> pure (Left err)
-        Right () -> perform context
+        Right () -> action
 
 -- | Take the read lock before the action, because a DEFERRED transaction takes it only in its first query.
 lockForReading :: Connection -> IO ()
@@ -139,8 +153,11 @@ lockForReading connection = void (SQL.query_ connection "PRAGMA main.schema_vers
 commitOnSuccess :: Connection -> Either StoreError a -> IO (Either StoreError a)
 commitOnSuccess _ (Left err) = pure (Left err)
 commitOnSuccess connection (Right value) = do
-    committed <- waitCheck (SQL.execute_ connection "COMMIT")
-    pure (value <$ committed)
+    committed <- waitCheck requestWait (SQL.execute_ connection "COMMIT")
+    pure $ case committed of
+        Right () -> Right value
+        Left StoreBusy -> Left StoreBusy
+        Left _ -> Left StoreUnconfirmed
 
 finishTransaction :: Connection -> Either SomeException (Either StoreError a) -> IO (Either StoreError a)
 finishTransaction _ (Right (Right value)) = pure (Right value)
@@ -197,8 +214,8 @@ validateSettings mode [Only 1] [Only 0] [Only 0] [Only journal]
 validateSettings _ _ _ _ _ = Left StoreFault
 
 -- | Run a step that changes nothing while another connection blocks it, and wait for that connection with 'whileBlocked'.
-waitCheck :: IO a -> IO (Either StoreError a)
-waitCheck = whileBlocked requestWait (either (== StoreBusy) (const False)) . storeCheck
+waitCheck :: Wait -> IO a -> IO (Either StoreError a)
+waitCheck wait = whileBlocked wait (either (== StoreBusy) (const False)) . storeCheck
 
 storeCheck :: IO a -> IO (Either StoreError a)
 storeCheck action =

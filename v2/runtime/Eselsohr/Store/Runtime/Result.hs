@@ -50,6 +50,7 @@ operationFailure = \case
     StoreBusy -> Fault Busy
     StoreCorrupt -> Fault Corrupt
     StoreFault -> Fault Unavailable
+    StoreUnconfirmed -> Fault Unavailable
     StoreTransactionActive -> Fault Unavailable
     StoreNotFound -> Fault Unavailable
     StoreInvalidRevision -> Fault Unavailable
