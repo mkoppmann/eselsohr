@@ -325,6 +325,7 @@ Damaged collections are left to the operator, who can remove the file.
 - [Link lists become an authority-discovery channel, as in the legacy application] → Return descendant metadata only and never reconstruct bearers.
 - [A later operation leaves a collection without grants by mistake, and the cleanup removes its file] → The cleanup also requires that no articles are left, and the operations that write grants are tested to keep one root.
 - [A delegated holder uses up the links of a collection] → The owner keeps places of its own and revokes this holder’s link, which makes room at once.
+- [A deletion needs free space on the disk, up to about the size of the collection’s file] → The deleted contents are overwritten, so the database first copies them to its journal, from which it undoes an interrupted deletion. With too little space, the deletion fails without any change, and the operator has to make room first.
 - [Races between revoke, edit, delegate, and delete] → Test them with barriers between real connections and authorize each operation inside its own transaction.
 
 ## Open Questions
