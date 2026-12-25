@@ -1,6 +1,6 @@
 # Tasks
 
-Slice 1 is planned; slices 2 to 5 are outlined and need bounded tasks before `/opsx:apply`, for which `design.md` settles the exclusion and what an interruption leaves behind.
+Slices 1 and 2 are planned; slices 3 to 5 are outlined and need bounded tasks before `/opsx:apply`, for which `design.md` settles the exclusion and what an interruption leaves behind.
 One pull request each, in the order of the numbers.
 Each new module changes the manifest, so run `scripts/update-nix.sh` and `nix flake check` too.
 1.1 should be merged before Eselsohr 2 is deployed anywhere, since later versions rely on its lock.
@@ -59,8 +59,23 @@ A migration has no task; see the open decision [first-migration](../../decisions
 
 ## 2. Restore
 
-- [ ] 2.1 Add the restore of one collection with the steps of `design.md`; verified by tests that end it after each step over an intact collection, one with a journal that SQLite needs and one with a journal that it ignores, a damaged one with either journal, a journal without its file, and an empty directory, and then find the previous or the restored contents and restore again; that restore over a write-ahead log, refuse to replace a stored collection unless asked to replace this one, refuse one that another program uses, refuse every file that 1.2 refuses, refuse to run beside a server, leave a neighboring collection unchanged, and show that a backup taken before a revocation restores the revoked grant; and by a second reviewer who tries to damage a stored collection with a forged or interrupted restore.
-- [ ] 2.2 Let operators restore on NixOS and in a container, and write the guidance: restoring a backup can restore revoked authority, deleting a collection does not erase backups, and a move to another server stops the old application before the backup and deletes the old copy with its journal before starting it again; verified by following the guidance against a test collection.
+- [ ] 2.1 Add the command for a restore.
+  - Goal: a backup becomes a collection again, on the same server or on another one, and neither a bad backup nor an interruption costs the stored collection.
+  - Scope: a module with the steps of `design.md`, which takes the exclusive lock, an optional collection to replace, and the input; the recovery of a stored file under an exclusive lock of SQLite, which the cleanup of slice 5 needs too; the command `restore [--replace COLLECTION]`, which holds the lock alone, reads standard input, refuses a terminal and a closed input, and names the restored collection; its messages, and one for commands that can’t get the lock alone; the README for the plain executable, which says so far that no command restores a backup.
+  - Non-goals: NixOS, the container, and the guidance about a move, which are 2.2; an import of articles, a restore of several collections at once, and a way to look into a backup first.
+  - Likely files: `v2/persistence/Eselsohr/Store/SQLite/Restore.hs` (new), `v2/persistence/Eselsohr/Store/SQLite/Open.hs`, `v2/app/Main.hs`, `v2/test-sqlite/`, `v2/test-web/ExecutableTests.hs`, `README.md`.
+  - Dependencies: 1.1, 1.2, and 1.3.
+  - Completion checks: `scripts/check.sh` with tests that stop after each step over an empty directory, an intact collection, one with a journal that SQLite needs and one with a journal that it ignores, a damaged one with and without either journal, a write-ahead log, and a journal without its file, and then find the previous or the restored contents and restore again; that refuse to replace a stored collection unless asked to replace this one, one that another connection reads or writes, and every kind of file that 1.2 refuses, each with unchanged files; that a server prevents the restore; that a neighboring collection is unchanged; that a backup from before a revocation restores the revoked link; that a restored collection opens in another data directory with its owner URL; and that a killed restore leaves nothing that stops the next one. `scripts/pull-request.sh macos`, because SQLite, the directory, and the closed input behave differently there.
+  - Security constraints: nothing reads a table of the backup before its schema was compared; the stored collection is opened only after the backup was accepted; the copy is created exclusively with mode 0600; the functions that replace files take the exclusive lock.
+  - Execution: no change to the schema; end the finished command at each of its system calls, and let each of those that touch files fail once; a second reviewer tries to damage a stored collection with a forged or interrupted restore.
+- [ ] 2.2 Let operators restore on NixOS and in a container.
+  - Goal: an operator who lost a collection, or moves to another server, finds the commands and their consequences in one place.
+  - Scope: the command `eselsohr-restore` of the NixOS module, which runs like `eselsohr-backup` with the file as its standard input; a restore in `nix/test-module.nix` and in `nix/test-image.sh`, where a second container with the same volume runs it while the first one is stopped; the guidance in the README: stop the application and everything else that uses the directory, restore, and start it again; a restore brings back deleted articles and revoked links; deleting a collection doesn’t erase its backups; a move stops the old application before the backup, and deletes the old copy with its journal before starting it again, because the old server otherwise accepts every link, also after its revocation on the new one.
+  - Non-goals: a command that stops and starts the service by itself, a restore of all collections, and the cleanup of deleted collections.
+  - Likely files: `nix/module.nix`, `nix/test-module.nix`, `nix/test-image.sh`, `README.md`.
+  - Dependencies: 2.1.
+  - Completion checks: `nix flake check` and `nix/test-image.sh`, with a refused restore beside the running service, one after it was stopped, and a page with the articles of the backup afterward; the guidance followed by hand for a replacement and for a move between two data directories.
+  - Security constraints: only root can run the command on NixOS, neither the articles nor a bearer reach the journal or the log of the container, and the restored file belongs to the user of the service.
 
 ## 3. Article-only export
 
