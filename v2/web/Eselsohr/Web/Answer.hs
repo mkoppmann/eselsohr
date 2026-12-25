@@ -73,7 +73,7 @@ import Eselsohr.Store (Failure (..), GrantView (..), IssuedLink (..), StoreFault
 import Eselsohr.Store.Runtime (Collections, Presented (..), present)
 import Eselsohr.Web.DeletionPage (renderDeletionPage)
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), RejectedEdit (..), TitleProblem (..), decodeAddForm, decodeConfirmation, decodeDeleteForm, decodeLinkForm, decodeRevokeForm, decodeStateForm, decodeTitleForm)
-import Eselsohr.Web.Handler (ChangeOutcome (..), DeletionContent (..), DeletionOutcome (..), LinkOutcome (..), LinksContent (..), PageContent (..), SharedContent (..), SubmitOutcome (..), showDeletion, showLinks, showPage, showShared, submitArticle, submitCollectionDeletion, submitDeletion, submitLink, submitRevocation, submitState, submitTitle)
+import Eselsohr.Web.Handler (ChangeOutcome (..), DeletionOutcome (..), LinkOutcome (..), PageContent (..), Reserved (..), SubmitOutcome (..), showDeletion, showLinks, showPage, showShared, submitArticle, submitCollectionDeletion, submitDeletion, submitLink, submitRevocation, submitState, submitTitle)
 import Eselsohr.Web.Html (Page (..), renderPage)
 import Eselsohr.Web.LinkPage (renderLinkPage)
 import Eselsohr.Web.LinksPage (linksAddress, renderLinksPage)
@@ -98,11 +98,11 @@ answer origin collections messages nextChunk request
         Just (BearerPage bearer) -> withPresented bearer $ \(Presented collection grants reader _ _ _ _ _) ->
             showPage grants reader view Nothing >>= respondWith messages collection (contentResponse status200 bearer plainPage{extrasSubmitted = added})
         Just (SharePage bearer) -> withPresented bearer $ \(Presented collection grants reader _ _ _ _ _) ->
-            showShared grants reader view (parseShared (queryString request)) >>= respondWith messages collection (sharedResult bearer view)
+            showShared grants reader view (parseShared (queryString request)) >>= respondWith messages collection (reservedResponse status200 bearer (uncurry (renderSharePage bearer view)))
         Just (LinksPage bearer) -> withPresented bearer $ \(Presented collection grants reader _ _ inspector _ _) ->
-            showLinks grants reader inspector view >>= respondWith messages collection (linksResult bearer (viewPage view))
+            showLinks grants reader inspector view >>= respondWith messages collection (reservedResponse status200 bearer (uncurry (renderLinksPage bearer (viewPage view))))
         Just (DeletionPage bearer) -> withPresented bearer $ \(Presented collection grants reader _ _ _ _ _) ->
-            showDeletion grants reader view >>= respondWith messages collection (deletionResult bearer)
+            showDeletion grants reader view >>= respondWith messages collection (reservedResponse status200 bearer (renderDeletionPage bearer False))
         Just (BearerAction bearer action) -> withPresented bearer $ \(Presented collection grants reader writer issuer _ revoker deleter) -> do
             let submission :: (ByteString -> Maybe form) -> (form -> Eff es (Either Failure outcome)) -> (outcome -> Response) -> Eff es Response
                 submission decode submit result = withForm size nextChunk decode (submit >=> respondWith messages collection result)
@@ -205,12 +205,6 @@ deleteResult bearer view = \case
     WholeCollection _ -> redirect (listAddress bearer view)
     OneArticle _ _ -> redirect "/deleted"
 
--- | The page with the forms for links, or the page of a holder who gets none.
-sharedResult :: Text -> View -> SharedContent -> Response
-sharedResult bearer view = \case
-    SharedContent grant shared -> htmlResponse status200 (renderSharePage bearer view grant shared)
-    NothingToShare content -> contentResponse status200 bearer plainPage content
-
 -- | The page with the new link, or the submitted view with the reason why there is none.
 linkResult :: PublicOrigin -> Text -> View -> LinkOutcome -> Response
 linkResult origin bearer view = \case
@@ -221,26 +215,11 @@ linkResult origin bearer view = \case
         WholeCollection _ -> Nothing
         OneArticle _ identifier -> Just identifier
 
--- | A page of the list of links, or the page of a holder who may not see it.
-linksResult :: Text -> Int -> LinksContent -> Response
-linksResult bearer page = \case
-    LinksContent grant links -> htmlResponse status200 (renderLinksPage bearer page grant links)
-    NoLinksToShow content -> contentResponse status200 bearer plainPage content
-
--- | The page that deletes the collection, or the page of a holder who may not.
-deletionResult :: Text -> DeletionContent -> Response
-deletionResult = deletionResponse status200 False
-
 -- | The redirect to the notice, or the same page again with a message.
 collectionDeletionResult :: Text -> DeletionOutcome -> Response
 collectionDeletionResult bearer = \case
     CollectionDeleted -> redirect "/deleted/collection"
-    DeletionUnconfirmed content -> deletionResponse status422 True bearer content
-
-deletionResponse :: Status -> Bool -> Text -> DeletionContent -> Response
-deletionResponse status unconfirmed bearer = \case
-    DeletionContent count -> htmlResponse status (renderDeletionPage bearer unconfirmed count)
-    NothingToDelete content -> contentResponse status bearer plainPage content
+    DeletionUnconfirmed content -> reservedResponse status422 bearer (renderDeletionPage bearer True) content
 
 invalidLink :: Response
 invalidLink = pageResponse status404 InvalidLinkPage
@@ -259,6 +238,12 @@ pageResponse status = htmlResponse status . renderPage
 -- | The page of a bearer with its content and extras.
 contentResponse :: Status -> Text -> PageExtras -> PageContent -> Response
 contentResponse status bearer extras (PageContent view articles) = htmlResponse status (renderBearerPage bearer extras view articles)
+
+-- | The page that the given function renders, or the page of the bearer for a holder who doesn’t get it.
+reservedResponse :: Status -> Text -> (content -> LazyByteString.LazyByteString) -> Reserved content -> Response
+reservedResponse status bearer render = \case
+    Reserved content -> htmlResponse status (render content)
+    OwnPage content -> contentResponse status bearer plainPage content
 
 htmlResponse :: Status -> LazyByteString.LazyByteString -> Response
 htmlResponse status body = responseLBS status headers body

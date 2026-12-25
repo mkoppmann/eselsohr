@@ -31,8 +31,10 @@ A missing permission gives the same denial as an expired, revoked, or unknown be
 module Eselsohr.Web.Handler
     ( PageContent (..)
     , showPage
-    , SharedContent (..)
+    , Reserved (..)
     , showShared
+    , showLinks
+    , showDeletion
     , SubmitOutcome (..)
     , submitArticle
     , ChangeOutcome (..)
@@ -41,11 +43,7 @@ module Eselsohr.Web.Handler
     , submitDeletion
     , LinkOutcome (..)
     , submitLink
-    , LinksContent (..)
-    , showLinks
     , submitRevocation
-    , DeletionContent (..)
-    , showDeletion
     , DeletionOutcome (..)
     , submitCollectionDeletion
     ) where
@@ -68,53 +66,64 @@ import Eselsohr.Web.SharePage (Shared (..))
 data PageContent = PageContent DescribedGrant Readable
 
 showPage :: (e1 <: es, e2 <: es) => GrantReader e1 -> ArticleReader e2 -> View -> Maybe Focus -> Eff es (Either Failure PageContent)
-showPage grants reader view focus = do
+showPage grants reader view focus = withGrant grants $ \own@(DescribedGrant _ grant) ->
+    if ReadArticles `Set.notMember` viewPermissions grant
+        then pure (Right (PageContent own NothingReadable))
+        else
+            fmap (PageContent own) <$> case viewScope grant of
+                WholeCollection _ -> fmap ReadableCollection <$> listArticles reader view focus
+                OneArticle _ identifier -> fmap ReadableArticle <$> readArticle reader identifier
+
+-- | Continue with the description of the bound grant, or end with the failure to read it.
+withGrant :: (e <: es) => GrantReader e -> (DescribedGrant -> Eff es (Either Failure a)) -> Eff es (Either Failure a)
+withGrant grants continue = do
     described <- describeGrant grants
     case described of
         Left failure -> pure (Left failure)
-        Right own@(DescribedGrant _ grant)
-            | ReadArticles `Set.notMember` viewPermissions grant -> pure (Right (PageContent own NothingReadable))
-            | otherwise ->
-                fmap (PageContent own) <$> case viewScope grant of
-                    WholeCollection _ -> fmap ReadableCollection <$> listArticles reader view focus
-                    OneArticle _ identifier -> fmap ReadableArticle <$> readArticle reader identifier
+        Right own -> continue own
 
--- | What the page with the forms for links needs, or the page of a holder who gets no forms.
-data SharedContent
-    = SharedContent DescribedGrant Shared
-    | NothingToShare PageContent
+-- | What a page needs that only some holders get, or the page of the bearer, which every other holder gets instead.
+data Reserved content
+    = Reserved content
+    | OwnPage PageContent
 
--- | The content for the article in the address, or for 'Nothing' the content for the scope of the bound grant, which also decides if it is an article.
-showShared :: (e1 <: es, e2 <: es) => GrantReader e1 -> ArticleReader e2 -> View -> Maybe (Maybe ArticleId) -> Eff es (Either Failure SharedContent)
-showShared grants reader view chosen = do
-    described <- describeGrant grants
-    case described of
-        Left failure -> pure (Left failure)
-        Right own@(DescribedGrant _ grant)
-            | mayShare grant (fromMaybe LinkToCollection target) ->
-                fmap (SharedContent own) <$> case target of
-                    Just LinkToCollection -> pure (Right SharedCollection)
-                    Just (LinkToArticle identifier) -> article grant identifier
-                    Nothing -> pure (Right SharedNothing)
-            | otherwise -> fmap NothingToShare <$> showPage grants reader view Nothing
-          where
-            target = case (ownScope grant, chosen) of
-                (LinkToCollection, Just named) -> LinkToArticle <$> named
-                (scope, _) -> Just scope
+-- | What the page with the forms for links needs, for the article in the address, or for 'Nothing' for the scope of the bound grant, which also decides if it is an article.
+showShared :: (e1 <: es, e2 <: es) => GrantReader e1 -> ArticleReader e2 -> View -> Maybe (Maybe ArticleId) -> Eff es (Either Failure (Reserved (DescribedGrant, Shared)))
+showShared grants reader view chosen = withGrant grants $ \own@(DescribedGrant _ grant) -> do
+    let target = case (ownScope grant, chosen) of
+            (LinkToCollection, Just named) -> LinkToArticle <$> named
+            (scope, _) -> Just scope
+    if mayShare grant (fromMaybe LinkToCollection target)
+        then
+            fmap (Reserved . (own,)) <$> case target of
+                Just LinkToCollection -> pure (Right SharedCollection)
+                Just (LinkToArticle identifier) -> article grant identifier
+                Nothing -> pure (Right SharedNothing)
+        else fmap OwnPage <$> showPage grants reader view Nothing
   where
     article grant identifier
         | ReadArticles `Set.notMember` viewPermissions grant = pure (Right (SharedArticle identifier Nothing))
         | otherwise = fmap (maybe SharedNothing (SharedArticle identifier . Just . articleTitle . revisedValue)) <$> readArticle reader identifier
 
+-- | The links below the bound grant, with what this grant permits.
+showLinks :: (e1 <: es, e2 <: es, e3 <: es) => GrantReader e1 -> ArticleReader e2 -> LinkInspector e3 -> View -> Eff es (Either Failure (Reserved (GrantView, LinkList)))
+showLinks grants reader inspector view = withGrant grants $ \(DescribedGrant _ grant) ->
+    if mayInspectLinks grant
+        then fmap (Reserved . (grant,)) <$> listLinks inspector
+        else fmap OwnPage <$> showPage grants reader view Nothing
+
+-- | The number of articles in the collection of an owner.
+showDeletion :: (e1 <: es, e2 <: es) => GrantReader e1 -> ArticleReader e2 -> View -> Eff es (Either Failure (Reserved Int))
+showDeletion grants reader view = fmap content <$> showPage grants reader view Nothing
+  where
+    content = \case
+        PageContent (DescribedGrant _ grant) (ReadableCollection listing) | mayDeleteCollection grant -> Reserved (sizeAll (listingSizes listing))
+        page -> OwnPage page
+
 -- | Continue if the bound grant permits a submission, with the same denial for a grant that doesn’t and an unusable bearer.
 whenPermitted :: (e <: es) => GrantReader e -> (GrantView -> Bool) -> (GrantView -> Eff es (Either Failure outcome)) -> Eff es (Either Failure outcome)
-whenPermitted grants permits continue = do
-    described <- describeGrant grants
-    case described of
-        Left failure -> pure (Left failure)
-        Right (DescribedGrant _ grant)
-            | permits grant -> continue grant
-            | otherwise -> pure (Left Denied)
+whenPermitted grants permits continue = withGrant grants $ \(DescribedGrant _ grant) ->
+    if permits grant then continue grant else pure (Left Denied)
 
 -- | The result of a submitted addition.
 data SubmitOutcome
@@ -195,40 +204,14 @@ submitLink grants reader issuer view request =
   where
     reject problem = fmap (LinkRejected problem) <$> showPage grants reader view Nothing
 
--- | The links below the bound grant with what it permits, or the page of a holder who may not see them.
-data LinksContent
-    = LinksContent GrantView LinkList
-    | NoLinksToShow PageContent
-
-showLinks :: (e1 <: es, e2 <: es, e3 <: es) => GrantReader e1 -> ArticleReader e2 -> LinkInspector e3 -> View -> Eff es (Either Failure LinksContent)
-showLinks grants reader inspector view = do
-    described <- describeGrant grants
-    case described of
-        Left failure -> pure (Left failure)
-        Right (DescribedGrant _ grant)
-            | mayInspectLinks grant -> fmap (LinksContent grant) <$> listLinks inspector
-            | otherwise -> fmap NoLinksToShow <$> showPage grants reader view Nothing
-
 submitRevocation :: (e1 <: es, e2 <: es) => GrantReader e1 -> LinkRevoker e2 -> CapabilityId -> Eff es (Either Failure ())
 submitRevocation grants revoker identifier = whenPermitted grants mayRevokeLinks (\_ -> revokeLink revoker identifier)
-
--- | The number of articles in the collection of an owner, or the page of any other holder.
-data DeletionContent
-    = DeletionContent Int
-    | NothingToDelete PageContent
-
-showDeletion :: (e1 <: es, e2 <: es) => GrantReader e1 -> ArticleReader e2 -> View -> Eff es (Either Failure DeletionContent)
-showDeletion grants reader view = fmap content <$> showPage grants reader view Nothing
-  where
-    content = \case
-        PageContent (DescribedGrant _ grant) (ReadableCollection listing) | mayDeleteCollection grant -> DeletionContent (sizeAll (listingSizes listing))
-        page -> NothingToDelete page
 
 -- | The result of a request to delete the collection.
 data DeletionOutcome
     = CollectionDeleted
     | -- | The owner didn’t confirm the deletion.
-      DeletionUnconfirmed DeletionContent
+      DeletionUnconfirmed (Reserved Int)
 
 submitCollectionDeletion :: (e1 <: es, e2 <: es, e3 <: es) => GrantReader e1 -> ArticleReader e2 -> CollectionDeleter e3 -> View -> Bool -> Eff es (Either Failure DeletionOutcome)
 submitCollectionDeletion grants reader deleter view confirmed =
