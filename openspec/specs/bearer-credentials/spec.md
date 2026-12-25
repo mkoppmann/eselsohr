@@ -1,26 +1,22 @@
 # bearer-credentials Specification
 
 ## Purpose
-The credential carried in sharing links, and the digest that is stored in place of its secret.
+The credential in each link, and the digest that is stored in place of its secret.
 
 ## Requirements
 
 ### Requirement: Canonical bearer format
-A bearer SHALL have the form `v2.<collection-id>.<secret>` with the 16 bytes of the collection’s UUIDv4 and a 32-byte secret, both in canonical unpadded base64url.
-Every other text MUST be rejected, oversized input before it is decoded, with an error that does not contain it.
-Parsing accepts every 32-byte secret, so it cannot establish that a secret has enough entropy.
-
-#### Scenario: Round trip a bearer
-- **WHEN** a canonical bearer is parsed and rendered
-- **THEN** rendering returns the same text
+A bearer SHALL have the form `v2.<collection-id>.<secret>` with the 16 bytes of the collection’s UUIDv4 and a secret of 32 bytes, both in canonical base64url without padding.
+Every other text MUST be rejected with an error that does not contain it, and an oversized one before it is decoded.
+Parsing can’t tell whether a secret has enough entropy.
 
 #### Scenario: Reject a noncanonical encoding
 - **WHEN** a bearer has padding, whitespace, an unsupported version, nonzero unused bits, or an identifier that is not a UUIDv4
 - **THEN** parsing fails
 
 ### Requirement: Collection-bound digest
-Of a bearer, storage SHALL keep only a SHA-256 digest over a fixed prefix, the collection identifier, and the secret.
-A stored digest MUST NOT be usable as a sharing link, and the public identifier of a grant is independent of its secret, so a copy of one database reveals neither reusable secrets nor authority for other collections.
+Of a bearer, storage SHALL keep only a SHA-256 digest over a fixed prefix, the collection identifier, and the secret, and this digest MUST NOT be usable as a link.
+The public identifier of a grant is independent of its secret.
 
 #### Scenario: The same secret in two collections
 - **WHEN** the same secret is combined with two different collection identifiers
@@ -34,14 +30,10 @@ A parsed bearer SHALL be opaque, without a text, generic, or SQL representation,
 - **THEN** compilation fails
 
 ### Requirement: Lookup is not authorization
-Finding a grant by the digest of a bearer SHALL establish only that this grant is stored in the current transaction.
-The protected operation that uses the grant MUST check its ancestry, its expiration, and the operation itself.
+Finding a grant by the digest of a bearer SHALL only prove that the current transaction sees this grant, which may have expired.
+The operation that uses the grant MUST check its ancestors, its expiration, and whether it permits the operation.
 An unknown digest is an absence, while duplicate matches and malformed rows are corruption.
 
 #### Scenario: An expired grant
 - **WHEN** lookup finds an expired grant
 - **THEN** it returns the grant, and the protected operation denies access
-
-#### Scenario: A revoked grant
-- **WHEN** a grant was revoked before a new transaction looks up its bearer
-- **THEN** lookup finds nothing
