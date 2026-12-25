@@ -23,7 +23,7 @@ import Data.Time (UTCTime)
 import Data.Tree (Tree (..))
 import Database.SQLite.Simple (Connection, Only (..))
 import Database.SQLite.Simple qualified as SQL
-import Eselsohr.Article (Article (..), ArticleState (..), renderTitle)
+import Eselsohr.Article (Article (..), ArticleState (..), renderTag, renderTitle, tagList)
 import Eselsohr.Capability (GrantSnapshot (..))
 import Eselsohr.Id (ArticleId, parseArticleId)
 import Eselsohr.Listing (Filter (..), View (..))
@@ -71,6 +71,7 @@ resultTests =
                         , ["UPDATE capability SET parent_id = (SELECT id FROM capability WHERE depth = 2 AND scope_article_id IS NULL) WHERE depth = 1 AND petname = 'Tablet'"]
                         , ["UPDATE capability SET parent_id = zeroblob(16) WHERE depth = 2 AND scope_article_id IS NULL"]
                         , ["DELETE FROM article"]
+                        , ["INSERT INTO article_tag (article_id, tag) VALUES (zeroblob(16), ' Malformed ')"]
                         ]
                     $ \damage -> withTree $ \connection -> do
                         SQL.execute_ connection "PRAGMA foreign_keys = OFF"
@@ -88,7 +89,7 @@ resultTests =
                , testCase "the file doesn’t contain the deleted values anymore" . withTreeFile $ \path connection -> do
                     let values =
                             concat
-                                [ [encodeUtf8 (renderTitle (articleTitle article)), encodeUtf8 (renderWebUrl (articleUrl article))]
+                                [ map encodeUtf8 ([renderTitle (articleTitle article), foldText (renderTitle (articleTitle article)), renderWebUrl (articleUrl article)] <> map renderTag (tagList (articleTags article)))
                                 | StoredArticle article _ <- [articleFixture, otherArticle]
                                 ]
                                 <> map storedTokenHash (toList grantTree)
@@ -153,7 +154,7 @@ orderTests =
                     release
                     finished >>= (@?= Right ())
                 complete @?= completeCounts
-                rowCounts idle >>= (@?= [0, 0, 0])
+                rowCounts idle >>= (@?= [0, 0, 0, 0])
 
             getFileStatus path >>= (@?= before) . fileID
             listDirectory (takeDirectory path) >>= (@?= [takeFileName path])
@@ -238,17 +239,17 @@ newUrl = either (error . show) id (parseWebUrl "https://example.com/new")
 -- Assertions
 ------------------------------------------------------------------------
 
--- | The numbers of articles, grants, and permissions, whatever they contain.
+-- | The numbers of articles, their tags, grants, and permissions, whatever they contain.
 rowCounts :: Connection -> IO [Int]
-rowCounts connection = concatMap (\(articles, grants, permissions) -> [articles, grants, permissions]) <$> SQL.query_ connection "SELECT (SELECT count(*) FROM article), (SELECT count(*) FROM capability), (SELECT count(*) FROM capability_permission)"
+rowCounts connection = concat <$> SQL.query_ connection "SELECT (SELECT count(*) FROM article), (SELECT count(*) FROM article_tag), (SELECT count(*) FROM capability), (SELECT count(*) FROM capability_permission)"
 
 completeCounts :: [Int]
-completeCounts = [2, length grantTree, sum (Set.size . grantPermissions . storedGrant <$> grantTree)]
+completeCounts = [2, sum (length . tagList . articleTags . storedArticle <$> [articleFixture, otherArticle]), length grantTree, sum (Set.size . grantPermissions . storedGrant <$> grantTree)]
 
 -- | The file is intact and has its identity and schema version, but neither articles nor grants.
 assertDeleted :: Connection -> Assertion
 assertDeleted connection = do
-    rowCounts connection >>= (@?= [0, 0, 0])
+    rowCounts connection >>= (@?= [0, 0, 0, 0])
     SQL.query_ connection "SELECT collection_id FROM collection_meta" >>= (@?= [Only collectionBytes])
     SQL.query_ connection "PRAGMA user_version" >>= (@?= [Only (1 :: Int)])
     SQL.query_ connection "PRAGMA integrity_check" >>= (@?= [Only ("ok" :: Text)])
@@ -258,6 +259,6 @@ assertDeleted connection = do
 assertComplete :: Connection -> Assertion
 assertComplete connection = do
     storedGrants connection >>= assertSame (toList grantTree)
-    articles <- SQL.query_ connection "SELECT id, title, url, state, created_at, revision FROM article ORDER BY rowid" >>= mapM (requireRight . fromArticleRow)
+    articles <- SQL.query_ connection (selectArticles <> " ORDER BY rowid") >>= mapM (requireRight . fromArticleRow)
     assertSame [articleFixture, otherArticle] articles
     assertAutocommit connection

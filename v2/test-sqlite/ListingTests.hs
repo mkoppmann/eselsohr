@@ -181,8 +181,8 @@ collections = do
     count <- oneof [choose (0, 10), choose (49, 52), choose (99, 102), choose (100, 160)]
     states <- elements [[Unread], [Unread, Read], [Read]]
     identifiers <- shuffle [1 .. count]
-    changes <- vectorOf count ((,) <$> elements states <*> choose (0, 2))
-    pure [stored{storedArticle = (setReadState state (storedArticle stored)){articleCreatedAt = fromTimestamp time}} | (number, (state, time)) <- zip identifiers changes, let stored = numbered number]
+    changes <- vectorOf count ((,,) <$> elements states <*> choose (0, 2) <*> elements ["", "haskell", "haskell, security", "functional programming, haskell"])
+    pure [stored{storedArticle = (setReadState state (retag (fixture (parseTags tags)) (storedArticle stored))){articleCreatedAt = fromTimestamp time}} | (number, (state, time, tags)) <- zip identifiers changes, let stored = numbered number]
 
 everyTenth :: [a] -> [a]
 everyTenth items = [item | (index, item) <- zip [0 :: Int ..] items, index `mod` 10 == 0]

@@ -28,7 +28,7 @@ import Data.Time (UTCTime (..), picosecondsToDiffTime)
 import Database.SQLite.Simple (Connection (..), Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite3.Direct qualified as Direct
-import Eselsohr.Article (Article (..), ArticleState (..), Title, mkTitle, setReadState)
+import Eselsohr.Article (Article (..), ArticleState (..), Title, mkTitle, noTags, setReadState)
 import Eselsohr.Capability
 import Eselsohr.Id (ArticleId, CapabilityId, parseArticleId, parseCapabilityId)
 import Eselsohr.Store (AddResult (..))
@@ -50,7 +50,13 @@ addTests =
         [ testCase "the owner adds an unread article at revision zero" . withAddDatabase $ \connection owner -> do
             addArticle connection owner (pure instant) quota (pure newIdentifier) newUrl newTitle >>= (@?= Right Accepted)
             stored <- storedArticles connection
-            assertSame [StoredArticle (Article newIdentifier newTitle newUrl Unread instant) 0] stored
+            assertSame [StoredArticle (Article newIdentifier newTitle newUrl noTags Unread instant) 0] stored
+        , testCase "an addition stores the folded title, and a stored URL keeps both titles" . withAddDatabase $ \connection owner -> do
+            title <- requireRight (mkTitle "Über Straßen")
+            other <- requireRight (parseArticleId "123e4567-e89b-42d3-a456-426614174011")
+            forM_ [(newIdentifier, title, Accepted), (other, newTitle, AlreadyStored)] $ \(identifier, submitted, result) -> do
+                addArticle connection owner (pure instant) quota (pure identifier) newUrl submitted >>= (@?= Right result)
+                SQL.query_ connection "SELECT title, title_folded FROM article" >>= (@?= [("Über Straßen" :: Text, "über strassen" :: Text)])
         , testCase "the creation time is the authorization instant in whole microseconds" . withAddDatabase $ \connection owner -> do
             let precise = UTCTime (utctDay instant) (picosecondsToDiffTime 1234567891)
             addArticle connection owner (pure precise) quota (pure newIdentifier) newUrl newTitle >>= (@?= Right Accepted)
@@ -409,5 +415,5 @@ dataVersion connection = SQL.query_ connection "PRAGMA data_version"
 
 storedArticles :: Connection -> IO [StoredArticle]
 storedArticles connection = do
-    rows <- SQL.query_ connection "SELECT id, title, url, state, created_at, revision FROM article ORDER BY id"
+    rows <- SQL.query_ connection (selectArticles <> " ORDER BY id")
     traverse (requireRight . fromArticleRow) rows

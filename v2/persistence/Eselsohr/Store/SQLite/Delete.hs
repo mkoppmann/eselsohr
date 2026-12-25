@@ -40,4 +40,4 @@ checkDeletion = do
 removeContents :: DeletionRequest tx -> WriteTx tx ()
 removeContents DeletionRequest = do
     TxContext connection _ _ <- askContext
-    liftTxIO $ mapM_ (SQL.execute_ connection) ["DELETE FROM capability_permission", "DELETE FROM capability", "DELETE FROM article"]
+    liftTxIO $ mapM_ (SQL.execute_ connection) ["DELETE FROM capability_permission", "DELETE FROM capability", "DELETE FROM article_tag", "DELETE FROM article"]

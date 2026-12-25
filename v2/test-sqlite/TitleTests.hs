@@ -58,6 +58,13 @@ authorityTests =
             assertStored connection secondArticle
             requireRight =<< withExistingFile path (`assertStored` expected)
             assertAutocommit connection
+        , testCase "a change stores the folded title, and matching text changes nothing" . withTitleDatabase $ \_ connection bearer -> do
+            title <- requireRight (mkTitle "Über Straßen")
+            let folded = SQL.query_ connection "SELECT title_folded FROM article ORDER BY revision" :: IO [Only Text]
+            writeAt connection bearer articleIdentifier title 0 >>= assertSame (Right (renamed title 1 articleFixture))
+            folded >>= (@?= map Only ["über strassen", "a title"])
+            writeAt connection bearer articleIdentifier title 1 >>= assertSame (Right (renamed title 1 articleFixture))
+            folded >>= (@?= map Only ["über strassen", "a title"])
         , testCase "all Read and ChangeTitles combinations enforce both permissions including no-ops" $
             forM_ [[], [ReadArticles], [ChangeTitles], [ReadArticles, ChangeTitles], [AddArticles]] $ \permissions ->
                 withTitleDatabase $ \_ connection _ -> do
@@ -230,7 +237,7 @@ revisionTests =
                     assertAutocommit connection
         , testCase "duplicate target rows are corruption without an UPDATE" . withTitleDatabase $ \_ connection bearer -> do
             loosenArticles connection
-            insertArticle connection articleFixture
+            insertArticle connection articleFixture{storedArticle = retag noTags (storedArticle articleFixture)}
             before <- totalChanges connection
 
             writeAt connection bearer articleIdentifier newTitle 0 >>= assertLeft StoreCorrupt
@@ -701,7 +708,7 @@ markAt connection bearer = changeReadState connection bearer (pure instant)
 assertStored :: Connection -> StoredArticle -> IO ()
 assertStored connection expected = do
     identifier <- requireRight . toArticleBytes . articleId $ storedArticle expected
-    rows <- SQL.query connection "SELECT id, title, url, state, created_at, revision FROM article WHERE id = ?" (Only identifier)
+    rows <- SQL.query connection (selectArticles <> " WHERE id = ?") (Only identifier)
     articles <- requireRight (traverse fromArticleRow rows)
     assertSame [expected] articles
 
