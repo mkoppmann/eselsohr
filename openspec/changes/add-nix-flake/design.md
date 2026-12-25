@@ -87,8 +87,8 @@ A second project file without pins would get around it for a few weeks and stay 
 
 ### NixOS module
 
-`services.eselsohr` has the options `enable` and `package`, and `publicOrigin`, `listen`, and `collectionQuota` for the environment variables of the application.
-The module passes on the origin and the listener as they are, so that only the application decides what is valid.
+`services.eselsohr` has the options `enable` and `package`, `publicOrigin` and `collectionQuota` for the environment variables of the application, and `listen` for the socket unit.
+The module passes on the origin as it is, so that only the application decides what is valid.
 The data directory is always `/var/lib/eselsohr`, which systemd creates with access for the service user only.
 The service itself creates the `collections` directory in it, because systemd acts as root and shouldn’t handle a path that a compromised service can replace.
 Two instances on one server, or another directory, are left to whoever needs them.
@@ -103,7 +103,7 @@ The option for a reverse proxy is part of `add-native-deployment`.
 The service starts from the restrictions of the [legacy unit](../../../contrib/systemd/eselsohr.service).
 Its user is fixed, because the data of a dynamic one would be in `/var/lib/private`, where a backup of `/var/lib/eselsohr` only finds a symbolic link.
 It can’t reach `/tmp` instead of having a private one, which would be a second place to write to; SQLite keeps its temporary data in memory.
-It also can’t reach the directories that `ProtectSystem=strict` leaves partly writable, such as `/dev/shm`, nor use io_uring, which would open the sockets of other services despite `RestrictAddressFamilies`.
+It also can’t reach the directories that `ProtectSystem=strict` leaves partly writable, such as `/dev/shm`, nor use io_uring and `socketpair`, which would open the sockets of other services despite `RestrictAddressFamilies`.
 Core dumps are off, because they would contain bearers.
 The limit of open files is higher than usual, since each connection needs a descriptor.
 

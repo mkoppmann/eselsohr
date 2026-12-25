@@ -3,13 +3,29 @@
 let
   inherit (pkgs) lib;
 
-  # Takes the place of Eselsohr and prints its user, whether it can read the backups, and every file and directory that it may write to.
+  # Takes the place of Eselsohr and prints its user, whether it can read the backups, the sockets of other services that it can connect to, and every file and directory that it may write to.
   # It leaves out the files of its own process and the Nix store, which is read-only and too large for an emulated machine.
   probe = pkgs.writeShellScriptBin "eselsohr-v2" ''
     export PATH=${pkgs.coreutils}/bin:${pkgs.findutils}/bin
     id --user --name
     if ls /var/lib/eselsohr-backup >/dev/null 2>&1; then echo readable; fi
+    ${lib.getExe pkgs.python3} ${connect}
     find / '(' -path /proc -o -path '/nix/*store' ')' -prune -o '(' -type d -o -type f ')' -writable -print 2>/dev/null || true
+  '';
+
+  # Prints which of two sockets that are open to every user it can connect to.
+  connect = pkgs.writeText "connect.py" ''
+    from socket import AF_UNIX, SOCK_DGRAM, SOCK_STREAM, socket, socketpair
+
+    for open_socket, path in [
+        (lambda: socket(AF_UNIX, SOCK_STREAM), "/run/dbus/system_bus_socket"),
+        (lambda: socketpair(AF_UNIX, SOCK_DGRAM)[0], "/run/systemd/journal/socket"),
+    ]:
+        try:
+            open_socket().connect(path)
+            print(path)
+        except OSError:
+            pass
   '';
 
   # The block of the README that begins with these commands.
@@ -34,7 +50,6 @@ pkgs.testers.runNixOSTest {
       services.eselsohr = {
         enable = true;
         publicOrigin = "https://bookmarks.example.org";
-        listen = "[::1]:7000";
         collectionQuota = 1;
         backup = {
           enable = true;
@@ -43,9 +58,16 @@ pkgs.testers.runNixOSTest {
       };
 
       users.users.alice.isNormalUser = true;
+      users.users.proxy = {
+        isSystemUser = true;
+        group = "proxy";
+        extraGroups = [ "eselsohr" ];
+      };
+      users.groups.proxy = { };
       environment.systemPackages = [ pkgs.sqlite ];
 
       specialisation = {
+        port.configuration.services.eselsohr.listen = "[::1]:7000";
         malformed.configuration.services.eselsohr.publicOrigin =
           lib.mkForce "https://bookmarks.example.org/";
         probe.configuration.services.eselsohr.package = probe;
@@ -56,6 +78,7 @@ pkgs.testers.runNixOSTest {
     origin = "https://bookmarks.example.org"
     collections = "/var/lib/eselsohr/collections"
     backups = "/var/lib/eselsohr-backup"
+    socket = "/run/eselsohr/socket"
 
 
     def owner_url(command: str) -> str:
@@ -64,19 +87,23 @@ pkgs.testers.runNixOSTest {
         return url.removeprefix(origin)
 
 
+    def curl(arguments: str, user: str = "proxy", group: str = "proxy") -> str:
+        # runuser would write its arguments to the journal, which must not contain the owner URL.
+        return f"setpriv --reuid {user} --regid {group} --init-groups curl --silent --show-error --fail --unix-socket {socket} http://localhost{arguments}"
+
+
     def request(arguments: str) -> str:
-        return machine.succeed(f"curl --silent --show-error --fail 'http://[::1]:7000'{arguments}")
+        return machine.succeed(curl(arguments))
 
 
     machine.wait_for_unit("eselsohr.service")
-    machine.wait_for_open_port(7000, "::1")
 
     with subtest("The service opens a new collection and stores articles up to the quota"):
         owner = owner_url("eselsohr-create-collection")
         assert "Migratory birds" not in request(owner)
         request(f"{owner}/add --data-urlencode url=https://example.org/birds --data-urlencode title='Migratory birds'")
         assert "Migratory birds" in request(owner)
-        machine.fail(f"curl --fail 'http://[::1]:7000'{owner}/add --data-urlencode url=https://example.org/fish --data title=Fish")
+        machine.fail(curl(f"{owner}/add --data-urlencode url=https://example.org/fish --data title=Fish"))
 
     with subtest("The owner URL doesn’t reach the journal"):
         secret = owner.split(".")[-1]
@@ -132,17 +159,17 @@ pkgs.testers.runNixOSTest {
             "cd /root && sh -e replace",
         )
         assert machine.succeed("sqlite3 /root/previous.sqlite 'SELECT title FROM article'") == "Native birds\n"
-        machine.wait_for_open_port(7000, "::1")
         assert "Migratory birds" in request(owner)
 
     with subtest("Root replaces a damaged collection by its backup, which doesn’t reach the journal"):
         machine.succeed("systemctl stop eselsohr.service", f"truncate --size=1000 {file}")
+        # Otherwise, a request could start the service.
+        machine.fail(f"nc -z -U {socket}")
         message = machine.fail("eselsohr-restore 2>&1 </root/backup.sqlite")
         assert f"add --replace {collection}" in message, message
         assert collection in machine.succeed(f"eselsohr-restore --replace {collection} </root/backup.sqlite")
         assert machine.succeed(f"stat --format='%U %a' {file}") == "eselsohr 600\n"
         machine.succeed("systemctl start eselsohr.service")
-        machine.wait_for_open_port(7000, "::1")
         assert "Migratory birds" in request(owner)
         machine.succeed("journalctl --sync", "journalctl --boot --output=export >/root/journal")
         machine.succeed("grep --text 'Restore an Eselsohr collection' /root/journal")
@@ -197,6 +224,14 @@ pkgs.testers.runNixOSTest {
         service = machine.succeed("systemctl show --property=MainPID --value eselsohr.service").strip()
         assert machine.succeed(f"nsenter --target {service} --mount ls /var/lib") == "eselsohr\n"
 
+    with subtest("Only members of the group reach the socket, and they can’t replace it or read the collections"):
+        assert "Migratory birds" in request(owner)
+        message = machine.fail(f"{curl(owner, user='alice', group='users')} 2>&1")
+        assert "Failed to connect" in message, message
+        machine.succeed(f"runuser -u proxy -- ls {socket}")
+        machine.fail(f"runuser -u proxy -- rm {socket}")
+        machine.fail("runuser -u proxy -- ls /var/lib/eselsohr")
+
     with subtest("Root can’t leave files in the directory of the service"):
         machine.succeed("install --directory --owner=eselsohr /srv/moved /srv/moved/collections")
         variables = f"ESELSOHR_DATA_DIR=/srv/moved ESELSOHR_PUBLIC_ORIGIN={origin}"
@@ -204,21 +239,23 @@ pkgs.testers.runNixOSTest {
         assert "belongs to another user" in output, output
         assert machine.succeed("ls --almost-all /srv/moved/collections") == ""
 
-    with subtest("A crash stores no memory of the service"):
+    with subtest("A crash stores no memory of the service, which then starts again"):
         machine.succeed("systemctl kill --signal=SEGV eselsohr.service")
         machine.wait_until_succeeds("journalctl --identifier=systemd-coredump | grep -e 'dumped core' -e 'without generating a coredump'")
         machine.fail("ls /var/lib/systemd/coredump/*")
+        assert "Migratory birds" in machine.wait_until_succeeds(curl(owner))
 
     with subtest("The owner URL survives a restart of the server"):
         machine.shutdown()
         machine.start()
-        machine.wait_for_open_port(7000, "::1")
+        # A switch only starts the service if this target is active.
+        machine.wait_for_unit("multi-user.target")
         assert "Migratory birds" in request(owner)
 
     with subtest("Root replaces the owner link while the service runs, and the new one doesn’t reach the journal"):
         renewed = owner_url(f"eselsohr-reset-owner {collection}")
         assert "Migratory birds" in request(renewed)
-        assert machine.succeed(f"curl --silent --output /dev/null --write-out '%{{http_code}}' 'http://[::1]:7000'{owner}") == "404"
+        assert "404" in machine.fail(f"{curl(owner)} 2>&1")
         machine.succeed("journalctl --sync")
         journal = machine.succeed("journalctl --boot --output=json")
         assert "Reset the owner of an Eselsohr collection" in journal
@@ -237,17 +274,27 @@ pkgs.testers.runNixOSTest {
         first = owner_url("eselsohr-create-collection")
         machine.succeed("eselsohr-restore </root/backup.sqlite")
         machine.succeed("systemctl start eselsohr.service")
-        machine.wait_for_open_port(7000, "::1")
         request(first)
         assert "Migratory birds" in request(owner)
+
+    with subtest("Another listener is in use after a switch, and the executable can also open one itself"):
+        machine.succeed("/run/booted-system/specialisation/port/bin/switch-to-configuration test")
+        assert "Migratory birds" in machine.succeed(f"curl --silent --show-error --fail 'http://[::1]:7000'{owner}")
+        machine.fail(f"nc -z -U {socket}")
+        variables = f"--setenv=ESELSOHR_DATA_DIR=/srv/own --setenv=ESELSOHR_LISTEN='[::1]:7001' --setenv=ESELSOHR_PUBLIC_ORIGIN={origin}"
+        machine.succeed(
+            "install --directory /srv/own/collections",
+            f"systemd-run {variables} ${lib.getExe nodes.machine.services.eselsohr.package} serve",
+        )
+        machine.wait_for_open_port(7001, "::1")
 
     with subtest("A malformed option stops the service, and the journal names it"):
         # This command only fails if it notices the failure of the service in time.
         machine.execute("/run/booted-system/specialisation/malformed/bin/switch-to-configuration test")
         machine.wait_until_succeeds("journalctl --unit=eselsohr.service | grep ESELSOHR_PUBLIC_ORIGIN")
-        machine.wait_for_closed_port(7000, "::1")
+        machine.wait_until_fails("systemctl is-active eselsohr.service")
 
-    with subtest("The service and the commands can only write to the data directory, and only the daily backup can open the backups"):
+    with subtest("The service and the commands can only write to the data directory and connect to no other service, and only the daily backup can open the backups"):
         machine.succeed("/run/booted-system/specialisation/probe/bin/switch-to-configuration test")
         machine.wait_until_fails("systemctl is-active eselsohr.service")
         files = machine.succeed(f"ls {collections}/*").split()
@@ -260,22 +307,24 @@ pkgs.testers.runNixOSTest {
             return machine.succeed(f"journalctl --output=cat _SYSTEMD_INVOCATION_ID={invocation}")
 
 
+        sockets = machine.succeed("runuser -u alice -- ${lib.getExe pkgs.python3} ${connect}").split()
+        assert len(sockets) == 2, sockets
         for output in [
+            journal_of("eselsohr.service"),
             machine.succeed("eselsohr-create-collection"),
             machine.succeed(f"eselsohr-backup {collection}"),
             machine.succeed(f"eselsohr-export {collection}"),
             machine.succeed(f"eselsohr-reset-owner {collection}"),
             machine.succeed("eselsohr-restore"),
-            journal_of("eselsohr.service"),
         ]:
             assert sorted(output.split()) == expected, output
         machine.succeed("systemctl start eselsohr-backup.service")
         output = journal_of("eselsohr-backup.service")
         assert sorted(output.split()) == sorted([*expected, "readable", backups, *machine.succeed(f"ls {backups}/*").split()]), output
 
-    with subtest("The service has no io_uring, which would get around its restrictions"):
+    with subtest("The service has no system calls that get around its restrictions"):
         allowed = machine.succeed("systemctl show --property=SystemCallFilter --value eselsohr.service").split()
-        assert "read" in allowed and not any(call.startswith("io_") for call in allowed), allowed
+        assert "read" in allowed and not any(call == "socketpair" or call.startswith("io_") for call in allowed), allowed
 
     with subtest("The service can’t make systemd change a directory of root"):
         machine.succeed(

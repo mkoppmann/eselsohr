@@ -15,14 +15,16 @@ backup=$(mktemp)
 output=$(mktemp)
 pages=$(mktemp -d)
 backups=$(mktemp -d)
-# Only root could give it to the user of the image.
+sockets=$(mktemp -d)
+# Only root could give them to the user of the image.
 chmod 777 "$backups"
+chmod 2777 "$sockets"
 clean() {
     docker rm --force --volumes "$name" "$name-website" || true
     docker volume rm --force "$name" || true
     docker network rm --force "$name" || true
 } >/dev/null 2>&1
-trap 'clean; rm -rf "$backup" "$output" "$pages" "$backups"' EXIT
+trap 'clean; rm -rf "$backup" "$output" "$pages" "$backups" "$sockets"' EXIT
 
 start() {
     docker run --detach --name "$name" --read-only --ulimit core=0 \
@@ -141,6 +143,16 @@ docker run --detach --name "$name-website" --network "$name" --network-alias web
 docker exec "$name-website" "$busybox/bin/timeout" 20 "$busybox/bin/sh" -c "until $busybox/bin/nc -z 127.0.0.1 80; do $busybox/bin/sleep 0.1; done"
 request "$owner/add" --data-urlencode url=http://website.test/ --data title=
 [[ $(request "$owner") == *'Sleeping birds'* ]] || die "The title is missing."
+
+echo "The container listens on a Unix socket with the group of its directory"
+docker rm --force "$name" >/dev/null
+docker run --detach --name "$name" --read-only --ulimit core=0 --network "$name" --volume "$name:/data" \
+    --volume "$sockets:/run/eselsohr" --env ESELSOHR_LISTEN=/run/eselsohr/socket \
+    --env ESELSOHR_PUBLIC_ORIGIN="$origin" eselsohr-v2 >/dev/null
+page=$(curl --silent --show-error --fail --retry 20 --retry-delay 1 --retry-all-errors --max-time 10 \
+    --unix-socket "$sockets/socket" "http://localhost$owner")
+[[ $page == *'Migratory birds'* ]] || die "The article is missing."
+[ "$(stat --format '%g %a' "$sockets/socket")" = "$(id -g) 660" ] || die "Its group or mode is wrong."
 
 echo "The user can only write to the volume, the shared memory, and the message queues, and finds no shell or setuid program"
 # The image contains no program that could look for this. This one uses the C library of the image, and leaves out the files of its own process.

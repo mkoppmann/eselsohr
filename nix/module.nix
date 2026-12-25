@@ -15,7 +15,7 @@ let
 
   environment = {
     ESELSOHR_DATA_DIR = dataDirectory;
-    ESELSOHR_LISTEN = cfg.listen;
+    ESELSOHR_LISTEN = "systemd";
     ESELSOHR_PUBLIC_ORIGIN = cfg.publicOrigin;
   }
   // lib.optionalAttrs (cfg.collectionQuota != null) {
@@ -75,10 +75,10 @@ let
     RestrictSUIDSGID = true;
     SystemCallArchitectures = "native";
     SystemCallErrorNumber = "EPERM";
-    # @aio contains io_uring, which opens sockets that RestrictAddressFamilies doesn’t see.
+    # RestrictAddressFamilies doesn’t see the sockets that socketpair and io_uring, a part of @aio, open.
     SystemCallFilter = [
       "@system-service"
-      "~@privileged @resources @aio"
+      "~@privileged @resources @aio socketpair"
     ];
   };
 
@@ -126,12 +126,14 @@ in
     };
 
     listen = mkOption {
-      type = types.str;
-      default = "127.0.0.1:6979";
+      # systemd would also accept a port alone, which is open on every address, and an abstract socket, which every user can connect to.
+      type = types.strMatching "/.+|[0-9.]+:[0-9]+|\\[[0-9a-fA-F:.]+]:[0-9]+";
+      default = "/run/eselsohr/socket";
       example = "[::1]:6979";
       description = ''
-        The host and port on which Eselsohr listens.
-        It offers no TLS, so a reverse proxy should be the only one to reach it.
+        The Unix socket on which Eselsohr listens, or an IP address and a port.
+        Only root and the group `eselsohr` can connect to the socket.
+        A port is open to every user of the server, and Eselsohr offers no TLS there.
       '';
     };
 
@@ -171,16 +173,35 @@ in
     };
     users.groups.eselsohr = { };
 
+    # systemd opens the socket, so the service needs no access to Unix sockets or to their directory.
+    systemd.sockets.eselsohr = {
+      description = "Socket of Eselsohr";
+      # Otherwise, a request would start a stopped service, for example during a restore.
+      partOf = [ "eselsohr.service" ];
+      listenStreams = [ cfg.listen ];
+      socketConfig = {
+        SocketGroup = "eselsohr";
+        SocketMode = "0660";
+        # A program that still has the old socket then receives no more requests.
+        RemoveOnStop = true;
+        # An address other than the loopback one may only exist some time after the start.
+        FreeBind = true;
+      };
+    };
+
     systemd.services.eselsohr = {
       description = "Eselsohr";
+      requires = [ "eselsohr.socket" ];
       after = [ "network.target" ];
+      # A switch only opens another socket if the service changes too.
+      restartTriggers = [ cfg.listen ];
       wantedBy = [ "multi-user.target" ];
       inherit environment;
       serviceConfig = shared // {
         ExecStart = "${lib.getExe cfg.package} serve";
         Type = "exec";
-        # An address other than the loopback one may only exist some time after the start of the service.
         Restart = "on-failure";
+        # Without this pause, systemd would give up after five attempts.
         RestartSec = 5;
         # Each connection needs a descriptor, and the usual limit of 1024 is meant for programs that call select.
         LimitNOFILE = 16384;
