@@ -82,6 +82,16 @@ commandTests =
             forM_ rows $ \(environment, message) -> forM_ ["serve", "create-collection"] $ \command ->
                 run environment [command] >>= (@?= Finished (ExitFailure 1) "" message)
             contents directory >>= (@?= before)
+        , testCase "a closed output stream stops every command" . withData $ \directory -> do
+            let withoutInput process = process{std_in = NoStream}
+                withoutOutput process = process{std_out = NoStream}
+                withoutErrors process = process{std_err = NoStream}
+            forM_ [["--version"], ["create-collection"], ["serve"], []] $ \command -> do
+                let stops change message =
+                        runAs change [dataDirectory directory, publicOrigin] command >>= (@?= Finished (ExitFailure 1) "" message)
+                stops withoutOutput "Standard output is not open for writing, so nothing was done.\n"
+                mapM_ (`stops` "") [withoutErrors, withoutOutput . withoutErrors, withoutInput . withoutOutput . withoutErrors]
+            listDirectory (directory </> "collections") >>= (@?= [])
         ]
   where
     -- Every path below this one, and the content of each file.
@@ -114,7 +124,7 @@ creationTests =
             run [dataDirectory long, publicOrigin] ["create-collection"] >>= (@?= Finished (ExitFailure 1) "" "The collections directory cannot hold a new collection file.\n")
             listDirectory (long </> "collections") >>= (@?= [])
         , testCase "an owner URL that cannot be printed is an error and keeps the collection" . forM_ brokenOutputs $ \(name, withOutput) -> withData $ \directory -> do
-            finished <- withOutput $ \output -> runTo (UseHandle output) [dataDirectory directory, publicOrigin] ["create-collection"]
+            finished <- withOutput $ \output -> runAs (\command -> command{std_out = UseHandle output}) [dataDirectory directory, publicOrigin] ["create-collection"]
 
             files <- listDirectory (directory </> "collections")
             case files of
@@ -176,7 +186,7 @@ serveTests =
 -- | Use the running server, and return what it wrote to standard output and standard error after its start message.
 serving :: FilePath -> PortNumber -> IO a -> IO (a, (ByteString, ByteString))
 serving directory port use = do
-    command <- executable CreatePipe [dataDirectory directory, publicOrigin, listener port] ["serve"]
+    command <- executable [dataDirectory directory, publicOrigin, listener port] ["serve"]
     within "the server did not end in time" . withCreateProcess command $ \_ output errors process -> case (output, errors) of
         (Just output', Just errors') -> do
             started <- within "the server did not start in time" (Char8.hGetLine errors')
@@ -207,25 +217,25 @@ data Finished = Finished
 
 -- | Run the executable to its end with these environment variables and arguments.
 run :: [(String, String)] -> [String] -> IO Finished
-run = runTo CreatePipe
+run = runAs id
 
--- | Run the executable with a standard output, which is only returned if it is a pipe created here.
-runTo :: StdStream -> [(String, String)] -> [String] -> IO Finished
-runTo output environment arguments = do
-    command <- executable output environment arguments
-    within "the executable did not end in time" . withCreateProcess command $ \_ piped errors process -> do
+-- | Run the executable with other streams. Only what it writes to a pipe created here is returned.
+runAs :: (CreateProcess -> CreateProcess) -> [(String, String)] -> [String] -> IO Finished
+runAs change environment arguments = do
+    command <- change <$> executable environment arguments
+    within "the executable did not end in time" . withCreateProcess command $ \_ output errors process -> do
         -- Neither stream gets more than a few lines, which fit into the buffer of a pipe.
-        printed <- maybe (pure "") ByteString.hGetContents piped
+        printed <- maybe (pure "") ByteString.hGetContents output
         reported <- maybe (pure "") ByteString.hGetContents errors
         status <- waitForProcess process
         pure (Finished status printed reported)
 
--- | The process of the built executable, whose standard input and standard error are pipes.
-executable :: StdStream -> [(String, String)] -> [String] -> IO CreateProcess
-executable output environment arguments = do
+-- | The process of the built executable, whose standard streams are pipes.
+executable :: [(String, String)] -> [String] -> IO CreateProcess
+executable environment arguments = do
     found <- findExecutable "eselsohr-v2"
     path <- maybe (assertFailure "The executable isn’t in the search path; start this suite with cabal test.") pure found
-    pure (proc path arguments){env = Just environment, std_in = CreatePipe, std_out = output, std_err = CreatePipe}
+    pure (proc path arguments){env = Just environment, std_in = CreatePipe, std_out = CreatePipe, std_err = CreatePipe}
 
 -- | Fail with this message if the action takes longer than 'limit'.
 within :: String -> IO a -> IO a

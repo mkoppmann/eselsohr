@@ -142,7 +142,8 @@ executable eselsohr-v2
         eselsohr-v2:store-runtime,
         eselsohr-v2:web,
         text ^>=2.1.4,
-        time ^>=1.14
+        time ^>=1.14,
+        unix ^>=2.8.8.0
 
 library test-support
     import:           language

@@ -7,6 +7,7 @@ Description : Command entry point
 @create-collection@ loads the same configuration, creates a collection in the collections directory with the same generator, and prints its owner URL once on standard output, formed as the public origin, @/b/@, and the owner bearer.
 A configuration error, an unusable collections directory, or a listener that cannot be resolved or bound is reported on standard error with a failing exit status before any request is served or file created.
 If the owner URL cannot be printed, the command fails too and names the collection, because nobody can open it without this URL.
+Every command stops at once if standard output or standard error isn’t open for writing.
 Other arguments produce a usage message on standard error and a failing exit status.
 -}
 module Main (main) where
@@ -30,9 +31,12 @@ import System.Directory (doesDirectoryExist)
 import System.Environment (getArgs, lookupEnv)
 import System.Exit (exitFailure)
 import System.IO (hFlush, hPutStrLn, stderr, stdout)
+import System.IO.Error (isFullError, isResourceVanishedError)
+import System.Posix.IO (fdWrite, stdError, stdOutput)
 
 main :: IO ()
 main = do
+    requireOutputs
     args <- getArgs
     case args of
         ["--version"] -> putStrLn ("eselsohr-v2 " ++ version)
@@ -41,6 +45,26 @@ main = do
         _ -> do
             hPutStrLn stderr "Usage: eselsohr-v2 serve | eselsohr-v2 create-collection | eselsohr-v2 --version"
             exitFailure
+
+{- | Stop if standard output or standard error isn’t open for writing.
+
+If one of them is closed, the runtime of GHC takes its descriptor for itself before this program starts, on Linux for its timer.
+A handle then waits forever until it can write there, whereas a direct attempt to write nothing fails at once.
+A full disk or a pipe without a reader passes, because the messages themselves fail there without waiting.
+
+The server needs standard output too, although it prints nothing there.
+If standard input is closed as well, standard error can be a pipe of the runtime that accepts text, and only standard output reveals this.
+-}
+requireOutputs :: IO ()
+requireOutputs = do
+    requireOpen stdError exitFailure
+    requireOpen stdOutput (failWith "Standard output is not open for writing, so nothing was done.")
+  where
+    requireOpen descriptor stop = do
+        written <- try @IOException (fdWrite descriptor "")
+        case written of
+            Left err | not (isFullError err || isResourceVanishedError err) -> stop
+            _ -> pure ()
 
 withConfig :: (Config -> IO ()) -> IO ()
 withConfig run = do
