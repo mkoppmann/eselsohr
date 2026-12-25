@@ -10,6 +10,7 @@ Opening does not create or initialize missing databases; a missing collection fi
 Its connections have no busy timeout, because SQLite would sleep in a foreign call, which occupies an operating system thread and can’t be cancelled.
 'whileBlocked' waits in Haskell instead; opening and the transactions use it before they report a collection as busy.
 Callbacks must finish their statements and leave connection closure to the opening function.
+The type t'Connection' is exported without its constructor, for the signatures of callers that don’t depend on @sqlite-simple@.
 -}
 module Eselsohr.Store.SQLite.Open
     ( -- * Collection opening
@@ -19,6 +20,7 @@ module Eselsohr.Store.SQLite.Open
     , directoryPath
     , collectionPath
     , withExistingCollection
+    , Connection
     , checkCollection
 
       -- * Connection setup
