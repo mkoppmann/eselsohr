@@ -134,6 +134,7 @@ It does so for every grant, since a view that someone adds to the form of anothe
 
 The fragment of the action selects the article at which the holder continues.
 A browser keeps the fragment of a form’s action when the redirect has none (RFC 9110, section 10.2.2), scrolls to the article, and continues there with the Tab key.
+Chromium and WebKit continue at the title of the article, and Firefox at the button after it.
 The server never receives it and needs no code for it.
 The next article of the list may be on the next page when the form is rendered, but it moves up to this one when the article of the form disappears.
 
@@ -151,6 +152,7 @@ The fragment of a rejected title names the article with the message, but that of
 The title of the page isn’t enough to notice this, because most browsers on phones don’t show it.
 The message about a read state therefore stands at the top of the page, with a link to its article, and the articles below it have no identifiers.
 Browsers stay at the top when a fragment has no target.
+Orca announces the title of the page and starts there too, so it reaches this message right after the heading.
 The attribute `autofocus` can’t lead to a message at the article instead, because it has no effect when the fragment has a target.
 
 ### Accessibility
@@ -161,13 +163,14 @@ WCAG 2.2 at level AA is the yardstick, but not a claim, because the checks cover
 | --- | --- |
 | Language, titles, headings, labels, references between controls, titles, and messages | tests of the rendered HTML |
 | Contrast of the colors | a test over the rules of the stylesheet |
-| Width of 320 pixels, size of controls, content security policy, and an empty console | Chromium, for every pull request that changes a page |
-| Focus order, forced colors, text enlarged to 200%, wider text spacing, and axe-core | Chromium, in the review at the end of this change |
-| Screen readers, and Safari | nothing yet |
+| Width of 320 pixels, also with text enlarged to 200%, size of controls, content security policy, and an empty console | Chromium, for every pull request that changes a page |
+| Focus order, forced colors, wider text spacing, axe-core, WebKitGTK, Firefox, and Orca with Firefox | by hand, in the review at the end of this change |
+| Safari on a Mac or a phone, and VoiceOver, TalkBack, and NVDA | nothing yet |
 
 Buttons, form fields, folds, and the links between pages and lists are at least 44 pixels high, which is more than the 24 that WCAG asks for at this level (2.5.8).
 The link of a title fills the width of its box, so a short title is not a small target, and the checkbox measures 24 pixels.
 The button for the read state has no border, so it is underlined, because its color alone wouldn’t show that it is a control (1.4.1).
+The links between pages and those to the two lists wrap if they don’t fit beside each other, which happens on a phone with enlarged text.
 Form fields use a font of at least 16 pixels, because Safari on a phone otherwise zooms in when one gets the focus.
 Nothing on the page moves, so there is nothing to reduce for people who are sensitive to motion.
 
@@ -196,7 +199,7 @@ The sustainability guidelines ask for compression, but not at the expense of sec
 
 ## Risks / Trade-offs
 
-- [Safari computes the digest differently or ignores it] → The page stays usable without the stylesheet; the review asks for a check on a real phone.
+- [Safari differs from WebKitGTK, which shares its engine and accepts the digest] → The page stays usable without the stylesheet, and nobody has tried it on a real phone yet.
 - [VoiceOver on iOS has had [errors](https://bugs.webkit.org/show_bug.cgi?id=108979) that hide whether a `details` element is open] → The forms inside are reached in the normal reading order after opening; `details` is still preferred to a script.
 - [Searching with the browser covers only one page of the list] → Accepted; a search over titles would be a change of its own.
 - [A copied address contains the filter, the page number, and the identifier of an article] → None of them grants anything or shows more than the bearer in the same address does.
