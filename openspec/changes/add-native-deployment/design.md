@@ -44,7 +44,7 @@ HTTPS is mandatory for deployed bearer URLs; localhost development is distinct.
 
 State the actual runtime libraries and CA-certificate requirements instead of claiming a dependency-free binary.
 The restricted fetcher's TLS verification needs trusted CA certificates.
-There is no directory for static files, since the pages contain their stylesheet; see [add-page-design](../add-page-design/design.md).
+There is no directory for static files, since the pages contain their stylesheet; see [add-page-design](../archive/2026-12-25-add-page-design/design.md).
 
 ### Service definition and filesystem permissions
 
@@ -55,7 +55,7 @@ The data directory and its writers are trusted; the application is not a sandbox
 
 The application answers a chunked form with 411, so the proxy has to pass on the `Content-Length` of a form.
 It speaks no HTTP/2, so the proxy has to use HTTP/1.1 toward it.
-The proxy must not compress pages, because the length of a compressed page could reveal parts of its bearer; see [add-page-design](../add-page-design/design.md).
+The proxy must not compress pages, because the length of a compressed page could reveal parts of its bearer; see [add-page-design](../archive/2026-12-25-add-page-design/design.md).
 
 ### Proxy logs
 

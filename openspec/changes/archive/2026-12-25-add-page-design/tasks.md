@@ -68,4 +68,4 @@ No task changes the Store, the runtime, the storage adapter, or the schema.
   - Verified in Firefox 162 and WebKitGTK 2.52.6: the layout, axe-core, the policy, the place after a submission, editing with the keyboard, the confirmation of a deletion, and rejected submissions.
   - Verified with Orca 46.1 in Firefox: headings, folds, the title of the article at each repeated control, the article at which a holder continues after marking one as read, and the title of the page, the message, and the field after a rejected submission.
   - Unverified: Safari on a Mac or a phone, and VoiceOver, TalkBack, and NVDA.
-- [ ] 3.2 Sync the specs, archive the change, and update the status in `AGENTS.md`.
+- [x] 3.2 Sync the specs, archive the change, and update the status in `AGENTS.md`.
