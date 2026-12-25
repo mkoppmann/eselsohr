@@ -85,7 +85,7 @@ macos() {
     fi
     push "$branch"
     gh api "$workflow/dispatches" -f ref="$branch" --silent
-    echo "The run takes about ten minutes. Schedule a check that calls this command again."
+    echo "The run takes about three minutes, or up to 15 after a change of the pins. Schedule a check that calls this command again."
 }
 
 remind() { # NUMBER
