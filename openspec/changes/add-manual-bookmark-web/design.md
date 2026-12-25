@@ -229,7 +229,7 @@ A request line that Warp cannot split into method, path, and version gets no res
 In `warp-3.4.15`, the default exception logger hides `InvalidRequest`, whose `BadFirstLine` case carries the raw request line; the replacement logger writes only a fixed category for every exception and never the request.
 Minimize assets; embedding small CSS may remove the runtime static directory, with a matching CSP.
 Do not put bearer URLs in logs, analytics, or exception messages; proxy access logs need the same redaction contract.
-The application keeps no access log, and operator messages, such as startup and storage faults with the collection identifier, go to standard error at one level.
+The application keeps no access log, and operator messages, such as startup and storage faults with the collection identifier, go to standard error at one level, each in a single write, because the threads of parallel requests share it.
 
 A denial from any Store call becomes the invalid-link page.
 `Busy` becomes 503 with `Retry-After: 1` and a fixed page asking the holder to try again; `Corrupt` and `Unavailable` become 500 with the error page and an operator message naming the fault and the collection identifier.

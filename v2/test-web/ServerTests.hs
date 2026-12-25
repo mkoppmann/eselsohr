@@ -2,24 +2,25 @@
 Module      : ServerTests
 Description : HTTP tests of the application and the Warp settings
 
-Most tests start the application under Warp on an ephemeral port for the duration of the test and talk to it with raw requests; the body limit and the bearer boundary are also checked by calling the application directly.
+Most tests start the application under Warp on an ephemeral port for the duration of the test and talk to it with raw requests; the body limit, the bearer boundary, and the operator messages of parallel requests are also checked by calling the application directly.
 Each test serves its own empty temporary collections directory.
 The tests check the security headers on page, error, and Warp-generated responses, HEAD without a body, the declared body length and its limit, that presented text on bearer routes creates no file, and that operator messages never contain request data.
 Warp closes the connection without a reply when it cannot split the request line, so that case is checked for the absence of a reply and of a log.
 The tests of parallel requests present several bearers at once, for separate collections and for the same one, and hold the requests at the clock until all of them are inside a transaction.
+One of them makes these requests fail and checks that each operator message is written at once, since parts could mix with those of another request.
 Client and server run in the same process, whose single capability is checked here because "Suite" relies on it.
 -}
 module ServerTests (serverTests) where
 
 import Bluefin.IO (effIO, runEff)
-import Control.Concurrent (forkFinally, forkIOWithUnmask, getNumCapabilities, modifyMVar, newEmptyMVar, newMVar, putMVar, takeMVar)
-import Control.Exception (ErrorCall (..), finally, throwIO)
-import Control.Monad (forM, forM_, join, void, (>=>))
+import Control.Concurrent (forkFinally, forkIO, forkIOWithUnmask, getNumCapabilities, modifyMVar, newEmptyMVar, newMVar, putMVar, takeMVar)
+import Control.Exception (ErrorCall (..), bracket, finally, throwIO)
+import Control.Monad (forM, forM_, join, replicateM, void, (>=>))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
 import Data.IORef (atomicModifyIORef', newIORef)
-import Data.List (nub)
+import Data.List (nub, sort)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -27,14 +28,17 @@ import Data.Text.Encoding (encodeUtf8)
 import Data.Time (UTCTime (..), fromGregorian)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Config (Listener (..))
+import Eselsohr.Id (renderCollectionId)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Web.Answer (bodyLimit, readDeclaredBody)
 import Eselsohr.Web.Server
-import Network.Socket (PortNumber)
+import Network.Socket (Family (..), PortNumber, SocketType (..), close, defaultProtocol, socketPair, socketToHandle)
+import Network.Socket.ByteString (recv)
 import Network.Wai (Application, Request, RequestBodyLength (..), defaultRequest, pathInfo, requestBodyLength, requestMethod)
 import Network.Wai.Handler.Warp (setFork, testWithApplicationSettings, withApplicationSettings)
 import RawHttp
 import System.Directory (listDirectory)
+import System.IO (Handle, IOMode (..), hClose)
 import System.Timeout (timeout)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, testCase, (@?=))
@@ -180,6 +184,19 @@ parallelTests =
                 inParallel . flip map bearers $ \bearer ->
                     forM rounds . const $ send (request "GET" (path bearer) [] "")
             map (map rawBody) together @?= map (replicate (length rounds)) alone
+        , testCase "operator messages of requests that fail at once stay whole" . withCollections $ \_ host -> do
+            owners <- mapM (const (newCollection host)) numbers
+            forM_ owners $ \owner -> corruptArticle owner "123e4567-e89b-42d3-a456-426614174002" created
+            meet <- newBarrier (length owners)
+
+            written <- withPackets $ \handle receive -> do
+                let app = application (writeMessage handle) host{hostClock = meet >> hostClock host}
+                -- Without a receiver, messages in many packets would fill the socket, and the requests couldn’t finish.
+                _ <- forkIO . void . inParallel $ map (statusOf app . pageRequest . ownerToken) owners
+                replicateM (length owners) receive
+
+            let message owner = "Collection " <> renderCollectionId (collectionIdentifier owner) <> " has corrupt data.\n"
+            sort written @?= sort (map (encodeUtf8 . message) owners)
         ]
   where
     numbers = [1 .. 8] :: [Int]
@@ -196,6 +213,13 @@ withMeetingServer :: CollectionHost -> Int -> ((ByteString -> IO RawResponse) ->
 withMeetingServer host parties action = do
     meet <- newBarrier parties
     serveHost host{hostClock = meet >> hostClock host} action
+
+-- | An unbuffered handle, like standard error, that sends every write as a packet of its own, and an action that receives the next packet.
+withPackets :: (Handle -> IO ByteString -> IO a) -> IO a
+withPackets use = do
+    (sender, receiver) <- socketPair AF_UNIX Datagram defaultProtocol
+    let receive = timeout 5000000 (recv receiver 4096) >>= maybe (assertFailure "no message within five seconds") pure
+    bracket (socketToHandle sender WriteMode) hClose $ \handle -> use handle receive `finally` close receiver
 
 -- | Run the actions at the same time and collect their results, or rethrow the first exception in their order.
 inParallel :: [IO a] -> IO [a]
