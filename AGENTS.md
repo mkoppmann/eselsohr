@@ -60,7 +60,7 @@ The integration branch is `rewrite`, which is also the default branch for the ti
 
 1. Repair what slows everyone down: a red `rewrite` branch, a failed macOS run on `rewrite`, a stuck pull request (`scripts/pull-request.sh list`), a flaky test, a broken tool, or a warm `gate` run above ten minutes.
 2. Apply answers that the author gave to open decisions.
-3. Take the next open task from `openspec/changes/`, in this order: `add-native-ci`, `adopt-bluefin-capabilities`, `add-manual-bookmark-web`, `add-page-design`, `add-link-sharing-and-owner-lifecycle`, `add-restricted-metadata-fetch`, `add-offline-maintenance`, `add-native-deployment`, `cut-over-to-root-package`.
+3. Take the next open task from `openspec/changes/`, in this order: `adopt-bluefin-capabilities`, `add-manual-bookmark-web`, `add-page-design`, `add-link-sharing-and-owner-lifecycle`, `add-restricted-metadata-fetch`, `add-offline-maintenance`, `add-native-deployment`, `cut-over-to-root-package`.
 4. Between two milestones, do a health pass: read the code, tests, specs, and docs of the finished milestone again with fresh eyes, then simplify, remove what is unused or outdated, and close gaps in the tests.
 
 At most three pull requests are in progress at once, not counting blocked ones, and only one of them touches the manifests, the freeze file, or the schema.
@@ -174,12 +174,12 @@ cabal run --project-file=cabal-v2.project eselsohr-v2 -- --version
 ```
 
 `scripts/check.sh` runs the formatting, lint, spec, build, and test checks.
-The [development-workflow spec](openspec/specs/development-workflow/spec.md) and `openspec/config.yaml` list the offline, formatting, linting, and HLS checks, and the archived `add-local-quality-checks` change explains the macOS setup.
+The [development-workflow spec](openspec/specs/development-workflow/spec.md) and `openspec/config.yaml` list the offline, formatting, linting, and HLS checks, and the archived changes `add-local-quality-checks` and `add-native-ci` explain the macOS setup and the workflows.
 Dependency versions and the Hackage index state are pinned; machine-local overrides stay untracked.
 The contributor workflow should support Linux and macOS without requiring Nix or a particular developer's container setup.
 
-M1, the local checks of M2, and M3 to M5 are implemented: validated values, article transitions, grant validation, operation policy, a private SQLite adapter with protected article reads and title changes, and Bluefin capabilities, each bound to one presented bearer, to describe its grant and to read and write articles.
-`add-native-ci` comes next, because the work moved to cloud sessions, followed by the rest of `adopt-bluefin-capabilities`, which precedes new features, the rest of `add-manual-bookmark-web` (M6), and `add-page-design`.
+M1 to M5 are implemented: CI on Linux for every pull request and on macOS every night, validated values, article transitions, grant validation, operation policy, a private SQLite adapter with protected article reads and title changes, and Bluefin capabilities, each bound to one presented bearer, to describe its grant and to read and write articles.
+The rest of `adopt-bluefin-capabilities` comes next, which precedes new features, followed by the rest of `add-manual-bookmark-web` (M6) and `add-page-design`.
 D1–D5 are approved.
 The [reach of the module rules](openspec/decisions/module-authority.md) and [automatic merges](openspec/decisions/auto-merge.md) are open decisions with an assumption.
 

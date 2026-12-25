@@ -4,11 +4,11 @@
 
 The replacement builds and tests on x86-64 Linux and Apple Silicon macOS with the pinned GHC and Cabal, and its formatting and linting checks pass on both platforms.
 HLS typechecks every source on Linux.
-The [replacement workflow](../../../.github/workflows/rewrite.yml) runs all of them except HLS on Linux, for pull requests and pushes to `rewrite`.
+The [replacement workflow](../../../../.github/workflows/rewrite.yml) runs all of them except HLS on Linux, for pull requests and pushes to `rewrite`.
 They cover the current domain, policy, and SQLite work; SQLite integration uses the bundled engine and needs no separate system SQLite development package.
 On macOS, the local verification also passed from empty Cabal caches, and the SQLite test executable links no SQLite library.
 
-The legacy [CI workflow](../../../.github/workflows/ci.yml) ran on pushes to `main`, which is frozen, so changes to the legacy package on `rewrite` were not checked at all.
+The legacy [CI workflow](../../../../.github/workflows/ci.yml) ran on pushes to `main`, which is frozen, so changes to the legacy package on `rewrite` were not checked at all.
 Without a cache its build took between 26 and 30 minutes, and its structure is costly:
 
 - The build waits for HLint before starting.
@@ -17,7 +17,7 @@ Without a cache its build took between 26 and 30 minutes, and its structure is c
 - It generates Haddock, a static install, and artifacts on every push.
 - It targets the legacy package, whose GHC 9.8 constraint does not solve with the replacement's toolchain.
 
-The legacy [code scanning workflow](../../../.github/workflows/code-scanning.yml) builds the Docker image for Trivy, which took about 13 minutes, on pushes and pull requests to `main` and once a week from the default branch.
+The legacy [code scanning workflow](../../../../.github/workflows/code-scanning.yml) builds the Docker image for Trivy, which took about 13 minutes, on pushes and pull requests to `main` and once a week from the default branch.
 
 ## Goals / Non-Goals
 
