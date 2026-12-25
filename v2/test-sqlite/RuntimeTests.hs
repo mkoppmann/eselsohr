@@ -1,17 +1,17 @@
 {- |
 Module      : RuntimeTests
-Description : Store binding, runner, and result translation tests
+Description : Presented bearer, capability, and result translation tests
 
 'runtimeTests' checks every row of the translation from opening errors and protected-operation results to the application-facing read and edit results.
 Missing collections and denied bearers must become denials, and every other storage failure a fault.
 
-Runner tests use real collection files in a temporary directory and bindings with controlled clocks.
+Operation tests present bearers for real collection files in a temporary directory to hosts with controlled clocks.
 They check that each operation acts only on the bearer's collection, reloads authority on every call, samples the clock inside its transaction, and opens the collection anew each time.
-Runner tests also describe the bound grant and name its collection.
-Presented-bearer tests check that 'bindPresented' binds a created owner bearer and rejects malformed and oversized text, and that 'resolveDirectory' rejects paths that are not directories.
-'retitleArticle' is shaped like an application function: it receives only a reader and a writer, and the tests run it with the ones that the production code makes for a test binding.
+They also describe the presented grant and name its collection.
+Presented-bearer tests check that 'present' accepts a created owner bearer and rejects malformed and oversized text, and that 'resolveDirectory' rejects paths that are not directories.
+'retitleArticle' is shaped like an application function: it receives only a reader and a writer, and the tests run it with the ones that the production code makes for a presented bearer.
 
-Cleanup tests throw from and cancel at the bound clock, while the write transaction holds the collection's write lock, and check that nothing changes, the lock is released, and the exception propagates.
+Cleanup tests throw from and cancel at the clock of the host, while the write transaction holds the collection's write lock, and check that nothing changes, the lock is released, and the exception propagates.
 -}
 module RuntimeTests (runtimeTests) where
 
@@ -38,7 +38,7 @@ import Eselsohr.Store
 import Eselsohr.Store.Runtime
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.SQLite.Articles (StoreError (..))
-import Eselsohr.Store.SQLite.Bearer (parseBearer, renderBearer)
+import Eselsohr.Store.SQLite.Bearer (renderBearer)
 import Eselsohr.Store.SQLite.Codec (StoredArticle (..), StoredGrant (..), fromTimestamp, toCapabilityBytes)
 import Eselsohr.Store.SQLite.Create qualified as Create
 import Eselsohr.Store.SQLite.Open (OpenError, mkCollectionDirectory, withExistingFile)
@@ -54,7 +54,7 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, testCase, (@?=))
 
 runtimeTests :: TestTree
-runtimeTests = testGroup "Store runtime" [translationTests, runnerTests, presentedTests, applicationTests, cleanupTests]
+runtimeTests = testGroup "Store runtime" [translationTests, operationTests, presentedTests, applicationTests, cleanupTests]
 
 ------------------------------------------------------------------------
 -- Result translation
@@ -124,39 +124,39 @@ operationRows =
     ]
 
 ------------------------------------------------------------------------
--- Runners
+-- Operations
 ------------------------------------------------------------------------
 
-runnerTests :: TestTree
-runnerTests =
+operationTests :: TestTree
+operationTests =
     testGroup
-        "Runners"
+        "Operations"
         [ testCase "operations act only on the bearer's collection" . withCollections $ \directory root -> do
             otherTitle <- requireRight (mkTitle "Other collection")
             createCollection (collectionFile directory otherCollection) otherCollection (ownerGrant otherCollection otherDigest) [retitled otherTitle 0 articleFixture]
-            owner <- bindingFor root goldenToken
-            other <- bindingFor root otherToken
+            let owner = holderOf root goldenToken
+                other = holderOf root otherToken
             newTitle <- requireRight (mkTitle "Changed in A")
 
             changeWith owner articleIdentifier newTitle (Revision 0) >>= assertSame (Right (revised (retitled newTitle 1 articleFixture)))
             readWith owner AllArticles >>= assertSame (Right [revised (retitled newTitle 1 articleFixture)])
             readWith other (SingleArticle articleIdentifier) >>= assertSame (Right [revised (retitled otherTitle 0 articleFixture)])
-        , testCase "an addition through the production runner is listed afterwards" . withCollections $ \_ root -> do
-            owner <- bindingFor root goldenToken
+        , testCase "an addition is listed afterwards" . withCollections $ \_ root -> do
+            let owner = holderOf root goldenToken
             url <- requireRight (parseWebUrl "https://example.com/added")
-            title <- requireRight (mkTitle "Added through the runner")
-            runEff (\io -> withArticleWriter io owner $ \writer -> addArticle writer url title) >>= (@?= Right ())
+            title <- requireRight (mkTitle "Added")
+            withPresented owner (\presented -> addArticle (presentedWriter presented) url title) >>= (@?= Right ())
             listed <- requireRight =<< readWith owner AllArticles
             map (articleUrl . revisedValue) listed `assertContainsUrl` url
-        , testCase "the bound grant is described through the production runner" . withCollections $ \_ root -> do
-            owner <- bindingFor root goldenToken
-            runEff (\io -> withGrantReader io owner describeGrant) >>= (@?= Right ownerView)
-            bindingCollection owner @?= collection
+        , testCase "the presented grant is described and its collection named" . withCollections $ \_ root -> do
+            let owner = holderOf root goldenToken
+            withPresented owner (describeGrant . presentedGrant) >>= (@?= Right ownerView)
+            withPresented owner (pure . presentedCollection) >>= (@?= collection)
         , testCase "a missing collection is denied without creating a file" . withCollections $ \directory root -> do
-            other <- bindingFor root otherToken
+            let other = holderOf root otherToken
             before <- listDirectory directory
 
-            runEff (\io -> withGrantReader io other describeGrant) >>= (@?= Left ReadDenied)
+            withPresented other (describeGrant . presentedGrant) >>= (@?= Left ReadDenied)
             readWith other AllArticles >>= assertLeft ReadDenied
             changeWith other articleIdentifier (articleTitle (storedArticle articleFixture)) (Revision 0) >>= assertLeft EditDenied
             listDirectory directory >>= (@?= before)
@@ -165,13 +165,13 @@ runnerTests =
             let target = directory </> "target.sqlite"
             createCollection target collection (ownerGrant collection goldenDigest) [articleFixture]
             createSymbolicLink target (collectionFile directory collection)
-            owner <- bindingFor root goldenToken
+            let owner = holderOf root goldenToken
 
             readWith owner AllArticles >>= assertLeft (ReadFault Unavailable)
         , testCase "a bearer without ChangeTitles is denied and nothing changes" . withCollections $ \directory root -> do
             addDelegatedReader (collectionFile directory collection)
-            reader <- bindingFor root zeroToken
-            owner <- bindingFor root goldenToken
+            let reader = holderOf root zeroToken
+                owner = holderOf root goldenToken
             newTitle <- requireRight (mkTitle "Not allowed")
 
             changeWith reader articleIdentifier newTitle (Revision 0) >>= assertLeft EditDenied
@@ -179,7 +179,7 @@ runnerTests =
         , testCase "revoking an ancestor denies the next call" . withCollections $ \directory root -> do
             let path = collectionFile directory collection
             addDelegatedReader path
-            reader <- bindingFor root zeroToken
+            let reader = holderOf root zeroToken
 
             readWith reader AllArticles >>= assertSame (Right [revised articleFixture])
             requireRight =<< withExistingFile path revokeChild
@@ -187,19 +187,18 @@ runnerTests =
         , testCase "expiry between calls through an advancing clock denies the later call" . withCollections $ \directory root -> do
             addDelegatedReader (collectionFile directory collection)
             now <- newIORef instant
-            bearer <- requireRight (parseBearer zeroToken)
-            let reader = Binding (CollectionHost root (readIORef now)) bearer
+            let reader = Holder (CollectionHost root (readIORef now)) zeroToken
 
             readWith reader AllArticles >>= assertSame (Right [revised articleFixture])
             writeIORef now afterDeadline
             readWith reader AllArticles >>= assertLeft ReadDenied
         , testCase "a malformed stored row is corruption" . withCollections $ \directory root -> do
             requireRight =<< withExistingFile (collectionFile directory collection) (`SQL.execute_` "UPDATE article SET url = 'invalid'")
-            owner <- bindingFor root goldenToken
+            let owner = holderOf root goldenToken
 
             readWith owner AllArticles >>= assertLeft (ReadFault Corrupt)
         , testCase "a held write lock is a retryable fault" . withCollections $ \directory root -> do
-            owner <- bindingFor root goldenToken
+            let owner = holderOf root goldenToken
             newTitle <- requireRight (mkTitle "Blocked")
 
             SQL.withConnection (collectionFile directory collection) $ \holder -> do
@@ -209,7 +208,7 @@ runnerTests =
                 SQL.execute_ holder "ROLLBACK"
             readWith owner AllArticles >>= assertSame (Right [revised articleFixture])
         , testCase "each operation opens the current collection file" . withCollections $ \directory root -> do
-            owner <- bindingFor root goldenToken
+            let owner = holderOf root goldenToken
             replacementTitle <- requireRight (mkTitle "Replacement")
             let replacement = directory </> "replacement.tmp"
 
@@ -217,14 +216,13 @@ runnerTests =
             createCollection replacement collection (ownerGrant collection goldenDigest) [retitled replacementTitle 3 articleFixture]
             renameFile replacement (collectionFile directory collection)
             readWith owner AllArticles >>= assertSame (Right [revised (retitled replacementTitle 3 articleFixture)])
-        , testCase "the bound clock is sampled inside each transaction" . withCollections $ \directory root -> do
+        , testCase "the clock of the host is sampled inside each transaction" . withCollections $ \directory root -> do
             let path = collectionFile directory collection
             newTitle <- requireRight (mkTitle "Sampled")
-            bearer <- requireRight (parseBearer goldenToken)
 
             samples <- newIORef []
             SQL.withConnection path $ \probe -> do
-                let owner = Binding (CollectionHost root (sampleInsideTransaction probe samples)) bearer
+                let owner = Holder (CollectionHost root (sampleInsideTransaction probe samples)) goldenToken
                 readWith owner AllArticles >>= assertSame (Right [revised articleFixture])
                 changeWith owner articleIdentifier newTitle (Revision 0) >>= assertSame (Right (revised (retitled newTitle 1 articleFixture)))
 
@@ -241,16 +239,16 @@ presentedTests :: TestTree
 presentedTests =
     testGroup
         "Presented bearers"
-        [ testCase "a created owner bearer binds and reads its collection" . withSystemTempDirectory "eselsohr-bind" $ \path -> do
+        [ testCase "a created owner bearer reads its collection" . withSystemTempDirectory "eselsohr-bind" $ \path -> do
             directory <- resolveDirectory path >>= maybe (assertFailure "the directory did not resolve") pure
             owner <- requireRight =<< Create.createCollection directory
-            case bindPresented (CollectionHost directory (pure instant)) (renderBearer owner) of
-                Nothing -> assertFailure "the owner bearer did not bind"
-                Just binding -> readWith binding AllArticles >>= assertSame (Right [])
-        , testCase "malformed and oversized text does not bind" . withSystemTempDirectory "eselsohr-bind" $ \path -> do
+            readWith (holderOf directory (renderBearer owner)) AllArticles >>= assertSame (Right [])
+        , testCase "malformed and oversized text yields no capabilities" . withSystemTempDirectory "eselsohr-bind" $ \path -> do
             directory <- resolveDirectory path >>= maybe (assertFailure "the directory did not resolve") pure
-            forM_ ["", "v2.", Text.dropEnd 1 goldenToken, goldenToken <> "A", Text.replicate 1000000 "A"] $ \presented ->
-                assertBool (show (Text.take 80 presented)) (isNothing (bindPresented (CollectionHost directory (pure instant)) presented))
+            forM_ ["", "v2.", Text.dropEnd 1 goldenToken, goldenToken <> "A", Text.replicate 1000000 "A"] $ \text -> do
+                rejected <- runEff $ \io ->
+                    withHost io (CollectionHost directory (pure instant)) $ \collections -> pure (isNothing (present collections text))
+                assertBool (show (Text.take 80 text)) rejected
             listDirectory path >>= (@?= [])
         , testCase "a missing path or regular file does not resolve" . withSystemTempDirectory "eselsohr-bind" $ \path -> do
             writeFile (path </> "file") ""
@@ -266,21 +264,21 @@ applicationTests :: TestTree
 applicationTests =
     testGroup
         "Application functions"
-        [ testCase "a read and title change at the returned revision runs through the production runners" . withCollections $ \_ root -> do
-            owner <- bindingFor root goldenToken
+        [ testCase "a read and title change at the returned revision runs with the presented capabilities" . withCollections $ \_ root -> do
+            let owner = holderOf root goldenToken
             newTitle <- requireRight (mkTitle "Retitled")
             let expected = revised (retitled newTitle 1 articleFixture)
 
             retitleWith owner articleIdentifier newTitle >>= assertSame (Right expected)
             readWith owner AllArticles >>= assertSame (Right [expected])
         , testCase "a missing article stops before the title change" . withCollections $ \_ root -> do
-            owner <- bindingFor root goldenToken
+            let owner = holderOf root goldenToken
             missing <- requireRight (parseArticleId "123e4567-e89b-42d3-a456-426614174099")
 
             retitleWith owner missing (articleTitle (storedArticle articleFixture)) >>= assertLeft NoSingleArticle
         , testCase "a read-only route runs with only the reader under an owner bearer" . withCollections $ \_ root -> do
-            owner <- bindingFor root goldenToken
-            runEff (\io -> withArticleReader io owner readOnlyRoute) >>= assertSame (Right [articleTitle (storedArticle articleFixture)])
+            let owner = holderOf root goldenToken
+            withPresented owner (readOnlyRoute . presentedReader) >>= assertSame (Right [articleTitle (storedArticle articleFixture)])
         ]
 
 -- | A route that receives only the reader, which admits no write, whatever the bearer permits.
@@ -299,11 +297,9 @@ retitleArticle reader writer identifier title = do
         Right [Revised _ current] -> first EditFailed <$> changeTitle writer identifier title current
         Right _ -> pure (Left NoSingleArticle)
 
-retitleWith :: Binding -> ArticleId -> Title -> IO (Either RetitleFailure (Revised Article))
-retitleWith binding identifier title = runEff $ \io ->
-    withArticleReader io binding $ \reader ->
-        withArticleWriter io binding $ \writer ->
-            retitleArticle reader writer identifier title
+retitleWith :: Holder -> ArticleId -> Title -> IO (Either RetitleFailure (Revised Article))
+retitleWith holder identifier title = withPresented holder $ \presented ->
+    retitleArticle (presentedReader presented) (presentedWriter presented) identifier title
 
 ------------------------------------------------------------------------
 -- Cleanup
@@ -313,10 +309,9 @@ cleanupTests :: TestTree
 cleanupTests =
     testGroup
         "Cleanup"
-        [ testCase "an exception from the bound clock propagates after rollback" . withCollections $ \directory root -> do
-            bearer <- requireRight (parseBearer goldenToken)
+        [ testCase "an exception from the clock propagates after rollback" . withCollections $ \directory root -> do
             newTitle <- requireRight (mkTitle "Never stored")
-            let failing = Binding (CollectionHost root (throwIO CallbackFailure)) bearer
+            let failing = Holder (CollectionHost root (throwIO CallbackFailure)) goldenToken
 
             result <- try @CallbackFailure (changeWith failing articleIdentifier newTitle (Revision 0))
             case result of
@@ -324,12 +319,11 @@ cleanupTests =
                 Right _ -> assertFailure "exception was swallowed"
             assertUnchangedAndReleased directory root
         , testCase "cancellation inside a write transaction propagates after rollback" . withCollections $ \directory root -> do
-            bearer <- requireRight (parseBearer goldenToken)
             newTitle <- requireRight (mkTitle "Never stored")
             entered <- newEmptyMVar
             blocked <- newEmptyMVar @()
             finished <- newEmptyMVar
-            let blocking = Binding (CollectionHost root (putMVar entered () >> takeMVar blocked >> pure instant)) bearer
+            let blocking = Holder (CollectionHost root (putMVar entered () >> takeMVar blocked >> pure instant)) goldenToken
                 action = changeWith blocking articleIdentifier newTitle (Revision 0)
 
             bracket (forkFinally action (putMVar finished)) killThread $ \thread -> do
@@ -346,27 +340,25 @@ cleanupTests =
 -- | The article keeps its title and revision, and another connection can take the write lock.
 assertUnchangedAndReleased :: FilePath -> CollectionDirectory -> Assertion
 assertUnchangedAndReleased directory root = do
-    owner <- bindingFor root goldenToken
+    let owner = holderOf root goldenToken
     readWith owner AllArticles >>= assertSame (Right [revised articleFixture])
     released <- withExistingFile (collectionFile directory collection) $ \other ->
         bracket_ (SQL.execute_ other "BEGIN EXCLUSIVE") (SQL.execute_ other "ROLLBACK") (pure ())
     requireRight released
 
 ------------------------------------------------------------------------
--- Runner fixtures
+-- Presentation fixtures
 ------------------------------------------------------------------------
 
-readWith :: Binding -> ArticleSelection -> IO (Either ReadFailure [Revised Article])
-readWith binding selection = runEff $ \io -> withArticleReader io binding (`listArticles` selection)
+readWith :: Holder -> ArticleSelection -> IO (Either ReadFailure [Revised Article])
+readWith holder selection = withPresented holder $ \presented -> listArticles (presentedReader presented) selection
 
-changeWith :: Binding -> ArticleId -> Title -> Revision -> IO (Either EditFailure (Revised Article))
-changeWith binding identifier title expected = runEff $ \io ->
-    withArticleWriter io binding $ \writer -> changeTitle writer identifier title expected
+changeWith :: Holder -> ArticleId -> Title -> Revision -> IO (Either EditFailure (Revised Article))
+changeWith holder identifier title expected = withPresented holder $ \presented ->
+    changeTitle (presentedWriter presented) identifier title expected
 
-bindingFor :: CollectionDirectory -> Text.Text -> IO Binding
-bindingFor root token = do
-    bearer <- requireRight (parseBearer token)
-    pure (Binding (CollectionHost root (pure instant)) bearer)
+holderOf :: CollectionDirectory -> Text.Text -> Holder
+holderOf root = Holder (CollectionHost root (pure instant))
 
 -- | A collections directory containing collection A with its owner grant and one article.
 withCollections :: (FilePath -> CollectionDirectory -> IO a) -> IO a

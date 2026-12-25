@@ -19,7 +19,7 @@ Each one leaves a working application whose responses are unchanged, and gets it
 
 ## 2. Requests without unrestricted IO
 
-- [ ] 2.1 Answer requests from the capabilities of the presented bearer.
+- [x] 2.1 Answer requests from the capabilities of the presented bearer.
   - Goal: routing, handlers, and responses run without `IO` and `IOE`; only the bridge to Warp keeps them.
   - Scope: `Collections`, `Presented`, `present`, and `withHost` in `Eselsohr.Store.Runtime`; `CollectionHost` with the directory and the clock in `Eselsohr.Store.Runtime.Host`, constructed by `Main`; `answer` with the response functions in `Eselsohr.Web.Answer`; the bridge in `Eselsohr.Web.Server`; removal of `bindPresented` and the runners per capability; page views that receive only the two readers.
   - Non-goals: the random generator, new routes or responses, and Warp’s own hooks.
@@ -28,6 +28,11 @@ Each one leaves a working application whose responses are unchanged, and gets it
   - Completion checks: `scripts/check.sh`; a test over a real listener that sends requests of several bearers in parallel, each for its own collection and one at a time per collection, and compares every response with that collection; the existing HTTP tests without changed expectations; the freeze file is unchanged.
   - Security constraints: malformed bearers open no file; each request starts its own `runEff`, so requests share neither state nor capabilities; responses are built from values only.
   - Execution: owns the manifests.
+  - Verified on x86-64 Linux with GHC 9.10.3 and Cabal 3.16.1.0: `scripts/check.sh` passed with 91, 139, and 217 tests, the HTTP tests with unchanged expectations, and the freeze file is unchanged.
+    The two tests of parallel requests were the only ones that failed after deliberate errors: one after requests shared the last presented bearer, the other after they shared the last one of their collection.
+    GHC rejected throwaway modules that return the collections, the capabilities of a bearer, or an unfinished read from their scope, that construct a `CollectionHost` or read its clock with only `Eselsohr.Store.Runtime`, and that import the storage adapter with only the dependencies of the web library.
+    No test covers the clock that `Main` passes; an article added through `serve` had the current date.
+  - Unverified: Apple Silicon macOS and HLS.
 
 ## 3. Host authority from the executable
 

@@ -2,12 +2,11 @@
 Module      : CreateTests
 Description : Collection creation tests
 
-'createTests' creates collections in temporary directories and checks the file mode, the stored identity and schema, the single owner grant, that storage holds only the bearer's hash, and that the returned bearer reads the new collection through the production runners.
+'createTests' creates collections in temporary directories and checks the file mode, the stored identity and schema, the single owner grant, that storage holds only the bearer's hash, and that the returned bearer reads the new collection when it is presented.
 Failure cases check that an existing path is never opened or replaced and that a failure inside the creation transaction leaves no file.
 -}
 module CreateTests (createTests) where
 
-import Bluefin.IO (runEff)
 import Control.Monad (forM_)
 import Data.Bits ((.&.))
 import Data.ByteString qualified as ByteString
@@ -21,7 +20,7 @@ import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Capability (GrantSnapshot (..))
 import Eselsohr.Id (CollectionId)
 import Eselsohr.Store (ArticleSelection (..), listArticles)
-import Eselsohr.Store.Runtime (Binding (..), withArticleReader)
+import Eselsohr.Store.Runtime (Presented (..))
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, newBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromTimestamp)
@@ -56,9 +55,9 @@ createTests =
             assertBool "raw secret stored" . not $ secret `ByteString.isInfixOf` contents
             assertBool "encoded secret stored" . not $ encoded `ByteString.isInfixOf` contents
             assertBool "hash missing" (bearerHash bearer `ByteString.isInfixOf` contents)
-        , testCase "the owner bearer reads the new collection through the production runners" . withDirectory $ \_ root -> do
+        , testCase "the owner bearer reads the new collection when it is presented" . withDirectory $ \_ root -> do
             bearer <- requireRight =<< createCollection root
-            articles <- runEff $ \io -> withArticleReader io (Binding (CollectionHost root (pure now)) bearer) (`listArticles` AllArticles)
+            articles <- withPresented (Holder (CollectionHost root (pure now)) (renderBearer bearer)) $ \presented -> listArticles (presentedReader presented) AllArticles
             assertSame (Right []) articles
         , testCase "two creations differ in identifiers and secrets" . withDirectory $ \directory root -> do
             first' <- requireRight =<< createCollection root

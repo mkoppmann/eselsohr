@@ -105,7 +105,7 @@ handler: capabilities -> action -> Eff es Page, without IOE               applic
 ```
 
 The route function recognizes the bearer pages and the deletion notice; everything else receives the invalid-link page.
-The entry step parses the bearer totally before any file is opened and is the only code that constructs bindings, as the application-store spec already requires of runtime composition.
+The entry step parses the bearer totally before any file is opened, and the runtime is the only code that makes its capabilities, as the application-store spec requires.
 Handlers receive no `IOE`, so for cooperating code they can reach articles and grants only through the capabilities bound to the presented bearer.
 The design of [adopt-bluefin-capabilities](../adopt-bluefin-capabilities/design.md) describes these capabilities and the entry step.
 The entry step authorizes nothing: each Store call remains a named protected operation with its own sealed request, so this is not the generic authorized-action framework that D3 rules out.
@@ -233,7 +233,7 @@ The application keeps no access log, and operator messages, such as startup and 
 
 A denial from any Store call becomes the invalid-link page.
 `Busy` becomes 503 with `Retry-After: 1` and a fixed page asking the holder to try again; `Corrupt` and `Unavailable` become 500 with the error page and an operator message naming the fault and the collection identifier.
-The runtime exposes the collection identifier of a binding for this message, never the bearer; the identifier is half of a bearer URL but grants nothing alone.
+The runtime exposes the collection identifier of a presented bearer for this message, never the bearer; the identifier is half of a bearer URL but grants nothing alone.
 
 A request that declares a body over 160 KiB is rejected before routing.
 The limit covers the domain limits in the worst case: 4096 title characters and 8192 URL characters, each up to 4 bytes in UTF-8 and each byte percent-encoded as 3 characters.
@@ -250,7 +250,7 @@ TLS termination and HSTS belong to the reverse proxy contract of `add-native-dep
 
 ### Representative flows
 
-Loading a page: the route function matches `GET /b/<bearer>`; the entry step parses the bearer and binds it; the grant description verifies metadata, hash lookup, root and ancestor validity, and expiry; with Read, the protected read selects all articles or the one article of the grant's scope; the pure page function renders escaped text and only the forms the grant permits.
+Loading a page: the route function matches `GET /b/<bearer>`; the entry step turns the bearer into its capabilities; the grant description verifies metadata, hash lookup, root and ancestor validity, and expiry; with Read, the protected read selects all articles or the one article of the grant's scope; the pure page function renders escaped text and only the forms the grant permits.
 Application logic never chooses an unrelated file, and invalid locators create no files.
 
 An invalid bearer receives the invalid-link page, whether or not its collection exists, unless a storage fault prevents the check or the body or a form field is rejected before it.

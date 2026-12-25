@@ -5,6 +5,8 @@ Description : Shared database fixtures and SQLite test assertions
 'withEmptyDatabase' supplies an existing empty file and a configured connection; 'withDatabase' also installs the initial collection schema.
 Both helpers keep temporary files and connections within the test callback's lifetime.
 
+A t'Holder' is a bearer text and the host it is presented to, and 'withPresented' runs an application function with the capabilities that the host yields for it, as the web server does.
+
 Shared article and grant values, insertion helpers, result assertions, and bounded waits support the SQLite test groups.
 -}
 module SqliteFixtures
@@ -26,6 +28,10 @@ module SqliteFixtures
     , insertArticle
     , insertGrant
 
+      -- * Presented bearers
+    , Holder (..)
+    , withPresented
+
       -- * Assertions and failures
     , requireRight
     , assertSame
@@ -34,6 +40,8 @@ module SqliteFixtures
     , CallbackFailure (..)
     ) where
 
+import Bluefin.Eff (Eff, type (<:))
+import Bluefin.IO (effIO, runEff)
 import Control.Exception (Exception)
 import Data.ByteString qualified as ByteString
 import Data.Set qualified as Set
@@ -43,6 +51,8 @@ import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Article
 import Eselsohr.Capability
 import Eselsohr.Id
+import Eselsohr.Store.Runtime (Presented, present, withHost)
+import Eselsohr.Store.Runtime.Host (CollectionHost)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Open
 import Eselsohr.Store.SQLite.Schema
@@ -107,6 +117,17 @@ insertGrant connection owner grant = do
     (row, permissions) <- requireRight (toGrantRows owner grant)
     SQL.execute connection "INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname) VALUES (?, ?, ?, ?, ?, ?, ?)" row
     SQL.executeMany connection "INSERT INTO capability_permission (capability_id, permission) VALUES (?, ?)" permissions
+
+------------------------------------------------------------------------
+-- Presented bearers
+------------------------------------------------------------------------
+
+data Holder = Holder CollectionHost Text.Text
+
+withPresented :: Holder -> (forall e es. (e <: es) => Presented e -> Eff es a) -> IO a
+withPresented (Holder host bearer) use = runEff $ \io ->
+    withHost io host $ \collections ->
+        maybe (effIO io (assertFailure "the bearer is malformed")) use (present collections bearer)
 
 ------------------------------------------------------------------------
 -- Assertions and failures
