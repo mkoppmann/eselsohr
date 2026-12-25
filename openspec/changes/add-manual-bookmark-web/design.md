@@ -174,7 +174,7 @@ An edit that isn’t applied also answers with the holder’s page, because ever
 | Invalid title, checked before the article and its revision | 422 | the submitted title and revision, so an article that changed in the meantime still conflicts |
 | Stale revision | 409, with the stored article and a message | the submitted title and the stored revision, so submitting again replaces what the page now shows |
 | Missing article | 409, with a notice that it no longer exists | none |
-| Malformed article identifier or revision | 400 before any Store call, since only a request that no form of the page sends contains one | none |
+| Malformed article identifier, revision, or read state | 400 before any Store call, since only a request that no form of the page sends contains one | none |
 | Revision outside the stored range | 400 after authorization | none |
 | Article at the last revision | 500 with an operator message, since only the operator can repair it | none |
 

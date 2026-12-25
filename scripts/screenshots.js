@@ -55,6 +55,11 @@ async function main(target) {
 
     fs.mkdirSync(target, { recursive: true })
     browser = await chromium.launch()
+    const reader = await browser.newPage({ javaScriptEnabled: false })
+    await reader.goto(owner)
+    await reader.getByRole('button', { name: 'Mark as read', exact: true }).nth(1).click()
+    await reader.getByRole('button', { name: 'Mark as unread', exact: true }).waitFor()
+    await reader.close()
     for (const [name, options] of Object.entries(views)) {
       const page = await browser.newPage({ ...options, javaScriptEnabled: false })
       await page.goto(owner)

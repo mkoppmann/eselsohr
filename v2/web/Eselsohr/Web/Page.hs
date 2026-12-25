@@ -9,12 +9,13 @@ Its heading names the grant's scope, a collection or an article.
 A grant with ReadArticles sees its articles newest first, each title linking to its URL with its read state and the day it was added; titles and URLs are escaped text.
 A grant with AddArticles on the whole collection, as 'mayAddArticles' decides, sees the add form, which posts to @/b/\<bearer\>/add@.
 A grant that may change the title of a listed article, as 'mayChangeTitle' decides, sees a title form beside it, which posts the article’s identifier, its stored revision, and the new title to @/b/\<bearer\>/title@.
+A grant that may change the read state of a listed article, as 'mayChangeReadState' decides, sees a button beside it for the opposite state, which posts the identifier, the stored revision, and this state to @/b/\<bearer\>/state@.
 A grant that permits none of this sees a page without articles or forms.
 
 t'PageExtras' adds what a submission led to: the fixed notice that an article was submitted, after the redirect of an addition, or the submitted values with a message for each problem, after a submission that was not applied.
 The submitted values appear only as escaped text in the form they came from.
-A rejected title edit is shown in the form of its article, or as a notice when the page no longer lists that article.
-After a stale edit the form carries the stored revision, so submitting it again replaces the title that the page now shows.
+A rejected edit is shown at the form of its article, or as a notice when the page no longer lists that article.
+After a stale title edit the form carries the stored revision, so submitting it again replaces the title that the page now shows.
 After an invalid title it keeps the submitted revision, so an article that changed in the meantime still conflicts.
 
 An expiring grant also shows its deadline.
@@ -25,6 +26,7 @@ module Eselsohr.Web.Page
     , renderBearerPage
     , mayAddArticles
     , mayChangeTitle
+    , mayChangeReadState
     ) where
 
 import Control.Monad (mfilter, when)
@@ -39,7 +41,7 @@ import Eselsohr.Article (Article (..), ArticleState (..), renderTitle)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId, renderArticleId)
 import Eselsohr.Store (GrantView (..), Revised (..), Revision (..))
-import Eselsohr.Web.Form (AddInput (..), FieldProblem (..), RejectedTitle (..), TitleInput (..), TitleProblem (..), emptyAddInput)
+import Eselsohr.Web.Form (AddInput (..), FieldProblem (..), RejectedEdit (..), TitleInput (..), TitleProblem (..), emptyAddInput, rejectedArticle)
 import Eselsohr.Web.Html (document)
 import Eselsohr.WebUrl (renderWebUrl)
 import Lucid
@@ -48,7 +50,7 @@ import Lucid
 data PageExtras = PageExtras
     { extrasSubmitted :: Bool
     , extrasInput :: AddInput
-    , extrasTitle :: Maybe RejectedTitle
+    , extrasRejected :: Maybe RejectedEdit
     }
 
 -- | The page without a notice or submitted values.
@@ -61,12 +63,12 @@ renderBearerPage presented extras view articles = renderBS . document heading $ 
     when missing $ p_ "The article you edited no longer exists."
     maybe mempty expiration (viewExpiresAt view)
     when mayAdd (addForm presented (extrasInput extras))
-    maybe mempty (articleList presented (extrasTitle extras) view) articles
+    maybe mempty (articleList presented (extrasRejected extras) view) articles
     when (not mayAdd && null articles) $
         p_ "This link offers no actions on this page."
   where
     mayAdd = mayAddArticles view
-    missing = any (\rejected -> not (any (any (concerns rejected)) articles)) (extrasTitle extras)
+    missing = any (\rejected -> not (any (any (concerns rejected)) articles)) (extrasRejected extras)
     heading = if wholeCollection (viewScope view) then "Collection" else "Article"
 
 -- | Whether the grant may add articles, which needs AddArticles on the whole collection.
@@ -75,7 +77,14 @@ mayAddArticles view = AddArticles `Set.member` viewPermissions view && wholeColl
 
 -- | Whether the grant may change the title of the article, which needs ReadArticles and ChangeTitles on it.
 mayChangeTitle :: GrantView -> ArticleId -> Bool
-mayChangeTitle view article = all (`Set.member` viewPermissions view) [ReadArticles, ChangeTitles] && covered
+mayChangeTitle = mayEdit ChangeTitles
+
+-- | Whether the grant may change the read state of the article, which needs ReadArticles and ChangeReadState on it.
+mayChangeReadState :: GrantView -> ArticleId -> Bool
+mayChangeReadState = mayEdit ChangeReadState
+
+mayEdit :: Permission -> GrantView -> ArticleId -> Bool
+mayEdit permission view article = all (`Set.member` viewPermissions view) [ReadArticles, permission] && covered
   where
     covered = case viewScope view of
         WholeCollection _ -> True
@@ -107,7 +116,7 @@ problemText = \case
     InvalidUrl -> "The URL must be a complete http or https address, such as https://example.org/article, without a user name or a port other than the default."
     InvalidTitle -> "The title must contain text, at most 500 characters once spaces are joined, and no control characters."
 
-articleList :: Text -> Maybe RejectedTitle -> GrantView -> [Revised Article] -> Html ()
+articleList :: Text -> Maybe RejectedEdit -> GrantView -> [Revised Article] -> Html ()
 articleList presented rejected view articles = section_ $ do
     h2_ "Articles"
     case sortOn (Down . articleCreatedAt . revisedValue) articles of
@@ -115,42 +124,64 @@ articleList presented rejected view articles = section_ $ do
         sorted -> ul_ (mapM_ item sorted)
   where
     item listed = li_ $ do
+        let identifier = articleId (revisedValue listed)
+            rejectedHere = mfilter (`concerns` listed) rejected
         articleSummary (revisedValue listed)
-        when (mayChangeTitle view (articleId (revisedValue listed))) $
-            titleForm presented (mfilter (`concerns` listed) rejected) listed
+        when (mayChangeReadState view identifier) (stateForm presented rejectedHere listed)
+        when (mayChangeTitle view identifier) (titleForm presented rejectedHere listed)
 
 articleSummary :: Article -> Html ()
 articleSummary article = do
     a_ [href_ (renderWebUrl (articleUrl article)), rel_ "noreferrer noopener"] (toHtml (renderTitle (articleTitle article)))
     " (" <> stateText (articleState article) <> ", added " <> toHtml (day (articleCreatedAt article)) <> ")"
   where
-    stateText = \case
-        Unread -> "unread"
-        Read -> "read"
     day = Text.pack . formatTime defaultTimeLocale "%Y-%m-%d"
 
-concerns :: RejectedTitle -> Revised Article -> Bool
-concerns (RejectedTitle input _) listed = titleArticle input == articleId (revisedValue listed)
+stateText :: ArticleState -> Html ()
+stateText = \case
+    Unread -> "unread"
+    Read -> "read"
+
+concerns :: RejectedEdit -> Revised Article -> Bool
+concerns rejected listed = rejectedArticle rejected == articleId (revisedValue listed)
+
+-- | The form that offers the opposite read state of a listed article, with a message if a stale edit of it was rejected.
+stateForm :: Text -> Maybe RejectedEdit -> Revised Article -> Html ()
+stateForm presented rejected (Revised article stored) = do
+    case rejected of
+        Just (StaleState _) -> p_ ("This article changed after you opened the page, so your last change was not saved. It is now marked as " <> stateText (articleState article) <> ".")
+        _ -> mempty
+    editForm presented "state" article stored $ do
+        input_ [type_ "hidden", name_ "state", value_ opposite]
+        p_ (button_ [type_ "submit"] label)
+  where
+    (opposite, label) = case articleState article of
+        Unread -> ("read", "Mark as read")
+        Read -> ("unread", "Mark as unread")
 
 -- | The title form of a listed article, showing its rejected edit again if there is one.
-titleForm :: Text -> Maybe RejectedTitle -> Revised Article -> Html ()
+titleForm :: Text -> Maybe RejectedEdit -> Revised Article -> Html ()
 titleForm presented rejected (Revised article stored) = do
-    mapM_ (\(RejectedTitle _ problem) -> p_ (titleProblemText problem)) rejected
-    form_ [method_ "post", action_ ("/b/" <> presented <> "/title")] $ do
-        input_ [type_ "hidden", name_ "article", value_ (renderArticleId (articleId article))]
-        input_ [type_ "hidden", name_ "revision", value_ (renderRevision expected)]
-        p_ $ do
-            label_ $ do
-                "Title "
-                input_ [type_ "text", name_ "title", required_ "", maxlength_ "4096", value_ title]
-            " "
-            button_ [type_ "submit"] "Change title"
+    mapM_ (p_ . titleProblemText) problem
+    editForm presented "title" article expected . p_ $ do
+        label_ $ do
+            "Title "
+            input_ [type_ "text", name_ "title", required_ "", maxlength_ "4096", value_ title]
+        " "
+        button_ [type_ "submit"] "Change title"
   where
-    (title, expected) = case rejected of
-        Nothing -> (renderTitle (articleTitle article), stored)
-        Just (RejectedTitle input TitleInvalid) -> (titleText input, titleRevision input)
-        Just (RejectedTitle input TitleStale) -> (titleText input, stored)
-    renderRevision (Revision number) = Text.pack (show number)
+    (problem, title, expected) = case rejected of
+        Just (RejectedTitle input TitleInvalid) -> (Just TitleInvalid, titleText input, titleRevision input)
+        Just (RejectedTitle input TitleStale) -> (Just TitleStale, titleText input, stored)
+        _ -> (Nothing, renderTitle (articleTitle article), stored)
+
+-- | A form that posts an edit of an article at the expected revision to an action of the bearer.
+editForm :: Text -> Text -> Article -> Revision -> Html () -> Html ()
+editForm presented verb article (Revision expected) fields =
+    form_ [method_ "post", action_ ("/b/" <> presented <> "/" <> verb)] $ do
+        input_ [type_ "hidden", name_ "article", value_ (renderArticleId (articleId article))]
+        input_ [type_ "hidden", name_ "revision", value_ (Text.pack (show expected))]
+        fields
 
 titleProblemText :: TitleProblem -> Html ()
 titleProblemText = \case
