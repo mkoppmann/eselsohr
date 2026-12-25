@@ -61,7 +61,7 @@ import Eselsohr.Fetch (PublicWeb)
 import Eselsohr.Fetch.Addition (addWithFetchedTitle)
 import Eselsohr.Id (ArticleId, CapabilityId)
 import Eselsohr.Link (LinkName, LinkRequest (..), LinkScope (..))
-import Eselsohr.Listing (Focus (..), Listing (..), Sizes (..), View)
+import Eselsohr.Listing (Focus (..), Listing (..), View)
 import Eselsohr.Store
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditField (..), EditInput (..), EditProblem (..), LinkProblem (..), RejectedEdit (..), StateInput (..), rejectedArticle, validateAdd, validateEdit)
 import Eselsohr.Web.Offer
@@ -123,7 +123,7 @@ showDeletion :: (e1 <: es, e2 <: es) => GrantReader e1 -> ArticleReader e2 -> Vi
 showDeletion grants reader view = fmap content <$> showPage grants reader view Nothing
   where
     content = \case
-        PageContent (DescribedGrant _ grant) (ReadableCollection listing) | mayDeleteCollection grant -> Reserved (sizeAll (listingSizes listing))
+        PageContent (DescribedGrant _ grant) (ReadableCollection listing) | mayDeleteCollection grant -> Reserved (listingTotal listing)
         page -> OwnPage page
 
 -- | Continue if the bound grant permits a submission, with the same denial for a grant that doesn’t and an unusable bearer.

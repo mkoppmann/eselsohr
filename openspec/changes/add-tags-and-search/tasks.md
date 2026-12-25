@@ -59,7 +59,7 @@ Slice 4 is outlined; expand it into bounded tasks before `/opsx:apply`.
   - Completion checks: `scripts/check.sh` with the properties of `ListingTests` over collections with tags, for every list with and without a tag; tests of a tag that no article has, of more than 200 tags in use, and of a named article that lost its tag; the time of a page for a full collection with ten tags for each article.
   - Security constraints: a denied listing runs no query on the tags, and a grant for one article never receives the tags in use.
   - Verified on x86-64 Linux: `scripts/check.sh` passed, and a page of a full collection with ten tags for each article took about 8 ms longer than before, for the tags in use.
-- [ ] 3.2 Filter the list on the page.
+- [x] 3.2 Filter the list on the page.
   - Goal: the holder of a large collection sees one topic at a time.
   - Scope: the form with the tags in use, the tag in the address, in the actions of forms, and in redirects, the messages about the filter, and the title of the page; the number on the page that deletes the collection, the message about an empty one, and the fold of the add form, which must not depend on the filter; the deltas for `web-interface`.
   - Non-goals: the search field, which slice 4 adds to the same form.
@@ -67,6 +67,7 @@ Slice 4 is outlined; expand it into bounded tasks before `/opsx:apply`.
   - Dependencies: 2.3, 3.1, and the archived `add-link-sharing-and-owner-lifecycle`, whose deltas change the same requirements of `web-interface`.
   - Completion checks: `scripts/check.sh` with properties that an address gives back every view, also with tags that contain `&`, `#`, `%`, `+`, and emoji; HTTP tests of each form and redirect from a filtered list, of a tag without articles and one that is not among the most used, of malformed tags in the address, and of holders without ReadArticles or for one article, whose page doesn’t depend on the tag; the size of a page of 50 articles from a filtered list; screenshots on a phone and a desktop.
   - Security constraints: a redirect contains the tag only in the form that the server renders; the page of an add-only holder is byte for byte the same with a tag in its address.
+  - Verified on x86-64 Linux: `scripts/check.sh` and `node scripts/screenshots.js` passed.
 
 ## 4. Search
 

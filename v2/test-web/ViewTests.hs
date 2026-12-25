@@ -9,17 +9,18 @@ The generated collections have few different creation times, so that many articl
 module ViewTests (viewTests) where
 
 import Control.Monad (forM, forM_)
+import Data.Char (isAlphaNum, isAscii)
 import Data.Maybe (listToMaybe)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
-import Eselsohr.Article (Article (..), ArticleState (..), setReadState)
+import Eselsohr.Article (Article (..), ArticleState (..), Tag, mkTag, setReadState)
 import Eselsohr.Listing
 import Eselsohr.Web.View
 import ListingModel (listingOf)
 import Network.HTTP.Types (Query, parseQuery)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
-import Test.Tasty.QuickCheck (Gen, choose, conjoin, elements, forAll, forAllShow, listOf, oneof, shuffle, testProperty, (===))
+import Test.Tasty.QuickCheck (Gen, arbitrary, choose, conjoin, elements, forAll, forAllShow, listOf, oneof, shuffle, suchThatMap, testProperty, (===))
 import WebFixtures
 
 viewTests :: TestTree
@@ -30,6 +31,8 @@ viewTests =
             (query, parseView (parseQuery query)) @?= (query, view)
         , testProperty "parsing a rendered view returns it" . forAll views $ \view ->
             parseView (parseQuery (encodeUtf8 (renderView view))) === view
+        , testProperty "a rendered view consists of the characters that a query can contain" . forAll views $ \view ->
+            Text.all (\character -> isAscii character && isAlphaNum character || character `elem` ("?&=%-._~" :: String)) (renderView view)
         , testProperty "parsing the query of the page with the forms for links returns the view and the article" . forAll ((,) <$> views <*> elements (Nothing : map (Just . articleId . numberedArticle) [1, 2])) $ \(view, article) -> do
             let query = parseQuery (encodeUtf8 (renderShared view article))
             (parseView query, parseShared query) === (view, Just <$> article)
@@ -70,19 +73,28 @@ viewTests =
         , ("?p%61ge=%32", unlimited OnlyUnread 2)
         , ("?added&utm_source=all&all&fbclid=page%3D3&page=4", unlimited Everything 4)
         , ("?page=18446744073709551617", unlimited OnlyUnread 1000000)
+        , ("?tag=haskell", tagged OnlyUnread "haskell" 1)
+        , ("?page=2&tag=Long++Reads%20&all", tagged Everything "long reads" 2)
+        , ("?tag=c%2B%2B%26all%3D%23&tag=other", tagged OnlyUnread "c++&all=#" 1)
+        , ("?tag=" <> encodeUtf8 (Text.replicate 50 "x"), tagged OnlyUnread (Text.replicate 50 "x") 1)
         ]
             <> [("?page=" <> malformed, unlimited OnlyUnread 1) | malformed <- ["", "0", "-1", "%2B2", "+2", "2.0", "2x", "0x2", "1e3", "%D9%A2", "%FF", "2%00"]]
+            <> [("?tag" <> malformed, unlimited OnlyUnread 1) | malformed <- ["", "=", "=+", "=&tag=haskell", "=a,b", "=%FF", "=%00", "=" <> encodeUtf8 (Text.replicate 51 "x")]]
+    tagged chosen name = View chosen (Just (valid (mkTag name)))
 
 ------------------------------------------------------------------------
 -- Generators
 ------------------------------------------------------------------------
 
 views :: Gen View
-views = unlimited <$> elements [minBound .. maxBound] <*> choose (1, 1000)
+views = View <$> elements [minBound .. maxBound] <*> oneof [pure Nothing, Just <$> tags] <*> choose (1, 1000)
+
+tags :: Gen Tag
+tags = oneof [elements ["c++ & co", "a=b#c?d%20", "\x1f392", "<br>", "all"], Text.pack <$> arbitrary] `suchThatMap` (either (const Nothing) Just . mkTag)
 
 -- | Queries of names and values that a view uses, and of similar ones.
 generatedQuery :: Gen Query
-generatedQuery = listOf ((,) <$> elements ["all", "page", "added", "PAGE", ""] <*> value)
+generatedQuery = listOf ((,) <$> elements ["all", "tag", "page", "added", "PAGE", ""] <*> value)
   where
     value = oneof [pure Nothing, Just <$> elements ["", "0", "-1", "x", "9999999999999999999999"], Just . encodeUtf8 . Text.show <$> choose (1, 5 :: Int)]
 

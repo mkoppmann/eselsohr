@@ -8,7 +8,7 @@ It serves the notices after a deletion, the page of each bearer, the page with t
 Bearer routes pass the presented text to 'present', which rejects text that is not a well-formed bearer before any file is opened.
 
 A bearer page comes from 'showPage' of "Eselsohr.Web.Handler", which receives only the two readers of the presented bearer and so can’t write, and is rendered with "Eselsohr.Web.Page".
-'parseView' reads the list and the page number from the query, the @added@ flag adds the fixed submission notice, and other query parameters are ignored.
+'parseView' reads the list, the tag that limits it, and the page number from the query, the @added@ flag adds the fixed submission notice, and other query parameters are ignored.
 It also reads the view from the query of a submission, for every grant, although only the page of a whole-collection reader depends on it.
 A redirect to the page of the bearer is rendered from the presented bearer and this view, so nothing else of the request reaches it.
 
@@ -18,7 +18,7 @@ The page that deletes the collection comes from 'showDeletion' and is rendered w
 
 Submissions are read and decoded with "Eselsohr.Web.Form" before any Store call; an undecodable body gives 400.
 
-An addition runs 'submitArticle' and redirects with 303 to the first page of the list with the @added@ flag, such as @/b/\<bearer\>?added@, for a grant without ReadArticles also if the collection already contains the URL.
+An addition runs 'submitArticle' and redirects with 303 to the first page of the list, without a tag and with the @added@ flag, such as @/b/\<bearer\>?added@, for a grant without ReadArticles also if the collection already contains the URL.
 A grant with ReadArticles receives 409 for such a URL, every grant that may add receives 409 for a full collection, and invalid input gives 422, each with the same page of the list, the submitted values, and a message for each problem.
 Only with the capability to find titles may an addition have none, and every add form then says so.
 
