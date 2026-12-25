@@ -34,6 +34,16 @@ Each one leaves a working application whose responses are unchanged, and gets it
     No test covers the clock that `Main` passes; an article added through `serve` had the current date.
   - Unverified: Apple Silicon macOS and HLS.
 
+- [ ] 2.2 Forbid the bypasses that no code uses.
+  - Goal: a way around the module rules that a review has found fails `scripts/check.sh` from then on; this comes before more code moves, because the reviews of three changes came across such bypasses.
+  - Scope: `v2/.hlint.yaml` with the restrictions of `design.md` that the code already meets, each with a message that names the rule; the second run of `hlint` in `scripts/check.sh` and in the Quality line of `openspec/config.yaml`; `-Werror=orphans` and `NoForeignFunctionInterface` for the libraries and the executable.
+  - Non-goals: disabling default hints, rules for tests or legacy code, and changing code to meet a restriction, which 4.2 adds instead.
+  - Likely files: `v2/.hlint.yaml`, `v2/eselsohr-v2.cabal`, `scripts/check.sh`, `openspec/config.yaml`.
+  - Dependencies: 2.1.
+  - Completion checks: `scripts/check.sh`; for each restriction, a throwaway violation that HLint rejects, also with a qualified import; a throwaway orphan instance and a throwaway foreign import that GHC rejects; a list of the restrictions of `design.md` that are left for 4.2.
+  - Security constraints: the configuration contains only restrictions and no `ignore`.
+  - Execution: owns the manifests.
+
 ## 3. Host authority from the executable
 
 - [ ] 3.1 Pass the random generator and the opened directory from `Main`.
@@ -66,15 +76,15 @@ Each one leaves a working application whose responses are unchanged, and gets it
   - Completion checks: `scripts/check.sh`; the pull request lists the exports that only tests use.
   - Security constraints: `CollectionDirectory`, `CollectionHost`, bearers, and sealed requests stay opaque for the web component.
   - Execution: owns the manifests.
-- [ ] 4.2 Add the lint restrictions.
+- [ ] 4.2 Add the remaining lint restrictions.
   - Goal: a violation of the module rules fails `scripts/check.sh` where HLint can see it.
-  - Scope: `v2/.hlint.yaml` with the restrictions of `design.md`, each with a message that names the rule; the second run of `hlint` in `scripts/check.sh` and in the Quality line of `openspec/config.yaml`; `-Werror=orphans` and `NoForeignFunctionInterface` for the libraries and the executable.
+  - Scope: the restrictions of `design.md` that 2.2 left out, because the code didn’t meet them yet.
   - Non-goals: disabling default hints, and rules for tests or legacy code.
-  - Likely files: `v2/.hlint.yaml`, `v2/eselsohr-v2.cabal`, `scripts/check.sh`, `openspec/config.yaml`.
-  - Dependencies: 4.1.
-  - Completion checks: `scripts/check.sh`; for each restriction, a throwaway violation that HLint rejects, also with a qualified import; a throwaway orphan instance and a throwaway foreign import that GHC rejects.
+  - Likely files: `v2/.hlint.yaml`.
+  - Dependencies: 2.2 and 4.1.
+  - Completion checks: `scripts/check.sh`; for each new restriction, a throwaway violation that HLint rejects, also with a qualified import; every restriction of `design.md` is configured.
   - Security constraints: the configuration contains only restrictions and no `ignore`.
-  - Execution: owns the manifests.
+  - Execution: no manifest changes.
 
 ## 5. Review
 
