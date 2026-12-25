@@ -133,6 +133,7 @@ A bearer URL is `<public origin>/b/<bearer>`, and every page and form target fol
 
 ```
 GET  /b/<bearer>           page derived from the grant
+GET  /b/<bearer>/<action>  the same page, for the four actions below
 POST /b/<bearer>/add       url, title
 POST /b/<bearer>/title     article, revision, title
 POST /b/<bearer>/state     article, revision, state
@@ -141,6 +142,9 @@ GET  /deleted              public deletion notice, no bearer
 ```
 
 Each path has exactly one form; a trailing slash or extra segment receives the invalid-link page rather than a redirect that would echo the bearer in a `Location` header.
+A browser keeps the target of a form as the address of its response, so after a rejected submission or a busy collection, opening the address again or from a bookmark sends a GET request for it.
+This request receives the page, since the invalid-link page would tell the holder of a valid link that it no longer works.
+A redirect to `/b/<bearer>` was rejected, because it would be a second response for bearers that are well-formed but invalid.
 In-page links and form actions are root-relative, so they never depend on the Host header; absolute URLs from the configured origin are needed only outside pages, such as the owner URL the command prints.
 The only query parameter interpreted is the server-generated `added` notice flag, and other query parameters are ignored, so tracking parameters appended by chat applications do not break links.
 HEAD requests receive the status and headers of the matching GET without a body, because WAI leaves HEAD to the application.

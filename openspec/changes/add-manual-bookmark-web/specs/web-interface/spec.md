@@ -47,11 +47,16 @@ Any other request MUST receive the invalid-link response, whatever its method or
 ### Requirement: Bearer URL form
 A bearer URL SHALL be the configured public origin followed by `/b/` and the bearer.
 Each page and form target MUST have exactly one path form; a trailing slash or extra segment receives the invalid-link response instead of a redirect.
+A GET request for the target of a form SHALL receive the page of the bearer, because browsers keep this address after a rejected submission.
 The only query parameter interpreted is the server-generated `added` notice flag, and other query parameters are ignored.
 
 #### Scenario: Trailing slash
 - **WHEN** a request appends a slash to a valid bearer URL
 - **THEN** it receives the invalid-link response and no `Location` header contains the bearer
+
+#### Scenario: Address of a rejected submission
+- **WHEN** a holder opens the address that its browser shows after a rejected submission, for example from a bookmark
+- **THEN** it receives its page, and nothing changes
 
 #### Scenario: Appended tracking parameter
 - **WHEN** a holder opens a valid bearer URL with an unrelated query parameter appended

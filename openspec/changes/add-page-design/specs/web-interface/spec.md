@@ -20,12 +20,17 @@ The page MUST offer only the forms that grant permits, and every link and form t
 ### Requirement: Bearer URL form
 A bearer URL SHALL be the configured public origin followed by `/b/` and the bearer.
 Each page and form target MUST have exactly one path form; a trailing slash or extra segment receives the invalid-link response instead of a redirect.
+A GET request for the target of a form SHALL receive the page of the bearer, because browsers keep this address after a rejected submission.
 The only query parameters interpreted are the server-generated `added` notice flag, the choice `all` of the list of all articles, and the page number `page`.
 Other query parameters are ignored, and no query leads to an error.
 
 #### Scenario: Trailing slash
 - **WHEN** a request appends a slash to a valid bearer URL
 - **THEN** it receives the invalid-link response and no `Location` header contains the bearer
+
+#### Scenario: Address of a rejected submission
+- **WHEN** a holder opens the address that its browser shows after a rejected submission, for example from a bookmark
+- **THEN** it receives its page, and nothing changes
 
 #### Scenario: Appended tracking parameter
 - **WHEN** a holder opens a valid bearer URL with an unrelated query parameter appended
