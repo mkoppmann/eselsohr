@@ -5,12 +5,17 @@ A request for a link SHALL name the permissions of the new link, its scope, and 
 Several permissions can share one field, separated by spaces, because one control of a form can stand for all of them.
 If the scope or the lifetime is missing, repeated, or malformed, a permission is unknown, or the name is malformed or repeated, the request receives the response of an undecodable form and stores nothing, instead of a default that could give the link more than the holder chose.
 A request without permissions is valid, and its link permits nothing.
-The response to a successful request SHALL be the only one that contains the new URL, and it also shows the deadline of the link.
+The response to a successful request SHALL be the only one that contains the new URL.
+It also shows the scope, the deadline, and the name of the link, and in the words of the form what the link permits, so that the holder can check them before passing it on.
 If the article of the new link no longer exists, or the collection has no place for another link, the response is 409 with the holder’s page and a message with this reason.
 
 #### Scenario: New link
 - **WHEN** a holder requests a link within the limits of its own
-- **THEN** the response shows the URL of the new link and its deadline, and this URL opens the page of the new grant
+- **THEN** the response shows the URL of the new link, its permissions, scope, and deadline, and this URL opens the page of the new grant
+
+#### Scenario: Link that permits nothing
+- **WHEN** a holder requests a link without permissions, or only with some that allow nothing together, such as adding to one article, changing titles without ReadArticles, or issuing further links that could do nothing either
+- **THEN** the response says that whoever has the link can do nothing with it
 
 #### Scenario: Missing or repeated scope
 - **WHEN** a request for a link has no scope, or both the collection and an article as its scope

@@ -198,7 +198,7 @@ sharedResult bearer view = \case
 -- | The page with the new link, or the submitted view with the reason why there is none.
 linkResult :: PublicOrigin -> Text -> View -> LinkOutcome -> Response
 linkResult origin bearer view = \case
-    LinkIssued grant (IssuedLink issued granted) -> htmlResponse status200 (renderLinkPage (returnAddress bearer view grant (shared granted)) (bearerUrl origin issued) (viewExpiresAt granted))
+    LinkIssued grant name (IssuedLink issued granted) -> htmlResponse status200 (renderLinkPage (returnAddress bearer view grant (shared granted)) (bearerUrl origin issued) name granted)
     LinkRejected problem content -> contentResponse status409 bearer plainPage{extrasLink = Just problem} content
   where
     shared granted = case viewScope granted of

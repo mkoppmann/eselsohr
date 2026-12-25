@@ -91,7 +91,9 @@ const states = {
     await shareFirst(page)
   },
   'new-link-': async (page) => {
-    await shareFirst(page)
+    await page.getByRole('button', { name: 'Share this collection' }).click()
+    await page.getByLabel('mark articles as read').check()
+    await page.getByRole('textbox', { name: 'Name, such as “Book club”' }).fill('Neighbors')
     await createLink(page)
   },
   // The last states, because each of their screenshots marks another article as read.

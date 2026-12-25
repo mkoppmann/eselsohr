@@ -60,7 +60,6 @@ module Eselsohr.Web.Page
     , mayShare
     , ownScope
     , shareable
-    , aboutLinks
     , listAddress
     , returnAddress
     , renderDeadline
@@ -85,6 +84,7 @@ import Eselsohr.Store (GrantView (..), Revised (..), Revision (..))
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), LinkProblem (..), RejectedEdit (..), TitleInput (..), TitleProblem (..), emptyAddInput, rejectedArticle)
 import Eselsohr.Web.Html (document)
 import Eselsohr.Web.View (renderView, viewFields)
+import Eselsohr.Web.Wording (Subject (..), effective, subjectOf)
 import Eselsohr.WebUrl (renderWebUrl, urlHost)
 import Lucid
 import Lucid.Base (makeAttribute)
@@ -159,27 +159,14 @@ mayIssueLinks :: GrantView -> Bool
 mayIssueLinks view = Delegate `Set.member` viewPermissions view
 
 {- | The permissions that a link of this scope below the grant can have and that its holder could use on a page.
-A link without ReadArticles shows no article whose title or read state could be changed, and in a collection also none that could be deleted.
-If only the permissions about links remain, there are none, because the further links would do nothing either.
+A link to the collection without ReadArticles shows no article that could be deleted.
 -}
 shareable :: GrantView -> LinkScope -> Permissions
-shareable view scope
-    | offered `Set.isSubsetOf` aboutLinks = Set.empty
-    | otherwise = offered
+shareable view scope = effective subject (if deletable then issuable else Set.delete DeleteArticles issuable)
   where
-    offered = Set.filter usable (viewIssuable view)
-    readable = ReadArticles `Set.member` viewIssuable view
-    whole = scope == LinkToCollection
-    usable = \case
-        AddArticles -> whole
-        ChangeTitles -> readable
-        ChangeReadState -> readable
-        DeleteArticles -> readable || not whole
-        _ -> True
-
--- | The permissions that only matter for the links below a grant.
-aboutLinks :: Permissions
-aboutLinks = Set.fromList [Delegate, InspectLinks, RevokeLinks]
+    issuable = viewIssuable view
+    subject = subjectOf scope
+    deletable = subject == TheArticle || ReadArticles `Set.member` issuable
 
 -- | Whether the grant can issue a link of this scope that allows something.
 mayShare :: GrantView -> LinkScope -> Bool

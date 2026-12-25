@@ -64,9 +64,8 @@ sharePageTests =
             [map (`attribute` field) ["name", "min", "max", "required", "maxlength"] | field <- elements ["input"] (render (viewAt 1 (Set.fromList [ReadArticles, Delegate]) whole Nothing) (SharedArticle article Nothing)), attribute "type" field `elem` [Just "number", Just "text"]]
                 @?= [[Just "days", Just "1", Just "36500", Just "", Nothing], [Just "name", Nothing, Nothing, Nothing, Just "100"]]
         , testCase "the choice of reading is described by what the others do without it" $ do
-            let changes = "Marking articles as read and changing titles only works for someone who can read them."
-                deletion = "Deleting also works without reading, for articles known from another link."
-            forM_ [(SharedCollection, [ChangeTitles, DeleteArticles], [changes <> " " <> deletion]), (SharedCollection, [ChangeReadState], [changes]), (SharedCollection, [AddArticles, DeleteArticles], [deletion]), (SharedCollection, [AddArticles], []), (SharedArticle article Nothing, [ChangeTitles, DeleteArticles], ["Marking it as read and changing its title only works for someone who can read it."]), (SharedArticle article Nothing, [DeleteArticles], [])] $ \(shared, others, expected) -> do
+            let deletion = "Deleting works without reading, for articles known from another link."
+            forM_ [(SharedCollection, [ChangeTitles, DeleteArticles], ["To change titles, the link also has to allow reading. " <> deletion]), (SharedCollection, [ChangeTitles, ChangeReadState], ["To mark articles as read or change titles, the link also has to allow reading."]), (SharedCollection, [AddArticles, DeleteArticles], [deletion]), (SharedCollection, [AddArticles], []), (SharedArticle article Nothing, [ChangeTitles, DeleteArticles], ["To change its title, the link also has to allow reading."]), (SharedArticle article Nothing, [DeleteArticles], [])] $ \(shared, others, expected) -> do
                 let page = render (viewAt 1 (Set.fromList (ReadArticles : Delegate : others)) whole (Just (day 9))) shared
                 [map content (described page box) | box <- elements ["input"] page, attribute "value" box == Just "read"] @?= [expected]
         , testCase "a grant whose links could do nothing gets no forms" $
@@ -134,7 +133,7 @@ sharePageTests =
             holder <- addGrant owner 1 (Set.fromList [DeleteArticles, Delegate]) (WholeCollection (collectionIdentifier owner)) later
             [stored, missing] <- mapM (\identifier -> exchangeBody <$> sharing host holder [("article", Just identifier)]) ["123e4567-e89b-42d3-a456-426614174002", "123e4567-e89b-42d3-a456-426614174009"]
             assertMissing stored "Stored"
-            choices (parsePage stored) @?= [("delete", False, "delete it permanently"), ("delegate", False, "create further links to it, which can’t do more than this one")]
+            choices (parsePage stored) @?= [("delete", False, "delete the article permanently"), ("delegate", False, "create further links to the article, which can’t do more than this one")]
             map content (elements ["main"] (parsePage missing)) @?= map content (elements ["main"] (parsePage stored))
         , testCase "a link limited to one article shares this article, whatever the address says" . withCollections $ \_ host -> do
             owner <- newCollection host
@@ -163,15 +162,15 @@ choiceTable =
     , (3, [minBound .. maxBound], one, oneShared, articleChoices)
     , (2, [ReadArticles, Delegate, RevokeLinks], whole, SharedCollection, take 1 collectionChoices <> [("delegate revoke", furtherLinks)])
     , (3, [AddArticles, ChangeTitles, ChangeReadState, DeleteArticles, Delegate], whole, SharedCollection, [("add", "add articles")])
-    , (3, [AddArticles, ChangeTitles, ChangeReadState, DeleteArticles, Delegate], one, SharedArticle article Nothing, [("delete", "delete it permanently")])
+    , (3, [AddArticles, ChangeTitles, ChangeReadState, DeleteArticles, Delegate], one, SharedArticle article Nothing, [("delete", "delete the article permanently")])
     , (1, [AddArticles, Delegate], whole, SharedCollection, [("add", "add articles"), ("delegate", furtherLinks)])
     ]
   where
     oneShared = SharedArticle article (Just title)
     collectionChoices = [("read", "read all articles, also those added later"), ("add", "add articles"), ("state", "mark articles as read or unread, for everyone"), ("title", "change titles"), ("delete", "delete articles permanently")]
-    articleChoices = [("read", "read the article"), ("state", "mark it as read or unread, for everyone"), ("title", "change its title"), ("delete", "delete it permanently")]
+    articleChoices = [("read", "read the article"), ("state", "mark the article as read or unread, for everyone"), ("title", "change the title of the article"), ("delete", "delete the article permanently")]
     furtherLinks = "create further links, which can’t do more than this one"
-    furtherLinksTo = "create further links to it, which can’t do more than this one"
+    furtherLinksTo = "create further links to the article, which can’t do more than this one"
 
 -- | The value of each choice of the form to share, whether it is chosen at first, and its text.
 choices :: [Node] -> [(Text, Bool, Text)]

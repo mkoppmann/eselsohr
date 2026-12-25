@@ -9,50 +9,88 @@ They depend on what the link is about, the whole collection or one article.
 'permissionTexts' completes the sentence “Whoever has the link can”, because a link works for everyone who has it.
 Its texts say what surprises readers of other applications: a link to the collection also reaches the articles of the future, and the read state is the same for everyone.
 The three permissions about links share one text, because the last two only reach links that the holder of the link creates.
-AddArticles has no text for one article, because it has no effect there.
+Permissions that allow nothing, as 'effective' decides, have no text.
+Each text names what it is about, because any of them can be the first of a list.
 -}
 module Eselsohr.Web.Wording
     ( Subject (..)
+    , subjectOf
+    , effective
+    , aboutLinks
     , permissionTexts
     , withoutReading
     ) where
 
 import Data.Set qualified as Set
 import Data.Text (Text)
+import Data.Text qualified as Text
 import Eselsohr.Capability (Permission (..), Permissions)
+import Eselsohr.Link (LinkScope (..))
 
 -- | What a link is about.
 data Subject = TheCollection | TheArticle
     deriving stock (Eq, Show)
 
--- | The texts for these permissions, each with those that it stands for.
-permissionTexts :: Subject -> Permissions -> [(Permissions, Text)]
-permissionTexts subject permissions = [(named, text) | (group, text) <- texts, let named = Set.intersection (Set.fromList group) permissions, not (Set.null named)]
+-- | What a link of this scope is about.
+subjectOf :: LinkScope -> Subject
+subjectOf = \case
+    LinkToCollection -> TheCollection
+    LinkToArticle _ -> TheArticle
+
+{- | The permissions among these that allow something in a link that has them all.
+A new article belongs to a collection, and a change needs ReadArticles in the same link.
+If only the permissions about links remain, there are none, because the further links would do nothing either.
+DeleteArticles always stays, although a link to the collection without ReadArticles shows no article to delete, because a request with an identifier from another link succeeds.
+-}
+effective :: Subject -> Permissions -> Permissions
+effective subject permissions
+    | remaining `Set.isSubsetOf` aboutLinks = Set.empty
+    | otherwise = remaining
   where
-    aboutLinks = [Delegate, InspectLinks, RevokeLinks]
+    remaining = Set.filter allowsSomething permissions
+    allowsSomething permission
+        | permission == AddArticles = subject == TheCollection
+        | permission `Set.member` changes = ReadArticles `Set.member` permissions
+        | otherwise = True
+
+-- | The permissions that only matter for the links below a grant.
+aboutLinks :: Permissions
+aboutLinks = Set.fromList [Delegate, InspectLinks, RevokeLinks]
+
+-- | The permissions to change an article, which need ReadArticles in the same link.
+changes :: Permissions
+changes = Set.fromList [ChangeTitles, ChangeReadState]
+
+-- | The texts for the effective ones of these permissions, each with those that it stands for.
+permissionTexts :: Subject -> Permissions -> [(Permissions, Text)]
+permissionTexts subject permissions = [(named, text) | (group, text) <- texts, let named = Set.intersection group (effective subject permissions), not (Set.null named)]
+  where
+    only = Set.singleton
     texts = case subject of
         TheCollection ->
-            [ ([ReadArticles], "read all articles, also those added later")
-            , ([AddArticles], "add articles")
-            , ([ChangeReadState], "mark articles as read or unread, for everyone")
-            , ([ChangeTitles], "change titles")
-            , ([DeleteArticles], "delete articles permanently")
+            [ (only ReadArticles, "read all articles, also those added later")
+            , (only AddArticles, "add articles")
+            , (only ChangeReadState, "mark articles as read or unread, for everyone")
+            , (only ChangeTitles, "change titles")
+            , (only DeleteArticles, "delete articles permanently")
             , (aboutLinks, "create further links, which can’t do more than this one")
             ]
         TheArticle ->
-            [ ([ReadArticles], "read the article")
-            , ([ChangeReadState], "mark it as read or unread, for everyone")
-            , ([ChangeTitles], "change its title")
-            , ([DeleteArticles], "delete it permanently")
-            , (aboutLinks, "create further links to it, which can’t do more than this one")
+            [ (only ReadArticles, "read the article")
+            , (only ChangeReadState, "mark the article as read or unread, for everyone")
+            , (only ChangeTitles, "change the title of the article")
+            , (only DeleteArticles, "delete the article permanently")
+            , (aboutLinks, "create further links to the article, which can’t do more than this one")
             ]
 
 -- | What the other permissions among these allow without ReadArticles, one sentence for each limit.
 withoutReading :: Subject -> Permissions -> [Text]
 withoutReading subject permissions = case subject of
     TheCollection ->
-        ["Marking articles as read and changing titles only works for someone who can read them." | changes]
-            <> ["Deleting also works without reading, for articles known from another link." | DeleteArticles `Set.member` permissions]
-    TheArticle -> ["Marking it as read and changing its title only works for someone who can read it." | changes]
+        needed "mark articles as read" "change titles"
+            <> ["Deleting works without reading, for articles known from another link." | DeleteArticles `Set.member` permissions]
+    TheArticle -> needed "mark the article as read" "change its title"
   where
-    changes = any (`Set.member` permissions) [ChangeTitles, ChangeReadState]
+    needed state title = case [verb | (permission, verb) <- [(ChangeReadState, state), (ChangeTitles, title)], permission `Set.member` permissions] of
+        [] -> []
+        verbs -> ["To " <> Text.intercalate " or " verbs <> ", the link also has to allow reading."]
