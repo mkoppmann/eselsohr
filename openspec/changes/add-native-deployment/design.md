@@ -82,6 +82,19 @@ A small optional Nix flake should build the same package and support relevant Li
 
 Remove the legacy flake's workarounds only after demonstrating a small replacement.
 
+### Optional release binaries
+
+The legacy README points to CI artifacts for binaries, but GitHub deletes these after some time, and the workflows of the replacement keep none.
+If binaries are offered, a workflow builds them for a version tag with the pins of the repository and keeps them as artifacts of its run, and the author checks and publishes them.
+It restores no caches, since other workflows can write to these.
+A workflow that publishes by itself was rejected, because it needs write access, with which a compromised action could replace the binaries of earlier releases.
+
+The tag has to agree with the version in the Cabal file.
+This doesn’t identify the source, because many commits share a version, so each artifact is named after its commit, which the author compares with the tag.
+
+Since the executable is linked dynamically, a binary only runs on systems that have its libraries, such as a recent enough glibc.
+Binaries are offered for Linux only, because macOS blocks a downloaded one that isn’t notarized, which needs an Apple developer account.
+
 ## Risks / Trade-offs
 
 - [Documentation promises a static binary that the build does not produce] → List the actual dynamic libraries and CA-certificate requirements from the shipped executable.

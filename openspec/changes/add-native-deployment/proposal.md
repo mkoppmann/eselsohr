@@ -14,6 +14,7 @@ This change covers milestone M11 and the optional packaging that follows it: val
 - Require HTTPS for deployed bearer URLs and apply the bearer redaction contract to proxy access logs.
 - Rehearse install, upgrade, and restore with the documented procedure.
 - Optionally package the same executable in a container, and optionally build the same package with a small Nix flake without blanket broken-package overrides.
+- Optionally let CI build binaries for a release, which the author publishes.
 
 ## Capabilities
 
@@ -42,5 +43,5 @@ Operator choices that remain open are listed in design.md.
 ## Impact
 
 - New deployment documentation, a service definition, and reverse-proxy guidance, replacing the stale README deployment section and the legacy [systemd unit](../../../contrib/systemd/eselsohr.service).
-- Optional container and Nix files that replace the legacy [Dockerfile](../../../Dockerfile), [flake.nix](../../../flake.nix), and [default.nix](../../../default.nix) once a replacement is demonstrated.
+- Optional container and Nix files that replace the legacy [Dockerfile](../../../Dockerfile), [flake.nix](../../../flake.nix), and [default.nix](../../../default.nix) once a replacement is demonstrated, and an optional workflow for release binaries.
 - Application changes are limited to the operator-facing configuration contract and graceful shutdown.
