@@ -292,7 +292,7 @@ Start over then, with another file as `PREVIOUS`.
 
 A restore discards every change since the backup.
 Links that were created since then stop working, and links that were revoked since then work again, so ask the owner to look through the list of links afterward.
-If the owner link was replaced since then, replace it again.
+If the [owner link was replaced](#replacing-the-owner-link) since then, replace it again before you start Eselsohr, with Docker by `offline reset-owner COLLECTION`.
 A collection that its owner deleted comes back with its links too.
 
 As long as the rewrite is in development, an update can change the format of the collections, and a restore then refuses earlier backups.
@@ -315,17 +315,19 @@ If it refuses the backup for another reason, restore it on the old server again.
 
 ### Replacing the owner link
 
-If an owner link is lost or stolen, this command replaces it while Eselsohr runs, as the user and with the variables of the server:
+If an owner link is lost or stolen, one of these commands replaces it while Eselsohr runs:
 
-```shell
-eselsohr-v2 reset-owner COLLECTION
-```
+* on NixOS, as root: `eselsohr-reset-owner COLLECTION`
+* with the container: `docker exec eselsohr eselsohr-v2 reset-owner COLLECTION`
+* with the executable, as the user and with the variables of the server: `eselsohr-v2 reset-owner COLLECTION`
 
-It ends every previous link to the collection, also the shared ones, and prints a new owner URL.
-If it is interrupted, run it again, because the previous links may have ended anyway.
-
-Recognize the owner by other means than a link, because others with a link know the collection too.
+First make sure that the request comes from the owner, by other means than a link, because every link contains the name of the collection.
 So note whose it is when you create a collection.
+
+The command ends every previous link to the collection, also the shared ones, and prints a new owner URL.
+Only restoring an earlier backup brings the previous links back, also a stolen one.
+
+After Ctrl+C, the command can continue in the background, so wait half a minute before you run it again.
 
 ### Exporting the articles
 

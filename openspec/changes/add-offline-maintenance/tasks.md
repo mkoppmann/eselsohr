@@ -120,12 +120,13 @@ A migration has no task; see the open decision [first-migration](../../decisions
   - Completion checks: a test for each scenario of “Root reset”, and, by hand, the command killed at each of its system calls.
   - Security constraints: the secret appears only on standard output.
   - Verified on x86-64 Linux and Apple Silicon macOS: `scripts/check.sh build` passed, and on Linux also the check by hand.
-- [ ] 4.2 Let operators reset the owner on NixOS and in a container.
+- [x] 4.2 Let operators reset the owner on NixOS and in a container.
   - Goal: an operator of a deployed Eselsohr can replace an owner link.
   - Scope: `eselsohr-reset-owner` in the NixOS module, `docker exec` for the container, a test of both, and the README.
   - Dependencies: 3.2 and 4.1.
   - Completion checks: `nix flake check` and `nix/test-image.sh`.
   - Security constraints: only root can run the command, and neither the journal nor the log of the container contains the URL.
+  - Verified on x86-64 Linux: `nix flake check` and `nix/test-image.sh` passed.
 
 ## 5. Deleted-file cleanup
 

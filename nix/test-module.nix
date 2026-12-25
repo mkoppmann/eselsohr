@@ -55,8 +55,8 @@ pkgs.testers.runNixOSTest {
     backups = "/var/backups/eselsohr"
 
 
-    def create_collection() -> str:
-        output = machine.succeed("eselsohr-create-collection")
+    def owner_url(command: str) -> str:
+        output = machine.succeed(command)
         [url] = [line for line in output.splitlines() if line.startswith(origin)]
         return url.removeprefix(origin)
 
@@ -69,7 +69,7 @@ pkgs.testers.runNixOSTest {
     machine.wait_for_open_port(7000, "::1")
 
     with subtest("The service opens a new collection and stores articles up to the quota"):
-        owner = create_collection()
+        owner = owner_url("eselsohr-create-collection")
         assert "Migratory birds" not in request(owner)
         request(f"{owner}/add --data-urlencode url=https://example.org/birds --data-urlencode title='Migratory birds'")
         assert "Migratory birds" in request(owner)
@@ -145,18 +145,18 @@ pkgs.testers.runNixOSTest {
         machine.succeed("grep --text 'Restore an Eselsohr collection' /root/journal")
         machine.fail(f"grep --text -e 'Migratory birds' -e {secret} /root/journal")
 
-    with subtest("Other users can’t read the collections, back one up, export one, restore one, or create one"):
+    with subtest("Other users can’t read the collections, back one up, export one, restore one, create one, or reset its owner"):
         machine.succeed("runuser -u alice -- true")
         machine.fail("runuser -u alice -- ls /var/lib/eselsohr")
         machine.fail(f"runuser -u alice -- ls {collections}")
         machine.fail(f"runuser -u alice -- cat {file}")
-        for command in [f"eselsohr-backup {collection}", f"eselsohr-export {collection}", "eselsohr-restore", "eselsohr-create-collection"]:
+        for command in [f"eselsohr-backup {collection}", f"eselsohr-export {collection}", "eselsohr-restore", "eselsohr-create-collection", f"eselsohr-reset-owner {collection}"]:
             message = machine.fail(f"runuser -u alice -- {command} 2>&1")
             assert "Failed to start transient service unit" in message, message
         assert machine.succeed(f"ls {collections}/*.sqlite").strip() == file
 
     with subtest("The script of the README keeps the previous backup of a damaged collection"):
-        create_collection()
+        owner_url("eselsohr-create-collection")
         machine.succeed("${backUpAll}")
         assert machine.succeed(f"stat --format=%a {backups} {backups}/*").split() == ["700", "600", "600"]
         previous = machine.succeed(f"sha256sum {backups}/{collection}.sqlite")
@@ -189,11 +189,20 @@ pkgs.testers.runNixOSTest {
         machine.wait_for_open_port(7000, "::1")
         assert "Migratory birds" in request(owner)
 
+    with subtest("Root replaces the owner link while the service runs, and the new one doesn’t reach the journal"):
+        renewed = owner_url(f"eselsohr-reset-owner {collection}")
+        assert "Migratory birds" in request(renewed)
+        assert machine.succeed(f"curl --silent --output /dev/null --write-out '%{{http_code}}' 'http://[::1]:7000'{owner}") == "404"
+        machine.succeed("journalctl --sync")
+        journal = machine.succeed("journalctl --boot --output=json")
+        assert "Reset the owner of an Eselsohr collection" in journal
+        assert renewed.split(".")[-1] not in journal
+
     with subtest("Collections can be created and restored before the first start"):
         machine.succeed("systemctl stop eselsohr.service", "rm -r /var/lib/eselsohr")
         machine.succeed("eselsohr-restore </root/backup.sqlite")
         machine.succeed("rm -r /var/lib/eselsohr")
-        first = create_collection()
+        first = owner_url("eselsohr-create-collection")
         machine.succeed("eselsohr-restore </root/backup.sqlite")
         machine.succeed("systemctl start eselsohr.service")
         machine.wait_for_open_port(7000, "::1")
@@ -216,6 +225,7 @@ pkgs.testers.runNixOSTest {
             machine.succeed("eselsohr-create-collection"),
             machine.succeed(f"eselsohr-backup {collection}"),
             machine.succeed(f"eselsohr-export {collection}"),
+            machine.succeed(f"eselsohr-reset-owner {collection}"),
             machine.succeed("eselsohr-restore"),
             machine.succeed(f"journalctl --output=cat _SYSTEMD_INVOCATION_ID={invocation}"),
         ]:

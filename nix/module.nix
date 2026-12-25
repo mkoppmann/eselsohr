@@ -1,4 +1,4 @@
-# The NixOS module, which runs Eselsohr as a service and installs commands that create, back up, restore, and export collections.
+# The NixOS module, which runs Eselsohr as a service and installs commands for its collections.
 { self }:
 {
   config,
@@ -145,6 +145,7 @@ in
       (command "eselsohr-backup" "Back up an Eselsohr collection" ''backup "$@"'')
       (command "eselsohr-restore" "Restore an Eselsohr collection" ''restore "$@"'')
       (command "eselsohr-export" "Export the articles of an Eselsohr collection" ''export "$@"'')
+      (command "eselsohr-reset-owner" "Reset the owner of an Eselsohr collection" ''reset-owner "$@"'')
     ];
 
     users.users.eselsohr = {
