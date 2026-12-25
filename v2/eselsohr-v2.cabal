@@ -150,11 +150,14 @@ executable eselsohr-v2
 library test-support
     import:           language
     visibility:       private
-    exposed-modules:  Suite
+    exposed-modules:
+        ListingModel
+        Suite
     hs-source-dirs:   test-support
     ghc-options:      -Wall
     build-depends:
         base ^>=4.21.3.0,
+        eselsohr-v2,
         tasty ^>=1.5.4
 
 test-suite eselsohr-v2-test
