@@ -2,15 +2,15 @@
 
 ## Why
 
-Collection files will outlive the schema version that created them, and operators need backups, exports, and a way to recover lost owner access.
-Opening a collection during a request deliberately refuses other schema versions without migrating them, so maintenance needs its own explicit path.
+Operators need backups, exports, and a way to recover lost owner access, and nothing removes the files of deleted collections yet.
+Some of this replaces or removes files that a running application may have open, which damages collections unless both exclude each other.
 This change covers milestone M9: make persisted data maintainable without undermining collection boundaries.
 
 ## What Changes
 
-- Add explicit offline CLI migrations that take maintenance exclusion, identify the exact file and schema version, back up before risky changes, apply ordered transactional steps, check constraints and integrity, and advance the version only on success.
-- Refuse newer or unknown schemas and concurrent application access.
-- Add consistent backup and restore of one collection, which also move it to another server; backups include grant hashes and metadata.
+- Add a lock of the collections directory, which the application and all commands share, and which a command that replaces or removes files holds alone.
+- Add backups of one collection while the application runs, and a restore, which also moves a collection to another server; backups include grant hashes and metadata.
+- Refuse collections and backups with another schema version, and fix the schema of version 1.
 - Add an article-only export that excludes grant hashes and metadata.
 - Add a CLI root reset that revokes the old grant tree and issues a new one-time owner URL.
 - Add cleanup of deleted collection files.
@@ -20,30 +20,31 @@ This change covers milestone M9: make persisted data maintainable without underm
 
 ### New Capabilities
 
-- `collection-maintenance`: offline operator maintenance of collection files, covering migrations, backups, exports, root reset, and deleted-file cleanup.
+- `collection-maintenance`: operator maintenance of collection files, covering the lock, backups, restores, exports, root reset, and deleted-file cleanup.
 
 ### Modified Capabilities
 
-None.
+- `runtime-configuration`: every command reads the same variables, not only the server and the creation.
 
 ## Non-goals
 
 - A central admin database, backup fleet, or admin UI.
-- Automatic migrations during requests.
+- Migrations during requests, and a command for migrations before the schema changes; the open decision [first-migration](../../decisions/first-migration.md) asks whether it should come earlier.
+- Backups on a schedule, and storing or deleting them.
 - Preventing rollback through restored backups, which needs external trusted state.
 - Claiming that deletion removes backups.
 - An import of articles, whether from other services or from an article-only export.
 
 ## Dependencies and approval gates
 
-Depends on a stable schema, the grant and deletion semantics of `add-link-sharing-and-owner-lifecycle` (M7), and a reviewed maintenance lock.
-Root reset needs the operator CLI from `add-manual-bookmark-web` (M6).
-This change consumes the agreed offline migrations and the preferred per-collection SQLite files.
+Depends on a stable schema and on the grant and deletion semantics of `add-link-sharing-and-owner-lifecycle` (M7).
+This change keeps the agreed offline migrations possible and consumes the preferred per-collection SQLite files.
 Root reset and deleted-file cleanup rely on D5, by which a collection without grants and articles is deleted; see the design of [add-link-sharing-and-owner-lifecycle](../add-link-sharing-and-owner-lifecycle/design.md).
-Owner-link recovery UX and backup retention expectations remain open human choices; see design.md.
+Open decisions with assumptions: [first-migration](../../decisions/first-migration.md), [backup-retention](../../decisions/backup-retention.md), [owner-recovery](../../decisions/owner-recovery.md), and [export-format](../../decisions/export-format.md).
 
 ## Impact
 
-- New `Store.Migrate` module and CLI commands for migration, backup, restore, export, root reset, and cleanup; web application code gains no maintenance operation.
-- A cross-process exclusion mechanism shared by the application and maintenance commands.
+- New modules of the storage adapter and commands for backup, restore, export, root reset, and cleanup; web application code gains no maintenance operation.
+- A file named `lock` in the collections directory, which the first command creates, and which the server and `create-collection` have to lock before they start.
+- Commands of the NixOS module, and the container, whose image already runs every command.
 - Operator documentation for backup, restore, and their security limits.

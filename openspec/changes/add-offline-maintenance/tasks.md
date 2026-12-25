@@ -1,31 +1,66 @@
 # Tasks
 
-These are outlined slices; before /opsx:apply, expand the next slice into bounded tasks naming scope, non-goals, likely files, completion checks, and security constraints, and settle the decisions it consumes.
-Use a planning pass for the exclusion and recovery contracts first.
-A `/goal` may suit a fixed, approved backup and migration failure matrix once the APIs, allowed fixes, and finish criteria exist.
+Slice 1 is planned; slices 2 to 5 are outlined and need bounded tasks before `/opsx:apply`, for which `design.md` settles the exclusion and what an interruption leaves behind.
+One pull request each, in the order of the numbers.
+Each new module changes the manifest, so run `scripts/update-nix.sh` and `nix flake check` too.
+1.1 should be merged before Eselsohr 2 is deployed anywhere, since later versions rely on its lock.
+A migration has no task; see the open decision [first-migration](../../decisions/first-migration.md).
 
-## 1. Version checks and one transactional migration
+## 1. Exclusion and backup
 
-- [ ] 1.1 Add the reviewed cross-process maintenance exclusion and refuse to migrate while the application holds the data directory; verified by tests with a running application process and a concurrent maintenance command.
-- [ ] 1.2 Add explicit version checks and one ordered, transactional migration with a backup before risky steps and integrity checks before advancing the version; verified by real database tests for old supported schemas, interrupted steps, a rebuilt table whose rows others refer to, a migrated schema that equals a new one, future and unknown versions, and an unchanged neighboring collection.
+- [ ] 1.1 Lock the collections directory.
+  - Goal: a command that replaces or removes files can rely on being alone; this comes first, because every later version has to notice an application of this one.
+  - Scope: a module that locks the file `lock` in a resolved collections directory, shared or alone, for the duration of an action, and releases it afterward; the value that proves the exclusive lock; the shared lock around `serve`, before it listens, and around `create-collection`; the refusal of a user who doesn’t own the directory; the messages of a refused and of an impossible lock, which names the file.
+  - Non-goals: a command that needs the exclusive lock, waiting for the lock, a lock for each collection, and refusing a second server.
+  - Likely files: `v2/persistence/Eselsohr/Store/SQLite/Lock.hs` (new), `v2/persistence/Eselsohr/Store/SQLite/Open.hs`, which knows the path of the directory, `v2/app/Main.hs`, `v2/test-sqlite/`; `v2/test-web/ExecutableTests.hs` and `nix/test-module.nix`, which list the files of the directory and now find the lock there.
+  - Dependencies: none.
+  - Completion checks: `scripts/check.sh` with tests that a started server and a held exclusive lock exclude each other in both orders, with a failing status, before it listens and with unchanged files; that two shared locks go together; that a killed holder leaves nothing to repair, tried with SIGKILL; that two data directories with a link to the same collections exclude each other; that a link, a directory, and an unreadable file in the place of the lock stop a command with a message; that root is refused in a directory of another user without creating a file, tried by hand; and that the lock file has mode 0600 and stays; `scripts/pull-request.sh macos`, because `base` uses another system call there.
+  - Security constraints: the lock file is opened without following a link and never truncated or removed.
+  - Execution: no change to the manifests except for the new module, and none to the schema; the handle has to stay reachable as long as the lock is needed, because GHC closes a forgotten one.
+- [ ] 1.2 Check a copy of a collection.
+  - Goal: a backup and a restore accept exactly the same files; this comes before both, and can be reviewed without them.
+  - Scope: a function that checks an opened copy in the order of `design.md` and returns its identity, or the reason for the refusal without stored values; the schema to compare with, from a new collection in memory; a backup of version 1 as a file in the tests, and the rule in the Haddock of `Eselsohr.Store.SQLite.Schema` that a changed schema needs a new version.
+  - Non-goals: commands, copying, a comparison with several versions, and decoding every row, which each operation does itself.
+  - Likely files: `v2/persistence/Eselsohr/Store/SQLite/Check.hs` (new), `v2/persistence/Eselsohr/Store/SQLite/Schema.hs`, `v2/test-sqlite/`.
+  - Dependencies: none, but it changes the same manifest as 1.1.
+  - Completion checks: `scripts/check.sh` with SQLite tests that accept new and filled collections and the stored backup, and that refuse, each with the expected reason, files without their last 1 to 12 bytes, whose last page belongs to `article`, files cut off at each page, two backups in one file, a header for a write-ahead log, a version 2 with an additional table, a view in the place of `article`, an additional view, trigger, table, and index, a missing index, a virtual table, another SQL text for the same table, version 0, a missing, second, and malformed identity, a damaged page, a violated foreign key, a repeated row of the schema, no grant, and grants without a root; and a test that a refused schema stops the check before any table is read.
+  - Security constraints: nothing reads a table or runs the integrity check before the comparison of the schema has succeeded.
+  - Execution: a second reviewer tries to get a file accepted that runs code of its own or shows other data than its tables contain.
+- [ ] 1.3 Add the command for backups.
+  - Goal: an operator can back up a collection without stopping the application, and knows from the status whether it worked.
+  - Scope: the copy through the backup API into a file without a name, whose descriptor stays open; the command `backup COLLECTION` with binary output, the check before the first byte, the refusal of a terminal, and its messages; the longer wait for a blocked collection, for which `withExistingCollection` and `whileBlocked` take the time, while requests keep theirs.
+  - Non-goals: a restore, several collections at once, a destination other than standard output, compression, and encryption.
+  - Likely files: `v2/persistence/Eselsohr/Store/SQLite/Backup.hs` (new), `v2/persistence/Eselsohr/Store/SQLite/Open.hs`, `v2/app/Main.hs`, `v2/test-sqlite/`, `v2/test-web/ExecutableTests.hs`.
+  - Dependencies: 1.1 and 1.2.
+  - Completion checks: `scripts/check.sh` with tests that a backup passes the check of 1.2 and contains the articles, grant hashes, and names of links; that one made while a server adds articles contains all that were stored before; that a server shows, adds, and deletes articles while nobody reads the output; that a damaged, a deleted, and a missing collection, one of a newer version, one that stores another identity, one with a write-ahead log, one that stays blocked, and a malformed identifier give a failing status and a message without output, and a terminal, a full disk, also for the last buffer, and a closed pipe a failing status; that two backups run at once, also beside the leftover of a killed one; that a killed backup leaves no contents behind; that the bytes of the collection and its neighbor are unchanged; that a collection with a journal of an interrupted write is recovered first; and that neither the output nor a message contains a bearer. `scripts/pull-request.sh macos`, because the copy has no name while SQLite writes to it.
+  - Security constraints: the copy is created exclusively with mode 0600 and loses its name before the first page is written; the stored collection is closed before the check begins.
+  - Execution: no change to the schema; measure how long the stored collection stays locked for 5,000 articles with long URLs, and page loads and additions during repeated backups, against a run without them.
+- [ ] 1.4 Let operators run backups on NixOS and in a container.
+  - Goal: a backup of a deployed Eselsohr takes one documented command, before the first collection there matters to someone.
+  - Scope: the command `eselsohr-backup` of the NixOS module, which runs like `eselsohr-create-collection`; a backup in `nix/test-module.nix` and `nix/test-image.sh`; the guidance in the README for the plain executable, NixOS, and the container: a loop over all collections, which finds them as root in the volume of the container, because the image has no shell, a new file that replaces the previous backup only after a success, the permissions that the shell chooses, what a backup contains, how long to keep it, and why nobody should copy the file of a collection in use.
+  - Non-goals: a timer, a place for backups, and other maintenance commands.
+  - Likely files: `nix/module.nix`, `nix/test-module.nix`, `nix/test-image.sh`, `README.md`.
+  - Dependencies: 1.3, and the open decision [backup-retention](../../decisions/backup-retention.md).
+  - Completion checks: `nix flake check` and `nix/test-image.sh`, where the output is an SQLite database with the added article; the loop of the README tried with two collections, of which one is damaged and keeps its previous backup.
+  - Security constraints: the backup reaches neither the journal nor the Nix store, and other users of the machine can’t run the command or read its output.
 
-## 2. Consistent backup and restore
+## 2. Restore
 
-- [ ] 2.1 Add backup through the SQLite backup API and restore of one collection; verified by tests that back up during application use, restore over a file with a leftover journal and in a data directory without the collection, also from a renamed file and beside a journal without its file, refuse to replace a stored collection unless asked to, refuse a backup with a view, a trigger, or a virtual table, keep the previous state after a damaged backup and an interruption at each step, and show that a backup taken before a revocation restores the revoked grant.
-- [ ] 2.2 Write operator guidance stating that restoring a backup can restore revoked authority and that deleting a collection does not erase backups, and describing a move to another server: stop the old application before the backup, and delete the old copy with its journal before starting it again; verified by following the guidance against a test collection.
+- [ ] 2.1 Add the restore of one collection with the steps of `design.md`; verified by tests that end it after each step over an intact collection, one with a journal that SQLite needs and one with a journal that it ignores, a damaged one with either journal, a journal without its file, and an empty directory, and then find the previous or the restored contents and restore again; that restore over a write-ahead log, refuse to replace a stored collection unless asked to replace this one, refuse one that another program uses, refuse every file that 1.2 refuses, refuse to run beside a server, leave a neighboring collection unchanged, and show that a backup taken before a revocation restores the revoked grant; and by a second reviewer who tries to damage a stored collection with a forged or interrupted restore.
+- [ ] 2.2 Let operators restore on NixOS and in a container, and write the guidance: restoring a backup can restore revoked authority, deleting a collection does not erase backups, and a move to another server stops the old application before the backup and deletes the old copy with its journal before starting it again; verified by following the guidance against a test collection.
 
 ## 3. Article-only export
 
-- [ ] 3.1 Add an article-only export without grant hashes or metadata; verified by tests that inspect the export contents.
+- [ ] 3.1 Add an article-only export without grant hashes or metadata; verified by tests that inspect the export contents, and by importing it into a browser. It relies on the open decision [export-format](../../decisions/export-format.md).
 
 ## 4. Root reset
 
-- [ ] 4.1 Add a CLI root reset that revokes the old tree and prints a new one-time owner URL; verified by tests that the old owner URL and its descendants are denied, that the new URL is stored only as a hash, that an interrupted reset keeps the old tree, and that a deleted collection is refused and unchanged.
+- [ ] 4.1 Add a CLI root reset that revokes the old tree and prints a new one-time owner URL; verified by tests that a running server denies the old owner URL and its descendants, that the new URL is stored only as a hash, that an interrupted reset keeps the old tree, that an error of the file system at the end of the commit gives the message about both URLs, that a second reset replaces a URL that couldn’t be printed, that a neighboring collection is unchanged, and that a deleted collection is refused and unchanged. The guidance asks the operator to recognize the owner first; see the open decision [owner-recovery](../../decisions/owner-recovery.md).
 
 ## 5. Deleted-file cleanup
 
-- [ ] 5.1 Add cleanup of the files of deleted collections; verified by tests that cleanup removes the file of a deleted collection, never unlinks a file a request may still hold, keeps a collection whose deletion was interrupted, reports empty and damaged files and files with articles but no grant without changing them, and leaves other collections unchanged.
+- [ ] 5.1 Add cleanup of the files of deleted collections; verified by tests that cleanup removes the file of a deleted collection and the leftovers of interrupted commands with their journals, refuses to run beside a server, keeps a collection whose deletion was interrupted, reports empty and damaged files and files with articles but no grant without changing them, and leaves other collections unchanged.
 
 ## 6. Exit review
 
-- [ ] 6.1 Review failure recovery, unknown and future versions, unchanged neighboring collections, and restored revocation semantics; verified by Build, Test, Quality, HLS, Specs, and Diff checks.
+- [ ] 6.1 Review failure recovery, other schema versions, unchanged neighboring collections, and restored revocation semantics; verified by Build, Test, Quality, HLS, Specs, and Diff checks.
