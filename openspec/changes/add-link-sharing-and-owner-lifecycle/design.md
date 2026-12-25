@@ -293,6 +293,21 @@ Like for them, durability after a power loss isn’t verified.
 Never unlink a live database while other requests may still hold it.
 File removal and backup retention must be explained separately from logical deletion.
 
+### The page for the deletion
+
+`GET /b/<bearer>/delete-collection` shows the owner what a deletion does, with the form that posts to the same address.
+Any other holder gets its own page there, like at the targets of the other forms.
+
+| Choice | Alternatives | Reason and cost |
+| --- | --- | --- |
+| Place | a page of its own, to which a link below the list leads; a folded form on the owner’s page | A page of its own. A folded form would look like those that delete a single article, and there is no room on the owner’s page to explain the difference. |
+| Confirmation | a checkbox that the server requires; one that only the browser checks, as for an article; typing something | A checkbox that the server requires, because text browsers ignore the attribute that makes it mandatory, and nothing brings the articles back. Typing is tedious on a phone and adds little to a separate page. |
+| Recognizing the collection | the number of its articles; a name | The number, because collections have no name, and an owner of several could otherwise choose the wrong one. |
+| Receipt | a redirect to a public page; a page in the response | A redirect. Reloading a page in the response would send the form again, which is denied and looks as if the deletion had failed. It also replaces the owner URL in the address bar. |
+
+A second submission, for example after a double click, is denied, and the browser may then show the invalid-link page instead of the receipt.
+This can’t be avoided, because a deleted collection can’t tell its former owner from anyone else, so the text of this page names a deletion as one of the possible reasons for everyone.
+
 ## Risks / Trade-offs
 
 - [A stolen link acts as its holder until expiration or revocation] → Default lifetimes, device links without link permissions, and descendant revocation; no account identity can distinguish a thief.
