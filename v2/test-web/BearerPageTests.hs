@@ -7,6 +7,7 @@ One test serves the owner page over a real listener to check its headers and HEA
 'bearerPageTests' cover the owner, a single-article reader, an add-only contributor, a delete-only holder, two collections that share an article identifier, invalid locators, escaping, and the responses to a busy or corrupt collection.
 
 'listTests' request both lists and their pages, and check that the query changes nothing for a holder of one article or without ReadArticles.
+For a holder without ReadArticles, they also compare the pages at every address and the responses to submissions in an empty collection with those in a filled one.
 They also submit forms with a query, whose list and page number the response shows, and check with generated queries that nothing else of it reaches the location of a redirect.
 
 'editFormTests' submit title and read-state edits and check the redirect, the page of a rejected edit, and the stored article with its revision, which the owner’s page shows.
@@ -22,7 +23,7 @@ module BearerPageTests
     , deletionFormTests
     ) where
 
-import Control.Monad (forM, forM_, (>=>))
+import Control.Monad (forM, forM_, zipWithM_, (>=>))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
@@ -262,6 +263,22 @@ listTests =
 
             forM_ [(holder, page, query) | (holder, page) <- zip holders empty, query <- ["", "?all", "?all&page=2", "?page=2"]] $ \(holder, page, query) ->
                 pageWithQuery host holder query >>= assertSameResponse page
+        , testCase "a holder without ReadArticles gets the same pages, and the same responses to edits, deletions, invalid additions, and requests for links that read, with and without articles" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            holders <- sequence [addGrant owner seed (Set.fromList permissions) (WholeCollection (collectionIdentifier owner)) later | (seed, permissions) <- [(1, [AddArticles]), (2, [AddArticles, Delegate]), (3, filter (/= ReadArticles) [minBound .. maxBound])]]
+            let article = articleId (numberedArticle 1)
+                reading scope = [("permission", "add read"), ("scope", scope), ("days", "7")]
+                addresses holder = [["b", holder] <> action | action <- [] : map pure ["add", "title", "state", "delete", "link"]]
+                queries = ["", "?added", "?all&page=2", "?article=" <> encodeUtf8 (renderArticleId article)]
+                submissions = [("title", edit article "0" "New"), ("title", edit article "7" ""), ("state", mark article "0" "read"), ("add", [("url", ""), ("title", "")]), ("link", reading "collection"), ("link", reading (renderArticleId article)), ("delete", [("article", renderArticleId article)])]
+                answers = forM holders $ \holder -> do
+                    pages <- sequence [runApplication (application ignoreMessages host) defaultRequest{pathInfo = address, queryString = parseQuery query} | address <- addresses holder, query <- queries]
+                    (pages <>) <$> sequence [submitForm verb ignoreMessages host holder fields | (verb, fields) <- submissions]
+
+            empty <- answers
+            addArticles owner (map numberedArticle [1 .. 60])
+            filled <- answers
+            zipWithM_ assertSameResponse (concat empty) (concat filled)
         ]
   where
     pageWithQuery host token query = runApplication (application ignoreMessages host) (pageRequest token){queryString = parseQuery query}

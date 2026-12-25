@@ -1,6 +1,6 @@
 # Tasks
 
-Slices 4, 6, and 7 are outlined; before `/opsx:apply`, expand the next slice into bounded tasks as the project's task rules require.
+Slices 6 and 7 are outlined; before `/opsx:apply`, expand the next slice into bounded tasks as the project's task rules require.
 Coordinate the Store and web interfaces on one feature branch; separate experiments must not both define the grant API.
 
 ## 1. Collection quota
@@ -105,7 +105,17 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
 
 ## 4. Add-only contribution
 
-- [ ] 4.1 Let the owner issue add-only links and run the contribution flow through the existing add-only receipt; verified by HTTP tests that the contributor cannot list articles, sees no titles, counts, or details, and cannot issue a child with Read.
+- [x] 4.1 Verify the links with which contributors only add articles.
+  - Goal: the owner can collect articles from others who see nothing of the collection, neither themselves nor through links that they issue; this comes after slice 3, whose form already offers adding without reading.
+  - Scope: a flow from the owner’s form through the page of a contributor to a link that the contributor issues; the comparison of the pages of a holder without ReadArticles, and of its submissions besides valid additions and permitted links, in an empty collection and in one with several pages; the contributor’s page after an addition in `scripts/screenshots.js`; the scenario in the delta for `link-sharing`.
+  - Non-goals: a form, a page, or a stored purpose for contributors, and hiding that a collection is full.
+  - Likely files: `v2/test-web/FlowTests.hs`, `v2/test-web/BearerPageTests.hs`, `v2/test-web/LinkPageTests.hs`, `scripts/screenshots.js`.
+  - Dependencies: slices 1 and 3.
+  - Completion checks: `scripts/check.sh` with HTTP tests that the contributor’s page has no other text than its receipt, deadline, form, and buttons, that the receipt is the same for a stored URL, whose article keeps its title, that these pages and responses are the same with and without articles, and that a contributor with Delegate can pass on adding, but not reading; screenshots.
+  - Security constraints: the contents of the responses tell a contributor nothing about articles besides what `design.md` accepts.
+  - Execution: no change to the manifests or the schema.
+  - Verified on x86-64 Linux: `scripts/check.sh` and `scripts/screenshots.js` passed.
+  - Unverified: the times of the responses.
 
 ## 5. Descendant metadata and revocation
 

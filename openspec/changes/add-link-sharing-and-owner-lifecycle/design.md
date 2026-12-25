@@ -210,6 +210,10 @@ A holder who can mint a Read capability can obtain Read authority, even if an in
 
 The owner can issue a link with AddArticles alone, for contributors who submit articles without reading others.
 The contribution uses the protected add and add-only receipt from `add-manual-bookmark-web`, and an add-only grant cannot issue a child containing Read.
+Such a link needs no form, page, or stored purpose of its own, because the owner can choose adding without reading in the form to share, and the page of a bearer shows only what its grant permits.
+
+The receipt is the same for a new and a stored URL.
+The accepted differences that a contributor can still notice are described under [Collection quota](#collection-quota), [Issuance](#issuance), and [Number of links](#number-of-links), and in the [risks of `add-manual-bookmark-web`](../archive/2026-12-25-add-manual-bookmark-web/design.md#risks--trade-offs).
 
 ### Inspection
 

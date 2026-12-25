@@ -1,6 +1,6 @@
 // Screenshots of the pages of eselsohr-v2 with invented articles, for pull requests.
 // It also fails if a page with extreme articles doesn’t fit a narrow phone, also with text of twice the size, if a link or control is covered or too small for a finger,
-// if the message about a stored URL doesn’t lead to its article, if a submission loses the place in the list or hides its message, if a deletion needs no confirmation, if the form for a link accepts a lifetime beyond the limits, if a new link doesn’t open its article,
+// if the message about a stored URL doesn’t lead to its article, if a submission loses the place in the list or hides its message, if a deletion needs no confirmation, if the form for a link accepts a lifetime beyond the limits, if a new link doesn’t open its article, if a link that only adds shows one,
 // or if Chromium reports a problem, such as a style that the policy forbids.
 // Usage: node scripts/screenshots.js DIRECTORY
 // Needs Playwright with Chromium, which the cloud environment provides, and a build of the executable.
@@ -95,6 +95,19 @@ const states = {
     await page.getByLabel('mark articles as read').check()
     await page.getByRole('textbox', { name: 'Name, such as “Book club”' }).fill('Neighbors')
     await createLink(page)
+  },
+  // The contributor submits a stored URL, whose receipt is the same, because a new one would take the last free place.
+  'contribute-': async (page, owner) => {
+    await page.getByRole('button', { name: 'Share this collection' }).click()
+    await page.getByLabel('read all articles').uncheck()
+    await page.getByLabel('add articles').check()
+    await createLink(page)
+    await page.getByRole('link', { name: new URL(owner).origin }).click()
+    await page.getByLabel('URL').fill(articles[0][0])
+    await page.getByLabel('Title').fill('A bell founder speaks')
+    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await page.getByText('Your article was submitted.').waitFor()
+    assert.equal(await page.getByRole('link').count(), 0, 'a link that only adds shows an article or a list')
   },
   // The last states, because each of their screenshots marks another article as read.
   'stale-state-': async (page, owner) => {
