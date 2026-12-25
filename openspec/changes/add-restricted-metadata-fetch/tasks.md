@@ -1,20 +1,70 @@
 # Tasks
 
-These are outlined slices; before /opsx:apply, expand the next slice into bounded tasks naming scope, non-goals, likely files, completion checks, and security constraints, and settle the decisions it consumes.
-Use a planning pass first and an experiment worktree; never an open-ended goal such as "make SSRF safe".
+Slices 3 to 6 are outlined; before `/opsx:apply`, expand the next slice into bounded tasks as the project’s task rules require.
+Automatic fetching stays off until 6.2, so no earlier task gives the web component of the running server the capability to fetch.
 
 ## 1. Address and redirect policy
 
-- [ ] 1.1 Add pure URL, port, userinfo, and IPv4/IPv6 address classification, including mapped addresses, mixed DNS answers, cloud metadata addresses, and redirect targets; verified by Build and Test with exhaustive boundary and generated address cases.
+- [ ] 1.1 Decide which addresses are public.
+  - Goal: one pure function decides about every address, so that the handler can’t connect to one that it hasn’t checked; this comes first, because everything else in this change relies on it.
+  - Scope: an address type for IPv4 and IPv6; the blocks of `design.md`; a function from the addresses of the server and the answer of a resolver to a nonempty list of checked addresses, which rejects an empty answer and one with any address that isn’t public, belongs to the server, or is in its IPv6 `/64`; a checked address whose constructor is private.
+  - Non-goals: parsing addresses, resolving names, finding the addresses of the server, and conversions from and to the types of `network`, which belong to 2.2.
+  - Likely files: `v2/src/Eselsohr/Fetch/Address.hs` and `v2/test/FetchAddresses.hs`, both new.
+  - Dependencies: none.
+  - Completion checks: `scripts/check.sh` with tests of the first and last address of each block and their neighbors outside of it, against a list of ranges that the tests state on their own; property tests that the decision about generated addresses agrees with these ranges, that every IPv4 address in a mapped, compatible, 6to4, Teredo, or NAT64 address is rejected, and that an answer is accepted exactly if it isn’t empty and each of its addresses is public and none of the server; the metadata addresses of the large cloud platforms.
+    By hand, a comparison with two other implementations on many addresses, a part of them around the boundaries of the blocks, with an explanation for each difference.
+  - Security constraints: an address of a kind that nobody thought of is rejected for IPv6, and the reviewer compares the table for IPv4 with the registry.
+  - Execution: no new dependency; a second reviewer tries to find an address that is accepted but reaches an internal host.
+- [ ] 1.2 Decide which URLs are visited.
+  - Goal: redirects can’t lead to a URL that the first request would have refused, and they end.
+  - Scope: a visit with its current URL, the redirects that are left, and the host of the public origin; its start with a `WebUrl`; the next visit from a `Location` header; the resolution of a relative reference against a `WebUrl` in `Eselsohr.WebUrl`; the limit from the open decision `fetch-limits`.
+  - Non-goals: which status codes redirect, and which address a host has.
+  - Likely files: `v2/src/Eselsohr/Fetch/Visit.hs` and `v2/test/FetchVisits.hs`, both new, `v2/src/Eselsohr/WebUrl.hs`, `v2/test/Values.hs`.
+  - Dependencies: none.
+  - Completion checks: `scripts/check.sh` with tests of the limit on both sides, of absolute, relative, scheme-relative, and empty references with dot segments, queries, and fragments, of references with another scheme, another port, userinfo, controls, backslashes, invalid UTF-8, and more than the maximum length, and of the host of Eselsohr in the first URL and in a redirect, also in other letter case, with percent encoding, and with a trailing dot; a property test that every resolved reference is a `WebUrl` that parses to itself.
+  - Security constraints: a visit can only be made by these two functions, so that no caller skips the check or restores the number of redirects.
+  - Execution: no new dependency; a second reviewer tries to reach a refused URL through a redirect.
 
 ## 2. Address-pinned connector
 
-- [ ] 2.1 Add the production connector that resolves once, connects only to validated addresses, ignores environment proxies, and retains TLS hostname verification and SNI; verified by real resolver and connector tests for forbidden destinations, redirects, changed DNS answers, and mismatched certificates.
+- [ ] 2.1 Update `crypton` to version 2.
+  - Goal: the TLS library can be added, whose supported versions need it; a task of its own, because it changes the random generator of the bearer secrets.
+  - Scope: the pins and bounds; the removal of the flag `support_rdrand` from `cabal-v2.project` and of its test, because version 2.3 no longer has it; `scripts/update-nix.sh`.
+  - Non-goals: `tls` itself.
+  - Likely files: `v2/eselsohr-v2.cabal`, `cabal-v2.project`, `cabal-v2.project.freeze`, `nix/`, `v2/test-sqlite/CreateTests.hs`, and the specs that mention the flag.
+  - Dependencies: none.
+  - Completion checks: `scripts/check.sh`, `scripts/check-advisories.sh`, `nix flake check`, and `scripts/pull-request.sh macos`; the source of the new version shows that `getRandomBytes` takes its bytes from the operating system only.
+  - Security constraints: owner secrets keep coming from the generator of the operating system.
+  - Execution: no other open pull request may change the pins.
+- [ ] 2.2 Connect to checked addresses only.
+  - Goal: a TCP or TLS connection to a public website, and to nothing else; before HTTP, because this is the part that keeps requests away from internal hosts.
+  - Scope: a private library with the handler; the three actions of `design.md` that resolve a host, name the addresses of the server, and open a TCP connection, and their versions for the operating system; the conversion between addresses and those of `network`, and the removal of the brackets around a literal IPv6 address; TLS with SNI and verification; the trusted certificates from the executable; a time limit that also ends the wait for a lookup, and the count of lookups that are still running; the entries in `v2/.hlint.yaml` and `hie.yaml`; the pins of the libraries from the open decision `fetch-libraries`.
+  - Non-goals: HTTP, and reuse of connections.
+  - Likely files: `v2/fetch/Eselsohr/Fetch/Http.hs` and submodules, a new test suite `v2/test-fetch/`, `v2/eselsohr-v2.cabal`, the pins, `nix/`, `hie.yaml`, `v2/.hlint.yaml`.
+  - Dependencies: 1.1 and 2.1.
+  - Completion checks: `scripts/check.sh` with the following tests; HLS, `scripts/check-advisories.sh`, `nix flake check`, whose sandbox has no network, and `scripts/pull-request.sh macos`.
+    - The hosts `localhost`, `127.0.0.1`, `127.1`, `2130706433`, `[::1]`, `[::ffff:127.0.0.1]`, and `0.0.0.0` with the actions of the operating system: each one is refused as a destination, and no connection is attempted.
+      A public IPv6 literal gets past this check in the same setup, and the real connecting action reaches a listener, so that the tests can’t pass because something else fails.
+    - An answer that changes after the first lookup, one with a public and a private address, an address of the server, and one in its `/64`.
+    - The real action for the addresses of the server, on an address of an interface and by hand on a second one of the same interface; a public origin that can’t be resolved, and an answer whose IPv6 addresses have no route.
+    - Certificates for another name, from an unknown authority, and expired, a host name with a dot at its end, and an address with a certificate.
+    - A lookup, a connection, and a TLS handshake that never end, and a cancellation during each of them, with the number of open descriptors afterward.
+  - Security constraints: the action that opens a connection accepts only a checked address, and nothing else in the libraries can open one; no failure contains the URL.
+  - Execution: no other open pull request may change the pins; a second reviewer tries to make the handler connect to a local listener.
+- [ ] 2.3 Request a URL and follow its redirects.
+  - Goal: the response headers of the last visited URL, with every redirect checked like the first URL.
+  - Scope: a GET request over a connection of 2.2 with the headers of `design.md`; the status codes that redirect; the loop over the visits of 1.2; the limits on response headers from the open decision `fetch-limits`; the capability `PublicWeb` with its failures.
+  - Non-goals: the body, its limits, and the total time, which are slice 3, and the pages.
+  - Likely files: `v2/src/Eselsohr/Fetch.hs`, `v2/fetch/`, `v2/test-fetch/`.
+  - Dependencies: 1.2 and 2.2.
+  - Completion checks: `scripts/check.sh` with tests against local servers behind the replaced actions: a redirect to a private address, to a name that resolves to one, to another scheme, and to the host of Eselsohr, a relative redirect, five and six redirects, response headers at and above both limits, the exact headers of each request, and an environment with proxy variables, which change nothing; `scripts/pull-request.sh macos`.
+  - Security constraints: the library follows no redirect by itself, uses no proxy, keeps no connection open, and stores no cookies.
+  - Execution: no change to the pins; a second reviewer tries to reach a local listener through redirects.
 
 ## 3. Bounded responses and parser
 
 - [ ] 3.1 Bound total time including DNS and body reading, encoded and decoded body size, and accept only HTML and XHTML without fetching linked resources; verified by real connector tests for slow servers, oversized and compressed bodies, non-HTML responses, timeout cleanup, and cancellation.
-- [ ] 3.2 Extract metadata as untrusted text and send no cookies, authorization, referrers, or bearer URLs; verified by tests that inspect the outbound requests.
+- [ ] 3.2 Extract the title as untrusted text; verified by tests of malformed and hostile pages, and of pages that reference images, scripts, and stylesheets, for which no request arrives.
 
 ## 4. Preauthorization and final reauthorization
 
@@ -22,8 +72,9 @@ Use a planning pass first and an experiment worktree; never an open-ended goal s
 
 ## 5. Failure and manual fallback integration
 
-- [ ] 5.1 Integrate fetching into the add form so that a supplied title skips fetching and a failure allows manual entry or the hostname fallback, with bounded fetch concurrency; verified by HTTP tests of both paths and of a concurrent burst.
+- [ ] 5.1 Integrate fetching into the add form so that a supplied title skips fetching and a failure allows manual entry or the hostname fallback, with bounded fetch concurrency, and write the deltas for `article-management` and `web-interface`; verified by HTTP tests of both paths and of a concurrent burst.
 
 ## 6. Exit review
 
-- [ ] 6.1 Review the real forbidden-destination, redirect, rebinding, size and decompression, timeout, and cancellation tests before enabling automatic fetching, and keep manual bookmarking if any fails; verified by Build, Test, Quality, HLS, Specs, and Diff checks.
+- [ ] 6.1 Review the real forbidden-destination, redirect, rebinding, size and decompression, timeout, and cancellation tests before enabling automatic fetching, compare the blocks of 1.1 with the current registries, and keep manual bookmarking if any fails; verified by Build, Test, Quality, HLS, Specs, and Diff checks.
+- [ ] 6.2 Enable automatic fetching: the executable passes the capability to the web component; then sync the specs, archive the change, and update the status in `AGENTS.md`.

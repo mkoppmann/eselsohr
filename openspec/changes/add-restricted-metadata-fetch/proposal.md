@@ -9,7 +9,7 @@ This change covers milestone M8: add metadata without broadening application cod
 ## What Changes
 
 - Add a restricted `PublicWeb` interface that grants retrieval of bounded public-site metadata, not arbitrary HTTP.
-- Admit only absolute HTTP and HTTPS URLs on selected standard ports, without userinfo, whose resolved IPv4 and IPv6 addresses are public; redirects undergo the same checks.
+- Admit only absolute HTTP and HTTPS URLs on the default port of their scheme, without userinfo and with a host other than that of Eselsohr, whose resolved IPv4 and IPv6 addresses are all public; redirects undergo the same checks.
 - Pin each connection to the validated addresses while retaining TLS hostname verification and SNI.
 - Bound fetch time and encoded and decoded response size, accept only HTML and XHTML, and fetch no linked resources.
 - Forward no cookies, authorization, referrers, environment proxy settings, or bearer URLs.
@@ -25,7 +25,7 @@ This change covers milestone M8: add metadata without broadening application cod
 
 ### Modified Capabilities
 
-None.
+- `article-management` and `web-interface`: an addition without a title fetches one, once automatic fetching is enabled; slice 5 writes these deltas.
 
 ## Non-goals
 
@@ -40,12 +40,15 @@ None.
 The address, connector, and response experiment can start after `establish-replacement-package` (M1).
 Integration into adding articles needs `add-scoped-store-effects` (M5), `add-manual-bookmark-web` (M6), and the collection quota of `add-link-sharing-and-owner-lifecycle` (M7), but not the rest of that change.
 This change consumes D2, which keeps automatic fetching from blocking manual bookmarking, and D3, whose sealed requests apply to the final insert.
-It leaves open the exact redirect, time, size, and concurrency limits, the connector API, connection reuse, and the fetch permit option; see design.md.
-It does not consume D5.
+It doesn’t consume D5.
+
+Two decisions of the author are open and have assumptions: [fetch-libraries](../../decisions/fetch-libraries.md), on which slice 2 relies, and [fetch-limits](../../decisions/fetch-limits.md), whose number of redirects slice 1 uses.
+The design settles the others that this change left open: connections aren’t reused, and there is no fetch permit.
+Automatic fetching stays off until the exit review of slice 6.
 
 ## Impact
 
-- New `Fetch` interface and `Fetch.Http` network handler; Runtime alone composes network authority for that handler.
+- New `Eselsohr.Fetch` interface with its policy, and a network handler in a private library, which only the executable supplies with network access.
 - The Add operation and its web form gain an optional fetch path; manual adding keeps working without it.
-- New DNS, HTTP, TLS, and HTML parsing dependencies, chosen and pinned in the connector and parser slices.
-- Outbound TLS verification needs trusted CA certificates at runtime; `add-native-deployment` states the actual requirement.
+- New HTTP and TLS dependencies in slice 2, which also need `crypton` 2, and an HTML parser in slice 3; the resolver is the one of the operating system.
+- Outbound TLS verification needs trusted CA certificates at runtime, and the service needs outgoing connections and DNS; `add-native-deployment` states the actual requirements, also for the restrictions of the NixOS module.

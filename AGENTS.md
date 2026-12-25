@@ -184,9 +184,9 @@ The workflow `nix` does the same on Linux and macOS for such a pull request, and
 
 M1 to M6 and the design of the pages are implemented: CI on Linux for every pull request and on macOS every night, validated values, article transitions, grant validation, operation policy, a private SQLite adapter with protected operations, Bluefin capabilities, each bound to one presented bearer, to describe its grant and to read and write articles, and a web interface without JavaScript, designed for phones, keyboards, and screen readers, where the holder of a link lists, adds, edits, and deletes articles.
 An operator creates collections with the executable, and no page issues further links yet.
-`add-nix-flake` and `add-link-sharing-and-owner-lifecycle` are in progress.
+`add-nix-flake`, `add-link-sharing-and-owner-lifecycle`, and `add-restricted-metadata-fetch` are in progress.
 D1–D5 are approved.
-[Automatic merges](openspec/decisions/auto-merge.md), [macOS in the gate](openspec/decisions/macos-gate.md), [Nix in the gate](openspec/decisions/nix-gate.md), [a public cache for Nix](openspec/decisions/nix-cache.md), [`process` in the tests](openspec/decisions/process-in-tests.md), [the number of links](openspec/decisions/link-limit.md), and [the version of SQLite](openspec/decisions/sqlite-version.md) are open decisions with assumptions.
+[Automatic merges](openspec/decisions/auto-merge.md), [macOS in the gate](openspec/decisions/macos-gate.md), [Nix in the gate](openspec/decisions/nix-gate.md), [a public cache for Nix](openspec/decisions/nix-cache.md), [`process` in the tests](openspec/decisions/process-in-tests.md), [the number of links](openspec/decisions/link-limit.md), [the version of SQLite](openspec/decisions/sqlite-version.md), [the libraries for fetching titles](openspec/decisions/fetch-libraries.md), and [the limits for fetching titles](openspec/decisions/fetch-limits.md) are open decisions with assumptions.
 
 For documentation-only changes, run `openspec validate --all --strict`, inspect new files and relative links, run `git status --short` and `git diff --check`, and check untracked files explicitly.
 `git diff` does not show their contents.

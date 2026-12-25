@@ -14,9 +14,10 @@ Literal-address validation tests cannot establish those properties.
 The [HTTP test setup](../../../test/Test/Ui/Web/Controller/Shared.hs) starts asynchronous servers on fixed port 6980 without retaining and cancelling their handles, and bypasses production URI validation.
 The legacy suite therefore does not establish the fetcher's restrictions.
 
-The replacement's `WebUrl` requires an absolute HTTP(S) URL with a nonempty host, no userinfo, and an omitted or default port; see [validated values](../../specs/validated-values/spec.md).
+The replacement’s `WebUrl` requires an absolute HTTP(S) URL with a nonempty host, no userinfo, and an omitted or default port; see [validated values](../../specs/validated-values/spec.md).
 It accepts local and private hosts without DNS or address classification, because URL syntax does not establish a safe network destination.
 Protected operations check authority inside the transaction that executes their sealed request, as D3 requires.
+Application code receives its authority as Bluefin capabilities, and the [module-authority spec](../../specs/module-authority/spec.md) limits unrestricted IO to the executable and the adapters, of which the network handler becomes one.
 
 ## Goals / Non-Goals
 
@@ -29,40 +30,111 @@ Protected operations check authority inside the transaction that executes their 
 
 - Making URL parsing responsible for destination safety.
 - A general HTTP client for other features.
+- Reusing connections: a title rarely needs a second request to the same site, and each connection belongs to addresses that were checked for one request.
 
 ## Decisions
 
 ### A restricted PublicWeb interface
 
-Expose metadata retrieval through a restricted `PublicWeb` interface.
-`Fetch` is the narrow metadata interface, `Fetch.Http` owns the network handler, and Runtime alone composes network authority.
-Application code never receives a connection manager or arbitrary `IO`.
-An illustrative metadata-fetch operation, not a committed declaration:
+Expose metadata retrieval through a capability like those of the Store, with one operation:
 
 ```haskell
-fetchMetadata :: (e <: es)
-              => PublicWeb e -> WebUrl -> Eff es (Either FetchFailure Metadata)
+fetchMetadata :: (e <: es) => PublicWeb e -> WebUrl -> Eff es (Either FetchFailure Metadata)
 ```
+
+Application code never receives a connection manager or arbitrary `IO`.
+
+| Module | Content |
+| --- | --- |
+| `Eselsohr.Fetch` | the capability, `Metadata`, and `FetchFailure` |
+| `Eselsohr.Fetch.Address` and `Eselsohr.Fetch.Visit` | the pure policy of the next two sections, in the main library like the operation policy |
+| `Eselsohr.Fetch.Http` | the network handler, in a private library of its own, which the web component doesn’t depend on |
+
+The network handler is an adapter in the sense of the module rules, so it gets an entry in `v2/.hlint.yaml`, which also restricts `Network.Socket` and the modules of the HTTP and TLS libraries to it.
+The executable constructs the handler and gives it the certificates of the trusted authorities, since reading them takes the environment and the file system.
+It also gives the web component the resulting capability, or none as long as automatic fetching is off.
 
 Use `Either` and a small ADT for expected fetch failures.
 Do not catch all exceptions as success or fallback, and do not dump raw HTTP exceptions containing URLs and parameters into logs.
-This replaces the legacy scraper's broad network authority, classified REPLACE: a restricted PublicWeb handler with actual connector tests.
+This replaces the legacy scraper’s broad network authority, classified REPLACE: a restricted PublicWeb handler with actual connector tests.
+
+### Which URLs are visited
+
+A visit starts with the submitted URL and continues with each redirect target, and both have to be a `WebUrl`.
+This type already excludes other schemes, userinfo, and every port except the default one of the scheme, so there is no second parser whose rules could differ from the first.
+A redirect target is resolved against the URL that answered with it and then parsed like a submitted URL.
+
+| Choice | Alternatives | Reason and cost |
+| --- | --- | --- |
+| Ports | 80 for HTTP and 443 for HTTPS; both for each scheme; any | The default of the scheme, because a `WebUrl` can’t express another one. A site on another port can’t be bookmarked either. |
+| Redirect from HTTPS to HTTP | follow; fail | Follow. The title is untrusted text either way, and the site itself discloses the target. |
+| The host of Eselsohr | refuse; fetch | Refuse it in the submitted URL and in redirects, compared with the host of the public origin. Such a URL usually contains a bearer, which must not leave the application. A URL that contains a bearer for another installation can’t be recognized. |
+
+### Which addresses are public
+
+The handler asks the resolver for every host, also for a literal address, and only classifies the resulting addresses.
+The resolver accepts notations such as `http://127.1/` and `http://2130706433/`, so a check of the literal text would have to know all of them.
+
+An IPv6 address is public if it is in `2000::/3`, from which all global addresses are assigned, but not in one of its special-purpose blocks.
+This excludes local and multicast addresses together with those that contain an IPv4 address: mapped, compatible, and NAT64 addresses are outside of this range, and 6to4 and Teredo are special-purpose blocks in it.
+IPv4 has no such range, so there every address is public that isn’t in a special-purpose block, multicast, or reserved.
+
+The blocks are those of the IANA registries for [IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry/) and [IPv6](https://www.iana.org/assignments/iana-ipv6-special-registry/), including the few that these call globally reachable.
+None of them is meant for websites, and `192.0.0.9`, for example, reaches the nearest router that opens ports.
+The metadata services of cloud platforms are in these blocks or in `fc00::/7`, with one exception that needs an entry of its own: Azure uses the public address [`168.63.129.16`](https://learn.microsoft.com/en-us/azure/virtual-network/what-is-ip-address-168-63-129-16).
+
+| Choice | Alternatives | Reason and cost |
+| --- | --- | --- |
+| Answer with public and other addresses | reject the name; connect to the public ones | Reject it. A private address shows that the host is part of an internal network, where its public address may be reachable without passing the firewall, which is common for IPv6. The cost is a missing title for sites with a misconfigured record. |
+| NAT64 with one of the standard prefixes | reject; accept if the contained IPv4 address is public | Reject. A server that has only IPv6 and reaches the rest of the web through NAT64 gets no titles from sites without IPv6. |
+| Source of the blocks | a table in the code; a library | A table of about 25 entries. `iproute` offers prefixes but no classification, and a new special-purpose block appears every few years. |
+| Representation | a separate type; the one of `network` | A separate type, so that the policy needs no library that opens connections. The handler connects only to the value that the policy returns, whose constructor is private. |
+
+The addresses of the server are refused too, and for IPv6 all others in the same `/64`, because services on the server or beside it may trust it, or be reachable for it without passing a firewall.
+A redirect can name them easily, since every website learns the public address from which the server connects.
+The policy receives these addresses as an argument, so that one pure function makes the whole decision and the type of its result means that nothing is left to check.
+
+This can’t recognize other public addresses in the operator’s own network.
+For IPv4, these are all hosts beside the server.
+For IPv6, these are other subnets, and the prefix of a NAT64 gateway if it isn’t one of the standard ones; such a gateway can translate it to private IPv4 addresses.
+Where this matters, the operator has to restrict outgoing connections.
 
 ### Enforce restrictions at the actual connection
 
 The handler must enforce destination restrictions at the actual connection, including redirects and DNS behavior.
 Parsing a URL does not establish that fetching it is safe.
-Pin the actual connection to validated addresses while retaining TLS hostname verification and SNI; a second uncontrolled DNS lookup defeats the check.
-Handle mixed DNS answers and mapped addresses explicitly.
+It resolves the host of each visited URL once, connects only to the addresses the policy returned for this answer, and keeps the host name for SNI, the verification of the certificate, and the `Host` header; a second uncontrolled DNS lookup defeats the check.
 These requirements are informed by the [OWASP SSRF guidance](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html), not a claim that a URL validator or stock HTTP manager establishes them.
 
-### Proposed limits
+The addresses of the server come from three sources:
 
-Proposed limits are three redirects, a five-second total budget including DNS and body reading, and one MiB each for encoded and decoded response bodies.
-These numbers are proposals; the exact limits and connector APIs belong to the fetch experiment.
+- The address from which the operating system would connect to a destination. Connecting a UDP socket tells it and sends nothing.
+- A destination to which a UDP socket can be bound, which works for every address of the server, also for one that isn’t the source of a connection.
+- The addresses of the host in the public origin. Behind NAT, the server itself doesn’t have its public address, and this name usually leads to it.
+
+`network` can’t list the interfaces of the server, and the package that can hasn’t been updated for years and doesn’t return the size of a network.
+The public address of a server behind NAT stays unknown if the public origin leads to a proxy elsewhere.
+If the public origin can’t be resolved, the fetch fails.
+An address to which the operating system has no route, such as an IPv6 address on a server without IPv6, is left out, since no connection could reach it either.
+
+The lookup of a name is a call into the C library, which nothing can interrupt, and with an unresponsive name server it can take half a minute.
+It therefore runs in a thread of its own, and the handler gives up waiting for it at the end of the time limit.
+Until the call returns, it still counts as one of the simultaneous fetches, so whoever controls a slow name server can keep others from fetching titles for a while, but not start any number of threads.
+A resolver written in Haskell could be interrupted, but it would parse the answers of foreign name servers itself and ignore the configuration of the system.
+
+SNI and the verification of the certificate use the host name without a dot at its end.
+A literal address is verified as an address, without its brackets and without SNI, which only allows names.
+
+The HTTP and TLS libraries are the open decision [fetch-libraries](../../decisions/fetch-libraries.md).
+Its assumption is `http-client` with connections that the handler opens itself, and `tls`.
+
+### Limits
+
+The numbers are the open decision [fetch-limits](../../decisions/fetch-limits.md): five redirects, five seconds in total including DNS and body reading, 100 response headers of up to 16 KiB, one MiB each for encoded and decoded response bodies, and eight fetches at once.
+The status codes 301, 302, 303, 307, and 308 redirect if the response has a `Location` header.
 Accept HTML and XHTML for metadata, and fetch no images, scripts, or linked resources.
+Each request contains `Host`, `User-Agent` with the value `Eselsohr`, `Accept` for these two types, `Accept-Encoding`, whose value slice 3 decides about, and `Connection: close`, and nothing else.
 Do not forward cookies, authorization, referrers, or environment proxy settings.
-Review connection reuse before enabling it.
 
 ### Authorization around the fetch
 
@@ -71,9 +143,9 @@ It doesn’t skip the fetch for a stored URL if the holder lacks ReadArticles, s
 Revocation during fetching must prevent the final insert.
 The first check keeps unauthorized requests away from the network, unlike the legacy order.
 
-| Choice | Alternatives | Recommendation and cost |
+| Choice | Alternatives | Reason and cost |
 | --- | --- | --- |
-| Authority across the fetch | Repeat the checks in the insertion transaction; a fetch permit; fetch inside the transaction | Repeat the checks: no network requests while holding a transaction. A fetch permit with a private constructor could record the checked request and URL, but would still require the later checks; this option is not yet selected. |
+| Authority across the fetch | repeat the checks in the insertion transaction; a fetch permit; fetch inside the transaction | Repeat the checks, so that no transaction waits for the network. A permit with a private constructor could show that the first check took place, but the later ones would remain necessary, and only one function fetches at all. |
 
 ### Manual fallback
 
@@ -83,8 +155,9 @@ If tests cannot demonstrate that the connector rejects forbidden destinations, r
 
 ### Egress filtering
 
-Egress filtering is an additional operational control, not a substitute for the handler's checks.
-The security model trusts the operating system and the process's trusted handlers; effects do not sandbox a compromised process.
+Egress filtering is an additional operational control, not a substitute for the handler’s checks.
+It is the only protection for hosts with public addresses that the handler can’t tell apart from websites, as described [above](#which-addresses-are-public).
+The security model trusts the operating system and the process’s trusted handlers; effects do not sandbox a compromised process.
 
 ### Real connector tests
 
@@ -93,21 +166,27 @@ Review real forbidden-destination, redirect, rebinding, size and decompression, 
 Integration tests need scoped lifetimes, ephemeral ports where a real listener is necessary, and the actual handlers.
 A policy-only fake is insufficient evidence.
 
+The handler refuses every server that a test can start, since these listen on a local address.
+It therefore receives three actions from its caller, which resolve a host, name the addresses of the server for a destination, and open a TCP connection to a checked address, and the executable passes those of the operating system.
+Tests of forbidden destinations use all three, with a record of each attempt to connect, because a `WebUrl` can’t name the port of a listener that a test starts.
+They expect that no attempt was made and that the destination was refused, not that its name was unknown.
+The other tests replace the actions, so that a connection to a public address reaches a local listener; the policy, TLS, HTTP, and the limits stay those of production.
+A flag that turns the policy off would be simpler, but it could be set in production.
+
 ## Risks / Trade-offs
 
 - [A stock HTTP client resolves the name again or follows redirects internally] → Pin the connection to the validated addresses, apply the checks to each redirect in the handler, and test with the real connector.
 - [The connector cannot demonstrate rejection of forbidden destinations] → Keep manual bookmarking and do not ship automatic fetching.
+- [The network of the operator uses public addresses, so an internal host looks like a website] → The handler refuses the addresses of the server and its IPv6 subnet, and only egress filtering covers the rest.
+- [A new special-purpose block is assigned] → The exit review compares the table with the registries. For IPv6, only a block inside `2000::/3` matters.
 - [A hostile site returns slow, large, or highly compressed responses] → Bound total time and encoded and decoded size, and treat metadata as untrusted text.
 - [Authority can change while the fetch runs outside the transaction] → Repeat Add permission and quota checks in the insertion transaction.
+- [The HTTP and TLS libraries bring about 20 packages that parse untrusted input] → The nightly comparison with advisories covers them, and the fetch-libraries decision names a smaller alternative.
 - [Application checks do not confine a compromised process] → Egress filtering adds an operational layer; neither replaces the other.
-- [Connection reuse is unreviewed] → Keep it disabled until reviewed.
 
 ## Open Questions
 
-- The exact redirect, time, size, and concurrency limits, and the connector, TLS, and HTML parsing libraries.
-- Which standard ports the handler selects for redirect targets and URLs.
-- Whether a mixed DNS answer rejects the name or connects only to its public addresses.
-- Whether a fetch failure leads to manual entry, a hostname fallback, or a choice between them.
-- Which page elements supply the title; the legacy scraper uses the first `h1`.
-- Whether a fetch permit earns its complexity.
-- Whether connection reuse can be enabled after review.
+- [fetch-libraries](../../decisions/fetch-libraries.md) and [fetch-limits](../../decisions/fetch-limits.md).
+- Slice 3: which library parses HTML, and which elements supply the title; the legacy scraper uses the first `h1`.
+- Slice 3: whether the handler decompresses at all. It could ask for an uncompressed response and reject any other, which removes the decoded limit and a decoder of untrusted input, at the cost of sites that compress regardless.
+- Slice 5: whether a fetch failure leads to manual entry, a hostname fallback, or a choice between them.
