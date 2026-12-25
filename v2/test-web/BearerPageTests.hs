@@ -1,6 +1,6 @@
 {- |
 Module      : BearerPageTests
-Description : Tests of the bearer page and its edit forms through the whole application
+Description : Tests of the bearer page and its edit and deletion forms through the whole application
 
 Each test creates real collections in a temporary directory, adds grants and articles through SQLite, and requests pages from the application in process, so the bearer is parsed, bound, and checked by the protected operations as in production.
 One test serves the owner page over a real listener to check its headers and HEAD.
@@ -9,13 +9,16 @@ One test serves the owner page over a real listener to check its headers and HEA
 'editFormTests' submit title and read-state edits and check the redirect, the page of a rejected edit, and the stored article with its revision, which the owner’s page shows.
 The rules that both forms share run once for each t'EditForm'.
 Every grant that may not edit the article must receive the invalid-link page for each decodable edit.
+
+'deletionFormTests' submit deletions and check the redirect for each scope, the same response for a missing article, that no response shows an article to a holder without ReadArticles, and the invalid-link page for every grant that may not delete the article.
 -}
 module BearerPageTests
     ( bearerPageTests
     , editFormTests
+    , deletionFormTests
     ) where
 
-import Control.Monad (forM_)
+import Control.Monad (forM_, (>=>))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
@@ -31,6 +34,7 @@ import Eselsohr.Id (ArticleId, parseArticleId, renderArticleId, renderCollection
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Web.Server (application, securityHeaders, serverSettings)
 import Network.HTTP.Types (renderSimpleQuery)
+import Network.Wai (defaultRequest, pathInfo)
 import Network.Wai.Handler.Warp (testWithApplicationSettings)
 import RawHttp (RawResponse (..), exchange, header, request)
 import System.Directory (listDirectory)
@@ -95,7 +99,7 @@ bearerPageTests =
             exchangeStatus page @?= 200
             assertMissing (exchangeBody page) "Target article"
             assertMissing (exchangeBody page) "example.com"
-            assertContains (exchangeBody page) "This link offers no actions on this page."
+            assertContains (formOf "delete" (exchangeBody page) target) "method=\"post\""
         , testCase "two collections with the same article identifier show their own articles" . withCollections $ \_ host -> do
             first' <- newCollection host
             second' <- newCollection host
@@ -449,6 +453,148 @@ sharedFormTests form =
         assertContains (formOf (encodeUtf8 (formVerb form)) page article) (formEdited form)
         forM_ ["title", "state"] $ \verb -> assertContains (formOf verb page article) "name=\"revision\" value=\"1\""
 
+deletionFormTests :: TestTree
+deletionFormTests =
+    testGroup
+        "Deletion form"
+        [ testCase "the owner deletes an article with the listed form, and again without a difference" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
+            other <- addArticle owner articleB "Other" "https://example.com/b" (day 2)
+            before <- ownerPage host owner
+            assertContains (formOf "delete" before target) "method=\"post\""
+
+            deleted <- submitDeletion host (ownerToken owner) target
+            (exchangeStatus deleted, lookup "Location" (exchangeHeaders deleted)) @?= (303, Just ("/b/" <> encodeUtf8 (ownerToken owner)))
+            after <- ownerPage host owner
+            mapM_ (assertMissing after) ["Target", "https://example.com/a", encodeUtf8 (renderArticleId target)]
+            forM_ ["title", "state", "delete"] $ \verb -> formOf verb after other @?= formOf verb before other
+
+            withUnchangedPage host owner $ submitDeletion host (ownerToken owner) target >>= assertSameResponse deleted
+        , testCase "a holder of one article ends at the deletion notice, and its link no longer works" . withCollections $ \_ host ->
+            forM_ [[DeleteArticles], [ReadArticles, DeleteArticles]] $ \permissions -> do
+                owner <- newCollection host
+                target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
+                _ <- addArticle owner articleB "Other" "https://example.com/b" (day 2)
+                holder <- addGrant owner 1 (Set.fromList permissions) (OneArticle (collectionIdentifier owner) target) later
+
+                page <- runApplication (application ignoreMessages host) (pageRequest holder)
+                assertContains (formOf "delete" (exchangeBody page) target) "method=\"post\""
+                (logMessage, logged) <- capturingMessages
+                deleted <- submitForm "delete" logMessage host holder [("article", renderArticleId target)]
+                (exchangeStatus deleted, lookup "Location" (exchangeHeaders deleted), exchangeBody deleted) @?= (303, Just "/deleted", "")
+                logged >>= (@?= [])
+
+                notice <- runApplication (application ignoreMessages host) defaultRequest{pathInfo = ["deleted"]}
+                exchangeStatus notice @?= 200
+                reference <- runApplication (application ignoreMessages host) (pageRequest "v2.malformed")
+                runApplication (application ignoreMessages host) (pageRequest holder) >>= assertSameResponse reference
+                assertDeletionDenied host holder target
+                remaining <- ownerPage host owner
+                assertMissing remaining "Target"
+                assertContains remaining "Other"
+        , testCase "a whole-collection holder without Read can’t tell a stored article from a missing one" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
+            holder <- addGrant owner 1 (Set.singleton DeleteArticles) (WholeCollection (collectionIdentifier owner)) later
+
+            page <- runApplication (application ignoreMessages host) (pageRequest holder)
+            mapM_ (assertMissing (exchangeBody page)) ["<form", "Target", "example.com"]
+            missing <- submitDeletion host holder missingArticle
+            stored <- submitDeletion host holder target
+            (exchangeStatus stored, lookup "Location" (exchangeHeaders stored), exchangeBody stored) @?= (303, Just ("/b/" <> encodeUtf8 holder), "")
+            assertSameResponse stored missing
+            ownerPage host owner >>= (`assertContains` "No articles yet.")
+        , testCase "a deletion ends the links limited to its article and no others" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
+            other <- addArticle owner articleB "Other" "https://example.com/b" (day 2)
+            let reader seed scope = addGrant owner seed (Set.singleton ReadArticles) scope later
+            readers <- sequence [reader 1 (OneArticle (collectionIdentifier owner) target), reader 2 (OneArticle (collectionIdentifier owner) other), reader 3 (WholeCollection (collectionIdentifier owner))]
+
+            _ <- submitDeletion host (ownerToken owner) target
+            pages <- mapM (runApplication (application ignoreMessages host) . pageRequest) readers
+            map exchangeStatus pages @?= [404, 200, 200]
+        , testCase "method override and redirect fields are ignored" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
+
+            response <- submitForm "delete" ignoreMessages host (ownerToken owner) [("article", renderArticleId target), ("_method", "GET"), ("goto", "https://evil.example/")]
+            (exchangeStatus response, lookup "Location" (exchangeHeaders response)) @?= (303, Just ("/b/" <> encodeUtf8 (ownerToken owner)))
+            ownerPage host owner >>= (`assertContains` "No articles yet.")
+        , testCase "a deletion reaches only the collection of its bearer" . withCollections $ \_ host -> do
+            first' <- newCollection host
+            second' <- newCollection host
+            shared <- addArticle first' articleA "First collection" "https://example.com/a" (day 1)
+            _ <- addArticle second' articleA "Second collection" "https://example.com/a" (day 1)
+            foreign' <- addArticle second' articleB "Foreign" "https://example.com/b" (day 2)
+
+            withUnchangedPage host second' $ do
+                missing <- withUnchangedPage host first' (submitDeletion host (ownerToken first') foreign')
+                deleted <- submitDeletion host (ownerToken first') shared
+                assertSameResponse deleted missing
+            ownerPage host first' >>= (`assertContains` "No articles yet.")
+        , testCase "a grant that may not delete the article gets the invalid-link page, also beside a writer or a corrupt article" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            target <- addArticle owner articleB "Target" "https://example.com/b" (day 1)
+            other <- addArticle owner "123e4567-e89b-42d3-a456-426614174004" "Other" "https://example.com/c" (day 1)
+            let whole = WholeCollection (collectionIdentifier owner)
+                everything = Set.fromList [minBound .. maxBound]
+            keeper <- addGrant owner 1 (Set.delete DeleteArticles everything) whole later
+            outside <- addGrant owner 2 everything (OneArticle (collectionIdentifier owner) other) later
+            expired <- addGrant owner 3 everything whole (day 1)
+            revoked <- addGrant owner 4 everything whole later
+            removeGrant owner revoked
+            unknown <- unknownBearer owner
+
+            page <- runApplication (application ignoreMessages host) (pageRequest keeper)
+            assertMissing (exchangeBody page) "/delete\""
+            let allDenied = forM_ ((,) <$> [keeper, outside, expired, revoked, unknown] <*> [target, missingArticle]) $ uncurry (assertDeletionDenied host)
+            withUnchangedPage host owner $ allDenied >> holdWriteLock owner allDenied
+            corruptArticle owner articleA (day 2)
+            allDenied
+        , testCase "a malformed article gives 400" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            _ <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
+
+            withUnchangedPage host owner . forM_ [[], [("article", "")], [("article", "not-an-article")]] $ \fields -> do
+                response <- submitForm "delete" ignoreMessages host (ownerToken owner) fields
+                exchangeStatus response @?= 400
+        , testCase "faults give 503 or 500 and never name the bearer" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
+            (logMessage, logged) <- capturingMessages
+            let submitLogging = submitForm "delete" logMessage host (ownerToken owner) [("article", renderArticleId target)]
+
+            withUnchangedPage host owner . forM_ [holdExclusive, holdWriteLock] $ \hold -> do
+                busy <- hold owner submitLogging
+                (exchangeStatus busy, lookup "Retry-After" (exchangeHeaders busy)) @?= (503, Just "1")
+            logged >>= (@?= [])
+
+            damage owner "DELETE FROM collection_meta"
+            corrupt <- submitLogging
+            exchangeStatus corrupt @?= 500
+            logged >>= (@?= ["Collection " <> renderCollectionId (collectionIdentifier owner) <> " has corrupt data."])
+        , testCase "a deletion that can’t be written fails, but one of a missing article has nothing to write" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
+            damage owner "CREATE TRIGGER reject_deletion BEFORE DELETE ON article BEGIN SELECT RAISE(ABORT, 'rejected'); END"
+
+            withUnchangedPage host owner $ do
+                responses <- mapM (submitDeletion host (ownerToken owner)) [target, missingArticle]
+                map exchangeStatus responses @?= [500, 303]
+        , testCase "a grant that expires during its deletion gets the invalid-link page" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
+            holder <- addGrant owner 1 (Set.singleton DeleteArticles) (OneArticle (collectionIdentifier owner) target) (day 3)
+
+            -- The description samples the clock first and the deletion second.
+            withUnchangedPage host owner $ do
+                samples <- newIORef (0 :: Int)
+                let clock = atomicModifyIORef' samples (\n -> (n + 1, if n < 1 then day 2 else day 3))
+                assertDeletionDenied host{hostClock = clock} holder target
+        ]
+
 articleA, articleB :: Text
 articleA = "123e4567-e89b-42d3-a456-426614174002"
 articleB = "123e4567-e89b-42d3-a456-426614174003"
@@ -468,6 +614,9 @@ submitTitle, submitState :: CollectionHost -> Text -> [(ByteString, Text)] -> IO
 submitTitle = submitForm "title" ignoreMessages
 submitState = submitForm "state" ignoreMessages
 
+submitDeletion :: CollectionHost -> Text -> ArticleId -> IO Exchange
+submitDeletion host token article = submitForm "delete" ignoreMessages host token [("article", renderArticleId article)]
+
 submitForm :: Text -> (Text -> IO ()) -> CollectionHost -> Text -> [(ByteString, Text)] -> IO Exchange
 submitForm verb logMessage host token fields = do
     form <- formRequest token verb (renderSimpleQuery False (map (fmap encodeUtf8) fields))
@@ -480,17 +629,26 @@ ownerPage host owner = exchangeBody <$> runApplication (application ignoreMessag
 assertDenied :: EditForm -> CollectionHost -> Text -> [[(ByteString, Text)]] -> Assertion
 assertDenied form host token edits = do
     reference <- runApplication (application ignoreMessages host) (pageRequest "v2.malformed")
-    forM_ edits $ \fields -> do
-        response <- submitForm (formVerb form) ignoreMessages host token fields
-        (exchangeStatus response, exchangeHeaders response, exchangeBody response)
-            @?= (exchangeStatus reference, exchangeHeaders reference, exchangeBody reference)
+    forM_ edits $ submitForm (formVerb form) ignoreMessages host token >=> assertSameResponse reference
+
+-- | The deletion receives the same response as a malformed link.
+assertDeletionDenied :: CollectionHost -> Text -> ArticleId -> Assertion
+assertDeletionDenied host token article = do
+    reference <- runApplication (application ignoreMessages host) (pageRequest "v2.malformed")
+    submitDeletion host token article >>= assertSameResponse reference
+
+assertSameResponse :: Exchange -> Exchange -> Assertion
+assertSameResponse expected response =
+    (exchangeStatus response, exchangeHeaders response, exchangeBody response)
+        @?= (exchangeStatus expected, exchangeHeaders expected, exchangeBody expected)
 
 -- | The owner sees the same page before and after the action.
-withUnchangedPage :: CollectionHost -> Collection -> IO () -> Assertion
+withUnchangedPage :: CollectionHost -> Collection -> IO a -> IO a
 withUnchangedPage host owner action = do
     before <- ownerPage host owner
-    action
+    result <- action
     ownerPage host owner >>= (@?= before)
+    pure result
 
 -- | The page has a title form for the article with the revision and the escaped title.
 assertForm :: ByteString -> ArticleId -> ByteString -> ByteString -> Assertion

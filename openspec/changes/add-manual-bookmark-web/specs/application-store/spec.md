@@ -15,7 +15,7 @@ An unknown, expired, or revoked bearer and a bearer for a missing collection MUS
 
 ### Requirement: Results of additions and deletions
 An addition SHALL tell whether the collection already stored the URL only if the bound grant has ReadArticles, and otherwise return the same result for a new and a stored URL.
-A deletion SHALL succeed in the same way whether or not the article still existed.
+A deletion that succeeds SHALL return the same result whether or not the article still existed.
 Neither returns an article or a revision.
 
 #### Scenario: Reader adds a stored URL

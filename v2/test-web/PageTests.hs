@@ -2,7 +2,7 @@
 Module      : PageTests
 Description : Tests of the pure bearer page
 
-The tests render the page for grant descriptions directly and check which sections appear: the add form only for whole-collection AddArticles, articles only with ReadArticles, title and read-state forms only with ReadArticles and their own permission, a message for empty collections, the neutral text when nothing is permitted, and the deadline of an expiring grant.
+The tests render the page for grant descriptions directly and check which sections appear: the add form only for whole-collection AddArticles, articles only with ReadArticles, title and read-state forms only with ReadArticles and their own permission, a deletion form with DeleteArticles for each listed article or for the one article of a grant without ReadArticles, a message for empty collections, the neutral text when nothing is permitted, and the deadline of an expiring grant.
 They also check the submission notice, the submitted values and messages of additions and edits that were not applied, and the decoding and validation of the forms.
 -}
 module PageTests (pageTests) where
@@ -13,13 +13,14 @@ import Data.ByteString.Char8 qualified as Char8
 import Data.ByteString.Lazy qualified as LazyByteString
 import Data.Set qualified as Set
 import Data.Text qualified as Text
+import Data.Text.Encoding (decodeUtf8)
 import Data.Time (UTCTime (..), fromGregorian)
 import Eselsohr.Article (ArticleState (..), mkTitle, newArticle, setReadState)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId, CollectionId, parseArticleId, parseCollectionId)
 import Eselsohr.Store (GrantView (..), Revised (..), Revision (..))
-import Eselsohr.Web.Form (AddInput (..), FieldProblem (..), RejectedEdit (..), StateInput (..), TitleInput (..), TitleProblem (..), decodeAddForm, decodeStateForm, decodeTitleForm, validateAdd)
-import Eselsohr.Web.Page (PageExtras (..), mayChangeReadState, mayChangeTitle, plainPage, renderBearerPage)
+import Eselsohr.Web.Form (AddInput (..), FieldProblem (..), RejectedEdit (..), StateInput (..), TitleInput (..), TitleProblem (..), decodeAddForm, decodeDeleteForm, decodeStateForm, decodeTitleForm, validateAdd)
+import Eselsohr.Web.Page (PageExtras (..), mayChangeReadState, mayChangeTitle, mayDeleteArticle, plainPage, renderBearerPage)
 import Eselsohr.WebUrl (parseWebUrl)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, testCase, (@?=))
@@ -33,7 +34,7 @@ pageTests =
             assertContains html "action=\"/b/token/add\""
             assertMissing html "Articles</h2>"
         , testCase "AddArticles on one article shows no add form" $ do
-            let html = render (GrantView (Set.fromList [AddArticles, DeleteArticles]) oneArticle Nothing) Nothing
+            let html = render (GrantView (Set.fromList [AddArticles, ChangeTitles]) oneArticle Nothing) Nothing
             assertMissing html "<form"
             assertContains html "This link offers no actions on this page."
         , testCase "an empty readable collection says so" $ do
@@ -95,6 +96,39 @@ pageTests =
             [may editor whole article, may editor oneArticle article] @?= [True, True]
             may editor oneArticle otherArticle @?= False
             [may (Set.delete permission (Set.fromList [minBound .. maxBound])) whole article | permission <- [ReadArticles, own]] @?= [False, False]
+        , testCase "a deletion needs its permission and the scope, but not Read" $ do
+            let may permissions scope = mayDeleteArticle (GrantView permissions scope Nothing)
+                alone = Set.singleton DeleteArticles
+            [may alone whole article, may alone oneArticle article, may alone oneArticle otherArticle] @?= [True, True, False]
+            may (Set.delete DeleteArticles (Set.fromList [minBound .. maxBound])) whole article @?= False
+        , testCase "ReadArticles and DeleteArticles show a deletion form without a revision for each article" $ do
+            let html = render (GrantView (Set.fromList [ReadArticles, DeleteArticles]) whole Nothing) (Just [listed])
+            assertContains html "action=\"/b/token/delete\""
+            assertContains html "name=\"article\" value=\"123e4567-e89b-42d3-a456-426614174002\""
+            assertContains html ">Delete</button>"
+            mapM_ (assertMissing html) ["name=\"revision\"", "/title\"", "/state\""]
+            assertMissing (render (GrantView (Set.fromList [ReadArticles, DeleteArticles]) oneArticle Nothing) (Just [listed])) "but not see it"
+        , testCase "a listed article has one deletion form for each scope and state, also beside a rejected edit" $ do
+            let deleter = GrantView (Set.fromList [ReadArticles, ChangeTitles, DeleteArticles])
+                rejected = RejectedTitle (TitleInput article (Revision 1) "Submitted") TitleStale
+            forM_ ((,,) <$> [whole, oneArticle] <*> [Unread, Read] <*> [Nothing, Just rejected]) $ \(scope, state, rejection) -> do
+                let shown = listed{revisedValue = setReadState state (revisedValue listed)}
+                    html = renderBearerPage "token" plainPage{extrasRejected = rejection} (deleter scope Nothing) (Just [shown])
+                Text.count "/b/token/delete" (decodeUtf8 (LazyByteString.toStrict html)) @?= 1
+        , testCase "DeleteArticles without Read shows a deletion form only for the article of its scope" $ do
+            let blind = Set.delete ReadArticles (Set.fromList [minBound .. maxBound])
+                scoped = render (GrantView blind oneArticle Nothing) Nothing
+            assertContains scoped "This link lets you delete one article, but not see it."
+            assertContains scoped "name=\"article\" value=\"123e4567-e89b-42d3-a456-426614174002\""
+            scoped @?= render (GrantView (Set.singleton DeleteArticles) oneArticle Nothing) Nothing
+            assertMissing scoped "This link offers no actions"
+            let unnamed = render (GrantView (Set.singleton DeleteArticles) whole Nothing) Nothing
+            assertMissing unnamed "<form"
+            assertContains unnamed "This link offers no actions on this page."
+        , testCase "deletion form decoding needs only a well-formed article" $ do
+            decodeDeleteForm "article=123e4567-e89b-42d3-a456-426614174002&revision=x&_method=PUT" @?= Just article
+            decodeDeleteForm "article=123e4567-e89b-42d3-a456-426614174002&article=123e4567-e89b-42d3-a456-426614174003" @?= Just article
+            mapM_ (\body -> decodeDeleteForm body @?= Nothing) ["", "revision=0", "article=", "article=x", "article=%FF"]
         , testCase "a rejected title edit appears in the form of its article, or as a notice without one" $ do
             let editor = GrantView (Set.fromList [ReadArticles, ChangeTitles]) whole Nothing
                 rejected problem = plainPage{extrasRejected = Just (RejectedTitle (TitleInput article (Revision 1) "\"><script>") problem)}

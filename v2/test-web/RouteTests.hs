@@ -46,7 +46,7 @@ tableTests =
                 (\segments -> route "GET" segments @?= Nothing)
                 [[], [""], ["b"], ["b", "token", ""], ["b", "token", "add"], ["deleted", ""], ["B", "token"], ["b", "token", "page"]]
         , testCase "a trailing slash on an action" $
-            route "POST" ["b", "token", "add", ""] @?= Nothing
+            mapM_ (\verb -> route "POST" ["b", "token", verb, ""] @?= Nothing) ["add", "title", "state", "delete"]
         , testProperty "matches exactly the documented table" $
             checkCoverage . forAll requests $ \(method, segments) ->
                 cover 5 (fst (documented method segments)) "matching" $

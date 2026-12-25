@@ -191,6 +191,7 @@ For a holder without ReadArticles, this includes a URL that the collection alrea
 Edits redirect to `/b/<bearer>`.
 A deletion redirects to `/b/<bearer>`, except when the grant's scope is the deleted article: deleting a scoped article cascades to the grants scoped to it, so the presented bearer no longer exists and the redirect goes to the public deletion notice.
 Scope cannot widen down a grant chain, so a whole-collection grant never loses itself through an article deletion.
+A holder of one article who submits its deletion twice receives the invalid-link page the second time, because nothing records which article a deleted grant belonged to.
 
 ### Own-grant description
 
@@ -266,7 +267,8 @@ Changing the read state follows the same steps with ChangeReadState and `setRead
 Failures cannot leave partial state.
 
 Deleting an article: parse the ID; check the grant’s description; enter a write transaction; resolve the presented capability and current ancestry; check DeleteArticles and target scope; delete the article and, through the cascade, the grants scoped to it; commit; issue the redirect chosen from the grant's scope.
-Read is not required, so the response and the page that offers deletion show no article contents.
+Read is not required, so the response shows no article contents, and neither does the page of a holder without Read.
+The deletion reads no article either, so it also removes one whose stored values are corrupt.
 
 Adding manually: check the grant’s description, validate the submitted values, and call the protected Add operation, which checks collection-wide Add authority inside the write transaction and inserts with `INSERT ... ON CONFLICT(url) DO NOTHING`.
 If the collection already contains an article with the same canonical URL, the operation stores nothing and leaves that article unchanged.
@@ -287,7 +289,7 @@ The add, read-state, and delete operations run in an immediate write transaction
 | --- | --- | --- |
 | One article per URL | UNIQUE index with `ON CONFLICT(url) DO NOTHING`; SELECT then INSERT; both | The index and conflict clause. One statement serves new and stored URLs, keeping their timing close, and a primary-key collision still raises an error. A SELECT would scan the URL column on every add. |
 | Deletion revision | none; required only for forms rendered with Read | None. A holder without Read cannot see revisions, and deletion applies to whatever the article currently is. |
-| Deleting a missing article | the same result as a deletion; not found | The same result. A holder with DeleteArticles but without Read gets no existence oracle for article identifiers. |
+| Deleting a missing article | the same result as a deletion; not found | The same result, so a holder with DeleteArticles but without Read doesn’t learn whether an identifier exists. The exception is storage that can’t be written, where the deletion of a stored article can fail while that of a missing one succeeds, for example on a full disk. |
 
 The UNIQUE index on `article(url)` is added to schema version 1 in place, because no collection exists outside tests and there is no compatibility requirement.
 Stored URLs are already canonical, so the index compares canonical renderings.

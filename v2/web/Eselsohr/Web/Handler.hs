@@ -9,10 +9,11 @@ A denial from either call makes the outcome 'PageDenied', so an expired, revoked
 A revocation between the two calls also ends in 'PageDenied'.
 
 'submitArticle' validates a submitted URL and title and adds them, 'submitTitle' validates a submitted title and changes it at the submitted revision, and 'submitState' changes the read state in the same way.
-Each first checks with 'mayAddArticles', 'mayChangeTitle', or 'mayChangeReadState' that the bound grant permits the submission, so a grant that doesn’t is denied for every input and never starts a write transaction.
+'submitDeletion' deletes an article, and its outcome has no place for the contents of one.
+Each first checks with 'mayAddArticles', 'mayChangeTitle', 'mayChangeReadState', or 'mayDeleteArticle' that the bound grant permits the submission, so a grant that doesn’t is denied for every input and never starts a write transaction.
 This check grants nothing, because the protected operation authorizes the submission again.
-When the input is invalid, or the edited article changed or no longer exists, they call 'showPage', so that the holder can correct the submission on the current page.
-The outcome of an accepted addition is the same for a new and an already stored URL.
+When the input is invalid, or the edited article changed or no longer exists, the first three call 'showPage', so that the holder can correct the submission on the current page.
+The outcome of an accepted addition is the same for a new and an already stored URL, and that of a deletion for a stored and a missing article.
 -}
 module Eselsohr.Web.Handler
     ( PageOutcome (..)
@@ -22,6 +23,8 @@ module Eselsohr.Web.Handler
     , ChangeOutcome (..)
     , submitTitle
     , submitState
+    , DeleteOutcome (..)
+    , submitDeletion
     ) where
 
 import Bluefin.Eff (Eff, type (<:))
@@ -29,9 +32,10 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Eselsohr.Article (Article, mkTitle)
 import Eselsohr.Capability (Permission (..), Scope (..))
+import Eselsohr.Id (ArticleId)
 import Eselsohr.Store
 import Eselsohr.Web.Form (AddInput (..), RejectedEdit (..), StateInput (..), TitleInput (..), TitleProblem (..), validateAdd)
-import Eselsohr.Web.Page (mayAddArticles, mayChangeReadState, mayChangeTitle)
+import Eselsohr.Web.Page (mayAddArticles, mayChangeReadState, mayChangeTitle, mayDeleteArticle)
 
 data PageOutcome
     = PageShown GrantView (Maybe [Revised Article])
@@ -60,11 +64,11 @@ readOutcome = \case
     ReadDenied -> PageDenied
     ReadFault fault -> PageFault fault
 
--- | Whether the bound grant permits a submission, with the same denial for a grant that doesn’t and an unusable bearer.
-checkGrant :: (e <: es) => GrantReader e -> (GrantView -> Bool) -> Eff es (Either ReadFailure ())
+-- | The description of the bound grant if it permits a submission, with the same denial for a grant that doesn’t and an unusable bearer.
+checkGrant :: (e <: es) => GrantReader e -> (GrantView -> Bool) -> Eff es (Either ReadFailure GrantView)
 checkGrant grants permits = (>>= decide) <$> describeGrant grants
   where
-    decide view = if permits view then Right () else Left ReadDenied
+    decide view = if permits view then Right view else Left ReadDenied
 
 data SubmitOutcome
     = Submitted
@@ -79,19 +83,19 @@ submitArticle grants reader writer url title = do
     case permitted of
         Left ReadDenied -> pure SubmitDenied
         Left (ReadFault fault) -> pure (SubmitFault fault)
-        Right () -> case validateAdd url title of
+        Right _ -> case validateAdd url title of
             Left problems -> SubmitRejected (AddInput url title problems) <$> showPage grants reader
-            Right (validUrl, validTitle) -> either submitFailure (const Submitted) <$> addArticle writer validUrl validTitle
+            Right (validUrl, validTitle) -> either (unrevisedFailure SubmitDenied SubmitFault) (const Submitted) <$> addArticle writer validUrl validTitle
 
--- An addition fails only with a denial or a fault; the other edit failures cannot occur and count as faults.
-submitFailure :: EditFailure -> SubmitOutcome
-submitFailure = \case
-    EditDenied -> SubmitDenied
-    EditFault fault -> SubmitFault fault
-    EditNotFound -> SubmitFault Unavailable
-    EditConflict -> SubmitFault Unavailable
-    EditInvalidRevision -> SubmitFault Unavailable
-    EditRevisionExhausted -> SubmitFault Unavailable
+-- | The outcome of a failed addition or deletion, which fails only with a denial or a fault; the other edit failures cannot occur and count as faults.
+unrevisedFailure :: outcome -> (StoreFault -> outcome) -> EditFailure -> outcome
+unrevisedFailure denied faulted = \case
+    EditDenied -> denied
+    EditFault fault -> faulted fault
+    EditNotFound -> faulted Unavailable
+    EditConflict -> faulted Unavailable
+    EditInvalidRevision -> faulted Unavailable
+    EditRevisionExhausted -> faulted Unavailable
 
 -- | The result of a submitted title or read state.
 data ChangeOutcome
@@ -108,7 +112,7 @@ submitTitle grants reader writer input@(TitleInput identifier expected text) = d
     permitted <- checkGrant grants (`mayChangeTitle` identifier)
     case permitted of
         Left failure -> pure (changeRefused failure)
-        Right () -> case mkTitle text of
+        Right _ -> case mkTitle text of
             Left _ -> ChangeRejected (RejectedTitle input TitleInvalid) <$> showPage grants reader
             Right title -> changeTitle writer identifier title expected >>= changeOutcome grants reader (RejectedTitle input TitleStale)
 
@@ -117,7 +121,7 @@ submitState grants reader writer (StateInput identifier expected state) = do
     permitted <- checkGrant grants (`mayChangeReadState` identifier)
     case permitted of
         Left failure -> pure (changeRefused failure)
-        Right () -> changeReadState writer identifier state expected >>= changeOutcome grants reader (StaleState identifier)
+        Right _ -> changeReadState writer identifier state expected >>= changeOutcome grants reader (StaleState identifier)
 
 changeRefused :: ReadFailure -> ChangeOutcome
 changeRefused = \case
@@ -136,3 +140,17 @@ changeOutcome grants reader stale = \case
     Left EditInvalidRevision -> pure ChangeMalformed
     Left EditRevisionExhausted -> pure (ChangeFault Unavailable)
     Left (EditFault fault) -> pure (ChangeFault fault)
+
+data DeleteOutcome
+    = -- | The article doesn’t exist anymore, and neither does the bound grant if this scope is the article.
+      Deleted Scope
+    | DeleteDenied
+    | DeleteFault StoreFault
+
+submitDeletion :: (e1 <: es, e2 <: es) => GrantReader e1 -> ArticleWriter e2 -> ArticleId -> Eff es DeleteOutcome
+submitDeletion grants writer identifier = do
+    permitted <- checkGrant grants (`mayDeleteArticle` identifier)
+    case permitted of
+        Left ReadDenied -> pure DeleteDenied
+        Left (ReadFault fault) -> pure (DeleteFault fault)
+        Right view -> either (unrevisedFailure DeleteDenied DeleteFault) (const (Deleted (viewScope view))) <$> deleteArticle writer identifier

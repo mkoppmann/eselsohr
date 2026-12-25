@@ -10,6 +10,8 @@ A grant with ReadArticles sees its articles newest first, each title linking to 
 A grant with AddArticles on the whole collection, as 'mayAddArticles' decides, sees the add form, which posts to @/b/\<bearer\>/add@.
 A grant that may change the title of a listed article, as 'mayChangeTitle' decides, sees a title form beside it, which posts the article’s identifier, its stored revision, and the new title to @/b/\<bearer\>/title@.
 A grant that may change the read state of a listed article, as 'mayChangeReadState' decides, sees a button beside it for the opposite state, which posts the identifier, the stored revision, and this state to @/b/\<bearer\>/state@.
+A grant that may delete a listed article, as 'mayDeleteArticle' decides, sees a button beside it, which posts the identifier to @/b/\<bearer\>/delete@.
+Without ReadArticles, a grant limited to one article sees this button on a page without the title or URL, while one for the whole collection can’t name an article and sees no button.
 A grant that permits none of this sees a page without articles or forms.
 
 t'PageExtras' adds what a submission led to: the fixed notice that an article was submitted, after the redirect of an addition, or the submitted values with a message for each problem, after a submission that was not applied.
@@ -27,6 +29,7 @@ module Eselsohr.Web.Page
     , mayAddArticles
     , mayChangeTitle
     , mayChangeReadState
+    , mayDeleteArticle
     ) where
 
 import Control.Monad (mfilter, when)
@@ -64,10 +67,15 @@ renderBearerPage presented extras view articles = renderBS . document heading $ 
     maybe mempty expiration (viewExpiresAt view)
     when mayAdd (addForm presented (extrasInput extras))
     maybe mempty (articleList presented (extrasRejected extras) view) articles
-    when (not mayAdd && null articles) $
+    mapM_ (unseenArticle presented) unseen
+    when (not mayAdd && null articles && null unseen) $
         p_ "This link offers no actions on this page."
   where
     mayAdd = mayAddArticles view
+    -- The one article of a grant that may delete but not read it.
+    unseen = case (articles, viewScope view) of
+        (Nothing, OneArticle _ identifier) | mayDeleteArticle view identifier -> Just identifier
+        _ -> Nothing
     missing = any (\rejected -> not (any (any (concerns rejected)) articles)) (extrasRejected extras)
     heading = if wholeCollection (viewScope view) then "Collection" else "Article"
 
@@ -83,8 +91,16 @@ mayChangeTitle = mayEdit ChangeTitles
 mayChangeReadState :: GrantView -> ArticleId -> Bool
 mayChangeReadState = mayEdit ChangeReadState
 
+-- | Whether the grant may delete the article, which needs DeleteArticles on it, but not ReadArticles.
+mayDeleteArticle :: GrantView -> ArticleId -> Bool
+mayDeleteArticle = permitsOn [DeleteArticles]
+
 mayEdit :: Permission -> GrantView -> ArticleId -> Bool
-mayEdit permission view article = all (`Set.member` viewPermissions view) [ReadArticles, permission] && covered
+mayEdit permission = permitsOn [ReadArticles, permission]
+
+-- | Whether the grant has all the permissions on the article.
+permitsOn :: [Permission] -> GrantView -> ArticleId -> Bool
+permitsOn permissions view article = all (`Set.member` viewPermissions view) permissions && covered
   where
     covered = case viewScope view of
         WholeCollection _ -> True
@@ -129,6 +145,7 @@ articleList presented rejected view articles = section_ $ do
         articleSummary (revisedValue listed)
         when (mayChangeReadState view identifier) (stateForm presented rejectedHere listed)
         when (mayChangeTitle view identifier) (titleForm presented rejectedHere listed)
+        when (mayDeleteArticle view identifier) (deleteForm presented identifier)
 
 articleSummary :: Article -> Html ()
 articleSummary article = do
@@ -178,10 +195,25 @@ titleForm presented rejected (Revised article stored) = do
 -- | A form that posts an edit of an article at the expected revision to an action of the bearer.
 editForm :: Text -> Text -> Article -> Revision -> Html () -> Html ()
 editForm presented verb article (Revision expected) fields =
-    form_ [method_ "post", action_ ("/b/" <> presented <> "/" <> verb)] $ do
-        input_ [type_ "hidden", name_ "article", value_ (renderArticleId (articleId article))]
+    articleForm presented verb (articleId article) $ do
         input_ [type_ "hidden", name_ "revision", value_ (Text.pack (show expected))]
         fields
+
+-- | A form that posts the identifier of an article to an action of the bearer.
+articleForm :: Text -> Text -> ArticleId -> Html () -> Html ()
+articleForm presented verb identifier fields =
+    form_ [method_ "post", action_ ("/b/" <> presented <> "/" <> verb)] $ do
+        input_ [type_ "hidden", name_ "article", value_ (renderArticleId identifier)]
+        fields
+
+deleteForm :: Text -> ArticleId -> Html ()
+deleteForm presented identifier = articleForm presented "delete" identifier (p_ (button_ [type_ "submit"] "Delete"))
+
+-- | The section for an article that the holder may delete but not read, without its title or URL.
+unseenArticle :: Text -> ArticleId -> Html ()
+unseenArticle presented identifier = section_ $ do
+    p_ "This link lets you delete one article, but not see it."
+    deleteForm presented identifier
 
 titleProblemText :: TitleProblem -> Html ()
 titleProblemText = \case

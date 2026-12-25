@@ -1,6 +1,6 @@
 # Tasks
 
-Slices 1 to 4 are expanded into bounded tasks; the later slices are outlined, and before `/opsx:apply` reaches one, expand it into bounded tasks as the project’s task rules require.
+Slices 1 to 6 are expanded into bounded tasks; slice 7 is outlined, and before `/opsx:apply` reaches it, expand it into bounded tasks as the project’s task rules require.
 The decisions they consume are settled in `design.md`.
 Every task runs in normal Code mode in the main checkout, in order; none needs a separate branch or worktree, because each builds on the previous one and 1.1 changes the freeze file.
 Each task ends with Diff checks and a report of the commands run, their results, and the unverified cases.
@@ -223,7 +223,17 @@ Until task 3.2 connects the Store, every bearer route answers with the invalid-l
 
 ## 5. Article deletion
 
-- [ ] 5.1 Add the protected delete operation with its sealed request, no revision, and the same result for a missing article, an explicit POST route, and the redirect to the bearer page or, when the presented grant was scoped to the deleted article, to the deletion notice; verified by SQLite tests of DeleteArticles inside the write transaction, the cascade to scoped grants, and rollback, and HTTP tests of deletion without Read, missing DeleteArticles, out-of-scope and cross-collection attempts, already deleted articles, `_method` and `goto` fields, and responses that disclose no article contents.
+- [x] 5.1 Delete a single article.
+  - Goal: a holder with DeleteArticles deletes an article through a protected operation and a form, also without being able to read it.
+  - Scope: a named operation whose sealed request holds only the article identifier; the matching function of `ArticleWriter`, whose failures are translated like those of an addition; a form per listed article, and one without title or URL for a grant that may delete but not read its one article; `POST /b/<bearer>/delete` with the redirect to the page or to the deletion notice.
+  - Non-goals: deleting a collection, undoing a deletion, and a confirmation, which `add-page-design` adds.
+  - Likely files: those of 4.2 except `v2/test-sqlite/TitleTests.hs`, and `v2/test-sqlite/AddTests.hs`.
+  - Dependencies: 4.2; the manifests stay unchanged, because another change owns them.
+  - Completion checks: `scripts/check.sh` with SQLite tests of DeleteArticles inside the write transaction, the cascade to scoped grants and their descendants, a missing article, and rollback after a deletion, and HTTP tests of deletion without Read, missing DeleteArticles, other articles and collections, already deleted articles, `_method` and `goto` fields, malformed input, and faults.
+  - Security constraints: the outcome of a deletion has no place for an article, and is the same for a stored and a missing one; a grant that may not delete the article receives the invalid-link page before a write transaction starts.
+  - Verified on x86-64 Linux with GHC 9.12.5 and Cabal 3.16.1.0: `scripts/check.sh` passed with 14 new SQLite tests and 16 new web tests; Chromium with JavaScript disabled deleted an article of the owner, and one through a link that may only delete it, which ended at the deletion notice and no longer worked afterward.
+  - The SQLite tests live in `AddTests` and the HTTP tests in `BearerPageTests` for now, because another change was changing the manifests at the same time.
+  - Unverified: macOS; HLS, which the cloud environment doesn’t have; differences in timing between a stored and a missing article.
 
 ## 6. Response and leakage tests
 

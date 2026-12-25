@@ -139,8 +139,12 @@ A malformed article identifier, revision, or read state, and an out-of-range rev
 
 ### Requirement: Article deletion
 The page SHALL offer a deletion form for each listed article when the grant has ReadArticles and DeleteArticles, and one form without article contents when the grant has DeleteArticles without ReadArticles on one article.
-Deleting requires DeleteArticles on the target article but not ReadArticles, takes no revision, and answers the deletion of an already missing article like any other deletion.
+Deleting requires DeleteArticles on the target article but not ReadArticles, and takes no revision.
+A holder whose grant covers the whole collection MUST receive the same response for a stored and an already missing article, except that the deletion of a stored one can fail where the other succeeds while storage can’t be written, for example on a full disk.
+A link limited to the article is invalid after the deletion, like any other revoked link.
 The response MUST NOT disclose the article's title, URL, or read state.
+A holder who may not delete the article MUST receive the same response whether or not it exists, also while another connection writes to the collection.
+A malformed article identifier SHALL receive 400.
 
 #### Scenario: Delete without Read
 - **WHEN** a holder with only DeleteArticles on one article opens its page and submits the deletion
