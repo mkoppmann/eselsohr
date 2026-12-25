@@ -5,7 +5,7 @@ Description : HTTP tests of the application and the Warp settings
 Most tests start the application under Warp on an ephemeral port for the duration of the test and talk to it with raw requests; the body limit, the bearer boundary, and the operator messages of parallel requests are also checked by calling the application directly.
 Each test serves temporary collections directories of its own.
 The tests check the security headers on page and error responses, HEAD without a body, the declared body length and its limit, that a connection ends with the first response, and that presented text on bearer routes creates no file.
-The tests of parallel requests present several bearers at once, for separate collections and for the same one, and hold the requests at the clock until all of them are inside a transaction.
+The tests of parallel requests present several bearers at once, for separate collections and for the same one, and hold the requests until all of them are inside a transaction or, for the same collection, wait for their turn.
 One of them makes these requests fail and checks that each operator message is written at once, since parts could mix with those of another request.
 Client and server run in the same process, whose single capability is checked here, because it shows that "Main" runs one test at a time.
 
@@ -16,13 +16,13 @@ The tests of links send the requests of 'servedRequests', which cover every serv
 module ServerTests (serverTests) where
 
 import Bluefin.IO (effIO, runEff)
-import Control.Concurrent (forkFinally, forkIO, forkIOWithUnmask, getNumCapabilities, killThread, modifyMVar, newEmptyMVar, newMVar, putMVar, readMVar, takeMVar, threadDelay, tryPutMVar)
+import Control.Concurrent (forkFinally, forkIO, forkIOWithUnmask, getNumCapabilities, killThread, modifyMVar, myThreadId, newEmptyMVar, newMVar, putMVar, readMVar, takeMVar, threadDelay, tryPutMVar)
 import Control.Exception (ErrorCall (..), SomeException, bracket, finally, throwIO, try)
-import Control.Monad (forM, forM_, forever, join, replicateM, void, (>=>))
+import Control.Monad (forM, forM_, forever, join, replicateM, unless, void, when, (>=>))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
-import Data.IORef (atomicModifyIORef', newIORef)
+import Data.IORef (atomicModifyIORef', newIORef, readIORef, writeIORef)
 import Data.List (nub, sort)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -35,6 +35,7 @@ import Eselsohr.Id (renderCollectionId)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Web.Answer (bodyLimit, readDeclaredBody)
 import Eselsohr.Web.Server hiding (application)
+import GHC.Conc (BlockReason (..), ThreadStatus (..), threadStatus)
 import Network.Socket (Family (..), PortNumber, SocketType (..), close, defaultProtocol, socketPair, socketToHandle)
 import Network.Socket.ByteString (recv)
 import Network.Wai (Application, Request, RequestBodyLength (..), defaultRequest, pathInfo, requestBodyLength, requestMethod)
@@ -177,7 +178,8 @@ parallelTests =
         [ testCase "bearers of separate collections see and change only their own" . withCollections $ \_ host -> do
             owners <- mapM (const (ownerToken <$> newCollection host)) numbers
 
-            replies <- withMeetingServer host (length owners) $ \send ->
+            meet <- newBarrier (length owners)
+            replies <- serveHost host{hostClock = meet >> hostClock host} $ \send ->
                 inParallel . flip map (zip numbers owners) $ \(number, owner) ->
                     forM rounds $ \size -> do
                         let body = "url=https%3A%2F%2Fexample.com%2F" <> shown size <> "&title=" <> title number size
@@ -195,14 +197,13 @@ parallelTests =
             first' <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "First" "https://example.com/1" (day 0)
             second' <- addArticle owner "123e4567-e89b-42d3-a456-426614174003" "Second" "https://example.com/2" (day 0)
             let collection = collectionIdentifier owner
-                scopes = [OneArticle collection first', OneArticle collection second', WholeCollection collection]
-            readers <- forM (zip [1 ..] scopes) $ \(seed, scope) -> addGrant owner seed (Set.singleton ReadArticles) scope later
-
-            let bearers = ownerToken owner : readers
+                reader seed scope = addGrant owner seed (Set.singleton ReadArticles) scope later
+            -- The first or the last of them arrives last. It reads one article, so a request that gets its rights by mistake fails.
+            bearers <- sequence [reader 1 (OneArticle collection first'), pure (ownerToken owner), reader 2 (WholeCollection collection), reader 3 (OneArticle collection second')]
             alone <- mapM (fmap exchangeBody . runApplication (application ignoreMessages host) . pageRequest) bearers
             length (nub alone) @?= length bearers
 
-            together <- withMeetingServer host (length bearers) $ \send ->
+            together <- withQueueingServer host (length bearers) $ \send ->
                 inParallel . flip map bearers $ \bearer ->
                     forM rounds . const $ send (request "GET" (bearerPath bearer) [] "")
             map (map rawBody) together @?= map (replicate (length rounds)) alone
@@ -228,11 +229,27 @@ parallelTests =
     shown = Char8.pack . show @Int
     titlesIn page = [title number size | number <- numbers, size <- rounds, (title number size <> "</a>") `ByteString.isInfixOf` rawBody page]
 
--- | Serve a host whose clock holds each request until the given number of requests wait for it.
-withMeetingServer :: CollectionHost -> Int -> ((ByteString -> IO RawResponse) -> IO a) -> IO a
-withMeetingServer host parties action = do
-    meet <- newBarrier parties
-    serveHost host{hostClock = meet >> hostClock host} action
+{- | Serve a host for requests to one collection, whose operations take turns, and let them alternate.
+The first operation of the first request ends only when the given number of requests have arrived and the others wait for their turn, or after two seconds.
+-}
+withQueueingServer :: CollectionHost -> Int -> ((ByteString -> IO RawResponse) -> IO a) -> IO a
+withQueueingServer host parties action = do
+    arrived <- newIORef []
+    let app received respond = do
+            thread <- myThreadId
+            atomicModifyIORef' arrived (\threads -> (thread : threads, ()))
+            application ignoreMessages host{hostClock = hold thread >> hostClock host} received respond
+        hold thread = do
+            threads <- readIORef arrived
+            when (thread `elem` threads) $ do
+                void . timeout 2000000 $ awaitOthers thread
+                writeIORef arrived []
+        awaitOthers thread = do
+            others <- filter (/= thread) <$> readIORef arrived
+            waiting <- mapM (fmap (== ThreadBlocked BlockedOnMVar) . threadStatus) others
+            unless (length others == parties - 1 && and waiting) (threadDelay 1000 >> awaitOthers thread)
+
+    serveApplication app action
 
 -- | An unbuffered handle, like standard error, that sends every write as a packet of its own, and an action that receives the next packet.
 withPackets :: (Handle -> IO ByteString -> IO a) -> IO a
@@ -497,8 +514,11 @@ withServer :: ((ByteString -> IO RawResponse) -> IO a) -> IO a
 withServer action = withCollections $ \_ host -> serveHost host action
 
 serveHost :: CollectionHost -> ((ByteString -> IO RawResponse) -> IO a) -> IO a
-serveHost host action =
-    testWithApplicationSettings (serverSettings ignoreMessages defaultSettings) (pure (application ignoreMessages host)) $ \port ->
+serveHost = serveApplication . application ignoreMessages
+
+serveApplication :: Application -> ((ByteString -> IO RawResponse) -> IO a) -> IO a
+serveApplication app action =
+    testWithApplicationSettings (serverSettings ignoreMessages defaultSettings) (pure app) $ \port ->
         action (exchange (fromIntegral port))
 
 {- | Serve one connection with the operator messages on standard error, as in production, and return the reply, if there is one, and all that reaches standard error.

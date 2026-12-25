@@ -135,18 +135,22 @@ The proxy reads a request completely before it connects, so its connections end 
 ### Turns for the requests to one collection
 
 SQLite lets one writer at a time change a collection and has no order for those who wait.
-Inside the server, the operations on one collection therefore run one after another, in the order in which they arrive, and each presented bearer has only a few places in this order.
+Inside the server, the operations on one collection therefore run one after another, in the order in which they get a place, and each presented bearer has only one.
+An operation with a place waits for at most one operation of each other bearer, however many requests their holders send.
+The others with the same bearer wait for this place, and report a busy collection after five seconds, in which the server answers about 25 requests for the slowest pages.
 Collections don’t wait for each other.
 
 | Alternative | Why not |
 | --- | --- |
 | Turns only for writes | A write also waits for the reads that started before it. |
 | A longer wait for the lock of SQLite | It gives no order. |
+| Several places for each bearer | They delay the other holders without making this one faster, because the operations never run at the same time. |
+| A limit for the wait with a place | A revocation beside many links could fail, and the number of bearers before it already limits this wait. |
 | A limit for each client in the application | It only sees the proxy, and would have to trust a header that names the client. The proxy knows its clients, so this limit belongs there. |
 
 A bearer that isn’t accepted only takes the time to look for its grant.
 The cost is that two readers of one collection no longer run in parallel, which matters less for a bookmark manager than for a public website.
-Another process, such as a backup, still competes through the locks of SQLite.
+Another process, such as a backup, still competes through the locks of SQLite, and an operation that waits for them keeps its turn meanwhile.
 This is one more reason to run only one server for a data directory.
 
 ### Reverse proxy
@@ -195,9 +199,10 @@ The guide asks for a backup first, because until somebody uses Eselsohr 2, an up
 - [The configurations of the proxies get outdated] → Tests run the files that the README links to.
 - [A later version of a proxy logs paths in a new place] → The tests look for the bearer in all logs of the machine, and run again with every update of nixpkgs.
 - [A holder of many links has places for each of them in the order of a collection] → The owner can revoke the link from which they come.
+- [The time of a request tells its holder that somebody else uses the collection at this moment, and how long their operation takes] → This is accepted, because it names neither the link nor the content.
 - [A rehearsal on a test deployment misses what differs on a real server] → The exit review lists what nobody has tried.
 - [Restoring a backup restores revoked authority] → The guide of `add-offline-maintenance` says so.
 
 ## Open Questions
 
-- The number of connections, and the places of a bearer in the order of a collection, which 3.1 and 3.2 measure.
+- The number of connections, which 3.1 measures.

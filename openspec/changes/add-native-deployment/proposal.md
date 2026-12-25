@@ -28,7 +28,7 @@ This change covers milestone M11.
 ### Modified Capabilities
 
 - `runtime-configuration`: unknown `ESELSOHR_` variables fail, the validation receives only variables with this prefix, and the listener can be a Unix socket.
-- `application-store`: a missing collections directory is a storage fault instead of a denial.
+- `application-store`: a missing collections directory is a storage fault instead of a denial, and the bindings of a server share the order of its operations.
 
 ## Non-goals
 

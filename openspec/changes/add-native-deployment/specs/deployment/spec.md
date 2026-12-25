@@ -38,14 +38,18 @@ It MUST need no more descriptors for this than the usual limit of 1,024 allows.
 - **THEN** the server answers the ones that waited, and writes no operator message
 
 ### Requirement: Turns for the requests to one collection
-Within one server, the operations on one collection SHALL run one after another in the order in which they arrive.
-A presented bearer MUST NOT take more than a fixed number of places in this order; its further requests wait, and receive the response of a busy collection if none of these places becomes free in time.
-Operations on different collections don’t wait for each other.
-Requests that another process handles are not part of this order.
+Within one server, the operations on one collection SHALL run one after another in the order in which they get a place.
+A presented bearer MUST NOT have more than one place, so an operation with a place waits for at most one operation of each other bearer.
+Further operations with the same bearer wait for this place for a short, limited time, and then report a busy collection.
+Operations on different collections don’t wait for each other, and those of other processes are not part of this order.
 
 #### Scenario: Requests while one link is busy
 - **WHEN** the holder of one link sends requests in many parallel loops, and the holder of another link of the same collection sends one
-- **THEN** the latter waits only for the operations that hold a place before it, and succeeds
+- **THEN** the latter waits for at most one operation of the first link before each of its own, and succeeds
+
+#### Scenario: Too many requests with one link
+- **WHEN** the holder of a link sends more requests at once than the server can answer in the time that they may wait
+- **THEN** the remaining ones receive the response of a busy collection, and requests with other links are not affected
 
 #### Scenario: Another collection
 - **WHEN** the operations on one collection take a long time

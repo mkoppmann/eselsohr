@@ -14,7 +14,8 @@ t'Presented' holds the capabilities of "Eselsohr.Store" for one bearer, and 'pre
 The bearer names the collection, so its capabilities reach no other collection’s file.
 The web component depends on this library, but not on the storage adapter, so it never sees the bearer type, the bearer parser, or a connection.
 
-Each operation opens the collection the bearer names, runs one protected operation with the clock of the host, and closes the connection before returning, so no connection outlives an operation.
+Each operation waits for its turn with 'inTurn', opens the collection the bearer names, runs one protected operation with the clock of the host, and closes the connection before returning, so no connection outlives an operation.
+If the previous operations with the same bearer take too long, the collection counts as busy.
 A capability holds the bearer but no checked authority: every operation reloads the bearer’s grants in a fresh transaction, so revocation and expiry apply to the next call.
 The capabilities catch no exceptions; unexpected exceptions and cancellation propagate after the brackets roll back an open transaction and close the connection, so a cancelled change can already be stored.
 An addition draws the article’s identifier from the random generator of the host, whose quota limits the articles of each collection.
@@ -36,12 +37,14 @@ module Eselsohr.Store.Runtime
 import Bluefin.Compound (useImplIn)
 import Bluefin.Eff (Eff, (:&), type (<:))
 import Bluefin.IO (IOE, effIO)
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Eselsohr.Article (Article)
 import Eselsohr.Id (CollectionId)
 import Eselsohr.Store
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.Runtime.Result (editResult, operationResult, revised)
+import Eselsohr.Store.Runtime.Turns (inTurn)
 import Eselsohr.Store.SQLite.Articles (StoreError)
 import Eselsohr.Store.SQLite.Articles qualified as SQLite
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, parseBearer)
@@ -130,7 +133,8 @@ bound io host bearer =
 
     opened :: (Connection -> IO a) -> Eff es (Either OpenError a)
     opened use = effIO io $ do
-        result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) use
+        ended <- inTurn (hostTurns host) bearer (withExistingCollection (hostDirectory host) (bearerCollection bearer) use)
+        let result = fromMaybe (Left Open.Busy) ended
         case result of
             -- In a directory that was removed or replaced since the start, every collection would seem to be missing.
             Left Open.Missing -> hostInPlace host >>= \inPlace -> pure (if inPlace then result else Left Open.Unavailable)
