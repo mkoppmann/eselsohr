@@ -7,6 +7,7 @@ Only @&@ separates fields, other fields such as @_method@ or @goto@ are ignored,
 
 'decodeAddForm' reads the @url@ and @title@ fields, and a missing one counts as empty.
 'validateAdd' checks both values with the domain constructors, after trimming the whitespace around the URL, and reports every field that fails as a t'AddProblem'.
+If the caller has another source of titles, a title without a visible character is no problem, and the result contains this source instead of a title.
 An t'AddInput' keeps the submitted text and its problems, which also include a URL that the collection already contains and a full collection, so that the add form can show them again; 'emptyAddInput' is the form before any submission.
 
 The button of an edit sends what 'renderEdition' writes, an article with the revision that the page shows, because every article repeats its buttons, and hidden fields would make the page larger.
@@ -80,7 +81,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8')
 import Data.Text.Read (decimal)
-import Eselsohr.Article (ArticleState (..), Change (..), Title, mkTitle, parseTags)
+import Eselsohr.Article (ArticleState (..), Change (..), Title, TitleError (..), mkTitle, parseTags)
 import Eselsohr.Capability (Permission (..))
 import Eselsohr.Id (ArticleId, CapabilityId, parseArticleId, parseCapabilityId, renderArticleId)
 import Eselsohr.Link (Lifetime, LinkName, LinkNameError (..), LinkRequest (..), LinkScope (..), mkLifetime, mkLinkName)
@@ -110,10 +111,15 @@ emptyAddInput = AddInput "" "" []
 decodeAddForm :: ByteString -> Maybe (Text, Text)
 decodeAddForm body = (,) <$> textField "url" body <*> textField "title" body
 
-validateAdd :: Text -> Text -> Either [AddProblem] (WebUrl, Title)
-validateAdd url title = case (parseWebUrl (Text.strip url), mkTitle title) of
+-- | The valid URL with the entered title, or with the given source of titles if there is one and no title was entered.
+validateAdd :: Maybe source -> Text -> Text -> Either [AddProblem] (WebUrl, Either source Title)
+validateAdd available url title = case (parseWebUrl (Text.strip url), chosen) of
     (Right validUrl, Right validTitle) -> Right (validUrl, validTitle)
     (urlResult, titleResult) -> Left ([InvalidUrl | isLeft urlResult] <> [InvalidTitle | isLeft titleResult])
+  where
+    chosen = case (mkTitle title, available) of
+        (Left EmptyTitle, Just source) -> Right (Left source)
+        (entered, _) -> Right <$> entered
 
 ------------------------------------------------------------------------
 -- Editing articles

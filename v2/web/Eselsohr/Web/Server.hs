@@ -2,8 +2,8 @@
 Module      : Eselsohr.Web.Server
 Description : The bridge to Warp, response headers, and Warp settings
 
-'application' answers each request with 'answer' for a public origin, the collections of a host, and an operator-message sink.
-This is the only place where a request meets unrestricted IO: each request starts a computation of its own, which receives the collections, a stream for operator messages, and the action that reads its body, and so shares no capability or state with another request.
+'application' answers each request with 'answer' for a public origin, the collections of a host, an operator-message sink, and a handler that finds the titles of web pages, if there is one.
+This is the only place where a request meets unrestricted IO: each request starts a computation of its own, which receives the collections, a stream for operator messages, the capability to find titles, and the action that reads its body, and so shares no capability with another request, and no state except what the handler counts to limit the fetches of all.
 
 Every response carries 'securityHeaders'.
 They disable caching, send no referrer, disable content-type sniffing, ask crawlers not to index or follow the page, and set a content security policy.
@@ -13,7 +13,7 @@ The same headers close the connection after each response.
 A reverse proxy could otherwise send the requests of several holders over one connection, and the end of one request could be taken for the start of the next one.
 Warp then waits up to two seconds for the other side to close too, because closing while a rejected body still arrives resets the connection, and the response can get lost.
 
-'serve' runs 'application' with 'serverSettings' for a configuration and the collections of a host, and reports the listener and public origin to the operator once Warp has bound the listener.
+'serve' runs 'application' with 'serverSettings' for a configuration, the collections of a host, and the same handler, and reports the listener and public origin to the operator once Warp has bound the listener.
 'serverSettings' configures Warp for a t'Listener' and an operator-message sink.
 Warp answers malformed requests and uncaught exceptions itself, outside the application, so its exception-response hook renders the error pages with the same headers.
 Its exception hook writes only a fixed message with the exception's type, never the exception's text or the request, and skips the exceptions that Warp's default hook skips, such as malformed requests and closed connections.
@@ -22,7 +22,7 @@ HTTP/2 is disabled, because the reverse proxy doesn’t need it, and its threads
 'writeMessage' turns a handle into an operator-message sink that keeps messages of parallel requests apart.
 It writes each message at once, while @Text.hPutStrLn@ can write the characters one by one to an unbuffered handle such as standard error.
 
-> serve config host (writeMessage stderr)
+> serve config host Nothing (writeMessage stderr)
 -}
 module Eselsohr.Web.Server
     ( -- * Application
@@ -38,7 +38,7 @@ module Eselsohr.Web.Server
     ) where
 
 import Bluefin.Capability.Yield (forEach)
-import Bluefin.IO (effIO, runEff)
+import Bluefin.IO (IOE, effIO, runEff)
 import Control.Exception (SomeAsyncException, SomeException (..), fromException, throw)
 import Control.Monad (when)
 import Data.ByteString qualified as ByteString
@@ -48,6 +48,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Typeable (typeOf)
 import Eselsohr.Config (Config (..), Listener (..), PublicOrigin, renderPublicOrigin)
+import Eselsohr.Fetch (PublicWeb)
 import Eselsohr.Store.Runtime (CollectionHost, withHost)
 import Eselsohr.Web.Answer (answer, pageResponse)
 import Eselsohr.Web.Html (Page (..))
@@ -61,12 +62,12 @@ import System.IO (Handle)
 -- Application
 ------------------------------------------------------------------------
 
-application :: PublicOrigin -> (Text -> IO ()) -> CollectionHost -> Application
-application origin logMessage host = withSecurityHeaders $ \request respond -> do
+application :: PublicOrigin -> (Text -> IO ()) -> (forall e. Maybe (IOE e -> PublicWeb e)) -> CollectionHost -> Application
+application origin logMessage web host = withSecurityHeaders $ \request respond -> do
     response <- runEff $ \io ->
         withHost io host $ \collections ->
             forEach
-                (\messages -> answer origin collections messages (effIO io (getRequestBodyChunk request)) request)
+                (\messages -> answer origin collections messages (fmap ($ io) web) (effIO io (getRequestBodyChunk request)) request)
                 (effIO io . logMessage)
     respond response
 
@@ -97,8 +98,8 @@ addSecurityHeaders = mapResponseHeaders $ \headers ->
 ------------------------------------------------------------------------
 
 -- | Serve until the process ends; failing to resolve or bind the listener throws an 'IOError'.
-serve :: Config -> CollectionHost -> (Text -> IO ()) -> IO ()
-serve config host logMessage = runSettings (setBeforeMainLoop (logMessage started) settings) (application (configPublicOrigin config) logMessage host)
+serve :: Config -> CollectionHost -> (forall e. Maybe (IOE e -> PublicWeb e)) -> (Text -> IO ()) -> IO ()
+serve config host web logMessage = runSettings (setBeforeMainLoop (logMessage started) settings) (application (configPublicOrigin config) logMessage web host)
   where
     listener = configListener config
     settings = serverSettings listener logMessage

@@ -2,7 +2,7 @@
 
 ### Requirement: Addition without a title
 If Eselsohr can fetch titles, a holder with AddArticles on the whole collection SHALL be able to add an article without a title.
-A title that is empty or consists only of whitespace and invisible characters counts as none, unless it breaks another rule for titles.
+A title that is empty or consists only of whitespace and invisible characters counts as none, unless it has more than 4,096 code points.
 The article SHALL get the title of the page behind its URL as the [public-web-fetch spec](../public-web-fetch/spec.md) defines it, or the host of the URL if there is none.
 The add form MUST say this next to the field for the title, and that it can take a few seconds.
 For a holder without ReadArticles, the response MUST be the same whichever of both became the title, although its time depends on the website and can hint at it.
@@ -21,7 +21,7 @@ If Eselsohr can’t fetch titles, the form requires one.
 - **THEN** the 422 response names only the field for the URL, and nothing is fetched
 
 #### Scenario: Title that breaks a rule
-- **WHEN** a holder submits a title of more than 500 characters
+- **WHEN** a holder submits a title of 501 letters or one with a control character
 - **THEN** the 422 response names the field for the title, and nothing is fetched
 
 #### Scenario: Stored URL without a title

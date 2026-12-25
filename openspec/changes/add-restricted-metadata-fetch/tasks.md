@@ -163,7 +163,7 @@ Automatic fetching stays off until 6.2, so no earlier task gives the web compone
   - Execution: no change to the pins; a second reviewer tries to run more fetches at once or to lose a place.
   - Verified on x86-64 Linux: `scripts/check.sh` passed.
     On macOS: `scripts/pull-request.sh macos` passed.
-- [ ] 5.2 Add an article without a title.
+- [x] 5.2 Add an article without a title.
   - Goal: a holder only has to submit a URL.
   - Scope: the host as the title of an article whose page has none; the decision between an entered and a fetched title; the handler of `PublicWeb`, or none, from the caller of the server, which makes the capability of each request from it; the field for the title, its text, and its messages.
     Only the submission of the add form receives the capability, and the pages learn as a plain value that a title is optional.
@@ -174,6 +174,12 @@ Automatic fetching stays off until 6.2, so no earlier task gives the web compone
     By hand, a server with the real handler and local websites in a browser without JavaScript, at 320 pixels, with a keyboard, and with a screen reader.
   - Security constraints: nobody without the permission to add causes a request, and the response reveals neither to a holder without ReadArticles that a URL is stored nor to any holder why a page has no title, except by its time.
   - Execution: no change to the pins or the cabal file; a second reviewer tries to get a request, an article, or a difference between responses that these constraints exclude.
+  - Verified on x86-64 Linux: `scripts/check.sh` passed.
+    By hand, an executable with the real handler added articles from local websites in Chromium without JavaScript: a page with a title, one behind a redirect, one without a title, an image, an unknown host, a site that didn’t answer, and two forbidden destinations.
+    Of twenty additions at once from sites that didn’t answer, eight took five seconds, and all twenty were stored, like twenty from sites that answered at once.
+    The form fits 320 pixels and works with the keyboard alone, axe-core found nothing, and Orca read the text about an empty title at its field in Firefox and WebKitGTK.
+    The pull request contains screenshots of a phone and a desktop.
+  - Unverified: a real phone, and pages of real websites, since the sessions reach them only through a proxy.
 
 ## 6. Exit review
 

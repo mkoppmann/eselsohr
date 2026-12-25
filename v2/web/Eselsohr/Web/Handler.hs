@@ -11,12 +11,14 @@ It never chooses the collection for an article that is gone or for a malformed i
 'showLinks' gathers the list of the links below the bound grant, and shows the page of the bearer to a holder who may not see them.
 'showDeletion' gathers the number of articles for the page on which the owner deletes the collection, and shows the page of the bearer to every other holder.
 
-'submitArticle' validates a submitted URL and title and adds them, 'submitEdit' validates a submitted title, tags, or both and changes them at the submitted revision, and 'submitState' changes the read state in the same way.
+'submitArticle' validates a submitted URL and title and adds them.
+With a t'PublicWeb', the title may be empty, and 'addWithFetchedTitle' adds the article with the one of its page or the host of its URL.
+'submitEdit' validates a submitted title, tags, or both and changes them at the submitted revision, and 'submitState' changes the read state in the same way.
 'submitDeletion' deletes an article, and its outcome has no place for the contents of one.
 'submitLink' issues a link, and only its outcome contains the new bearer.
 'submitRevocation' revokes a link, and its outcome is the same for a revoked and a missing one.
 'submitCollectionDeletion' deletes the collection if the owner confirmed it, and otherwise calls 'showDeletion'.
-Each first checks with 'mayAddArticles', 'mayChangeTitle', 'mayChangeTags', 'mayChangeReadState', 'mayDeleteArticle', 'mayIssueLinks', 'mayRevokeLinks', or 'mayDeleteCollection' that the bound grant permits the submission, so a grant that doesn’t is denied for every input and never starts a write transaction.
+Each first checks with 'mayAddArticles', 'mayChangeTitle', 'mayChangeTags', 'mayChangeReadState', 'mayDeleteArticle', 'mayIssueLinks', 'mayRevokeLinks', or 'mayDeleteCollection' that the bound grant permits the submission, so a grant that doesn’t is denied for every input and never starts a write transaction or a fetch.
 An edit is only permitted if the grant may change everything that it names.
 This check grants nothing, because the protected operation authorizes the submission again.
 Only 'mayIssueLinks' denies more than this operation, namely links below one that can do nothing.
@@ -55,6 +57,8 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Eselsohr.Article (Article (..))
 import Eselsohr.Capability (Permission (..), Scope (..))
+import Eselsohr.Fetch (PublicWeb)
+import Eselsohr.Fetch.Addition (addWithFetchedTitle)
 import Eselsohr.Id (ArticleId, CapabilityId)
 import Eselsohr.Link (LinkName, LinkRequest (..), LinkScope (..))
 import Eselsohr.Listing (Focus (..), Listing (..), Sizes (..), View)
@@ -133,12 +137,12 @@ data SubmitOutcome
     | -- | The addition was not applied; the page belongs to a holder who may add.
       SubmitRejected AddInput PageContent
 
-submitArticle :: (e1 <: es, e2 <: es, e3 <: es) => GrantReader e1 -> ArticleReader e2 -> ArticleWriter e3 -> View -> Text -> Text -> Eff es (Either Failure SubmitOutcome)
-submitArticle grants reader writer view url title =
-    whenPermitted grants mayAddArticles $ \_ -> case validateAdd url title of
+submitArticle :: (e1 <: es, e2 <: es, e3 <: es, e4 <: es) => GrantReader e1 -> ArticleReader e2 -> ArticleWriter e3 -> Maybe (PublicWeb e4) -> View -> Text -> Text -> Eff es (Either Failure SubmitOutcome)
+submitArticle grants reader writer available view url title =
+    whenPermitted grants mayAddArticles $ \_ -> case validateAdd available url title of
         Left problems -> reject problems Nothing
-        Right (validUrl, validTitle) -> do
-            added <- addArticle writer validUrl validTitle
+        Right (validUrl, chosen) -> do
+            added <- either (\web -> addWithFetchedTitle web writer validUrl) (addArticle writer validUrl) chosen
             case added of
                 Left failure -> pure (Left failure)
                 Right Accepted -> pure (Right Submitted)

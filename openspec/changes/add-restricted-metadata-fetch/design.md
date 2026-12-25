@@ -248,7 +248,7 @@ If there is no title, the article is added with another one, as the next section
 Under D2, manual bookmarking remains the baseline, and a title that the holder enters avoids the fetch.
 If Eselsohr can fetch titles, the add form doesn’t require one and says what happens without it; otherwise the form and its checks stay as they are.
 A title that shows nothing, such as a space, counts as none, like a name of a link that shows nothing.
-One that breaks another rule, such as the limit of its length, is still rejected, because the holder probably wanted it.
+One that shows something but breaks another rule, such as the limit of its length, is still rejected, because the holder probably wanted it.
 
 If a page has no title, the article gets the host of its URL as one, which is the open decision [missing-title](../../decisions/missing-title.md).
 Every host is a valid title, since it has at most 255 visible ASCII characters.
@@ -294,6 +294,7 @@ This ran by hand for task 2.2, and the exit review makes it a part of the Nix ch
 - [A hostile site returns slow or large responses] → Bound the total time and the bytes that a connection receives, don’t decompress, and treat the title as untrusted text.
 - [Authority can change while the fetch runs outside the transaction] → Repeat Add permission and quota checks in the insertion transaction.
 - [One link that may add can keep all eight places taken with a slow site, and all other additions without a title then get a host as one] → Nothing is lost, and the fetch-limits decision names a limit for each link as an alternative.
+- [A second tap on the button while the title is fetched sends the URL again, and a holder with ReadArticles then sees that it is already stored] → The message links to the article, so nothing is lost, and only a script could keep the button from being used twice.
 - [The HTTP and TLS libraries bring about 20 packages that parse untrusted input] → The nightly comparison with advisories covers them, and the fetch-libraries decision names a smaller alternative.
 - [Application checks do not confine a compromised process] → Egress filtering adds an operational layer; neither replaces the other.
 

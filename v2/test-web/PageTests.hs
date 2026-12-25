@@ -8,17 +8,18 @@ They also check the submission notice, the submitted values and messages of addi
 -}
 module PageTests (pageTests) where
 
-import Control.Monad (forM_, void)
+import Control.Monad (forM_)
 import Data.ByteString.Char8 qualified as Char8
 import Data.Either (isRight)
 import Data.List (subsequences)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Set qualified as Set
+import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8)
 import Data.Time (UTCTime (..), fromGregorian)
-import Eselsohr.Article (ArticleState (..), Change (..), mkTitle, newArticle, parseTags, setReadState)
+import Eselsohr.Article (ArticleState (..), Change (..), mkTitle, newArticle, parseTags, renderTitle, setReadState)
 import Eselsohr.Authorization (Operation (..), decide)
 import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Permissions, Scope (..), validateChain)
 import Eselsohr.Id (ArticleId, CollectionId, parseArticleId, parseCapabilityId, parseCollectionId)
@@ -76,10 +77,19 @@ pageTests =
             decodeAddForm "url=https://example.com/a;b?c=d&title=One;+two" @?= Just ("https://example.com/a;b?c=d", "One; two")
             decodeAddForm "url=a%26b&title=c%3Bd" @?= Just ("a&b", "c;d")
         , testCase "validation reports every failing field and trims the URL" $ do
-            void (validateAdd " https://example.com/ " "A title") @?= Right ()
-            void (validateAdd "" "") @?= Left [InvalidUrl, InvalidTitle]
-            void (validateAdd "ftp://example.com/" "A title") @?= Left [InvalidUrl]
-            void (validateAdd "https://example.com/" (Text.replicate 501 "a")) @?= Left [InvalidTitle]
+            let result available url title = fmap (fmap renderTitle . snd) (validateAdd available url title)
+                (noSource, source) = (Nothing, Just "source") :: (Maybe Text, Maybe Text)
+                long = Text.replicate 501 "a"
+            forM_ [noSource, source] $ \available -> do
+                result available " https://example.com/ " " A  title" @?= Right (Right "A title")
+                result available "ftp://example.com/" "A title" @?= Left [InvalidUrl]
+                result available "https://example.com/" long @?= Left [InvalidTitle]
+                result available "" long @?= Left [InvalidUrl, InvalidTitle]
+            forM_ ["", " \n", "\x200b\x3164"] $ \empty -> do
+                result noSource "https://example.com/" empty @?= Left [InvalidTitle]
+                result noSource "" empty @?= Left [InvalidUrl, InvalidTitle]
+                result source "https://example.com/" empty @?= Right (Left "source")
+                result source "" empty @?= Left [InvalidUrl]
         , testCase "ReadArticles and ChangeTitles show a form with the title of each article" $ do
             let editor = Set.fromList [ReadArticles, ChangeTitles]
                 html = render (viewOf editor whole Nothing) [listed]
