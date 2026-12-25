@@ -133,17 +133,28 @@ executable eselsohr-v2
         text ^>=2.1.4,
         time ^>=1.14
 
+library test-support
+    import:           language
+    visibility:       private
+    exposed-modules:  Suite
+    hs-source-dirs:   test-support
+    ghc-options:      -Wall
+    build-depends:
+        base ^>=4.21.3.0,
+        tasty ^>=1.5.4
+
 test-suite eselsohr-v2-test
     import:           language
     type:             exitcode-stdio-1.0
     main-is:          Main.hs
-    hs-source-dirs:   test, test-support
+    hs-source-dirs:   test
     ghc-options:      -Wall
     build-depends:
         base ^>=4.21.3.0,
         bluefin ^>=0.10.1.0,
         containers ^>=0.7,
         eselsohr-v2,
+        eselsohr-v2:test-support,
         tasty ^>=1.5.4,
         tasty-hunit ^>=0.10.2,
         tasty-quickcheck ^>=0.11.1,
@@ -156,7 +167,6 @@ test-suite eselsohr-v2-test
         Capabilities
         Chains
         StoreInterface
-        Suite
         SuiteTests
         Values
 
@@ -164,7 +174,7 @@ test-suite eselsohr-v2-sqlite-test
     import:           language
     type:             exitcode-stdio-1.0
     main-is:          Main.hs
-    hs-source-dirs:   test-sqlite, test-support
+    hs-source-dirs:   test-sqlite
     ghc-options:      -Wall -threaded
     other-modules:
         AddTests
@@ -176,7 +186,6 @@ test-suite eselsohr-v2-sqlite-test
         RuntimeTests
         SchemaTests
         SqliteFixtures
-        Suite
         TitleTests
     build-depends:
         base ^>=4.21.3.0,
@@ -187,6 +196,7 @@ test-suite eselsohr-v2-sqlite-test
         direct-sqlite ^>=2.3.29,
         directory ^>=1.3.10.1,
         eselsohr-v2,
+        eselsohr-v2:test-support,
         eselsohr-v2:sqlite-internal,
         eselsohr-v2:store-runtime,
         filepath ^>=1.5.5.0,
@@ -203,7 +213,7 @@ test-suite eselsohr-v2-web-test
     import:           language
     type:             exitcode-stdio-1.0
     main-is:          Main.hs
-    hs-source-dirs:   test-web, test-support
+    hs-source-dirs:   test-web
     ghc-options:      -Wall -threaded
     other-modules:
         AdditionTests
@@ -213,7 +223,6 @@ test-suite eselsohr-v2-web-test
         RawHttp
         RouteTests
         ServerTests
-        Suite
         WebFixtures
     build-depends:
         base ^>=4.21.3.0,
@@ -223,6 +232,7 @@ test-suite eselsohr-v2-web-test
         containers ^>=0.7,
         directory ^>=1.3.10.1,
         eselsohr-v2,
+        eselsohr-v2:test-support,
         eselsohr-v2:sqlite-internal,
         eselsohr-v2:store-runtime,
         eselsohr-v2:web,
