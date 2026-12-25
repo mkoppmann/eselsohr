@@ -220,7 +220,7 @@ Whom the operator should believe, and whether an owner gets another way back, is
 
 ### Deleted-file cleanup
 
-Owner deletion removes articles and grants in one transaction and keeps the file, as D5 in the design of [add-link-sharing-and-owner-lifecycle](../add-link-sharing-and-owner-lifecycle/design.md) describes.
+Owner deletion removes articles and grants in one transaction and keeps the file, as D5 in the design of [add-link-sharing-and-owner-lifecycle](../archive/2026-12-25-add-link-sharing-and-owner-lifecycle/design.md) describes.
 Cleanup holds the lock alone, so no request holds the file, and opens it like the application does, which recovers an interrupted transaction.
 A read that ignores the journal could take a collection for deleted although its deletion never committed.
 The cleanup then removes the file only if all of these hold:

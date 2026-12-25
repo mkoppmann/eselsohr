@@ -16,4 +16,4 @@ The right number depends less on the machine than the quota of articles does, so
 Changing the numbers later changes two constants and a sentence in the link-sharing spec.
 A variable costs an entry in the configuration and a field in the host of the Store.
 
-Relied on by: tasks 2.2 and 2.3 of the change [add-link-sharing-and-owner-lifecycle](../changes/add-link-sharing-and-owner-lifecycle/design.md#number-of-links).
+Relied on by: tasks 2.2 and 2.3 of the change [add-link-sharing-and-owner-lifecycle](../changes/archive/2026-12-25-add-link-sharing-and-owner-lifecycle/design.md#number-of-links).

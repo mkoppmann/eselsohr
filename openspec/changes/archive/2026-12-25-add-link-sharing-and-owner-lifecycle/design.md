@@ -10,15 +10,15 @@ Migrations are deferred.
 
 ### Legacy evidence
 
-The old model has `SharedRef` as a category, not an immutable parent relation; see [Capability.hs](../../../src/Lib/Domain/Capability.hs).
+The old model has `SharedRef` as a category, not an immutable parent relation; see [Capability.hs](../../../../src/Lib/Domain/Capability.hs).
 There is no grant tree establishing descendant ownership, inherited expiration, or cascading revocation, and UI restrictions on resharing do not supply that model.
 
-In [Page.Shared](../../../src/Lib/Ui/Web/Page/Shared.hs), `getSharedLinks` filters capabilities by a caller-supplied category predicate.
-In [ShareArticle.query](../../../src/Lib/Ui/Web/Page/ShareArticle.hs), authorization to share one article is followed by `getSharedLinks colId Cap.isSharedArticleRef`, whose predicate does not restrict the results to that article or the issuing capability.
-[UnlockLink.fromDomain](../../../src/Lib/Ui/Web/Page/ViewModel/UnlockLink.hs) reconstructs usable bearer links.
+In [Page.Shared](../../../../src/Lib/Ui/Web/Page/Shared.hs), `getSharedLinks` filters capabilities by a caller-supplied category predicate.
+In [ShareArticle.query](../../../../src/Lib/Ui/Web/Page/ShareArticle.hs), authorization to share one article is followed by `getSharedLinks colId Cap.isSharedArticleRef`, whose predicate does not restrict the results to that article or the issuing capability.
+[UnlockLink.fromDomain](../../../../src/Lib/Ui/Web/Page/ViewModel/UnlockLink.hs) reconstructs usable bearer links.
 This is an authority-discovery concern, not merely a presentation defect: access to another grant can defeat attenuation or the intended effect of revoking the originally presented grant.
 
-[Accesstoken.hs](../../../src/Lib/Ui/Dto/Accesstoken.hs) encodes collection and capability UUIDs as CBOR and Base32, with no independent hash-only secret store.
+[Accesstoken.hs](../../../../src/Lib/Ui/Dto/Accesstoken.hs) encodes collection and capability UUIDs as CBOR and Base32, with no independent hash-only secret store.
 Its `Show` instance emits the bearer representation.
 `decodeFromBase32` checks the outer encoding, but `toReference` later uses partial `deserialise`, so a syntactically valid Base32 string is not necessarily a valid token payload.
 
@@ -26,7 +26,7 @@ Its `Show` instance emits the bearer representation.
 `capStillValid` treats equality with the deadline as valid, whereas the replacement uses the approved strict `now < expiresAt` rule.
 That check is separate from later reads and writes, so it does not make a previously issued witness fresh at mutation time.
 
-`Command.createUnlockLink` in [Command.hs](../../../src/Lib/App/Command.hs) constructs a capability with `defaultArticlesRef`.
+`Command.createUnlockLink` in [Command.hs](../../../../src/Lib/App/Command.hs) constructs a capability with `defaultArticlesRef`.
 Permission to create such links therefore carries indirect article authority; describing it as only administrative authority hides what the holder can obtain.
 
 | Existing mechanism | Classification | Reason |
@@ -178,7 +178,7 @@ Issuance follows D3 with its own sealed request, and the policy validates the co
 A holder with Delegate can issue links as fast as the server answers, and each one takes space, prolongs deletions, and appears in the list of its ancestors.
 A collection therefore stores at most 1,000 links, including the owner link and expired ones, which stay until someone revokes them.
 The last 100 places are left to the owner, so that no other holder can keep the owner from issuing links.
-Both numbers are the open decision [link-limit](../../decisions/link-limit.md).
+Both numbers are the open decision [link-limit](../../../decisions/link-limit.md).
 
 They count the links of a collection, since a limit for the children of each link would still allow its fourth power over four levels.
 The cost is that one holder can use up the places of all others, and each place that becomes free, until the owner revokes its link, which removes everything below it.
@@ -218,7 +218,7 @@ The contribution uses the protected add and add-only receipt from `add-manual-bo
 Such a link needs no form, page, or stored purpose of its own, because the owner can choose adding without reading in the form to share, and the page of a bearer shows only what its grant permits.
 
 The receipt is the same for a new and a stored URL.
-The accepted differences that a contributor can still notice are described under [Collection quota](#collection-quota), [Issuance](#issuance), and [Number of links](#number-of-links), and in the [risks of `add-manual-bookmark-web`](../archive/2026-12-25-add-manual-bookmark-web/design.md#risks--trade-offs).
+The accepted differences that a contributor can still notice are described under [Collection quota](#collection-quota), [Issuance](#issuance), and [Number of links](#number-of-links), and in the [risks of `add-manual-bookmark-web`](../2026-12-25-add-manual-bookmark-web/design.md#risks--trade-offs).
 
 ### Inspection
 
@@ -332,4 +332,4 @@ Damaged collections are left to the operator, who can remove the file.
 
 - How an owner who loses the owner link recovers access, beyond the CLI root reset, is an open human choice.
 - What backup retention operators should expect remains open.
-- How many links a collection may have, and whether the operator can change this, is the open decision [link-limit](../../decisions/link-limit.md).
+- How many links a collection may have, and whether the operator can change this, is the open decision [link-limit](../../../decisions/link-limit.md).

@@ -26,6 +26,7 @@ All other code, including the handling of a request, MUST receive narrower capab
 ### Requirement: Host authority from the executable
 The executable SHALL choose the clock, the random generator, the environment lookup, the directory paths, and the destination of operator messages, and pass them to the code that uses them.
 A library module MUST NOT choose any of them itself, even where it may use unrestricted IO.
+The executable SHALL also pass the operator’s quota of articles to the Store, so that no code that handles requests can choose another one.
 An adapter may still measure a duration, such as its wait for a lock, because this reads no date.
 Whoever supplies the clock and the random generator is trusted, because expiration and the secrecy of new bearers depend on them.
 
@@ -44,7 +45,7 @@ After routing, the code that answers a GET or HEAD request MUST NOT receive a ca
 ### Requirement: Narrow exports
 A module SHALL export only what other modules or tests use.
 Opened directories, hosts, parsed bearers, and checked requests MUST be opaque to application and web code, because their origin matters.
-The constructor that combines the host’s directory, clock, and random generator belongs in a separate module, which application and web code MUST NOT import.
+The constructor that combines the host’s directory, clock, random generator, and quota belongs in a separate module, which application and web code MUST NOT import.
 
 #### Scenario: Web code wants another directory
 - **WHEN** a web module imports the module with this constructor
