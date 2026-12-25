@@ -6,7 +6,7 @@ Description : Copying a stored collection for a backup or an export
 
 1. It creates an empty file in the collections directory, opens it, and removes its name, so that nothing remains of the copy when the process ends for any reason.
 2. It locks the stored collection for reading, checks its identity, version, and length, copies it, and closes it.
-3. It checks the copy with 'checkCopy'.
+3. It checks the copy with 'checkCopyOf'.
 
 'withBackup' also rebuilds this copy, checks the result, and passes the file to its callback, which therefore only gets a file that a restore accepts.
 'withSeparateBackup' does the same for a process that can also write to files that the application must not reach, and only reads the bytes of the stored collection.
@@ -34,7 +34,7 @@ import Database.SQLite.Simple (Connection (..), Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Id (CollectionId)
-import Eselsohr.Store.SQLite.Check (CopyError (..), checkCopy, inOrder)
+import Eselsohr.Store.SQLite.Check (CopyError (..), checkCopyOf, inOrder)
 import Eselsohr.Store.SQLite.Internal.Files (openRegular)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..), Wait (..), collectionPath, directoryPath, whileBlocked, withExistingFile, withLockedCollection)
 import Foreign.C.Error (Errno (..), eACCES, eAGAIN)
@@ -132,7 +132,7 @@ patiently :: Double -> IO (Either BackupError ()) -> IO (Either BackupError ())
 patiently seconds = whileBlocked Wait{waitSeconds = seconds, longestPause = 1000} (== Left (NotOpened Busy))
 
 {- | Refuse a file that lacks its last bytes.
-SQLite would read them as zeros, and the complete copy would hide the damage from 'checkCopy'.
+SQLite would read them as zeros, and the complete copy would hide the damage from 'checkCopyOf'.
 A file with a write-ahead log can lack whole pages, which are in the log, and is refused as well.
 A longer file isn’t damaged, because SQLite shortens a file only after a commit.
 -}
@@ -194,9 +194,7 @@ copyRest from to = do
     if ByteString.null part then hFlush to else ByteString.hPut to part >> copyRest from to
 
 check :: Handle -> CollectionId -> Connection -> IO (Either BackupError ())
-check file collection copy = either (Left . Refused) sameCollection <$> checkCopy file copy
-  where
-    sameCollection found = unless (found == collection) (Left (NotOpened InvalidMetadata))
+check file collection copy = first Refused <$> checkCopyOf collection file copy
 
 rebuild :: Connection -> IO (Either BackupError ())
 rebuild copy = inOrder [avoidJournal copy, databaseStep (Right () <$ SQL.execute_ copy "VACUUM")]

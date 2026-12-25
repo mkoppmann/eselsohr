@@ -316,6 +316,7 @@ backupFailure = \case
     Refused UnsupportedJournal -> "Another program has changed the collection to use a write-ahead log, which Eselsohr does not support."
     Refused UnsupportedVersion -> openFailure UnsupportedSchema
     Refused ForeignSchema -> "The tables of the collection differ from those that this version of Eselsohr creates."
+    Refused InvalidIdentity -> openFailure InvalidMetadata
     Refused Deleted -> "The collection has no owner link, because its owner deleted it."
     Refused _ -> damaged
 

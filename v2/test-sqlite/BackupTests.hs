@@ -213,8 +213,9 @@ refusalTests =
             listDirectory temporary >>= (@?= [])
         contents directory >>= assertSame before
 
-    -- A separate backup only looks at the version in the copy.
+    -- A separate backup only looks at the version and the identity in the copy.
     inCopy = \case
+        NotOpened InvalidMetadata -> Refused InvalidIdentity
         NotOpened UnsupportedSchema -> Refused UnsupportedVersion
         err -> err
 
