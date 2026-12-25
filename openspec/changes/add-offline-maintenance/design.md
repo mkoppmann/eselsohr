@@ -282,14 +282,15 @@ Safari wasn’t tried.
 | Format | bookmarks; JSON; no export, since a backup is an SQLite file that other programs can read too | Bookmarks, because browsers and bookmark managers import them. None of them would read Eselsohr’s own JSON without a conversion. |
 | Source | a checked copy, like a backup; a query in the stored collection | The copy. It reuses the lock, the wait, the checks, and the messages of a backup, so a damaged or deleted collection isn’t exported as one with fewer or no articles. The collection is also locked for a shorter time: with 50,000 articles for 0.02 instead of 0.2 seconds. The cost is the space for the copy. |
 | Read state | two folders and `TOREAD`; one of them | Both, because browsers ignore the attribute, and linkding ignores the folders. |
-| Malformed article | fail; leave it out with a message | Fail, like the pages and because an export for a move should be complete. |
+| Malformed article | fail; leave it out with a message | Fail, like the pages and because an export for a move should be complete. Damage that leaves another valid value, such as a changed letter in a title, isn’t noticed, as in a backup. |
 | Fields | title, URL, tags, read state, and time; also identifiers and revisions | No identifiers, since no other program has a use for them. The time loses its fraction of a second. |
 
 The copy isn’t rebuilt, because only the values of its rows reach the output.
 
 Everyone who may add articles can choose their titles, and a browser shows the file as a page if somebody opens it.
 All texts are therefore escaped, and a stored URL always starts with `http:` or `https:`, so such a page runs no script.
-An export may be written to a terminal, because titles, tags, and URLs contain no control characters.
+An export may be written to a terminal, because one that uses UTF-8 finds no control characters in titles, tags, and URLs.
+A title can only change the direction in which its own line is displayed.
 
 ### Root reset
 

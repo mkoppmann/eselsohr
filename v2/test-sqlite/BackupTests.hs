@@ -218,13 +218,13 @@ withStoredFile use = do
         ByteString.writeFile (collectionPath root collection) bytes
         use directory root
 
--- | Add enough articles for several pages.
+-- | Add enough valid articles for several pages, in another order than the one of their identifiers.
 fill :: Connection -> IO ()
 fill stored =
     SQL.execute_ stored $
-        "WITH RECURSIVE numbered(n) AS (VALUES (1) UNION ALL SELECT n + 1 FROM numbered WHERE n < 60)"
+        "WITH RECURSIVE numbered(n) AS (VALUES (60) UNION ALL SELECT n - 1 FROM numbered WHERE n > 1)"
             <> " INSERT INTO article (id, title, title_folded, url, state, created_at)"
-            <> " SELECT unhex(printf('%032x', n)), printf('Filler %d %0*d', n, 300, n), printf('Filler %d', n), printf('https://example.com/filler/%d', n), 'unread', n FROM numbered"
+            <> " SELECT unhex(printf('%012x40008%015x', n, n)), printf('Filler %d %0*d', n, 300, n), printf('Filler %d', n), printf('https://example.com/filler/%d', n), 'unread', n FROM numbered"
 
 -- | All rows of all tables, with the numbers by which SQLite orders them.
 rows :: Connection -> IO [[[SQLData]]]

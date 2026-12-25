@@ -272,6 +272,23 @@ Never let both servers have the collection, because each accepts all of its link
 If the new server already has the collection, an earlier attempt succeeded, or its copy is older and has to be replaced.
 If it refuses the backup for another reason, restore it on the old server again.
 
+### Exporting the articles
+
+For someone who moves to another program, the rewrite can export the articles of a collection while it is in use.
+Run this command as the user and with the variables of the server:
+
+```shell
+umask 077
+eselsohr-v2 export COLLECTION > bookmarks.html
+```
+
+Browsers and bookmark managers can import this file, in which the unread and the read articles are in two folders.
+Firefox and bookmark managers such as linkding also import the tags, but Chromium ignores them.
+Delete the file if the command fails, because an incomplete one could be imported without a message.
+
+The file contains nothing about the links to the collection.
+Eselsohr can’t import it, so use a backup to restore or move a collection.
+
 ### Docker-based
 
 Alternatively, a Docker image of the previous version is provided.

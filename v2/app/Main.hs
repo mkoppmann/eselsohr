@@ -8,12 +8,13 @@ The server fetches titles through the network of the operating system, and trust
 If there are none, it reports this and runs without fetching titles.
 @create-collection@ loads the same configuration, locks the same directory, creates a collection in it with the same generator, and prints its owner URL once on standard output, formed as the public origin, @/b/@, and the owner bearer.
 @backup@ takes the identifier of a collection, loads the same configuration, locks the same directory, and writes the database of 'withBackup' to standard output, unless this is a terminal.
-These three share the lock of "Eselsohr.Store.SQLite.Lock", so they can run at the same time.
+@export@ takes the identifier of a collection too, loads the same configuration, locks the same directory, and writes the articles to standard output, as a file of 'renderBookmarkFile'.
+These four share the lock of "Eselsohr.Store.SQLite.Lock", so they can run at the same time.
 @restore@ loads the same configuration, holds this lock alone, reads a backup from standard input, unless this is a terminal, stores it with 'restoreCollection', and prints the identifier of its collection.
 With @--replace@ and an identifier, it may replace this collection, and restores no other one.
-A configuration error, a collections directory that is unusable, belongs to another user, or is locked by a command that it can’t share the lock with, or a listener that cannot be resolved or bound is reported on standard error with a failing exit status before any request is served, collection created or replaced, or backup written.
+A configuration error, a collections directory that is unusable, belongs to another user, or is locked by a command that it can’t share the lock with, or a listener that cannot be resolved or bound is reported on standard error with a failing exit status before any request is served, collection created or replaced, or backup or export written.
 If the owner URL cannot be printed, the command fails too and names the collection, because nobody can open it without this URL.
-A backup that cannot be written completely is a failure as well, but what arrived of it remains where it was written.
+A backup or an export that cannot be written completely is a failure as well, but what arrived of it remains where it was written.
 Paths are read as UTF-8 in every locale.
 Every command stops at once if standard output or standard error isn’t open for writing, and @restore@ also if standard input isn’t open.
 Other arguments produce a usage message on standard error and a failing exit status.
@@ -31,6 +32,7 @@ import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
 import Data.Time (getCurrentTime)
 import Data.X509.CertificateStore (isEmptyCertificateStore)
+import Eselsohr.BookmarkFile (renderBookmarkFile)
 import Eselsohr.Config (Config (..), PublicOrigin, bearerUrl, collectionsDirectory, loadConfig, publicHost, renderConfigError)
 import Eselsohr.Fetch.Connect (Connector, newConnector)
 import Eselsohr.Fetch.Http (publicWeb)
@@ -41,6 +43,7 @@ import Eselsohr.Store.SQLite.Backup (BackupError (..), withBackup)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, renderBearer)
 import Eselsohr.Store.SQLite.Check (CopyError (..))
 import Eselsohr.Store.SQLite.Create (CreateError (..), createCollection)
+import Eselsohr.Store.SQLite.Export (ExportError (..), allArticles)
 import Eselsohr.Store.SQLite.Lock (ExclusiveLock, LockError (..), holdExclusiveLock, holdSharedLock)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..), mkCollectionDirectory)
 import Eselsohr.Store.SQLite.Restore (RestoreError (..), restoreCollection)
@@ -67,10 +70,11 @@ main = do
         ["serve"] -> withCollections serve
         ["create-collection"] -> withCollections createOwnerUrl
         ["backup", identifier] -> withIdentifier identifier backup
+        ["export", identifier] -> withIdentifier identifier (withCollections . const . writeExport)
         ["restore"] -> restore Nothing
         ["restore", "--replace", identifier] -> withIdentifier identifier (restore . Just)
         _ -> do
-            hPutStrLn stderr "Usage: eselsohr-v2 serve | eselsohr-v2 create-collection | eselsohr-v2 backup COLLECTION | eselsohr-v2 restore [--replace COLLECTION] | eselsohr-v2 --version"
+            hPutStrLn stderr "Usage: eselsohr-v2 serve | eselsohr-v2 create-collection | eselsohr-v2 backup COLLECTION | eselsohr-v2 export COLLECTION | eselsohr-v2 restore [--replace COLLECTION] | eselsohr-v2 --version"
             exitFailure
 
 {- | Stop if standard output or standard error isn’t open for writing.
@@ -193,18 +197,33 @@ backup collection = do
     when terminal (failWith "A backup is not text. Redirect it to a file or a pipe.")
     withCollections (const (writeBackup collection))
 
-{- | Write the backup and close standard output, because some file systems report only then that something is missing, and GHC would ignore it at the end of the process.
-
-The wait for a blocked collection is longer than the one of a request, since nobody waits for a page and a missing backup is worse than a late one.
--}
 writeBackup :: CollectionId -> CollectionDirectory -> IO ()
 writeBackup collection directory = do
-    written <- withBackup 10 directory collection $ \copy ->
-        try @IOException (Lazy.hGetContents copy >>= Lazy.hPut stdout >> hClose stdout)
+    written <- withBackup patience directory collection $ \copy ->
+        try @IOException (Lazy.hGetContents copy >>= writeOutput)
     case written of
         Left err -> failWith ("No backup was written. " <> backupFailure err)
         Right (Left _) -> failWith "The backup could not be written completely. Delete what was written."
         Right (Right ()) -> pure ()
+
+writeExport :: CollectionId -> CollectionDirectory -> IO ()
+writeExport collection directory = do
+    exported <- allArticles patience directory collection
+    case exported of
+        Left err -> failWith ("Nothing was exported. " <> exportFailure err)
+        Right articles -> do
+            written <- try @IOException (writeOutput (renderBookmarkFile articles))
+            case written of
+                Left _ -> failWith "The articles could not be written completely. Delete what was written."
+                Right () -> pure ()
+
+-- | How many seconds a command waits for a blocked collection, longer than a request, since nobody waits for a page and a missing backup is worse than a late one.
+patience :: Double
+patience = 10
+
+-- | Write to standard output and close it, because some file systems report only then that something is missing, and GHC would ignore it at the end of the process.
+writeOutput :: Lazy.ByteString -> IO ()
+writeOutput contents = Lazy.hPut stdout contents >> hClose stdout
 
 restore :: Maybe CollectionId -> IO ()
 restore replaced = do
@@ -243,9 +262,17 @@ backupFailure = \case
     Refused UnsupportedVersion -> unsupportedVersion
     Refused ForeignSchema -> "The tables of the collection differ from those that this version of Eselsohr creates."
     Refused NoOwner -> "The collection has no owner link, because its owner deleted it or because it is damaged."
-    Refused _ -> "The collection is damaged."
+    Refused _ -> damaged
   where
     unsupportedVersion = "This version of Eselsohr does not support the schema version of the collection."
+
+exportFailure :: ExportError -> Text
+exportFailure = \case
+    CopyFailed err -> backupFailure err
+    MalformedArticle -> damaged
+
+damaged :: Text
+damaged = "The collection is damaged."
 
 restoreFailure :: RestoreError -> Text
 restoreFailure = \case

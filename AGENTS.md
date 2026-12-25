@@ -186,7 +186,7 @@ After a change of the code that fetches titles, `nix build .#checks.x86_64-linux
 The workflow `nix` does all of this for a pull request with one of these changes, except for the virtual machines on ARM Linux and macOS and the container on macOS, and `scripts/pull-request.sh merge` waits for it, although `gate` doesn’t include it.
 
 M1 to M7, the design of the pages, tags and the search, and the fetching of titles are implemented: CI on Linux for every pull request and on macOS every night, validated values, article transitions, grant validation, operation policy, a private SQLite adapter with protected operations, Bluefin capabilities, each bound to one presented bearer, to describe its grant, to read and write articles, to issue, list, and revoke links, and to delete the collection, and a web interface without JavaScript, designed for phones, keyboards, and screen readers, where the holder of a link lists, searches, adds, edits, deletes, and shares articles, organizes them with tags, and sees and revokes the links created with it, and where only the owner deletes the collection.
-An operator creates collections, backs them up, and restores them with the executable.
+An operator creates collections, backs them up, restores them, and exports their articles with the executable.
 If an article is added without a title, the server fetches the one of its web page, only from public addresses and within limits for time, size, and memory.
 A shared link never permits more than the presenting one, and a revocation ends all links below the revoked one too.
 `add-nix-flake` and `add-offline-maintenance` are in progress.
