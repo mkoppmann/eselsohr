@@ -13,7 +13,7 @@ cradle:
               - path: "./v2/test"
                 component: "test:eselsohr-v2-test"
               - path: "./v2/test-support"
-                component: "test:eselsohr-v2-test"
+                component: "eselsohr-v2:lib:test-support"
               - path: "./v2/persistence"
                 component: "eselsohr-v2:lib:sqlite-internal"
               - path: "./v2/runtime"
