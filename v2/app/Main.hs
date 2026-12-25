@@ -6,6 +6,7 @@ Description : Command entry point
 @serve@ loads the configuration from the environment, opens the collections directory, and runs the web server with the system clock and the random generator of the operating system until the process ends.
 @create-collection@ loads the same configuration, creates a collection in the collections directory with the same generator, and prints its owner URL once on standard output, formed as the public origin, @/b/@, and the owner bearer.
 A configuration error, an unusable collections directory, or a listener that cannot be resolved or bound is reported on standard error with a failing exit status before any request is served or file created.
+If the owner URL cannot be printed, the command fails too and names the collection, because nobody can open it without this URL.
 Other arguments produce a usage message on standard error and a failing exit status.
 -}
 module Main (main) where
@@ -18,8 +19,9 @@ import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
 import Data.Time (getCurrentTime)
 import Eselsohr.Config (Config (..), PublicOrigin, collectionsDirectory, loadConfig, renderConfigError, renderPublicOrigin)
+import Eselsohr.Id (renderCollectionId)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
-import Eselsohr.Store.SQLite.Bearer (Bearer, renderBearer)
+import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, renderBearer)
 import Eselsohr.Store.SQLite.Create (CreateError (..), createCollection)
 import Eselsohr.Store.SQLite.Open (mkCollectionDirectory)
 import Eselsohr.Version (version)
@@ -27,7 +29,7 @@ import Eselsohr.Web.Server qualified as Server
 import System.Directory (doesDirectoryExist)
 import System.Environment (getArgs, lookupEnv)
 import System.Exit (exitFailure)
-import System.IO (hPutStrLn, stderr)
+import System.IO (hFlush, hPutStrLn, stderr, stdout)
 
 main :: IO ()
 main = do
@@ -67,7 +69,15 @@ createOwnerUrl config = do
             created <- createCollection getRandomBytes directory
             case created of
                 Left err -> failWith (creationFailure err)
-                Right bearer -> Text.putStr (ownerMessage (configPublicOrigin config) bearer)
+                Right bearer -> showOwnerUrl (configPublicOrigin config) bearer
+
+-- | Print the owner URL and flush it, because GHC ignores a failure to flush standard output at the end of the process.
+showOwnerUrl :: PublicOrigin -> Bearer -> IO ()
+showOwnerUrl origin bearer = do
+    printed <- try @IOException (Text.putStr (ownerMessage origin bearer) >> hFlush stdout)
+    case printed of
+        Left _ -> failWith ("The owner URL could not be printed. Nobody can open collection " <> renderCollectionId (bearerCollection bearer) <> " without it, so delete its file if the URL did not arrive.")
+        Right () -> pure ()
 
 ownerMessage :: PublicOrigin -> Bearer -> Text
 ownerMessage origin bearer =
