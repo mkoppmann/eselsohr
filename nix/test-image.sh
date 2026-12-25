@@ -92,6 +92,15 @@ docker rm "$name" >/dev/null
 start
 [[ $(request "$owner") == *'Freshwater fish'* ]] || die "The article is missing."
 
+echo "The running container replaces the owner link, and the new one doesn’t reach the log"
+renewed=$(docker exec "$name" eselsohr-v2 reset-owner "$collection" | grep "^$origin")
+[[ $(request "${renewed#"$origin"}") == *'Freshwater fish'* ]] || die "The article is missing."
+status=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 10 "$address$owner")
+[ "$status" = 404 ] || die "The previous owner link gives $status."
+log=$(docker logs "$name" 2>&1 | tr -d '\0')
+[[ $log == *"$origin"* ]] || die "The log is empty."
+[[ $log != *"${renewed##*.}"* ]] || die "The log contains the new owner URL."
+
 echo "A second container replaces the collection by its backup while the first one is stopped"
 docker stop --timeout 5 "$name" >/dev/null
 message=$(second restore --replace "$collection" <"$backup")
