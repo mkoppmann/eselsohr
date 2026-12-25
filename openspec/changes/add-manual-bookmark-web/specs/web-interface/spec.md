@@ -193,7 +193,7 @@ Proxy access logs need the same redaction contract, which the operator configure
 ### Requirement: HTTPS for deployed bearer URLs
 Bearer URLs for a deployed instance SHALL use HTTPS.
 The application MUST refuse to start with a plain HTTP public origin unless its host is loopback.
-TLS termination and HSTS belong to the reverse proxy, which the operator configures; the application trusts no forwarded header.
+TLS termination, HTTP/2, and HSTS belong to the reverse proxy, which the operator configures; the application speaks no HTTP/2 itself and trusts no forwarded header.
 
 #### Scenario: Deployed instance
 - **WHEN** the operator configures a public origin with plain HTTP and a non-loopback host
@@ -202,6 +202,10 @@ TLS termination and HSTS belong to the reverse proxy, which the operator configu
 #### Scenario: Local development
 - **WHEN** a developer configures `http://localhost:6979` as the public origin
 - **THEN** the application starts and shows HTTP links to that origin
+
+#### Scenario: HTTP/2 without a proxy
+- **WHEN** a client opens an HTTP/2 connection to the application
+- **THEN** it receives an HTTP/1.1 error, and no operator message is written
 
 ### Requirement: One response for invalid bearers
 A request with a malformed, oversized, unknown, expired, or revoked bearer MUST NOT create a file and SHALL receive the invalid-link response, whether or not the named collection exists.

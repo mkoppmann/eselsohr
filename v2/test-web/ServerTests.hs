@@ -290,6 +290,8 @@ secrecyTests =
             rejected " HTTX/1.1\r\n\r\n" (Just 400) ""
             rejected " HTTP/1.1\r\nHost: localhost\r\n" (Just 400) ""
             rejected (" HTTP/1.1\r\nX-Filler: " <> ByteString.replicate (51 * 1024) 97 <> "\r\n\r\n") (Just 400) ""
+        , testCase "the start of an HTTP/2 connection" . withStored $ \host owner ->
+            assertSecret host (ownerToken owner) "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n" (Just 404) ""
         ]
   where
     servedActions = nub [servedPath served | served <- servedRequests, servedMethod served == "POST"]
