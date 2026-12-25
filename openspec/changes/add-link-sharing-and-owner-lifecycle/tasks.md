@@ -1,6 +1,5 @@
 # Tasks
 
-Slice 7 is outlined; before `/opsx:apply`, expand it into bounded tasks as the project's task rules require.
 Coordinate the Store and web interfaces on one feature branch; separate experiments must not both define the grant API.
 
 ## 1. Collection quota
@@ -188,4 +187,33 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
 
 ## 7. Review
 
-- [ ] 7.1 Review M7 with end-to-end owner, delegate, and contributor flows through HTML forms, negative paths, and races with real transactions and HTTP boundaries, and the stated limits of revocation, copying, and backups; run Build, Test, Version, Offline, Quality, HLS, and Diff checks, and record unverified platforms and cases.
+- [x] 7.1 Review M7 in use and with fresh eyes.
+  - Goal: the delta specs, the design, the code, and the tests agree, and the owner, a device, contributors, and a reader of one article complete their flows with HTML forms and without JavaScript.
+  - Scope: the executable behind nginx with Chromium; races over HTTP between edits, additions, new links, revocations, and the deletion of the collection; a crash and a full disk during the deletion; the scenarios of the delta specs against the tests; fixes of what this finds.
+  - Non-goals: the design of the pages, the quota, and the lists of articles, which a later health pass covers.
+  - Likely files: `openspec/changes/add-link-sharing-and-owner-lifecycle/`.
+  - Dependencies: slices 1 to 6.
+  - Completion checks: `scripts/check.sh`; Offline; HLS; the races and flows above.
+  - Security constraints: everything runs on local servers with invented articles.
+  - Execution: no change to the manifests or the schema.
+  - Verified on x86-64 Linux with GHC 9.12.5 and Cabal 3.16.1.0: `scripts/check.sh`, Offline, and `scripts/screenshots.js` passed, and HLS typechecked every file.
+    In Chromium, the owner shared the collection with a device and a contributor, who passed adding on to another one, and one article with a reader; each of them saw and could do only what its link permits, and received the invalid-link page after a revocation or the deletion.
+    Every scenario of the deltas for `link-sharing`, `web-interface`, and `collection-deletion` corresponds to a test, except the response that is lost after its commit.
+    The pages say that a link works for everyone who has it, that nothing takes back what someone has read or copied, and that backups can still contain a deleted collection; the guide for operators follows in `add-offline-maintenance`.
+    No request that began after the response to a revocation or a deletion succeeded, directly and through nginx, with HTTP/1.0 and HTTP/1.1 toward Eselsohr.
+    Of several requests for the last free place, one received a link.
+    After the server was killed at random moments of a deletion, the collection was whole or deleted, and its links worked or were denied accordingly.
+    On a disk with too little space, the deletion failed without a change, and the pages stayed available.
+  - Fixed: a link that can do nothing could still issue links, see 7.2.
+  - Added to `design.md`: a deletion needs free space on the disk.
+  - Unverified: a power loss during the deletion; Safari and the screen readers of phones; the races on macOS.
+- [x] 7.2 Deny links to a holder whose own link can do nothing.
+  - Goal: a link that can do nothing, as its issuer reads on the page that shows it, can’t use up the places for links either.
+  - Scope: the check before a link is issued, which asks for a permission that has an effect besides those about links; the deltas for `link-sharing` and `web-interface`.
+  - Non-goals: a check in the Store, which doesn’t judge the use of permissions, and the removal of such links that exist already.
+  - Likely files: `v2/web/Eselsohr/Web/Page.hs`, `v2/test-web/LinkPageTests.hs`, `v2/test-web/LinksPageTests.hs`, `v2/test-web/PageTests.hs`.
+  - Dependencies: 7.1, which found it.
+  - Completion checks: `scripts/check.sh` with a test of the check for all permissions and both scopes, and an HTTP test that such a holder gets the invalid-link response for every scope and stores nothing.
+  - Security constraints: the check only denies more, and the Store authorizes every request for a link as before.
+  - Execution: no change to the manifests or the schema.
+  - Verified on x86-64 Linux: `scripts/check.sh` passed.
