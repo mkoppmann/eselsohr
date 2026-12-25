@@ -284,7 +284,12 @@ A flag that turns the policy off would be simpler, but it could be set in produc
 
 The tests of the suite can’t cover an answer of a real name server or a second address of an interface, because both need a network of their own.
 Two virtual machines offer one: a server, and a website with a name server that answers as a hostile one could.
-This ran by hand for task 2.2, and the exit review makes it a part of the Nix checks, since the release gate asks for the real resolver.
+A check of the flake runs them, since the release gate asks for the real resolver, on x86-64 Linux like the test of the NixOS module.
+
+The server runs Eselsohr with the service of this module, and the test adds articles through HTTP, so nothing between the form and the network is replaced.
+Until task 6.2, the executable has no handler to pass on, and a small program with the same parts takes its place there.
+The firewall records every address and port to which the user of Eselsohr opens a TCP connection or sends a UDP packet, and the test compares the whole record with the addresses of the website and its name server.
+At the end, `curl` requests the same forbidden URLs and redirects as this user and gets a page from each, which shows that only the checks of Eselsohr kept it from doing so, and that the record contains such addresses.
 
 ## Risks / Trade-offs
 

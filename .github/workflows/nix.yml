@@ -14,6 +14,11 @@ on:
       - v2/eselsohr-v2.cabal
       - scripts/versions.env
       - .github/workflows/nix.yml
+      # Only the test in virtual machines runs the fetching of titles with a real network.
+      - v2/fetch/**
+      - v2/src/Eselsohr/Fetch.hs
+      - v2/src/Eselsohr/Fetch/**
+      - v2/src/Eselsohr/WebUrl.hs
   # A branch only finds its own caches and those of rewrite.
   push:
     branches: [rewrite]
@@ -26,6 +31,11 @@ on:
       - v2/eselsohr-v2.cabal
       - scripts/versions.env
       - .github/workflows/nix.yml
+      # Only the test in virtual machines runs the fetching of titles with a real network.
+      - v2/fetch/**
+      - v2/src/Eselsohr/Fetch.hs
+      - v2/src/Eselsohr/Fetch/**
+      - v2/src/Eselsohr/WebUrl.hs
   schedule:
     - cron: "7 3 * * *"
 
@@ -76,7 +86,7 @@ jobs:
             --extra-conf "experimental-features = nix-command flakes" --extra-conf "trusted-users = root $USER"
           echo /nix/var/nix/profiles/default/bin >> "$GITHUB_PATH"
 
-      # The test of the NixOS module starts a virtual machine, which would be emulated without this access.
+      # Two tests start virtual machines, which would be emulated without this access.
       - name: Let Nix use the virtualization of the runner
         if: matrix.system == 'x86_64-linux'
         run: sudo chmod 666 /dev/kvm
@@ -116,7 +126,7 @@ jobs:
           path: ~/dependencies
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
-      - name: Build and test Eselsohr and the NixOS module, and check the generated files
+      - name: Build and test Eselsohr, the NixOS module, and the fetching of titles, and check the generated files
         run: nix flake check --print-build-logs
 
       - name: Run the container image with Docker

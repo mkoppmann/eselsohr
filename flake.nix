@@ -42,7 +42,7 @@
       nixosModules.default = lib.modules.importApply ./nix/module.nix { inherit self; };
 
       # Building the package also runs the tests of Eselsohr.
-      # The module is only tested on x86-64, because the ARM runners of GitHub can’t start virtual machines.
+      # The module and the fetching of titles are only tested on x86-64, because the ARM runners of GitHub can’t start virtual machines.
       checks = eachSystem (
         pkgs:
         {
@@ -52,6 +52,11 @@
         // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
           module = import ./nix/test-module.nix {
             inherit pkgs;
+            module = self.nixosModules.default;
+          };
+          fetch = import ./nix/test-fetch.nix {
+            inherit pkgs;
+            haskellPackages = import ./nix/haskell-packages.nix { inherit pkgs; };
             module = self.nixosModules.default;
           };
         }
