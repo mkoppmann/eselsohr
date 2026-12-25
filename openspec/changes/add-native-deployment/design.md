@@ -48,16 +48,17 @@ HTTPS is mandatory for deployed bearer URLs; localhost development is distinct.
 
 State the actual runtime libraries and CA-certificate requirements instead of claiming a dependency-free binary.
 The restricted fetcher's TLS verification needs trusted CA certificates.
-Minimizing assets matters here: embedding small CSS may remove the runtime static directory, with a matching CSP policy.
+There is no directory for static files, since the pages contain their stylesheet; see [add-page-design](../add-page-design/design.md).
 
 ### Service definition and filesystem permissions
 
 Keep the legacy unit's intent, a private state directory, restrictive umask, and privilege restrictions, and test each setting against the replacement rather than copying it.
 The data directory and its writers are trusted; the application is not a sandbox against hostile filesystem replacement.
 
-### Form lengths
+### Form lengths and compression
 
 The application answers a chunked form with 411, so the proxy has to pass on the `Content-Length` of a form.
+The proxy must not compress pages, because the length of a compressed page could reveal parts of its bearer; see [add-page-design](../add-page-design/design.md).
 
 ### Proxy logs
 
@@ -93,5 +94,4 @@ Remove the legacy flake's workarounds only after demonstrating a small replaceme
 
 - Exact configuration formats and defaults, settled with `add-manual-bookmark-web`.
 - Which reverse proxy the documentation covers, and the bound for graceful shutdown.
-- Whether embedding CSS removes the runtime static directory.
 - Which Linux and macOS architectures the optional flake supports, and which platforms CI can affordably prove.

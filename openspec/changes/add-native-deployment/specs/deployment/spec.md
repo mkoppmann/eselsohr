@@ -71,6 +71,13 @@ Reverse-proxy access logs SHALL follow the same bearer redaction contract as the
 - **WHEN** a client requests a page through the documented proxy configuration with a bearer in its URL or form
 - **THEN** the proxy access log contains no part of that bearer
 
+### Requirement: No compression of pages
+The reverse proxy SHALL NOT compress the pages of the application, because the length of a compressed page can reveal parts of the bearer it contains to someone who adds titles and observes the traffic.
+
+#### Scenario: Client that accepts compression
+- **WHEN** a client that accepts compression requests a page through the documented proxy configuration
+- **THEN** it receives the page uncompressed
+
 ### Requirement: Rehearsed install, upgrade, and restore
 The documented install, upgrade, and restore procedures SHALL be rehearsed on a test deployment, and the documentation MUST describe the procedure that was rehearsed.
 
