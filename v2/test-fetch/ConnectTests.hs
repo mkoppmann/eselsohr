@@ -11,13 +11,15 @@ module ConnectTests (connectTests) where
 import Certificates
 import Control.Concurrent (newEmptyMVar, putMVar, readMVar, takeMVar, threadDelay)
 import Control.Concurrent.Async (cancel, wait, withAsync)
-import Control.Exception (ErrorCall (..), throwIO, try, uninterruptibleMask_)
+import Control.Exception (ErrorCall (..), throwIO, try, tryJust, uninterruptibleMask_)
 import Control.Monad (forever)
 import Data.ByteString (ByteString)
+import Data.ByteString qualified as ByteString
 import Data.Foldable (for_)
 import Data.IORef (atomicModifyIORef', newIORef, readIORef)
 import Data.Text (Text)
 import Data.Time (UTCTime, addUTCTime, nominalDay)
+import Data.Traversable (for)
 import Data.X509 (AltName (..))
 import Eselsohr.Fetch.Address (Address (..), AnswerRefusal (..), publicAddress)
 import Eselsohr.Fetch.Connect
@@ -174,6 +176,14 @@ connectTests keyLog =
             , testCase "the certificates of the authorities are evaluated before the first connection" $ do
                 created <- try (newConnector (internet names 1) unreadableAuthority (pure issued))
                 either (\(ErrorCall message) -> message) (const "not evaluated") created @?= "unreadable"
+            , testCase "a website that asks for a certificate gets none, and the same limit applies to what it sends" $ do
+                let endless _ send = forever (send (ByteString.replicate 10000 0))
+                    receivedFrom connection = tryJust connectionError (connectionRead connection) >>= either (const (pure [])) (\chunk -> (chunk :) <$> receivedFrom connection)
+                counts <- for [encrypted, encryptedAsking] $ \asking ->
+                    withListener (asking (websiteCertificate [AltNameDNS "site.example"]) (const (pure ())) endless) $ \port -> do
+                        connector <- newConnector (internet names port) authority (pure issued)
+                        fmap (map ByteString.length) <$> withConnection connector 65536 (visitTo "https://site.example/") (const . receivedFrom)
+                counts @?= replicate 2 (Right (replicate 7 10000))
             , testCase "the keys of a connection aren’t written to a file" $
                 withTlsWebsite (websiteCertificate [AltNameDNS "site.example"]) $ \port _ -> do
                     connected <- connect (internet names port) (visitTo "https://site.example/")
