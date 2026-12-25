@@ -36,21 +36,20 @@ import Bluefin.Compound (useImplIn)
 import Bluefin.Eff (Eff, (:&), type (<:))
 import Bluefin.IO (IOE, effIO)
 import Data.Text (Text)
-import Eselsohr.Article (Article, ArticleState, Title)
-import Eselsohr.Id (ArticleId, CapabilityId, CollectionId)
-import Eselsohr.Link (LinkRequest)
-import Eselsohr.Listing (Focus, Listing, View)
+import Eselsohr.Article (Article)
+import Eselsohr.Id (CollectionId)
 import Eselsohr.Store
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.Runtime.Result (editResult, operationResult, revised)
+import Eselsohr.Store.SQLite.Articles (StoreError)
 import Eselsohr.Store.SQLite.Articles qualified as SQLite
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, parseBearer)
+import Eselsohr.Store.SQLite.Codec (StoredArticle)
 import Eselsohr.Store.SQLite.Delete qualified as Delete
 import Eselsohr.Store.SQLite.Descendants qualified as Descendants
 import Eselsohr.Store.SQLite.Grants qualified as Grants
 import Eselsohr.Store.SQLite.Links qualified as Links
-import Eselsohr.Store.SQLite.Open (withExistingCollection)
-import Eselsohr.WebUrl (WebUrl)
+import Eselsohr.Store.SQLite.Open (Connection, OpenError, withExistingCollection)
 
 ------------------------------------------------------------------------
 -- Serving collections
@@ -85,98 +84,47 @@ data Presented e = Presented
 present :: Collections e -> Text -> Maybe (Presented e)
 present (Collections presentText) = presentText
 
-bound :: (e <: es) => IOE e -> CollectionHost -> Bearer -> Presented es
+bound :: forall e es. (e <: es) => IOE e -> CollectionHost -> Bearer -> Presented es
 bound io host bearer =
     Presented
         { presentedCollection = bearerCollection bearer
-        , presentedGrant = GrantReader (effIO io (describeBound host bearer))
+        , presentedGrant = GrantReader $ operation $ \connection -> Grants.describeGrant connection bearer clock
         , presentedReader =
             ArticleReader
-                { readArticleImpl = effIO io . readStored host bearer
-                , listArticlesImpl = \view focus -> effIO io (listStored host bearer view focus)
+                { readArticleImpl = \identifier ->
+                    fmap (fmap revised) <$> operation (\connection -> SQLite.readArticle connection bearer clock identifier)
+                , listArticlesImpl = \view focus ->
+                    fmap (fmap revised) <$> operation (\connection -> SQLite.listArticles connection bearer clock view focus)
                 }
         , presentedWriter =
             ArticleWriter
-                { previewAdditionImpl = effIO io . previewStored host bearer
-                , addArticleImpl = \url title -> effIO io (addStored host bearer url title)
-                , changeTitleImpl = \identifier title expected -> effIO io (changeStoredTitle host bearer identifier title expected)
-                , changeReadStateImpl = \identifier state expected -> effIO io (changeStoredState host bearer identifier state expected)
-                , deleteArticleImpl = effIO io . deleteStored host bearer
+                { previewAdditionImpl = \url ->
+                    operation $ \connection -> SQLite.previewAddition connection bearer clock (hostQuota host) url
+                , addArticleImpl = \url title ->
+                    operation $ \connection -> SQLite.addArticle connection bearer clock (hostQuota host) (SQLite.randomArticleId randomBytes) url title
+                , changeTitleImpl = \identifier title (Revision expected) ->
+                    edit $ \connection -> SQLite.changeTitle connection bearer clock identifier title expected
+                , changeReadStateImpl = \identifier state (Revision expected) ->
+                    edit $ \connection -> SQLite.changeReadState connection bearer clock identifier state expected
+                , deleteArticleImpl = \identifier ->
+                    operation $ \connection -> SQLite.deleteArticle connection bearer clock identifier
                 }
-        , presentedIssuer = LinkIssuer (effIO io . issueStored host bearer)
-        , presentedInspector = LinkInspector (effIO io (inspectStored host bearer))
-        , presentedRevoker = LinkRevoker (effIO io . revokeStored host bearer)
-        , presentedDeleter = CollectionDeleter (effIO io (deleteStoredCollection host bearer))
+        , presentedIssuer = LinkIssuer $ \request ->
+            operation $ \connection -> Links.issueLink connection bearer clock Links.linkLimits randomBytes request
+        , presentedInspector = LinkInspector $ operation $ \connection -> Descendants.listLinks connection bearer clock
+        , presentedRevoker = LinkRevoker $ \identifier ->
+            operation $ \connection -> Descendants.revokeLink connection bearer clock identifier
+        , presentedDeleter = CollectionDeleter $ operation $ \connection -> Delete.deleteCollection connection bearer clock
         }
+  where
+    clock = hostClock host
+    randomBytes = hostRandomBytes host
 
-describeBound :: CollectionHost -> Bearer -> IO (Either Failure DescribedGrant)
-describeBound host bearer = do
-    result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
-        Grants.describeGrant connection bearer (hostClock host)
-    pure (operationResult result)
+    operation :: (Connection -> IO (Either StoreError a)) -> Eff es (Either Failure a)
+    operation = fmap operationResult . opened
 
-readStored :: CollectionHost -> Bearer -> ArticleId -> IO (Either Failure (Maybe (Revised Article)))
-readStored host bearer identifier = do
-    result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
-        SQLite.readArticle connection bearer (hostClock host) identifier
-    pure (fmap revised <$> operationResult result)
+    edit :: (Connection -> IO (Either StoreError StoredArticle)) -> Eff es (Either EditFailure (Revised Article))
+    edit = fmap (fmap revised . editResult) . opened
 
-listStored :: CollectionHost -> Bearer -> View -> Maybe Focus -> IO (Either Failure (Listing (Revised Article)))
-listStored host bearer view focus = do
-    result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
-        SQLite.listArticles connection bearer (hostClock host) view focus
-    pure (fmap revised <$> operationResult result)
-
-previewStored :: CollectionHost -> Bearer -> WebUrl -> IO (Either Failure AddResult)
-previewStored host bearer url = do
-    result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
-        SQLite.previewAddition connection bearer (hostClock host) (hostQuota host) url
-    pure (operationResult result)
-
-addStored :: CollectionHost -> Bearer -> WebUrl -> Title -> IO (Either Failure AddResult)
-addStored host bearer url title = do
-    result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
-        SQLite.addArticle connection bearer (hostClock host) (hostQuota host) (SQLite.randomArticleId (hostRandomBytes host)) url title
-    pure (operationResult result)
-
-changeStoredTitle :: CollectionHost -> Bearer -> ArticleId -> Title -> Revision -> IO (Either EditFailure (Revised Article))
-changeStoredTitle host bearer identifier title (Revision expected) = do
-    result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
-        SQLite.changeTitle connection bearer (hostClock host) identifier title expected
-    pure (revised <$> editResult result)
-
-changeStoredState :: CollectionHost -> Bearer -> ArticleId -> ArticleState -> Revision -> IO (Either EditFailure (Revised Article))
-changeStoredState host bearer identifier state (Revision expected) = do
-    result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
-        SQLite.changeReadState connection bearer (hostClock host) identifier state expected
-    pure (revised <$> editResult result)
-
-deleteStored :: CollectionHost -> Bearer -> ArticleId -> IO (Either Failure ())
-deleteStored host bearer identifier = do
-    result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
-        SQLite.deleteArticle connection bearer (hostClock host) identifier
-    pure (operationResult result)
-
-issueStored :: CollectionHost -> Bearer -> LinkRequest -> IO (Either Failure IssueResult)
-issueStored host bearer request = do
-    result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
-        Links.issueLink connection bearer (hostClock host) Links.linkLimits (hostRandomBytes host) request
-    pure (operationResult result)
-
-inspectStored :: CollectionHost -> Bearer -> IO (Either Failure LinkList)
-inspectStored host bearer = do
-    result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
-        Descendants.listLinks connection bearer (hostClock host)
-    pure (operationResult result)
-
-revokeStored :: CollectionHost -> Bearer -> CapabilityId -> IO (Either Failure ())
-revokeStored host bearer identifier = do
-    result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
-        Descendants.revokeLink connection bearer (hostClock host) identifier
-    pure (operationResult result)
-
-deleteStoredCollection :: CollectionHost -> Bearer -> IO (Either Failure ())
-deleteStoredCollection host bearer = do
-    result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
-        Delete.deleteCollection connection bearer (hostClock host)
-    pure (operationResult result)
+    opened :: (Connection -> IO a) -> Eff es (Either OpenError a)
+    opened = effIO io . withExistingCollection (hostDirectory host) (bearerCollection bearer)
