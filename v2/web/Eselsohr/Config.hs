@@ -2,11 +2,12 @@
 Module      : Eselsohr.Config
 Description : Validated configuration from environment variables
 
-A t'Config' holds the data directory, the listener address, and the public origin that Eselsohr reads from three environment variables:
+A t'Config' holds the values that Eselsohr reads from environment variables:
 
 * @ESELSOHR_DATA_DIR@ names the data directory and is required.
 * @ESELSOHR_LISTEN@ names the listener as @host:port@ and defaults to @127.0.0.1:6979@.
 * @ESELSOHR_PUBLIC_ORIGIN@ names the origin that printed URLs start with and is required.
+* @ESELSOHR_COLLECTION_QUOTA@ is the number of articles at which a collection is full, and defaults to 5000.
 
 'parseConfig' validates the values supplied by a lookup function, so it reads no environment itself.
 A value that is set but malformed is an error, never a reason to use the default.
@@ -19,6 +20,9 @@ Names are not resolved here.
 A t'PublicOrigin' is the configured text exactly: a lowercase @http@ or @https@ scheme, a lowercase ASCII host name or IP literal, and an optional port.
 It has no trailing slash, path, query, fragment, or user information, and it is not normalized.
 Plain @http@ is accepted only for the loopback hosts @localhost@, @127.0.0.0/8@, and @[::1]@.
+
+A quota is a positive whole number of any size in decimal digits, without a sign, leading zeros, or separators.
+Zero is malformed, because it could mean no additions as well as no limit.
 
 > parseConfig (`lookup` [("ESELSOHR_DATA_DIR", "/srv/eselsohr"), ("ESELSOHR_PUBLIC_ORIGIN", "http://localhost:6979")])
 
@@ -40,6 +44,9 @@ module Eselsohr.Config
     , parsePublicOrigin
     , renderPublicOrigin
 
+      -- * Collection quota
+    , parseQuota
+
       -- * Errors
     , Variable (..)
     , ConfigError (..)
@@ -54,6 +61,7 @@ import Data.Maybe (catMaybes, fromMaybe, isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Network.URI (isIPv4address, isIPv6address)
+import Numeric.Natural (Natural)
 import System.FilePath ((</>))
 import Text.Read (readMaybe)
 
@@ -65,16 +73,18 @@ data Config = Config
     { configDataDirectory :: FilePath
     , configListener :: Listener
     , configPublicOrigin :: PublicOrigin
+    , configQuota :: Natural
     }
     deriving stock (Eq, Show)
 
--- | Validate the values that the lookup function returns for the three variables.
+-- | Validate the values that the lookup function returns for the variables.
 parseConfig :: (String -> Maybe String) -> Either ConfigError Config
 parseConfig lookupVariable = do
     dataDirectory <- required DataDirectoryVariable >>= parseDataDirectory
     listener <- maybe (Right defaultListener) (parseListener . Text.pack) (value ListenVariable)
     origin <- required PublicOriginVariable >>= parsePublicOrigin . Text.pack
-    pure (Config dataDirectory listener origin)
+    quota <- maybe (Right defaultQuota) (parseQuota . Text.pack) (value QuotaVariable)
+    pure (Config dataDirectory listener origin quota)
   where
     value = lookupVariable . Text.unpack . variableName
     required variable = maybe (Left (MissingValue variable)) Right (value variable)
@@ -87,7 +97,7 @@ parseDataDirectory path
 -- | Read and parse the variables, then require the data and collections directories.
 loadConfig :: (String -> Eff es (Maybe String)) -> (FilePath -> Eff es Bool) -> Eff es (Either ConfigError Config)
 loadConfig lookupVariable directoryExists = do
-    let names = map (Text.unpack . variableName) [DataDirectoryVariable, ListenVariable, PublicOriginVariable]
+    let names = map (Text.unpack . variableName) [minBound .. maxBound]
     found <- catMaybes <$> traverse (\name -> fmap (name,) <$> lookupVariable name) names
     case parseConfig (`lookup` found) of
         Left err -> pure (Left err)
@@ -157,6 +167,16 @@ renderPublicOrigin :: PublicOrigin -> Text
 renderPublicOrigin (PublicOrigin origin) = origin
 
 ------------------------------------------------------------------------
+-- Collection quota
+------------------------------------------------------------------------
+
+defaultQuota :: Natural
+defaultQuota = 5000
+
+parseQuota :: Text -> Either ConfigError Natural
+parseQuota = maybe (Left (MalformedValue QuotaVariable)) Right . parsePositive
+
+------------------------------------------------------------------------
 -- Hosts and ports
 ------------------------------------------------------------------------
 
@@ -191,20 +211,29 @@ isHostName host =
             && Text.all (\c -> isAsciiLower c || isDigit c || c == '-') label
             && not (Text.isPrefixOf "-" label || Text.isSuffixOf "-" label)
 
--- | A port from 1 to 65535, written without a sign or leading zeros.
+-- | A port from 1 to 65535.
 parsePort :: Text -> Maybe Int
 parsePort text = do
-    guard (not (Text.null text) && Text.length text <= 5 && Text.all isDigit text && not (Text.isPrefixOf "0" text))
-    port <- readMaybe (Text.unpack text)
+    port <- parsePositive text
     guard (port <= 65535)
-    pure port
+    pure (fromIntegral port)
+
+------------------------------------------------------------------------
+-- Numbers
+------------------------------------------------------------------------
+
+-- | A positive number of any size, written without a sign or leading zeros.
+parsePositive :: Text -> Maybe Natural
+parsePositive text = do
+    guard (Text.all isDigit text && not (Text.isPrefixOf "0" text))
+    readMaybe (Text.unpack text)
 
 ------------------------------------------------------------------------
 -- Errors
 ------------------------------------------------------------------------
 
-data Variable = DataDirectoryVariable | ListenVariable | PublicOriginVariable
-    deriving stock (Eq, Show)
+data Variable = DataDirectoryVariable | ListenVariable | PublicOriginVariable | QuotaVariable
+    deriving stock (Bounded, Enum, Eq, Show)
 
 data ConfigError
     = MissingValue Variable
@@ -219,6 +248,7 @@ variableName = \case
     DataDirectoryVariable -> "ESELSOHR_DATA_DIR"
     ListenVariable -> "ESELSOHR_LISTEN"
     PublicOriginVariable -> "ESELSOHR_PUBLIC_ORIGIN"
+    QuotaVariable -> "ESELSOHR_COLLECTION_QUOTA"
 
 -- | An operator message naming the variable and its expected form.
 renderConfigError :: ConfigError -> Text
@@ -228,6 +258,7 @@ renderConfigError = \case
     MalformedValue ListenVariable -> "ESELSOHR_LISTEN must be host:port, such as 127.0.0.1:6979 or [::1]:6979."
     MalformedValue PublicOriginVariable ->
         "ESELSOHR_PUBLIC_ORIGIN must be a lowercase origin such as https://example.org, without a trailing slash, path, query, fragment, or user information."
+    MalformedValue QuotaVariable -> "ESELSOHR_COLLECTION_QUOTA must be a positive whole number of articles such as 5000, without a sign, leading zeros, or separators."
     InsecurePublicOrigin -> "ESELSOHR_PUBLIC_ORIGIN must use https unless its host is localhost, 127.0.0.0/8, or [::1]."
     MissingDataDirectory -> "ESELSOHR_DATA_DIR must name an existing directory."
     MissingCollectionsDirectory -> "ESELSOHR_DATA_DIR must contain an existing collections directory."

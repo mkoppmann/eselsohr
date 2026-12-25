@@ -16,15 +16,16 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
   - Execution: no change to the manifests or the schema.
   - Verified on x86-64 Linux: `scripts/check.sh` passed, and Chromium showed the message with the submitted values, from a build with a smaller quota.
   - Unverified: a collection that was filled up to 5,000 articles through the forms.
-- [ ] 1.2 Let the operator set the quota.
+- [x] 1.2 Let the operator set the quota.
   - Goal: the operator can adapt the limit to the machine and to the owners.
   - Scope: `ESELSOHR_COLLECTION_QUOTA` in `Eselsohr.Config`, with 5,000 as the default, and its way into the `CollectionHost`; a full collection in `scripts/screenshots.js`.
   - Non-goals: a quota for each collection, and an upper bound.
-  - Likely files: `v2/web/Eselsohr/Config.hs`, `v2/app/Main.hs`, `v2/test-web/ConfigTests.hs`, `v2/test-web/ExecutableTests.hs`, `v2/test-sqlite/AddTests.hs`.
+  - Likely files: `v2/web/Eselsohr/Config.hs`, `v2/app/Main.hs`, `v2/test-web/ConfigTests.hs`, `v2/test-web/ExecutableTests.hs`, `v2/test-sqlite/RuntimeTests.hs`.
   - Dependencies: 1.1.
   - Completion checks: `scripts/check.sh` with configuration tests that accept 1 and, unchanged, a number that doesn’t fit into 64 bits, that reject an empty value, zero, a sign, a leading zero, and a separator, and that get a chosen quota and the default from `loadConfig`; a test that the started server uses the variable; an SQLite test that the articles of a collection above a lowered quota can still be read, edited, and deleted, and that it accepts additions again once it is below the quota.
   - Security constraints: a malformed value stops the command instead of selecting the default.
   - Execution: no change to the manifests or the schema.
+  - Verified on x86-64 Linux: `scripts/check.sh` and `scripts/screenshots.js` passed.
 
 ## 2. Bounded child issuance
 
