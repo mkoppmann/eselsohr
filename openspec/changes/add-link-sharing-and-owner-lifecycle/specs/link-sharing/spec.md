@@ -63,6 +63,23 @@ The purpose of a link only selects the defaults of its form; it is neither store
 - **WHEN** a request presents a link exactly at its deadline
 - **THEN** the request is denied
 
+### Requirement: Time left until a deadline
+Wherever a page shows the deadline of a link, it SHALL show it in UTC, together with the time that was left when the Store read the link, or with a note that the link has expired.
+The time left SHALL be rounded down to whole days, below a day to whole hours, and below an hour to whole minutes, and the last minute is shown as less than a minute.
+It does not change while the page stays open, and only the deadline decides whether the link is valid.
+
+#### Scenario: Several days left
+- **WHEN** a holder opens its page three days and twenty hours before its link expires
+- **THEN** the page shows the deadline in UTC and that three days are left
+
+#### Scenario: Last minute
+- **WHEN** a holder opens its page thirty seconds before its link expires
+- **THEN** the page shows the deadline in UTC and that less than a minute is left
+
+#### Scenario: Expired descendant
+- **WHEN** the link list contains a link whose deadline has passed
+- **THEN** its entry shows the deadline and says that the link has expired
+
 ### Requirement: Delegation controls issuance, not copying
 Delegate SHALL control only the issuance of new links.
 Copying an existing bearer URL remains possible without Delegate and grants exactly that URL's authority.
@@ -73,15 +90,21 @@ Copying an existing bearer URL remains possible without Delegate and grants exac
 
 ### Requirement: Descendant metadata inspection
 Inspecting links SHALL require InspectLinks and SHALL show metadata only for proper descendants of the presenting grant, including expired ones; the owner may also see its own root metadata.
+For each of these links, the list SHALL name the permissions, the scope, and the deadline if there is one, so the holder can decide which links to revoke.
+The title of an article to which a link is limited MUST appear only if the holder may read this article.
 Inspection MUST NOT reconstruct bearer URLs or return ancestor or sibling grants.
 
 #### Scenario: Delegated holder inspects links
 - **WHEN** a delegated holder with InspectLinks opens its link list
 - **THEN** it sees metadata for its descendants and nothing about its ancestors, its siblings, or itself
 
+#### Scenario: Links with different permissions
+- **WHEN** the owner opens the link list of a collection with an add-only link and a link that reads one article
+- **THEN** the list shows that the first one may only add articles to the collection, that the second one may only read this article, and when each of them expires
+
 #### Scenario: Inspection grants no Read
-- **WHEN** a holder with InspectLinks but without ReadArticles opens its link list
-- **THEN** no article content is shown
+- **WHEN** a holder with InspectLinks but without ReadArticles opens its link list, which contains a link to one article
+- **THEN** no article content is shown, and the list names the scope of this link only as one article
 
 ### Requirement: Subtree revocation
 Revoking a link SHALL require RevokeLinks and a proper descendant relationship, and SHALL delete the selected grant and all its descendants in one transaction.

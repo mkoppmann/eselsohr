@@ -121,6 +121,19 @@ Link lists return only permitted target metadata, without reconstructing bearers
 InspectLinks permits viewing grant metadata, and neither it nor RevokeLinks grants article Read or recovery of the original URL.
 Petnames are optional labels stored unchanged.
 
+The legacy pages list shared links without their permissions, so nobody can tell from the list what a link allows.
+The list therefore names the permissions, the scope, and the deadline of each link.
+A link to one article is shown with the title of this article only if the presenting link may read it, and otherwise as a link to one article.
+
+### Time left
+
+A deadline in UTC is exact, but most holders have to convert it, and a page knows their timezone only with JavaScript or a stored setting.
+Pages therefore show “expires in 3 days” beside the exact deadline.
+The time left is rounded down, since a link that ends earlier than announced is worse than one that lasts longer.
+
+Every Store operation that returns a deadline also returns the time of its transaction, from which the page computes the time left.
+A clock for the web component was rejected, because this component has no other use for one, and a later reading would show a new link of seven days with six days left.
+
 ### Revocation
 
 Check descendant management authority and delete the selected subtree transactionally, relying on the schema's cascading parent references.
