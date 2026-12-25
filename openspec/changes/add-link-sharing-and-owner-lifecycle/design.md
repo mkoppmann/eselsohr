@@ -72,7 +72,7 @@ The owner can manage descendants and inspect its own root metadata; root revocat
 
 ### Collection quota
 
-An add-only link lets its holder add articles without seeing them, and without a limit it could fill the disk and make the owner’s page too large to use.
+An add-only link lets its holder add articles without seeing them, and without a limit it could fill the disk and slow down every page of the owner, for which the Store reads all articles.
 A collection therefore holds at most 5,000 articles, which is the assumption of an [open decision](../../decisions/collection-quota.md).
 Since titles and URLs have their own limits, this also bounds the space that articles take.
 

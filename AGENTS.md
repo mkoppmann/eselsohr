@@ -60,7 +60,7 @@ The integration branch is `rewrite`, which is also the default branch for the ti
 
 1. Repair what slows everyone down: a red `rewrite` branch, a stuck pull request, a flaky test, a broken tool, or a warm `gate` run above ten minutes.
 2. Apply answers that the author gave to open decisions.
-3. Take the next open task from `openspec/changes/`, in this order: `add-native-ci`, `adopt-bluefin-capabilities`, `add-manual-bookmark-web`, `add-link-sharing-and-owner-lifecycle`, `add-restricted-metadata-fetch`, `add-offline-maintenance`, `add-native-deployment`, `cut-over-to-root-package`.
+3. Take the next open task from `openspec/changes/`, in this order: `add-native-ci`, `adopt-bluefin-capabilities`, `add-manual-bookmark-web`, `add-page-design`, `add-link-sharing-and-owner-lifecycle`, `add-restricted-metadata-fetch`, `add-offline-maintenance`, `add-native-deployment`, `cut-over-to-root-package`.
 4. Between two milestones, do a health pass: read the code, tests, specs, and docs of the finished milestone again with fresh eyes, then simplify, remove what is unused or outdated, and close gaps in the tests.
 
 At most two pull requests are in progress at once, and only one of them touches the manifests, the freeze file, or the schema.
@@ -171,7 +171,7 @@ Dependency versions and the Hackage index state are pinned; machine-local overri
 The contributor workflow should support Linux and macOS without requiring Nix or a particular developer's container setup.
 
 M1, the local checks of M2, and M3 to M5 are implemented: validated values, article transitions, grant validation, operation policy, a private SQLite adapter with protected article reads and title changes, and Bluefin capabilities, each bound to one presented bearer, to describe its grant and to read and write articles.
-`add-native-ci` comes next, because the work moved to cloud sessions, followed by the rest of `adopt-bluefin-capabilities`, which precedes new features, and the rest of `add-manual-bookmark-web` (M6).
+`add-native-ci` comes next, because the work moved to cloud sessions, followed by the rest of `adopt-bluefin-capabilities`, which precedes new features, the rest of `add-manual-bookmark-web` (M6), and `add-page-design`.
 D1–D5 are approved.
 The [reach of the module rules](openspec/decisions/module-authority.md), the [size of the collection quota](openspec/decisions/collection-quota.md), and the [GHC version](openspec/decisions/ghc-version.md) are open decisions with an assumption.
 

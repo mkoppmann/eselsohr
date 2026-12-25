@@ -38,7 +38,7 @@ This change covers milestone M7: make delegated access and its limits observable
 
 ## Dependencies and approval gates
 
-Depends on `add-scoped-store-effects` and `add-manual-bookmark-web` for the transaction and web foundations, and on the approved pure policy in [operation-policy](../../specs/operation-policy/spec.md) and [capability-grants](../../specs/capability-grants/spec.md).
+Depends on `add-scoped-store-effects` and `add-manual-bookmark-web` for the transaction and web foundations, on `add-page-design` for the structure and style of its forms, and on the approved pure policy in [operation-policy](../../specs/operation-policy/spec.md) and [capability-grants](../../specs/capability-grants/spec.md).
 The author approved D5, the deletion lifecycle described in `design.md`.
 The size of the collection quota is an [open decision](../../decisions/collection-quota.md) with an assumption.
 Owner-link recovery UX and backup retention expectations remain open human choices; see `design.md`.

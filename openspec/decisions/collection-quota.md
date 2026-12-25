@@ -7,8 +7,8 @@ How many articles may one collection hold?
 - 10,000
 
 Assumption: 5,000.
-A page lists every article of the collection.
-With titles and URLs of about 60 characters and the title forms, a page of 5,000 articles has 3.3 MB of HTML, and one of 10,000 has twice that; read-state and deletion forms will add to both.
+With [add-page-design](../changes/add-page-design/design.md), a page lists only 50 articles, but the Store still reads and checks all of them.
+This takes about 100 ms for 5,000 articles on a cloud machine and grows with their number.
 Reaching 1,000 articles over the years seems likely for a single owner.
 
 Changing it later costs one constant.

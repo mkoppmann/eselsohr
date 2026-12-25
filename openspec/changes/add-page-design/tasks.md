@@ -1,0 +1,50 @@
+# Tasks
+
+The tasks run in this order, one pull request each, after `add-manual-bookmark-web` is archived.
+Every pull request shows its pages as screenshots, as AGENTS.md describes under Pull requests.
+No task changes the Store, the runtime, the storage adapter, or the schema.
+
+## 1. Stylesheet and structure
+
+- [ ] 1.1 Embed the stylesheet and allow it in the policy.
+  - Goal: every page, including the fixed ones, has the design’s colors, font, and width; this comes first, because the later tasks only add rules to the stylesheet.
+  - Scope: `Eselsohr.Web.Style` with the colors as values, the stylesheet, and the source expression for `style-src`; the `style` element, the language, and the header in `document`; the policy in `securityHeaders`.
+  - Non-goals: new markup for articles and forms.
+  - Likely files: `v2/web/Eselsohr/Web/Style.hs`, `v2/web/Eselsohr/Web/Html.hs`, `v2/web/Eselsohr/Web/Server.hs`, `v2/eselsohr-v2.cabal`, `v2/test-web/`.
+  - Dependencies: `adopt-bluefin-capabilities` and `add-manual-bookmark-web`.
+  - Completion checks: `scripts/check.sh` with tests that compute the contrast of every pair of colors that the design uses, in both schemes, and that compare the digest in the policy with the content of the `style` element of every fixed page and a bearer page; the freeze file is unchanged; Chromium reports no violation of the policy, and ignores a second `style` element.
+  - Security constraints: the policy contains neither `'unsafe-inline'` nor a host, and the stylesheet contains no `url()`, `@import`, or request data.
+  - Execution: owns the manifests.
+- [ ] 1.2 Give articles and forms their structure.
+  - Goal: the page has the markup of `design.md`, with folded forms and problems that are announced.
+  - Scope: a heading, the line of details with the host, and an identifier per article; `details` for the add form and for the title and deletion forms; the checkbox before a deletion; `aria-describedby` for repeated controls; `aria-invalid` and a reference to the message for rejected fields; a page title that starts with the problem.
+  - Non-goals: filter, pages, and fragments.
+  - Likely files: `v2/web/Eselsohr/Web/Page.hs`, `v2/web/Eselsohr/Web/Style.hs`, `v2/src/Eselsohr/WebUrl.hs` for the host of a URL, `v2/test/Values.hs`, `v2/test-web/PageTests.hs`.
+  - Dependencies: 1.1.
+  - Completion checks: `scripts/check.sh` with tests over the grant table of the web design: which forms are folded, open, or absent, and what the fold is called, every reference points to an identifier that exists once in the page, every field has a label, every element that shows a stored title declares its language as unknown, and a title with markup stays text in each place that shows it; `scripts/screenshots.js`, extended to fail if a page with the longest title and URL needs horizontal scrolling at a width of 320 pixels, if a link or control is smaller than 24 by 24 pixels, also with a title of one character, or if the console is not empty; Chromium asks for the confirmation of a deletion.
+  - Security constraints: a page without ReadArticles contains no title, URL, host, or state, also not in an attribute.
+
+## 2. Long lists
+
+- [ ] 2.1 Split the list into pages and filter it.
+  - Goal: a page lists at most 50 articles, and a collection opens with the unread ones.
+  - Scope: `Eselsohr.Web.View` with the filter, the page number, their parser and rendering, and the function that orders and cuts the list; the links and counts on the page; the link to a stored article after a rejected addition; the texts for an empty list.
+  - Non-goals: forms and redirects, which still lead to the first page of the unread articles.
+  - Likely files: `v2/web/Eselsohr/Web/View.hs`, `v2/web/Eselsohr/Web/Page.hs`, the module that builds the responses, `v2/eselsohr-v2.cabal`, `v2/test-web/`.
+  - Dependencies: 1.2.
+  - Completion checks: `scripts/check.sh` with properties that the pages of a generated list contain every article once and in order, also with equal creation times, that parsing a rendered view returns it, that every query gives a page, and that a page of 50 articles with titles and URLs of 60 characters stays below 100 KB; HTTP tests of both filters, a page after the last one, a stored URL on another page, a one-article grant, and an add-only grant with `all` in its address.
+  - Security constraints: a query changes nothing on the page of a grant without ReadArticles, and links contain only the parsed filter and number.
+  - Execution: owns the manifests.
+- [ ] 2.2 Return to the same place after a submission.
+  - Goal: a holder can work through a list without searching for its place again.
+  - Scope: the filter and page number in every form action, and the fragments of `design.md`; the redirects that contain them; the page that lists the article of a rejected edit.
+  - Non-goals: positions other than the page number.
+  - Likely files: `v2/web/Eselsohr/Web/View.hs`, `v2/web/Eselsohr/Web/Page.hs`, the module that builds the responses, `v2/test-web/`.
+  - Dependencies: 2.1.
+  - Completion checks: `scripts/check.sh` with HTTP tests that submit each form from the second page of the unread list, with a crafted query and `goto`, with a rejected title whose article has left the unread list, and with the deletion of the last article of the last page; Chromium marks two articles as read in a row and stays at its place in the list.
+  - Security constraints: the location of a redirect is rendered from the parsed view and the presented bearer; a property over generated queries checks that nothing else reaches it.
+
+## 3. Review
+
+- [ ] 3.1 Review the pages in a browser with fresh eyes: the owner, a reader, an add-only holder, a holder of one article, and every fixed page, in both color schemes, with forced colors, with text enlarged to 200%, with the text spacing of WCAG 1.4.12, with a keyboard only, and with axe-core run from outside of the repository; record the results, and Safari and screen readers as unverified if nobody could test them.
+- [ ] 3.2 Sync the specs, archive the change, and update the status in `AGENTS.md`.
