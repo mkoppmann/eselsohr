@@ -54,3 +54,24 @@ An unknown, expired, or revoked bearer and a bearer for a missing collection MUS
 #### Scenario: Describe a revoked grant
 - **WHEN** application code describes a bound bearer whose ancestor has been revoked
 - **THEN** it is denied
+
+### Requirement: Revision metadata alongside articles
+Reads through the Store SHALL return each article together with its stored revision, kept outside the article value.
+Edits of the title, the tags, or the read state accept an expected revision and return the stored article with its resulting revision, while additions and deletions take none.
+
+#### Scenario: Read and edit with the returned revision
+- **WHEN** application code reads an article and submits a title change with the returned revision
+- **THEN** the change succeeds and returns the article with its revision incremented once
+
+### Requirement: Expected failures as small result types
+Every operation SHALL report a denial or a fault, and edits of the title, the tags, or the read state also a missing article, a conflict, an invalid revision, or an exhausted revision.
+A fault says whether the collection is busy, corrupt, or unavailable, and no failure contains submitted or stored data.
+A storage fault MUST NOT be reported as a denial, and an unexpected exception MUST NOT become a result.
+
+#### Scenario: Corrupt stored row
+- **WHEN** an authorized read selects a malformed stored row
+- **THEN** the operation reports a corrupt collection
+
+#### Scenario: Contention
+- **WHEN** another connection holds the collection’s write lock for longer than a title change waits
+- **THEN** the operation reports a busy collection

@@ -18,6 +18,7 @@ t'Tags' are those of one article, each of them once.
 'newArticle' creates an unread article without tags from the supplied values.
 
 'rename', 'retag', and 'setReadState' change only their corresponding field, preserving the remaining article data.
+A t'Change' names one of the first two with its new value, and 'applyChange' applies it, so that one edit can consist of several.
 -}
 module Eselsohr.Article
     ( -- * Titles
@@ -44,6 +45,8 @@ module Eselsohr.Article
     , rename
     , retag
     , setReadState
+    , Change (..)
+    , applyChange
     ) where
 
 import Data.Char (isControl, isSpace)
@@ -191,3 +194,12 @@ retag tags article = article{articleTags = tags}
 
 setReadState :: ArticleState -> Article -> Article
 setReadState state article = article{articleState = state}
+
+-- | A new title or new tags for an article.
+data Change = NewTitle Title | NewTags Tags
+    deriving stock (Eq, Show)
+
+applyChange :: Change -> Article -> Article
+applyChange = \case
+    NewTitle title -> rename title
+    NewTags tags -> retag tags

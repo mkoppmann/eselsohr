@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Named protected operations
-Describing the presented grant, reading an article, listing a page of articles, previewing an addition, adding an article, changing a title, changing the read state, deleting an article, issuing a link, listing links, revoking a link, and deleting the collection SHALL each run as a named operation in a transaction of its own, which authenticates the bearer, checks its authority, and executes the request.
+Describing the presented grant, reading an article, listing a page of articles, previewing an addition, adding an article, changing the title and tags of an article, changing its read state, deleting an article, issuing a link, listing links, revoking a link, and deleting the collection SHALL each run as a named operation in a transaction of its own, which authenticates the bearer, checks its authority, and executes the request.
 Every call MUST load the authority again, and there is no generic framework for authorized actions.
 
 #### Scenario: Repeated reads reload authority

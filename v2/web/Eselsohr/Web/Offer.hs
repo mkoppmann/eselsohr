@@ -14,6 +14,7 @@ module Eselsohr.Web.Offer
     ( -- * Articles
       mayAddArticles
     , mayChangeTitle
+    , mayChangeTags
     , mayChangeReadState
     , mayDeleteArticle
 
@@ -50,6 +51,10 @@ mayAddArticles view = AddArticles `Set.member` viewPermissions view && coversCol
 -- | Whether the grant may change the title of the article, which needs ReadArticles and ChangeTitles on it.
 mayChangeTitle :: GrantView -> ArticleId -> Bool
 mayChangeTitle = mayEdit ChangeTitles
+
+-- | Whether the grant may change the tags of the article, which needs ReadArticles and ChangeTags on it.
+mayChangeTags :: GrantView -> ArticleId -> Bool
+mayChangeTags = mayEdit ChangeTags
 
 -- | Whether the grant may change the read state of the article, which needs ReadArticles and ChangeReadState on it.
 mayChangeReadState :: GrantView -> ArticleId -> Bool

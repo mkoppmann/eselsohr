@@ -68,6 +68,12 @@ transitionTests =
             article <- fixture
             title <- rightOrFail (mkTitle "New title")
             fields (rename title article) @?= (articleId article, title, renderWebUrl (articleUrl article), articleTags article, Unread, articleCreatedAt article)
+        , testCase "a change sets the title or the tags" $ do
+            article <- fixture
+            title <- rightOrFail (mkTitle "New title")
+            tags <- rightOrFail (parseTags "new, tags")
+            fields (applyChange (NewTitle title) article) @?= fields (rename title article)
+            fields (applyChange (NewTags tags) article) @?= fields (retag tags article)
         , testCase "read state changes in both directions" $ do
             article <- fixture
             let readArticle = setReadState Read article

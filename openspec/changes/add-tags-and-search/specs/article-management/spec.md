@@ -82,7 +82,7 @@ A submission that names something which the holder may not change MUST be denied
 - **THEN** the request is denied and the other article is unchanged
 
 ### Requirement: Stale edits rejected
-Title and read-state edits SHALL compare the submitted revision with storage after authorization and reject a mismatch, even when the edit would change nothing.
+Edits of the title, the tags, or the read state SHALL compare the submitted revision with storage after authorization and reject a mismatch, even when the edit would change nothing.
 A matching no-op MUST keep the revision unchanged.
 A stale edit SHALL receive 409 with the holder’s page, which shows the stored article and offers the form again with the stored revision and the submitted title or tags.
 The message about a stale title or stale tags stands at its form, and the message about a stale read state at the top of the page, with a link to the article if the page has a list.

@@ -272,7 +272,7 @@ secrecyTests =
             forM_ [("GET", "/"), ("GET", "/unknown"), ("PUT", "/add"), ("POST", ""), ("DELETE", ""), ("POST", "/unknown")] $ \(method, path) ->
                 assertSecret host (ownerToken owner) (requestTo "evil.example" method (bearerPath (ownerToken owner) <> path) ("Content-Length: 0" : foreignOrigin) "") (Just 404) ""
         , testCase "no served action is missing here" . withStored $ \host owner -> do
-            replies <- forM ["/add", "/title", "/state", "/link", "/delete", "/delete-collection"] $ \path ->
+            replies <- forM ["/add", "/edit", "/state", "/link", "/delete", "/delete-collection"] $ \path ->
                 (path,) <$> serveLogged host (request "POST" (bearerPath (ownerToken owner) <> path) ["Content-Length: 0"] "")
             [path | (path, (reply, _)) <- replies, fmap rawStatus reply /= Just 404] @?= servedActions
         , testCase "a rejected body" . withStored $ \host owner ->
@@ -401,10 +401,10 @@ servedRequests =
     , Served "POST" "/add" "url=https%3A%2F%2Fexample.com%2Fnew&title=New" 303
     , Served "POST" "/add" "url=https%3A%2F%2Fexample.com%2Fstored&title=New" 409
     , Served "POST" "/add" "url=&title=" 422
-    , Served "POST" "/title" ("edition=" <> encodeUtf8 storedArticle <> ".0&title=New") 303
-    , Served "POST" "/title" ("edition=" <> encodeUtf8 storedArticle <> ".0&title=") 422
-    , Served "POST" "/title" ("edition=" <> encodeUtf8 storedArticle <> ".1&title=New") 409
-    , Served "POST" "/title" ("edition=" <> encodeUtf8 storedArticle <> ".9223372036854775808&title=New") 400
+    , Served "POST" "/edit" ("edition=" <> encodeUtf8 storedArticle <> ".0&title=New&tags=new") 303
+    , Served "POST" "/edit" ("edition=" <> encodeUtf8 storedArticle <> ".0&title=") 422
+    , Served "POST" "/edit" ("edition=" <> encodeUtf8 storedArticle <> ".1&tags=new") 409
+    , Served "POST" "/edit" ("edition=" <> encodeUtf8 storedArticle <> ".9223372036854775808&tags=new") 400
     , Served "POST" "/state" ("read=" <> encodeUtf8 otherStoredArticle <> ".0") 303
     , Served "POST" "/state" ("read=" <> encodeUtf8 otherStoredArticle <> ".1") 409
     , Served "POST" "/state" ("read=" <> encodeUtf8 otherStoredArticle <> ".9223372036854775808") 400

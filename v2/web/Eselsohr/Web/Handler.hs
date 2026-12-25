@@ -11,12 +11,13 @@ It never chooses the collection for an article that is gone or for a malformed i
 'showLinks' gathers the list of the links below the bound grant, and shows the page of the bearer to a holder who may not see them.
 'showDeletion' gathers the number of articles for the page on which the owner deletes the collection, and shows the page of the bearer to every other holder.
 
-'submitArticle' validates a submitted URL and title and adds them, 'submitTitle' validates a submitted title and changes it at the submitted revision, and 'submitState' changes the read state in the same way.
+'submitArticle' validates a submitted URL and title and adds them, 'submitEdit' validates a submitted title, tags, or both and changes them at the submitted revision, and 'submitState' changes the read state in the same way.
 'submitDeletion' deletes an article, and its outcome has no place for the contents of one.
 'submitLink' issues a link, and only its outcome contains the new bearer.
 'submitRevocation' revokes a link, and its outcome is the same for a revoked and a missing one.
 'submitCollectionDeletion' deletes the collection if the owner confirmed it, and otherwise calls 'showDeletion'.
-Each first checks with 'mayAddArticles', 'mayChangeTitle', 'mayChangeReadState', 'mayDeleteArticle', 'mayIssueLinks', 'mayRevokeLinks', or 'mayDeleteCollection' that the bound grant permits the submission, so a grant that doesn’t is denied for every input and never starts a write transaction.
+Each first checks with 'mayAddArticles', 'mayChangeTitle', 'mayChangeTags', 'mayChangeReadState', 'mayDeleteArticle', 'mayIssueLinks', 'mayRevokeLinks', or 'mayDeleteCollection' that the bound grant permits the submission, so a grant that doesn’t is denied for every input and never starts a write transaction.
+An edit is only permitted if the grant may change everything that it names.
 This check grants nothing, because the protected operation authorizes the submission again.
 Only 'mayIssueLinks' denies more than this operation, namely links below one that can do nothing.
 When the input is invalid, the collection is full or already contains the submitted URL, or the edited article changed or no longer exists, the first three call 'showPage', so that the holder can correct the submission on the current page.
@@ -38,7 +39,7 @@ module Eselsohr.Web.Handler
     , SubmitOutcome (..)
     , submitArticle
     , ChangeOutcome (..)
-    , submitTitle
+    , submitEdit
     , submitState
     , submitDeletion
     , LinkOutcome (..)
@@ -52,13 +53,13 @@ import Bluefin.Eff (Eff, type (<:))
 import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Eselsohr.Article (Article (..), mkTitle)
+import Eselsohr.Article (Article (..))
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId, CapabilityId)
 import Eselsohr.Link (LinkName, LinkRequest (..), LinkScope (..))
 import Eselsohr.Listing (Focus (..), Listing (..), Sizes (..), View)
 import Eselsohr.Store
-import Eselsohr.Web.Form (AddInput (..), AddProblem (..), LinkProblem (..), RejectedEdit (..), StateInput (..), TitleInput (..), TitleProblem (..), rejectedArticle, validateAdd)
+import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditField (..), EditInput (..), EditProblem (..), LinkProblem (..), RejectedEdit (..), StateInput (..), rejectedArticle, validateAdd, validateEdit)
 import Eselsohr.Web.Offer
 import Eselsohr.Web.Page (Readable (..))
 import Eselsohr.Web.SharePage (Shared (..))
@@ -146,7 +147,7 @@ submitArticle grants reader writer view url title =
   where
     reject problems focus = fmap (SubmitRejected (AddInput url title problems)) <$> showPage grants reader view focus
 
--- | The result of a submitted title or read state.
+-- | The result of a submitted edit or read state.
 data ChangeOutcome
     = Changed
     | -- | The edit was not applied; the page shows the current state of the article.
@@ -154,11 +155,15 @@ data ChangeOutcome
     | -- | The submitted revision is outside the range of stored revisions.
       ChangeMalformed
 
-submitTitle :: (e1 <: es, e2 <: es, e3 <: es) => GrantReader e1 -> ArticleReader e2 -> ArticleWriter e3 -> View -> TitleInput -> Eff es (Either Failure ChangeOutcome)
-submitTitle grants reader writer view input@(TitleInput identifier expected text) =
-    whenPermitted grants (`mayChangeTitle` identifier) $ \_ -> case mkTitle text of
-        Left _ -> rejectChange grants reader view (RejectedTitle input TitleInvalid)
-        Right title -> changeTitle writer identifier title expected >>= changeOutcome grants reader view (RejectedTitle input TitleStale)
+submitEdit :: (e1 <: es, e2 <: es, e3 <: es) => GrantReader e1 -> ArticleReader e2 -> ArticleWriter e3 -> View -> EditInput -> Eff es (Either Failure ChangeOutcome)
+submitEdit grants reader writer view input@(EditInput identifier expected texts) =
+    whenPermitted grants (\grant -> all (mayChange grant . fst) texts) $ \_ -> case validateEdit input of
+        Left fields -> rejectChange grants reader view (RejectedInput input (InvalidFields fields))
+        Right changes -> editArticle writer identifier changes expected >>= changeOutcome grants reader view (RejectedInput input StaleInput)
+  where
+    mayChange grant = \case
+        TitleField -> mayChangeTitle grant identifier
+        TagsField -> mayChangeTags grant identifier
 
 submitState :: (e1 <: es, e2 <: es, e3 <: es) => GrantReader e1 -> ArticleReader e2 -> ArticleWriter e3 -> View -> StateInput -> Eff es (Either Failure ChangeOutcome)
 submitState grants reader writer view (StateInput identifier expected state) =

@@ -107,7 +107,7 @@ stylesheet =
     .state, li > button { float: left; margin-right: 1.5rem; }
     .state:last-child, li > button:last-child { float: none; margin: 0; }
     .state button, .actions button, li > button { padding: .5rem 0; border: 0; text-align: inherit; text-decoration: underline; }
-    .title + .delete { padding-top: .75rem; border-top: 1px dotted var(--line); }
+    .edit + .delete { padding-top: .75rem; border-top: 1px dotted var(--line); }
     .delete button { color: var(--error); }
     time { white-space: nowrap; }
     .tags { white-space: nowrap; }

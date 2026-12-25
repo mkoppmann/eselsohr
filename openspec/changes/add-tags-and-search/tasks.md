@@ -37,7 +37,7 @@ Slice 4 is outlined; expand it into bounded tasks before `/opsx:apply`.
   - Security constraints: no existing permission implies the new one, and a link never gets it from a holder without it.
   - Execution: changes the schema and the stored grant of every owner, so no other pull request may change the schema at the same time.
   - Verified on x86-64 Linux: `scripts/check.sh` and `node scripts/screenshots.js` passed.
-- [ ] 2.3 Edit the tags in the form for the title.
+- [x] 2.3 Edit the tags in the form for the title.
   - Goal: a holder can organize articles, even before the filter exists.
   - Scope: the edit of the title, the tags, or both as one operation in the adapter, the Store, and the runtime; the field and its message; a form with only the fields that the holder may change.
   - Non-goals: the filter, and tags in the add form.
@@ -46,6 +46,7 @@ Slice 4 is outlined; expand it into bounded tasks before `/opsx:apply`.
   - Completion checks: `scripts/check.sh` with SQLite tests of changed tags with and without another title, of a no-op, a conflict, the last revision, and a cancellation between the statements; HTTP tests of valid, invalid, and stale tags, for grants with and without each permission and for one article; the size of a page of 50 articles with two tags each; screenshots on a phone and a desktop.
   - Security constraints: a holder who may not change everything that an edit names receives the same response for valid and invalid values, and nothing is changed.
   - Execution: a second reviewer tries to change or read tags without the permission.
+  - Verified on x86-64 Linux: `scripts/check.sh` and `node scripts/screenshots.js` passed.
 
 ## 3. Filter
 

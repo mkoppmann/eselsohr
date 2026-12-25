@@ -15,6 +15,8 @@ module StructureTests (structureTests) where
 import Control.Monad (forM_)
 import Data.ByteString.Lazy qualified as LazyByteString
 import Data.List (subsequences)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust, isNothing, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -24,7 +26,7 @@ import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (parseArticleId, parseCollectionId, renderArticleId)
 import Eselsohr.Listing (Filter (..), View (..))
 import Eselsohr.Store (DescribedGrant (..), Revised (..), Revision (..))
-import Eselsohr.Web.Form (AddInput (..), AddProblem (..), LinkProblem (..), RejectedEdit (..), TitleInput (..), TitleProblem (..))
+import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditField (..), EditInput (..), EditProblem (..), LinkProblem (..), RejectedEdit (..))
 import Eselsohr.Web.Page (PageExtras (..), Readable (..), plainPage, renderBearerPage)
 import Eselsohr.WebUrl (parseWebUrl, renderWebUrl)
 import ListingModel (listingOf)
@@ -100,7 +102,7 @@ structureTests =
             forM_ ((,) <$> [(Unread, 60, "Unread articles, page 1 of 2", ""), (Unread, 3, "Unread articles, page 2 of 2", "?page=2"), (Read, 3, "All articles, page 2 of 2", "?all&page=2")] <*> [False, True]) $ \((state, number, title, query), onlyState) -> do
                 let edited = articleId (numberedArticle number)
                     articles = [if articleId article == edited then setReadState state article else article | article <- map numberedArticle [1 .. 60]]
-                    rejected = if onlyState then StaleState edited else RejectedTitle (TitleInput edited (Revision 1) "Submitted") TitleStale
+                    rejected = if onlyState then StaleState edited else RejectedInput (EditInput edited (Revision 1) (NonEmpty.singleton (TitleField, "Submitted"))) StaleInput
                     page = render [ReadArticles, ChangeTitles, ChangeReadState] whole plainPage{extrasRejected = Just rejected} firstPage articles
                     messages = [(message, [attribute "id" item | item@(Element "li" _ _) <- around]) | (message, around) <- elementsIn ["p", "div"] page, attribute "class" message == Just "error"]
                     targets = [identifier | item <- elements ["li"] page, Just identifier <- [attribute "id" item]]
@@ -147,6 +149,9 @@ structureTests =
             [element | (element, _) <- showing, (attribute "lang" element, attribute "dir" element) /= (Just "", Just "auto")] @?= []
             [element | (element@(Element "a" _ _), around) <- showing, content element `notElem` [content block | block@(Element name _ _) <- around, name `elem` ["h2", "p"]]] @?= []
             [name | (Element name _ _, _) <- showing, name `notElem` ["a", "input"]] @?= []
+        , testCase "a URL and a title are required, but tags are not, and titles and tags are of unknown language" . overEveryPage $ \_ page -> do
+            let fields = [(attribute "name" field, isJust (attribute "required" field), attribute "lang" field) | field <- elements ["input"] page, isJust (attribute "maxlength" field)]
+            filter (`notElem` [(Just "url", True, Nothing), (Just "title", True, Just ""), (Just "tags", False, Just "")]) fields @?= []
         , testCase "every reader sees the tags of an article, each as text of unknown language in an element of its own" . overEveryPage $ \articles page -> do
             let shown nodes = [(content tag, attribute "lang" tag) | tag <- elements ["bdi"] nodes]
             [shown [item] | item <- elements ["li"] page] @?= [[(renderTag tag, Just "") | tag <- tagList (articleTags article)] | article <- articles]
@@ -160,17 +165,19 @@ structureTests =
 -- | Permissions, a scope, and the listed articles, with the action of each form and the folds around it.
 grantTable :: [([Permission], Scope, [Article], [(Text, [Text])])]
 grantTable =
-    [ ([minBound .. maxBound], whole, [first'], [folded "Add an article" "add", visible "link", visible "state", folded "Edit" "title", folded "Edit" "delete"])
+    [ ([minBound .. maxBound], whole, [first'], [folded "Add an article" "add", visible "link", visible "state", folded "Edit" "edit", folded "Edit" "delete"])
     , ([minBound .. maxBound], whole, [setReadState Read first'], [folded "Add an article" "add", visible "link"])
     , ([minBound .. maxBound], whole, [], [visible "add", visible "link"])
-    , ([minBound .. maxBound], one, [first'], [visible "link", visible "state", folded "Edit" "title", folded "Edit" "delete"])
+    , ([minBound .. maxBound], one, [first'], [visible "link", visible "state", folded "Edit" "edit", folded "Edit" "delete"])
     , (filter (/= ReadArticles) [minBound .. maxBound], whole, [], [visible "add", visible "link"])
     , (filter (/= ReadArticles) [minBound .. maxBound], one, [], [visible "link", visible "delete"])
     , ([ReadArticles, Delegate], whole, [first'], [visible "link"])
     , ([Delegate], whole, [], [])
     , ([ReadArticles, AddArticles], whole, [first'], [folded "Add an article" "add"])
     , ([ReadArticles, AddArticles], one, [first'], [])
-    , ([ReadArticles, ChangeTitles], whole, [first'], [folded "Edit" "title"])
+    , ([ReadArticles, ChangeTitles], whole, [first'], [folded "Edit" "edit"])
+    , ([ReadArticles, ChangeTags], whole, [first'], [folded "Edit" "edit"])
+    , ([ReadArticles, ChangeTags, DeleteArticles], one, [first'], [folded "Edit" "edit", folded "Edit" "delete"])
     , ([ReadArticles, ChangeReadState], whole, [first'], [visible "state"])
     , ([ReadArticles, DeleteArticles], whole, [first'], [folded "Delete" "delete"])
     , ([ReadArticles, DeleteArticles], one, [first'], [folded "Delete" "delete"])
@@ -214,12 +221,12 @@ returnTable =
     , (unread, View Everything 1, 100, "?all", returns "?all" 100 100 99)
     , (unread, View Everything 2, 21, "?all&page=2", returns "?all&page=2" 21 21 20)
     , (take 101 unread, View Everything 3, 1, "?all&page=3", returns "?all&page=3" 1 1 2)
-    , ([numberedArticle 1], View OnlyUnread 1, 1, "", [("state", "", Nothing), ("title", "", Just 1), ("delete", "", Nothing)])
+    , ([numberedArticle 1], View OnlyUnread 1, 1, "", [("state", "", Nothing), ("edit", "", Just 1), ("delete", "", Nothing)])
     , (map (\number -> setReadState (if number == 2 then Read else Unread) (numberedArticle number)) [1 .. 3], View OnlyUnread 1, 3, "", returns "" 1 3 1)
     ]
   where
     unread = map numberedArticle [1 .. 120]
-    returns query state title deletion = [("state", query, Just state), ("title", query, Just title), ("delete", query, Just deletion)]
+    returns query state edited deletion = [("state", query, Just state), ("edit", query, Just edited), ("delete", query, Just deletion)]
 
 {- | What a submission led to, the folds that it opens, and the fields that refer to a message.
 A fold has the titles that its label refers to, and a field whether it is marked as invalid and the start of the message.
@@ -232,22 +239,24 @@ submissions =
     , ("invalid addition", addition [InvalidUrl, InvalidTitle], [add], [("url", True, "The URL must"), ("title", True, "The title mu")])
     , ("stored URL", plainPage{extrasInput = AddInput "https://second.example/b" "Submitted" [StoredUrl]}, [add], [("url", True, "This collect")])
     , ("full collection", addition [FullCollection], [add], [])
-    , ("invalid title", edit TitleInvalid, [second], [("title", True, "The title mu")])
-    , ("stale title", edit TitleStale, [second], [("title", False, "This article")])
+    , ("invalid title", edit (InvalidFields [TitleField]), [second], [("title", True, "The title mu")])
+    , ("invalid tags", edit (InvalidFields [TagsField]), [second], [("tags", True, "Separate the")])
+    , ("invalid title and tags", edit (InvalidFields [TitleField, TagsField]), [second], [("title", True, "The title mu"), ("tags", True, "Separate the")])
+    , ("stale edit", edit StaleInput, [second], [("title", False, "This article"), ("tags", False, "This article")])
     , ("stale state", plainPage{extrasRejected = Just (StaleState (articleId second'))}, [], [])
     , ("missing article", plainPage{extrasRejected = Just (StaleState (valid (parseArticleId "123e4567-e89b-42d3-a456-426614174009")))}, [], [])
     , ("no link", plainPage{extrasLink = Just NoPlaceForLink}, [], [])
     ]
   where
     addition problems = plainPage{extrasInput = AddInput "https://submitted.example/" "Submitted" problems}
-    edit problem = plainPage{extrasRejected = Just (RejectedTitle (TitleInput (articleId second') (Revision 1) "Submitted") problem)}
+    edit problem = plainPage{extrasRejected = Just (RejectedInput (EditInput (articleId second') (Revision 1) ((TitleField, "Submitted") :| [(TagsField, "tag")])) problem)}
     add = ([], "Add an article")
     second = ([titleOf second'], "Edit")
 
 -- | Check the articles that a page lists and the page, for every combination that the module describes.
 overEveryPage :: ([Article] -> [Node] -> Assertion) -> Assertion
 overEveryPage check =
-    forM_ [(permissions, listed, extras) | permissions <- subsequences [ReadArticles, ChangeTitles, ChangeReadState, DeleteArticles, AddArticles, Delegate], listed <- lists, (_, extras, _, _) <- submissions] $ \(permissions, (scope, chosen, articles), extras) ->
+    forM_ [(permissions, listed, extras) | permissions <- subsequences [ReadArticles, ChangeTitles, ChangeTags, ChangeReadState, DeleteArticles, AddArticles, Delegate], listed <- lists, (_, extras, _, _) <- submissions] $ \(permissions, (scope, chosen, articles), extras) ->
         check (if ReadArticles `elem` permissions then articles else []) (render permissions scope extras (View chosen 1) articles)
   where
     lists = [(whole, OnlyUnread, [first', second']), (whole, Everything, [first', setReadState Read second']), (whole, OnlyUnread, []), (one, OnlyUnread, [first'])]

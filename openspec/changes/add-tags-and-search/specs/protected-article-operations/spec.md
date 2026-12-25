@@ -40,6 +40,23 @@ A submitted revision supplies no authority, and one that storage can’t represe
 - **WHEN** an authorized edit names an article that does not exist
 - **THEN** it reports that the article was not found
 
+### Requirement: Revision conflicts and increments
+An edit of the title, the tags, or the read state SHALL report a conflict when the submitted revision differs from the stored one, even if the article would stay the same.
+At the stored revision, an edit that changes nothing writes nothing, and any other increments the revision once.
+At the largest revision, an edit that changes the article MUST be rejected.
+
+#### Scenario: A stale no-op
+- **WHEN** a title change submits an older revision with the current title
+- **THEN** it reports a conflict
+
+#### Scenario: Retrying a completed change
+- **WHEN** a request that already changed the article is repeated with its original revision
+- **THEN** it reports a conflict and changes nothing
+
+#### Scenario: A stale read-state change
+- **WHEN** a read-state change submits an older revision with the current read state
+- **THEN** it reports a conflict
+
 ## ADDED Requirements
 
 ### Requirement: Limited lists

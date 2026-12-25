@@ -20,7 +20,8 @@ Its t'AddResult' names a stored URL only to a grant with ReadArticles; an add-on
 Many additions can tell it more: how many places are free, roughly how many articles there are, and at the last free place which URLs are stored.
 'previewAddition' tells what 'addArticle' would return for a URL without adding anything, so that a caller can find out before slow work such as a fetch, and its result names a stored URL to the same grants.
 It authorizes nothing, because the later addition checks everything again and can return something else, also because it has to write.
-'changeTitle' and 'changeReadState' take the t'Revision' the caller last read and return the stored article with its resulting revision.
+'editArticle' and 'changeReadState' take the t'Revision' the caller last read and return the stored article with its resulting revision.
+The first changes the title, the tags, or both, each with a permission of its own, and either applies every t'Change' or none.
 'deleteArticle' takes no revision and returns the same result whether or not the article existed; it also removes the grants scoped to the article, so a bearer limited to it is denied from then on.
 Results pair each article with its stored revision as t'Revised', outside the article value.
 'describeGrant' returns a t'DescribedGrant' with a t'GrantView' of what the bound grant permits: its effective permissions, its scope, its expiration, if any, and the permissions that a link below it can have, and nothing about its identity, ancestors, or issuer, or its name.
@@ -43,7 +44,7 @@ A submitted revision is untrusted concurrency metadata: it is compared with stor
 > retitle reader writer identifier title = do
 >     stored <- readArticle reader identifier
 >     case stored of
->         Right (Just (Revised _ current)) -> Just <$> changeTitle writer identifier title current
+>         Right (Just (Revised _ current)) -> Just <$> editArticle writer identifier (NewTitle title :| []) current
 >         _ -> pure Nothing
 
 Every operation can fail with a t'Failure', either a denial or a t'StoreFault', which reports contention, corruption, or unavailable storage and is never a denial.
@@ -77,7 +78,7 @@ module Eselsohr.Store
     , AddResult (..)
     , previewAddition
     , addArticle
-    , changeTitle
+    , editArticle
     , changeReadState
     , deleteArticle
 
@@ -105,10 +106,11 @@ module Eselsohr.Store
 
 import Bluefin.Compound (Generic, Handle, OneWayCoercible (..), OneWayCoercibleHandle (..), gOneWayCoercible, mapHandle)
 import Bluefin.Eff (Eff, type (<:))
+import Data.List.NonEmpty (NonEmpty)
 import Data.Text (Text)
 import Data.Time (UTCTime)
 import Data.Tree (Tree)
-import Eselsohr.Article (Article, ArticleState, Title)
+import Eselsohr.Article (Article, ArticleState, Change, Title)
 import Eselsohr.Capability (GrantSnapshot (..), Permissions, Scope, effectivePermissions, issuablePermissions)
 import Eselsohr.Id (ArticleId, CapabilityId)
 import Eselsohr.Link (LinkName, LinkRequest)
@@ -223,7 +225,7 @@ listArticles = listArticlesImpl . mapHandle
 data ArticleWriter e = ArticleWriter
     { previewAdditionImpl :: WebUrl -> Eff e (Either Failure AddResult)
     , addArticleImpl :: WebUrl -> Title -> Eff e (Either Failure AddResult)
-    , changeTitleImpl :: ArticleId -> Title -> Revision -> Eff e (Either EditFailure (Revised Article))
+    , editArticleImpl :: ArticleId -> NonEmpty Change -> Revision -> Eff e (Either EditFailure (Revised Article))
     , changeReadStateImpl :: ArticleId -> ArticleState -> Revision -> Eff e (Either EditFailure (Revised Article))
     , deleteArticleImpl :: ArticleId -> Eff e (Either Failure ())
     }
@@ -251,9 +253,9 @@ previewAddition = previewAdditionImpl . mapHandle
 addArticle :: (e <: es) => ArticleWriter e -> WebUrl -> Title -> Eff es (Either Failure AddResult)
 addArticle = addArticleImpl . mapHandle
 
--- | Change the title of an article read at the expected revision.
-changeTitle :: (e <: es) => ArticleWriter e -> ArticleId -> Title -> Revision -> Eff es (Either EditFailure (Revised Article))
-changeTitle = changeTitleImpl . mapHandle
+-- | Change the title, the tags, or both of an article read at the expected revision.
+editArticle :: (e <: es) => ArticleWriter e -> ArticleId -> NonEmpty Change -> Revision -> Eff es (Either EditFailure (Revised Article))
+editArticle = editArticleImpl . mapHandle
 
 -- | Change the read state of an article read at the expected revision.
 changeReadState :: (e <: es) => ArticleWriter e -> ArticleId -> ArticleState -> Revision -> Eff es (Either EditFailure (Revised Article))

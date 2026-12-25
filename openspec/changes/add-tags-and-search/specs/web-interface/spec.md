@@ -30,3 +30,16 @@ Pages MUST work with plain HTML forms and MUST NOT include JavaScript, including
 #### Scenario: Use without scripting
 - **WHEN** a holder lists, adds, and edits articles in a browser with JavaScript disabled
 - **THEN** every flow completes with plain forms
+
+### Requirement: Request body limit
+Request bodies larger than 160 KiB SHALL be rejected before their form fields are decoded.
+The rejection MUST change no stored state.
+The limit admits every submission whose title, URL, and tags are within their validation limits.
+
+#### Scenario: Oversized body
+- **WHEN** a holder submits a form with a body larger than 160 KiB
+- **THEN** the request is rejected and nothing changes
+
+#### Scenario: Longest valid input
+- **WHEN** a holder submits a title with a URL or with tags at their input limits, made of four-byte characters
+- **THEN** the body is accepted for validation

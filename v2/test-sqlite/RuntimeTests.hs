@@ -30,6 +30,7 @@ import Data.ByteString qualified as ByteString
 import Data.Either (isRight)
 import Data.Foldable (toList)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef, writeIORef)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (isNothing)
 import Data.Set qualified as Set
 import Data.Text qualified as Text
@@ -37,7 +38,7 @@ import Data.Time (UTCTime, addUTCTime, nominalDay)
 import Database.SQLite.Simple (Connection, Only (..), SQLError (..))
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite3 qualified as SQLite
-import Eselsohr.Article (Article (..), ArticleState (..), Title, mkTitle, newArticle, rename, setReadState)
+import Eselsohr.Article (Article (..), ArticleState (..), Change (..), Title, mkTitle, newArticle, rename, setReadState)
 import Eselsohr.Capability
 import Eselsohr.Id
 import Eselsohr.Link (LinkRequest (..), LinkScope (..), mkLifetime, mkLinkName, renderLinkName)
@@ -413,7 +414,7 @@ retitleArticle reader writer identifier title = do
     case stored of
         Left failure -> pure (Left (ReadFailed failure))
         Right Nothing -> pure (Left NothingToRetitle)
-        Right (Just (Revised _ current)) -> first EditFailed <$> changeTitle writer identifier title current
+        Right (Just (Revised _ current)) -> first EditFailed <$> editArticle writer identifier (NewTitle title :| []) current
 
 retitleWith :: Holder -> ArticleId -> Title -> IO (Either RetitleFailure (Revised Article))
 retitleWith holder identifier title = withPresented holder $ \presented ->
@@ -484,7 +485,7 @@ addWith holder url title = withPresented holder $ \presented -> addArticle (pres
 
 changeWith :: Holder -> ArticleId -> Title -> Revision -> IO (Either EditFailure (Revised Article))
 changeWith holder identifier title expected = withPresented holder $ \presented ->
-    changeTitle (presentedWriter presented) identifier title expected
+    editArticle (presentedWriter presented) identifier (NewTitle title :| []) expected
 
 markWith :: Holder -> ArticleId -> ArticleState -> Revision -> IO (Either EditFailure (Revised Article))
 markWith holder identifier state expected = withPresented holder $ \presented ->

@@ -38,6 +38,7 @@ import Control.Exception (bracket, throwIO)
 import Control.Monad (forM, void)
 import Data.ByteString qualified as ByteString
 import Data.Foldable (toList)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -45,11 +46,11 @@ import Data.Time (UTCTime, addUTCTime)
 import Data.Tree (Tree (..))
 import Database.SQLite.Simple (Connection, Only (..))
 import Database.SQLite.Simple qualified as SQL
-import Eselsohr.Article (Article (..), mkTitle)
+import Eselsohr.Article (Article (..), Change (..), mkTitle, noTags)
 import Eselsohr.Capability
 import Eselsohr.Id (ArticleId, CapabilityId, parseArticleId, parseCapabilityId)
 import Eselsohr.Link (LinkName, LinkRequest (..), LinkScope (..), mkLinkName)
-import Eselsohr.Store.SQLite.Articles (StoreError (..), changeTitle)
+import Eselsohr.Store.SQLite.Articles (StoreError (..), editArticle)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerHash, newBearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Descendants (revokeLink)
@@ -143,7 +144,7 @@ storedGrants connection = do
 -- | An edit, an issuance, and the revocation of a missing link, which all succeed for a valid link with every permission.
 writesOf :: Int -> [(String, Connection -> IO UTCTime -> IO (Either StoreError ()))]
 writesOf number =
-    [ ("edit", \connection clock -> void <$> changeTitle connection (bearerOf number) clock articleIdentifier (articleTitle (storedArticle articleFixture)) 0)
+    [ ("edit", \connection clock -> void <$> editArticle connection (bearerOf number) clock articleIdentifier (NewTitle (articleTitle (storedArticle articleFixture)) :| [NewTags noTags]) 0)
     , ("issuance", \connection clock -> issueLink connection (bearerOf number) clock linkLimits fixedBytes readRequest{requestedScope = LinkToArticle articleIdentifier} >>= traverse (void . requireIssued . Right @StoreError))
     , ("revocation", \connection clock -> revokeLink connection (bearerOf number) clock (identifierOf 8))
     ]
