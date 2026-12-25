@@ -13,6 +13,7 @@ How much may Eselsohr spend on fetching the title of one website?
 | Body | 1 MiB, and the title of a longer page is taken from this part | The title is near the start of most pages, but some large sites seem to send several hundred kilobytes of scripts first. |
 | Memory | 32 MiB for each fetch, including what is free again | The libraries can need many times the size of what a website sends. A long page takes about 6 MiB with TLS, and each redirect about 3. A page of 1 MiB exceeds this if it arrives in TLS records of less than about 600 bytes, or in chunks of less than 40 without TLS, and gets no title. |
 | Fetches at once | 8 for the whole server | Each one takes a connection and memory up to its limit. If all are taken, an addition behaves as if the fetch had failed. |
+| Fetches of one link | No limit | Whoever may add articles can cause any number of requests, eight at once. A stored URL and a page without a title take no place of the collection, so its quota doesn’t end them. |
 | Lookups at once | 8 for the whole server | A lookup can outlast its fetch, because nothing interrupts it. |
 
 The limits before the body are checked after each chunk, so a website can exceed them by up to 8 KiB, or 16 KiB with TLS, and the one of the body by twice as much.
