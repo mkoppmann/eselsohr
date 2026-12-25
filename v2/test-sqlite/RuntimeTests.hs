@@ -75,10 +75,10 @@ translationTests =
             assertLeft readExpected (readResult (Right (Left err)))
             describeResult (Right (Left err)) @?= Left readExpected
             assertLeft editExpected (editResult (Right (Left err)))
-        , testCase "addition errors become denials or faults" $ do
-            forM_ openingRows $ \(err, _, editExpected) -> addResult (Left err) @?= Left editExpected
-            forM_ additionRows $ \(err, expected) -> addResult (Right (Left err)) @?= Left expected
-            addResult (Right (Right ())) @?= Right ()
+        , testCase "errors of additions and deletions become denials or faults" $ do
+            forM_ openingRows $ \(err, _, editExpected) -> unrevisedResult (Left err) @?= Left editExpected
+            forM_ unrevisedRows $ \(err, expected) -> unrevisedResult (Right (Left err)) @?= Left expected
+            unrevisedResult (Right (Right ())) @?= Right ()
         , testCase "a grant view passes through unchanged" $
             describeResult (Right (Right ownerView)) @?= Right ownerView
         , testCase "stored articles keep their revisions" $ do
@@ -98,9 +98,9 @@ openingRows =
     , (Open.DatabaseFault, ReadFault Unavailable, EditFault Unavailable)
     ]
 
--- Additions take no article identifier or revision, so absence, revision, and conflict errors become faults.
-additionRows :: [(StoreError, EditFailure)]
-additionRows =
+-- Additions and deletions compare no revision and report no missing article, so those errors become faults.
+unrevisedRows :: [(StoreError, EditFailure)]
+unrevisedRows =
     [ (StoreDenied, EditDenied)
     , (StoreBusy, EditFault Busy)
     , (StoreCorrupt, EditFault Corrupt)
@@ -152,6 +152,15 @@ operationTests =
 
             withPresented owner (\presented -> addArticle (presentedWriter presented) url title) >>= (@?= Right ())
             readWith owner (SingleArticle generated) >>= assertSame (Right [Revised (newArticle generated title url instant) (Revision 0)])
+        , testCase "a deletion reaches only the collection of its bearer and can be repeated" . withCollections $ \directory root -> do
+            createCollection (collectionFile directory otherCollection) otherCollection (ownerGrant otherCollection otherDigest) [articleFixture]
+            let owner = holderOf root goldenToken
+                other = holderOf root otherToken
+
+            deleteWith owner articleIdentifier >>= (@?= Right ())
+            deleteWith owner articleIdentifier >>= (@?= Right ())
+            readWith owner AllArticles >>= assertSame (Right [])
+            readWith other AllArticles >>= assertSame (Right [revised articleFixture])
         , testCase "the presented grant is described and its collection named" . withCollections $ \_ root -> do
             let owner = holderOf root goldenToken
             withPresented owner (describeGrant . presentedGrant) >>= (@?= Right ownerView)
@@ -163,6 +172,7 @@ operationTests =
             withPresented other (describeGrant . presentedGrant) >>= (@?= Left ReadDenied)
             readWith other AllArticles >>= assertLeft ReadDenied
             changeWith other articleIdentifier (articleTitle (storedArticle articleFixture)) (Revision 0) >>= assertLeft EditDenied
+            deleteWith other articleIdentifier >>= (@?= Left EditDenied)
             listDirectory directory >>= (@?= before)
         , testCase "a symlinked collection file is a fault, not a denial" . withSystemTempDirectory "eselsohr-runtime" $ \directory -> do
             root <- requireRight =<< mkCollectionDirectory directory
@@ -172,7 +182,7 @@ operationTests =
             let owner = holderOf root goldenToken
 
             readWith owner AllArticles >>= assertLeft (ReadFault Unavailable)
-        , testCase "a read-only bearer can change neither title nor read state" . withCollections $ \directory root -> do
+        , testCase "a read-only bearer can neither change nor delete an article" . withCollections $ \directory root -> do
             addDelegatedReader (collectionFile directory collection)
             let reader = holderOf root zeroToken
                 owner = holderOf root goldenToken
@@ -180,6 +190,7 @@ operationTests =
 
             changeWith reader articleIdentifier newTitle (Revision 0) >>= assertLeft EditDenied
             markWith reader articleIdentifier Read (Revision 0) >>= assertLeft EditDenied
+            deleteWith reader articleIdentifier >>= (@?= Left EditDenied)
             readWith owner AllArticles >>= assertSame (Right [revised articleFixture])
         , testCase "a read-state change is listed afterwards and conflicts when repeated" . withCollections $ \_ root -> do
             let owner = holderOf root goldenToken
@@ -370,6 +381,9 @@ changeWith holder identifier title expected = withPresented holder $ \presented 
 markWith :: Holder -> ArticleId -> ArticleState -> Revision -> IO (Either EditFailure (Revised Article))
 markWith holder identifier state expected = withPresented holder $ \presented ->
     changeReadState (presentedWriter presented) identifier state expected
+
+deleteWith :: Holder -> ArticleId -> IO (Either EditFailure ())
+deleteWith holder identifier = withPresented holder $ \presented -> deleteArticle (presentedWriter presented) identifier
 
 holderOf :: CollectionDirectory -> Text.Text -> Holder
 holderOf root = Holder (CollectionHost root (pure instant) fixedBytes)

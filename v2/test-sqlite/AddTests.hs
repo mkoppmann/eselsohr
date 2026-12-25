@@ -1,16 +1,23 @@
 {- |
 Module      : AddTests
-Description : Protected article addition tests
+Description : Protected article addition and deletion tests
 
 'addTests' checks that adding requires AddArticles on the whole collection inside the write transaction, inserts an unread article at revision zero created at the authorization instant in whole microseconds, and stores at most one article per URL with the same result for new and stored URLs.
 Failure cases cover a one-article grant, a primary-key collision from a fixed generator, and rollback after an exception and after cancellation.
+
+'deletionTests' checks that deleting requires only DeleteArticles on the article, removes the grants scoped to it with their descendants and no others, and has the same result for a missing article.
+Failure cases cover expiry, revocation, and rollback after an exception, a cancellation, and a blocked commit.
 -}
-module AddTests (addTests) where
+module AddTests (addTests, deletionTests) where
 
 import BearerTests (goldenDigest, goldenToken, zeroDigest, zeroToken)
 import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar)
-import Control.Exception (ErrorCall (..), throwIO, try)
-import Data.IORef (modifyIORef', newIORef, readIORef)
+import Control.Exception (AsyncException (..), ErrorCall (..), bracket, fromException, throwIO, try)
+import Control.Monad (forM_, when, (>=>))
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as ByteString
+import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
+import Data.Int (Int64)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Time (UTCTime (..), picosecondsToDiffTime)
@@ -19,7 +26,7 @@ import Database.SQLite.Simple qualified as SQL
 import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Article (Article (..), ArticleState (..), Title, mkTitle)
 import Eselsohr.Capability
-import Eselsohr.Id (ArticleId, parseArticleId)
+import Eselsohr.Id (ArticleId, CapabilityId, parseArticleId, parseCapabilityId)
 import Eselsohr.Store.SQLite.Articles
 import Eselsohr.Store.SQLite.Bearer (Bearer, parseBearer)
 import Eselsohr.Store.SQLite.Codec
@@ -105,7 +112,139 @@ addTests =
             , storedPetname = Nothing
             }
 
-newIdentifier :: ArticleId
+------------------------------------------------------------------------
+-- Deletion
+------------------------------------------------------------------------
+
+deletionTests :: TestTree
+deletionTests =
+    testGroup
+        "Protected deletion"
+        [ testCase "the owner deletes an article whatever its revision and contents are" $
+            forM_ ["revision = 0", "revision = 9223372036854775807, state = 'read'", "title = ' malformed '"] $ \assignment ->
+                withDeletionDatabase $ \_ connection owner -> do
+                    SQL.execute connection ("UPDATE article SET " <> assignment <> " WHERE id = ?") . Only =<< requireRight (toArticleBytes articleIdentifier)
+                    deleteArticle connection owner (pure instant) articleIdentifier >>= (@?= Right ())
+                    storedArticles connection >>= assertSame [otherArticle]
+                    storedGrants connection >>= (@?= [rootIdentifier])
+                    assertAutocommit connection
+        , testCase "DeleteArticles alone permits a deletion, and no other permission does" $
+            forM_ [[], [DeleteArticles], [minBound .. maxBound], filter (/= DeleteArticles) [minBound .. maxBound]] $ \permissions ->
+                withDeletionDatabase $ \_ connection _ -> do
+                    holder <- installHolder connection permissions (WholeCollection collection)
+                    result <- deleteArticle connection holder (pure instant) articleIdentifier
+                    remaining <- storedArticles connection
+                    let allowed = DeleteArticles `elem` permissions
+                    result @?= if allowed then Right () else Left StoreDenied
+                    assertSame (if allowed then [otherArticle] else [articleFixture, otherArticle]) remaining
+        , testCase "a one-article grant deletes its article and then no longer exists" . withDeletionDatabase $ \_ connection _ -> do
+            holder <- installHolder connection [DeleteArticles] (OneArticle collection articleIdentifier)
+            forM_ [newIdentifier, missingIdentifier] $ deleteArticle connection holder (pure instant) >=> (@?= Left StoreDenied)
+            storedArticles connection >>= assertSame [articleFixture, otherArticle]
+
+            deleteArticle connection holder (pure instant) articleIdentifier >>= (@?= Right ())
+            storedArticles connection >>= assertSame [otherArticle]
+            storedGrants connection >>= (@?= [rootIdentifier])
+            deleteArticle connection holder (pure instant) articleIdentifier >>= (@?= Left StoreDenied)
+        , testCase "only the grants scoped to the article and their descendants go with it" . withDeletionDatabase $ \_ connection owner -> do
+            installTree connection
+            storedGrants connection >>= (@?= [rootIdentifier, wholeGrant, scopedGrant, scopedChild, otherGrant])
+
+            deleteArticle connection owner (pure instant) articleIdentifier >>= (@?= Right ())
+            storedGrants connection >>= (@?= [rootIdentifier, wholeGrant, otherGrant])
+            SQL.query_ connection "SELECT count(*) FROM capability_permission WHERE capability_id NOT IN (SELECT id FROM capability)" >>= (@?= [Only (0 :: Int64)])
+        , testCase "a missing article gives the same result and changes nothing" . withDeletionDatabase $ \_ connection owner -> do
+            installTree connection
+            before <- SQL.query_ connection "SELECT total_changes()" :: IO [Only Int64]
+            deleteArticle connection owner (pure instant) missingIdentifier >>= (@?= Right ())
+            SQL.query_ connection "SELECT total_changes()" >>= (@?= before)
+            storedArticles connection >>= assertSame [articleFixture, otherArticle]
+        , testCase "a denial precedes any access to articles" . withDeletionDatabase $ \_ connection _ -> do
+            holder <- installHolder connection [ReadArticles] (WholeCollection collection)
+            SQL.execute_ connection "PRAGMA foreign_keys = OFF"
+            SQL.execute_ connection "DROP TABLE article"
+            SQL.execute_ connection "PRAGMA foreign_keys = ON"
+            deleteArticle connection holder (pure instant) articleIdentifier >>= (@?= Left StoreDenied)
+        , testCase "expired and revoked bearers are denied" . withDeletionDatabase $ \_ connection _ -> do
+            holder <- installHolder connection [DeleteArticles] (WholeCollection collection)
+            deleteArticle connection holder (pure deadline) articleIdentifier >>= (@?= Left StoreDenied)
+            SQL.execute connection "DELETE FROM capability WHERE token_hash = ?" (Only zeroDigest)
+            deleteArticle connection holder (pure instant) articleIdentifier >>= (@?= Left StoreDenied)
+            storedArticles connection >>= assertSame [articleFixture, otherArticle]
+        , testCase "a grant that expires while its deletion waits for the write lock is denied" . withDeletionDatabase $ \path connection _ -> do
+            holder <- installHolder connection [DeleteArticles] (WholeCollection collection)
+            now <- newIORef instant
+            SQL.withConnection path $ \writer -> do
+                SQL.execute_ writer "BEGIN IMMEDIATE"
+                let release = writeIORef now deadline >> SQL.execute_ writer "ROLLBACK"
+                blockedUntil release (deleteArticle connection holder (readIORef now) articleIdentifier) >>= (@?= Left StoreDenied)
+            storedArticles connection >>= assertSame [articleFixture, otherArticle]
+        , testCase "a grant that is revoked while its deletion waits for the write lock is denied" . withDeletionDatabase $ \path connection _ -> do
+            holder <- installHolder connection [DeleteArticles] (WholeCollection collection)
+            SQL.withConnection path $ \writer -> do
+                SQL.execute_ writer "PRAGMA foreign_keys = ON"
+                SQL.execute_ writer "BEGIN IMMEDIATE"
+                SQL.execute writer "DELETE FROM capability WHERE token_hash = ?" (Only zeroDigest)
+                blockedUntil (SQL.execute_ writer "COMMIT") (deleteArticle connection holder (pure instant) articleIdentifier) >>= (@?= Left StoreDenied)
+            storedArticles connection >>= assertSame [articleFixture, otherArticle]
+        , testCase "a checked request keeps its article after another check" . withDeletionDatabase $ \_ connection owner -> do
+            result <- runWriteTransaction connection owner (pure instant) $ do
+                request <- checkDeletion articleIdentifier
+                _ <- checkDeletion newIdentifier
+                removeArticle request >> removeArticle request
+            result @?= Right ()
+            storedArticles connection >>= assertSame [otherArticle]
+        , testCase "an exception after the deletion restores the article and its grants" . withDeletionDatabase $ \_ connection owner -> do
+            installTree connection
+            clock <- failingOnSecondUse (throwIO CallbackFailure)
+            result <- try @CallbackFailure (deleteBoth connection owner clock)
+            result @?= Left CallbackFailure
+            assertNothingDeleted connection
+        , testCase "cancellation after the deletion restores the article and its grants" . withDeletionDatabase $ \_ connection owner -> do
+            installTree connection
+            entered <- newEmptyMVar
+            blocked <- newEmptyMVar
+            finished <- newEmptyMVar
+            clock <- failingOnSecondUse (putMVar entered () >> takeMVar blocked)
+
+            bracket (forkFinally (deleteBoth connection owner clock) (putMVar finished)) killThread $ \worker -> do
+                await (takeMVar entered)
+                killThread worker
+                outcome <- await (takeMVar finished)
+                either ((@?= Just ThreadKilled) . fromException) (const (assertFailure "the deletion was not cancelled")) outcome
+            assertNothingDeleted connection
+        , testCase "a commit that lasting reads block restores the article and its grants" . withDeletionDatabase $ \path connection owner -> do
+            installTree connection
+            SQL.withConnection path $ \reader -> do
+                SQL.execute_ reader "BEGIN DEFERRED"
+                storedArticles reader >>= assertSame [articleFixture, otherArticle]
+                await (deleteArticle connection owner (pure instant) articleIdentifier) >>= (@?= Left StoreBusy)
+                await (deleteArticle connection owner (pure instant) missingIdentifier) >>= (@?= Left StoreBusy)
+                SQL.execute_ reader "ROLLBACK"
+            assertNothingDeleted connection
+        ]
+  where
+    deleteBoth connection owner clock =
+        runWriteTransaction connection owner clock $ do
+            checkDeletion articleIdentifier >>= removeArticle
+            checkDeletion newIdentifier >>= removeArticle
+    failingOnSecondUse action = do
+        uses <- newIORef (0 :: Int)
+        pure $ do
+            use <- atomicModifyIORef' uses (\n -> (n + 1, n + 1))
+            when (use == 2) action
+            pure instant
+    assertNothingDeleted connection = do
+        storedArticles connection >>= assertSame [articleFixture, otherArticle]
+        storedGrants connection >>= (@?= [rootIdentifier, wholeGrant, scopedGrant, scopedChild, otherGrant])
+        assertAutocommit connection
+
+------------------------------------------------------------------------
+-- Fixtures and database checks
+------------------------------------------------------------------------
+
+newIdentifier, missingIdentifier :: ArticleId
+missingIdentifier = either (error . show) id (parseArticleId "123e4567-e89b-42d3-a456-426614174099")
 newIdentifier = either (error . show) id (parseArticleId "123e4567-e89b-42d3-a456-426614174010")
 
 newUrl :: WebUrl
@@ -113,6 +252,16 @@ newUrl = either (error . show) id (parseWebUrl "https://example.com/new")
 
 newTitle :: Title
 newTitle = either (error . show) id (mkTitle "A new article")
+
+-- | A second article at another revision, with the identifier and URL that additions use.
+otherArticle :: StoredArticle
+otherArticle = articleFixture{storedArticle = (storedArticle articleFixture){articleId = newIdentifier, articleUrl = newUrl}, storedRevision = 7}
+
+wholeGrant, scopedGrant, scopedChild, otherGrant :: CapabilityId
+wholeGrant = either (error . show) id (parseCapabilityId "123e4567-e89b-42d3-a456-426614174021")
+scopedGrant = either (error . show) id (parseCapabilityId "123e4567-e89b-42d3-a456-426614174022")
+scopedChild = either (error . show) id (parseCapabilityId "123e4567-e89b-42d3-a456-426614174023")
+otherGrant = either (error . show) id (parseCapabilityId "123e4567-e89b-42d3-a456-426614174024")
 
 instant, deadline :: UTCTime
 instant = fromTimestamp 1000000
@@ -124,6 +273,37 @@ withAddDatabase use = withEmptyDatabase $ \_ _ connection -> do
     insertGrant connection collection rootFixture{storedTokenHash = goldenDigest}
     owner <- bearerFor goldenToken
     use connection owner
+
+withDeletionDatabase :: (FilePath -> Connection -> Bearer -> IO a) -> IO a
+withDeletionDatabase use = withEmptyDatabase $ \path _ connection -> do
+    requireRight =<< initializeSchema connection collection
+    insertGrant connection collection rootFixture{storedTokenHash = goldenDigest}
+    mapM_ (insertArticle connection) [articleFixture, otherArticle]
+    bearerFor goldenToken >>= use path connection
+
+-- | Install a child of the root for 'zeroToken'.
+installHolder :: Connection -> [Permission] -> Scope -> IO Bearer
+installHolder connection permissions scope = do
+    insertGrant connection collection (StoredGrant (GrantSnapshot childIdentifier (Just rootIdentifier) scope (Set.fromList permissions) (Just deadline) 1) zeroDigest Nothing)
+    bearerFor zeroToken
+
+-- | Install a grant for the whole collection, one below it for the first article with a child, and one beside them for the other article.
+installTree :: Connection -> IO ()
+installTree connection =
+    forM_ (zip [1 ..] tree) $ \(seed, (identifier, parent, scope, depth)) ->
+        insertGrant connection collection (StoredGrant (GrantSnapshot identifier (Just parent) scope (Set.fromList [DeleteArticles, Delegate]) (Just deadline) depth) (ByteString.replicate 32 seed) Nothing)
+  where
+    tree =
+        [ (wholeGrant, rootIdentifier, WholeCollection collection, 1)
+        , (scopedGrant, wholeGrant, OneArticle collection articleIdentifier, 2)
+        , (scopedChild, scopedGrant, OneArticle collection articleIdentifier, 3)
+        , (otherGrant, wholeGrant, OneArticle collection newIdentifier, 2)
+        ]
+
+storedGrants :: Connection -> IO [CapabilityId]
+storedGrants connection = do
+    rows <- SQL.query_ connection "SELECT id FROM capability ORDER BY id" :: IO [Only ByteString]
+    traverse (\(Only bytes) -> requireRight (fromCapabilityBytes bytes)) rows
 
 bearerFor :: Text -> IO Bearer
 bearerFor = requireRight . parseBearer

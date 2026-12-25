@@ -2,16 +2,16 @@
 Module      : Eselsohr.Store.Runtime.Result
 Description : Translation of SQLite results into Store results
 
-'describeResult', 'readResult', 'addResult', and 'editResult' translate the result of opening a collection and running a protected operation into the application-facing results of "Eselsohr.Store".
+'describeResult', 'readResult', 'unrevisedResult', and 'editResult' translate the result of opening a collection and running a protected operation into the application-facing results of "Eselsohr.Store".
 A missing collection file and a denied bearer both become a denial, so an unknown collection cannot be told apart from an unknown secret by its result.
 An edit also reports a missing article and an invalid, stale, or exhausted revision.
-Every other opening or storage failure becomes a t'StoreFault', never a denial; results a read or an addition cannot produce are faults as well.
+Every other opening or storage failure becomes a t'StoreFault', never a denial; results that a read, an addition, or a deletion cannot produce are faults as well.
 'revised' translates a stored article with its revision.
 -}
 module Eselsohr.Store.Runtime.Result
     ( describeResult
     , readResult
-    , addResult
+    , unrevisedResult
     , editResult
     , revised
     ) where
@@ -37,11 +37,11 @@ readOutcome convert = \case
     Right (Left err) -> Left (readFailure err)
     Right (Right value) -> Right (convert value)
 
--- | Translate an opening failure or the result of a protected addition.
-addResult :: Either OpenError (Either StoreError ()) -> Either EditFailure ()
-addResult = \case
+-- | Translate an opening failure or the result of a protected addition or deletion, which take no revision.
+unrevisedResult :: Either OpenError (Either StoreError ()) -> Either EditFailure ()
+unrevisedResult = \case
     Left err -> Left (maybe EditDenied EditFault (openFault err))
-    Right (Left err) -> Left (addFailure err)
+    Right (Left err) -> Left (unrevisedFailure err)
     Right (Right ()) -> Right ()
 
 -- | Translate an opening failure or the result of a protected edit.
@@ -77,9 +77,9 @@ readFailure = \case
     StoreConflict -> ReadFault Unavailable
     StoreRevisionExhausted -> ReadFault Unavailable
 
--- An addition takes no article identifier or revision, so those failures are faults.
-addFailure :: StoreError -> EditFailure
-addFailure = \case
+-- An addition or a deletion compares no revision and reports no missing article, so those failures are faults.
+unrevisedFailure :: StoreError -> EditFailure
+unrevisedFailure = \case
     StoreDenied -> EditDenied
     StoreBusy -> EditFault Busy
     StoreCorrupt -> EditFault Corrupt
