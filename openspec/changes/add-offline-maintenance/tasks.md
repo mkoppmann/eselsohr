@@ -102,7 +102,7 @@ A migration has no task; see the open decision [first-migration](../../decisions
     At least one test failed for each of 18 deliberate mistakes, such as a text that isn’t escaped; for an order that ignores identifiers, the test had to be corrected first.
     By hand on Linux, the four programs in `design.md` imported an export with such texts.
     The second reviewer exported every character that a title or a tag may contain, and ran 284 exports beside writers or while the file was replaced or damaged, of which every successful one was complete.
-- [ ] 3.2 Let operators export on NixOS and in a container.
+- [x] 3.2 Let operators export on NixOS and in a container.
   - Goal: an export of a deployed Eselsohr takes one documented command.
   - Scope: the command `eselsohr-export` of the NixOS module, which runs like `eselsohr-backup`; an export in `nix/test-module.nix` and `nix/test-image.sh`; the README for both, beside the plain executable.
   - Non-goals: an export of all collections at once, and other formats.
@@ -110,6 +110,7 @@ A migration has no task; see the open decision [first-migration](../../decisions
   - Dependencies: 3.1.
   - Completion checks: `nix flake check` and `nix/test-image.sh`, where the output contains the title of the added article, and neither the journal nor the log of the container does; and the commands of the README, tried by hand.
   - Security constraints: other users of the machine can’t run the command.
+  - Verified on x86-64 Linux: `nix flake check` and `nix/test-image.sh` passed.
 
 ## 4. Root reset
 

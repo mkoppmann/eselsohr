@@ -274,20 +274,17 @@ If it refuses the backup for another reason, restore it on the old server again.
 
 ### Exporting the articles
 
-For someone who moves to another program, the rewrite can export the articles of a collection while it is in use.
-Run this command as the user and with the variables of the server:
+These commands write all articles of a collection to a file that browsers and bookmark managers can import, also while Eselsohr runs:
 
-```shell
-umask 077
-eselsohr-v2 export COLLECTION > bookmarks.html
-```
+* on NixOS, as root: `eselsohr-export COLLECTION > bookmarks.html`
+* with the container: `docker exec eselsohr eselsohr-v2 export COLLECTION > bookmarks.html`
+* with the executable, as the user and with the variables of the server: `eselsohr-v2 export COLLECTION > bookmarks.html`
 
-Browsers and bookmark managers can import this file, in which the unread and the read articles are in two folders.
-Firefox and bookmark managers such as linkding also import the tags, but Chromium ignores them.
-Delete the file if the command fails, because an incomplete one could be imported without a message.
+Run `umask 077` first, so that other users of the machine can’t read the new file.
+Delete the file if the command fails, because it may be incomplete.
 
-The file contains nothing about the links to the collection.
-Eselsohr can’t import it, so use a backup to restore or move a collection.
+Unread and read articles are in two folders, and Chromium ignores the tags.
+The file doesn’t name the collection, so check the titles before you pass it on.
 
 ### Docker-based
 
