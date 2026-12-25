@@ -348,17 +348,6 @@ issue connection bearer request = do
     seed <- length <$> storedGrants connection
     issueLink connection bearer (pure instant) linkLimits (fmap (ByteString.map (+ fromIntegral seed)) . fixedBytes) request
 
-requireIssued :: Either StoreError IssueResult -> IO IssuedLink
-requireIssued result =
-    requireRight result >>= \case
-        Issued link -> pure link
-        ArticleMissing -> assertFailure "the article is missing"
-        LinkLimitReached -> assertFailure "the limit is reached"
-
--- | A link that reads the collection for seven days.
-readRequest :: LinkRequest
-readRequest = LinkRequest (Set.singleton ReadArticles) LinkToCollection (days 7) Nothing
-
 named :: Text -> LinkName
 named = either (error . show) id . mkLinkName
 
@@ -370,10 +359,6 @@ daysAfter count = addUTCTime (fromInteger count * nominalDay)
 
 everyPermission :: Permissions
 everyPermission = Set.fromList [minBound .. maxBound]
-
--- | A generator that returns the same bytes each time.
-fixedBytes :: Int -> IO ByteString
-fixedBytes count = pure . ByteString.pack $ take count [0x20 ..]
 
 -- | A generator whose results differ from each other.
 countingBytes :: IO (Int -> IO ByteString)
