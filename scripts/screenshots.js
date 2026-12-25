@@ -85,6 +85,10 @@ const states = {
     await page.getByRole('button', { name: 'Add', exact: true }).click()
     await page.getByText('This collection is full').waitFor()
   },
+  'links-': async (page) => {
+    await page.getByRole('link', { name: 'Created links' }).click()
+    await page.getByRole('heading', { name: 'Created links' }).waitFor()
+  },
   'share-': async (page) => {
     await page.getByRole('button', { name: 'Share this collection' }).click()
     await page.getByRole('heading', { name: 'Share this collection' }).waitFor()
@@ -159,6 +163,32 @@ async function createLink(page, button = 'Create link') {
   await page.getByRole('heading', { name: 'New link' }).waitFor()
 }
 
+// Create a link below this one with a request like that of the form, and return its URL.
+async function issue(address, name, days, permission, scope = 'collection') {
+  const response = await fetch(`${address}/link`, { method: 'POST', body: new URLSearchParams({ name, days, permission, scope }) })
+  if (response.status !== 200) throw new Error(`Creating a link gave ${response.status}.`)
+  return (await response.text()).match(/http:[^"]+\/b\/[^"]+/)[0]
+}
+
+// The identifier of the first listed article.
+async function firstArticle(address) {
+  return (await (await fetch(address)).text()).match(/<li id="([^"]+)"/)[1]
+}
+
+const everything = 'read add title state delete delegate inspect revoke'
+
+async function addLinks(owner) {
+  const target = await firstArticle(owner)
+  const phone = await issue(owner, 'Phone', 90, everything)
+  await issue(phone, 'Neighbors', 30, 'read state')
+  await issue(phone, '', 1, 'read', target)
+  await issue(owner, 'Suggestions from the book club', 14, 'add')
+}
+
+function issued(page, name) {
+  return page.locator('main > ul > li').filter({ has: page.getByRole('heading', { name, exact: true }) })
+}
+
 // The page-design spec sets the width of the narrowest phone and the size of the smallest control.
 async function checkLayout(page) {
   const layout = await page.evaluate(() => {
@@ -212,6 +242,23 @@ async function checkShare(browser, owner) {
   await page.goBack()
   await page.getByRole('button', { name: 'Share this collection' }).click()
   await page.getByRole('heading', { name: 'Share this collection' }).waitFor()
+  await checkLayout(page)
+  await page.close()
+}
+
+// Links with extreme names to an article with such a title.
+async function checkLinks(browser, owner) {
+  const target = await firstArticle(owner)
+  const names = ['W'.repeat(100), `m${'\u0300'.repeat(24)}`.repeat(4), '\u{1f468}\u200d'.repeat(50)]
+  let above = owner
+  for (const name of names) above = await issue(above, name, 7, everything, target)
+  const page = await open(browser, { viewport: { width: 320, height: 640 } })
+  await page.goto(owner)
+  await page.getByRole('link', { name: 'Created links' }).click()
+  await issued(page, names[2]).waitFor()
+  await checkPainting(page)
+  await checkLayout(page)
+  await enlargeText(page)
   await checkLayout(page)
   await page.close()
 }
@@ -364,6 +411,8 @@ async function main(target) {
     fs.mkdirSync(target, { recursive: true })
     browser = await chromium.launch()
     await checkShare(browser, extreme)
+    await checkLinks(browser, extreme)
+    await addLinks(owner)
     await Promise.all([checkExtremes(browser, extreme), checkPages(browser, owner), checkPlace(browser, owner), checkLink(browser, owner)])
     const reader = await open(browser)
     await reader.goto(owner)
@@ -376,7 +425,7 @@ async function main(target) {
         await page.goto(owner)
         await prepare(page, owner, full)
         await page.waitForLoadState()
-        await page.screenshot({ path: path.join(target, `${prefix}${name}.png`), fullPage: prefix === 'share-' })
+        await page.screenshot({ path: path.join(target, `${prefix}${name}.png`), fullPage: ['share-', 'links-'].includes(prefix) })
         await page.close()
       }
     }

@@ -168,7 +168,7 @@ flowTests =
             permitted created @?= ["add articles", "create further links, which can’t do more than this one"]
             contributor <- newLink created >>= open today
             new <- submit today "Add" [("url", "https://example.com/new"), ("title", "New")] contributor
-            texts (elements ["title", "main"] new) @?= received <> shown <> ["Share this collection"]
+            texts (elements ["title", "main"] new) @?= received <> shown <> ["Share this collection", "Created links"]
             again <- submit today "Add" [("url", "https://example.com/1"), ("title", "Another title")] new
             again @?= new
 

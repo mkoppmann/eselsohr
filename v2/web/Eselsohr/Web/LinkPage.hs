@@ -10,15 +10,19 @@ The permissions, the scope, which the heading names, and the deadline, which can
 Only the name is the requested one, because the Store returns it only with the links below a grant.
 
 A permission that allows nothing is missing in the list, and a sentence says so if reading would give it an effect.
+'permitted' renders this list, and "Eselsohr.Web.LinksPage" uses it for a listed link too.
 The name has a block of its own, since the effect of an unpaired control character in it ends only with a block.
 -}
-module Eselsohr.Web.LinkPage (renderLinkPage) where
+module Eselsohr.Web.LinkPage
+    ( renderLinkPage
+    , permitted
+    ) where
 
 import Control.Monad (unless)
 import Data.ByteString.Lazy (LazyByteString)
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Eselsohr.Capability (Permission (..), Scope (..))
+import Eselsohr.Capability (Permission (..), Permissions, Scope (..))
 import Eselsohr.Link (LinkName, renderLinkName)
 import Eselsohr.Store (GrantView (..), IssuedLink (..))
 import Eselsohr.Web.Html (document)
@@ -31,17 +35,21 @@ renderLinkPage back url name (IssuedLink _ instant granted) = renderBS . documen
     div_ [class_ "notice"] $ do
         "Copy this link now. Eselsohr does not store it and cannot show it again."
         p_ (a_ [href_ url, rel_ "noreferrer noopener"] (toHtml url))
-    case permissionTexts subject permissions of
-        [] -> p_ "Whoever has the link can do nothing with it."
-        texts -> do
-            p_ "Whoever has the link can"
-            ul_ [class_ "plain"] (mapM_ (li_ . toHtml . snd) texts)
-    unless (ReadArticles `Set.member` permissions) (mapM_ (p_ . toHtml) (withoutReading subject permissions))
+    permitted "Whoever has the link can" subject (viewPermissions granted)
     mapM_ (\deadline -> p_ [class_ "quiet"] ("The link " <> toHtml (expiration instant deadline) <> ".")) (viewExpiresAt granted)
     mapM_ (\chosen -> p_ [class_ "quiet"] "Its name:" >> p_ [lang_ "", dir_ "auto"] (toHtml (renderLinkName chosen))) name
     nav_ (a_ [href_ back] "Back to your page")
   where
-    permissions = viewPermissions granted
     (subject, heading) = case viewScope granted of
         WholeCollection _ -> (TheCollection, "New link to the collection")
         OneArticle _ _ -> (TheArticle, "New link to one article")
+
+-- | What a link with these permissions allows, after the beginning of this sentence.
+permitted :: Html () -> Subject -> Permissions -> Html ()
+permitted whoever subject permissions = do
+    case permissionTexts subject permissions of
+        [] -> p_ (whoever <> " do nothing with it.")
+        texts -> do
+            p_ whoever
+            ul_ [class_ "plain"] (mapM_ (li_ . toHtml . snd) texts)
+    unless (ReadArticles `Set.member` permissions) (mapM_ (p_ . toHtml) (withoutReading subject permissions))

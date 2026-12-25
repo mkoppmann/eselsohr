@@ -12,7 +12,7 @@ A title also has a block of its own, because the effect of characters that rever
 
 If this grant covers the whole collection, the page shows the t'Listing' that was read for it, which is one page of the unread or of all articles, with links to both lists and to the neighboring pages.
 The links and the actions of the forms contain nothing except the t'View' of this listing and the bearer.
-Only this page has lists, counts, and page numbers.
+The page of any other grant has no lists, counts, or page numbers.
 
 The action of each form on this page contains the view as its query, so that the response shows the same list and page number again.
 Its fragment names the article at which the holder continues, because browsers keep it when a redirect has none.
@@ -30,6 +30,8 @@ A grant that permits none of this sees a page without articles or forms.
 A grant that may issue a link that allows something, as 'mayShare' decides, sees a button that opens the page with the forms for links to its scope.
 In the list of a collection, another button at each article opens this page for the article.
 All of these buttons belong to one form, whose request changes nothing and which contains the view for the way back, because a link at each article would repeat the bearer.
+If such a grant may see the links below it, as 'mayInspectLinks' decides, it also sees a link to the page that lists them.
+Without the button there is no such link either, because every link created with this grant could do nothing.
 
 The title and deletion forms of a listed article are folded, and so is the add form if the holder may read the articles of the collection and there are some.
 Every control in the list refers to the title of its article, because its own text is the same for each of them.
@@ -57,6 +59,7 @@ module Eselsohr.Web.Page
     , mayChangeReadState
     , mayDeleteArticle
     , mayIssueLinks
+    , mayInspectLinks
     , mayShare
     , ownScope
     , shareable
@@ -115,7 +118,9 @@ renderBearerPage presented extras (DescribedGrant instant view) readable = rende
     mapM_ (staleState presented (listingView <$> listing)) stale
     mapM_ (\deadline -> p_ [class_ "quiet"] ("This link " <> toHtml (expiration instant deadline) <> ".")) (viewExpiresAt view)
     when mayAdd (addForm presented (extrasInput extras) listing)
-    when (mayShare view (ownScope view)) (shareButton presented view (listingView <$> listing))
+    when (mayShare view (ownScope view)) . div_ [class_ "share"] $ do
+        shareButton presented view (listingView <$> listing)
+        when (mayInspectLinks view) (a_ [href_ ("/b/" <> presented <> "/links")] "Created links")
     case readable of
         ReadableCollection shown -> collectionList presented (extrasRejected extras) view shown
         ReadableArticle _ -> articleList presented (extrasRejected extras) view (map (noPlaces,) articles)
@@ -156,6 +161,10 @@ mayDeleteArticle = permitsOn [DeleteArticles]
 -- | Whether the grant may issue links, which needs Delegate; a description leaves it out for a grant at the last depth.
 mayIssueLinks :: GrantView -> Bool
 mayIssueLinks view = Delegate `Set.member` viewPermissions view
+
+-- | Whether the grant may see the links below it, which needs InspectLinks; a description leaves it out for a grant that can have none.
+mayInspectLinks :: GrantView -> Bool
+mayInspectLinks view = InspectLinks `Set.member` viewPermissions view
 
 {- | The permissions that a link of this scope below the grant can have and that its holder could use on a page.
 A link to the collection without ReadArticles shows no article that could be deleted.
@@ -204,7 +213,7 @@ linkProblemText = \case
 
 -- | The form that opens the page with the forms for links, whose identifier the buttons at the articles of a list name.
 shareButton :: Text -> GrantView -> Maybe View -> Html ()
-shareButton presented view listed = form_ [id_ "share", class_ "share", method_ "get", action_ ("/b/" <> presented <> "/link")] $ do
+shareButton presented view listed = form_ [id_ "share", method_ "get", action_ ("/b/" <> presented <> "/link")] $ do
     mapM_ (mapM_ hidden . viewFields) listed
     button_ (if wholeCollection (viewScope view) then "Share this collection" else "Share this article")
   where

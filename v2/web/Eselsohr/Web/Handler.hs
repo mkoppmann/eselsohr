@@ -8,6 +8,7 @@ It receives only the capabilities to describe the grant and to read articles, so
 
 'showShared' gathers what the page with the forms for links needs, with the title of the article that these links are about if the grant may read it.
 It never chooses the collection for an article that is gone or for a malformed identifier, and it shows the page of the bearer to a holder who can’t share anything.
+'showLinks' gathers the list of the links below the bound grant, and shows the page of the bearer to a holder who may not see them.
 
 'submitArticle' validates a submitted URL and title and adds them, 'submitTitle' validates a submitted title and changes it at the submitted revision, and 'submitState' changes the read state in the same way.
 'submitDeletion' deletes an article, and its outcome has no place for the contents of one.
@@ -36,6 +37,8 @@ module Eselsohr.Web.Handler
     , submitDeletion
     , LinkOutcome (..)
     , submitLink
+    , LinksContent (..)
+    , showLinks
     ) where
 
 import Bluefin.Eff (Eff, type (<:))
@@ -49,7 +52,7 @@ import Eselsohr.Link (LinkName, LinkRequest (..), LinkScope (..))
 import Eselsohr.Listing (Focus (..), View)
 import Eselsohr.Store
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), LinkProblem (..), RejectedEdit (..), StateInput (..), TitleInput (..), TitleProblem (..), rejectedArticle, validateAdd)
-import Eselsohr.Web.Page (Readable (..), mayAddArticles, mayChangeReadState, mayChangeTitle, mayDeleteArticle, mayIssueLinks, mayShare, ownScope)
+import Eselsohr.Web.Page (Readable (..), mayAddArticles, mayChangeReadState, mayChangeTitle, mayDeleteArticle, mayInspectLinks, mayIssueLinks, mayShare, ownScope)
 import Eselsohr.Web.SharePage (Shared (..))
 
 -- | What the bound grant permits, and what it lets its holder read.
@@ -182,3 +185,17 @@ submitLink grants reader issuer view request =
             Right LinkLimitReached -> reject NoPlaceForLink
   where
     reject problem = fmap (LinkRejected problem) <$> showPage grants reader view Nothing
+
+-- | The links below the bound grant, or the page of a holder who may not see them.
+data LinksContent
+    = LinksContent LinkList
+    | NoLinksToShow PageContent
+
+showLinks :: (e1 <: es, e2 <: es, e3 <: es) => GrantReader e1 -> ArticleReader e2 -> LinkInspector e3 -> View -> Eff es (Either Failure LinksContent)
+showLinks grants reader inspector view = do
+    described <- describeGrant grants
+    case described of
+        Left failure -> pure (Left failure)
+        Right (DescribedGrant _ grant)
+            | mayInspectLinks grant -> fmap LinksContent <$> listLinks inspector
+            | otherwise -> fmap NoLinksToShow <$> showPage grants reader view Nothing

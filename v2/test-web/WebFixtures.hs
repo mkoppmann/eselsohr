@@ -20,6 +20,7 @@ module WebFixtures
     , withCollections
     , newCollection
     , addGrant
+    , ownerIdentifier
     , addLinks
     , storedGrants
     , unknownBearer
@@ -83,7 +84,7 @@ import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Article (Article (..), mkTitle, newArticle)
 import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Permissions, Scope (..))
 import Eselsohr.Config (parsePublicOrigin)
-import Eselsohr.Id (ArticleId, CollectionId, parseArticleId, parseCapabilityId)
+import Eselsohr.Id (ArticleId, CapabilityId, CollectionId, parseArticleId, parseCapabilityId)
 import Eselsohr.Listing (Focus (..), View)
 import Eselsohr.Store (DescribedGrant (..), GrantView (..), Revised (..), grantView)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
@@ -132,22 +133,27 @@ addGrant :: Collection -> Word8 -> Permissions -> Scope -> UTCTime -> IO Text
 addGrant collection seed permissions scope deadline = do
     bearer <- requireRight (newBearer (collectionIdentifier collection) (ByteString.replicate 32 seed))
     identifier <- requireRight (fromCapabilityBytes (uuidBytes seed))
+    root <- ownerIdentifier collection
     withDatabase collection $ \connection -> do
-        roots <- SQL.query_ connection "SELECT id FROM capability WHERE parent_id IS NULL"
-        root <- case roots of
-            [Only bytes] -> requireRight (fromCapabilityBytes bytes)
-            _ -> assertFailure "expected one root grant"
         let grant = StoredGrant (GrantSnapshot identifier (Just root) scope permissions (Just deadline) 1) (bearerHash bearer) Nothing
         (row, rows) <- requireRight (toGrantRows (collectionIdentifier collection) grant)
         SQL.execute connection "INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname) VALUES (?, ?, ?, ?, ?, ?, ?)" row
         SQL.executeMany connection "INSERT INTO capability_permission (capability_id, permission) VALUES (?, ?)" rows
     pure (renderBearer bearer)
 
+-- | The identifier of the root grant, which no page shows.
+ownerIdentifier :: Collection -> IO CapabilityId
+ownerIdentifier collection = do
+    roots <- withDatabase collection (`SQL.query_` "SELECT id FROM capability WHERE parent_id IS NULL")
+    case roots of
+        [Only bytes] -> requireRight (fromCapabilityBytes bytes)
+        _ -> assertFailure "expected one root grant"
+
 -- | Add this many links without permissions below the root grant, in one transaction.
 addLinks :: Collection -> Int -> IO ()
 addLinks collection count = withDatabase collection $ \connection -> SQL.execute connection statement (Only count)
   where
-    statement = "WITH RECURSIVE number(value) AS (SELECT 1 UNION ALL SELECT value + 1 FROM number WHERE value < ?) INSERT INTO capability (id, token_hash, parent_id, expires_at, depth) SELECT randomblob(16), randomblob(32), (SELECT id FROM capability WHERE parent_id IS NULL), 0, 1 FROM number"
+    statement = "WITH RECURSIVE number(value) AS (SELECT 1 UNION ALL SELECT value + 1 FROM number WHERE value < ?) INSERT INTO capability (id, token_hash, parent_id, expires_at, depth) SELECT unhex(substr(hex(randomblob(6)) || '4' || hex(randomblob(2)), 1, 16) || '8' || substr(hex(randomblob(8)), 1, 15)), randomblob(32), (SELECT id FROM capability WHERE parent_id IS NULL), 0, 1 FROM number"
 
 -- | The stored names of the permissions of each grant, in an order that doesn’t depend on the identifiers.
 storedGrants :: Collection -> IO [[Text]]
