@@ -11,7 +11,7 @@ These are outlined slices; before `/opsx:apply`, expand the next slice into boun
   The warm [run 51676118766](https://github.com/mkoppmann/eselsohr/actions/runs/51676118766) took 3.3 minutes, of which the dependencies took 2 seconds, and it still built and tested the current source.
   [Run 51703558792](https://github.com/mkoppmann/eselsohr/actions/runs/51703558792) found no cache after a change of the pins, built the dependencies anew, and saved them under the new key.
 - [x] 1.4 Fail a run whose test suite selects no tests; verified by `SuiteTests`, and by all three suites and `scripts/check.sh build` failing with a pattern that matches nothing.
-- [x] 1.5 Move to a GHC that contains the fix of GHC issue 26324, as described under [Compiler version](design.md#compiler-version); verified on x86-64 Linux by `scripts/check.sh`, by a freeze diff that only changes packages shipped with GHC, and by HLS 2.15.0.0 typechecking all 58 sources, and on Apple Silicon macOS by [run 51710452784](https://github.com/mkoppmann/eselsohr/actions/runs/51710452784).
+- [x] 1.5 Move to a GHC that contains the fix of GHC issue 26324, as described under [Compiler version](design.md#compiler-version), and let the SQLite test suite use several cores again; verified on x86-64 Linux by `scripts/check.sh`, by a freeze diff that only changes packages shipped with GHC, and by HLS 2.15.0.0 typechecking all 58 sources, and on Apple Silicon macOS by [run 51710452784](https://github.com/mkoppmann/eselsohr/actions/runs/51710452784).
   On macOS, HLS compiles too, but it was only tried before the test entry point became a library, and typechecked 55 of the 58 sources in [run 51704915269](https://github.com/mkoppmann/eselsohr/actions/runs/51704915269).
 
 ## 2. Scoped legacy jobs

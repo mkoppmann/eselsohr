@@ -225,7 +225,7 @@ capturingMessages = do
     pure (\message -> atomicModifyIORef' messages (\logged -> (logged <> [message], ())), readIORef messages)
 
 {- | Send standard error to a file while the action runs, and return what it received.
-This redirects the whole process, so it relies on "Suite" running one test at a time.
+This redirects the whole process, so it relies on "Main" running one test at a time.
 -}
 capturingStandardError :: IO a -> IO (a, ByteString)
 capturingStandardError action = withSystemTempFile "eselsohr-stderr" $ \_ file -> do

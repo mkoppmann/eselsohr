@@ -2,24 +2,18 @@
 Module      : Suite
 Description : Entry point shared by the test suites
 
-'suiteMain' runs a suite like Tasty's 'Test.Tasty.defaultMain', with two differences.
-
-It fails if the tree and the test pattern leave no test to run, which Tasty alone reports as success.
+'suiteMain' runs a suite like Tasty's 'Test.Tasty.defaultMain', but fails if the tree and the test pattern leave no test to run, which Tasty alone reports as success.
 'suiteIngredients' are Tasty's default ingredients behind this check.
-
-It runs one test at a time, whatever @-j@ says, so the program keeps a single capability.
-With several capabilities, GHC 9.10.3 can fail to wake a thread that waits for a thunk under evaluation in another thread, and the suite then hangs (GHC issue 26324).
-The web suite also redirects standard error for some of its tests, which would mix the output of tests that run at the same time.
 -}
 module Suite (suiteMain, suiteIngredients) where
 
 import System.IO (hPutStrLn, stderr)
-import Test.Tasty (TestTree, defaultIngredients, defaultMainWithIngredients, localOption)
+import Test.Tasty (TestTree, defaultIngredients, defaultMainWithIngredients)
 import Test.Tasty.Ingredients.Basic (testsNames)
-import Test.Tasty.Runners (Ingredient (..), NumThreads (..))
+import Test.Tasty.Runners (Ingredient (..))
 
 suiteMain :: TestTree -> IO ()
-suiteMain = defaultMainWithIngredients suiteIngredients . localOption (NumThreads 1)
+suiteMain = defaultMainWithIngredients suiteIngredients
 
 suiteIngredients :: [Ingredient]
 suiteIngredients = requireSelection : defaultIngredients
