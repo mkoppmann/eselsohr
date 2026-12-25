@@ -5,8 +5,9 @@ Description : The route table of the web interface
 'route' maps a request method and the decoded path segments to a t'Route', or to 'Nothing' for every request outside the table:
 
 > GET  /b/<bearer>           BearerPage
-> GET  /b/<bearer>/<action>  BearerPage, except for link
+> GET  /b/<bearer>/<action>  BearerPage, except for link and links
 > GET  /b/<bearer>/link      SharePage
+> GET  /b/<bearer>/links     LinksPage
 > POST /b/<bearer>/add       BearerAction AddArticle
 > POST /b/<bearer>/title     BearerAction ChangeTitle
 > POST /b/<bearer>/state     BearerAction ChangeReadState
@@ -34,6 +35,8 @@ data Route
     = BearerPage Text
     | -- | The page with the forms for links.
       SharePage Text
+    | -- | The page with the links below the presented one.
+      LinksPage Text
     | BearerAction Text Action
     | DeletionNotice
     deriving stock (Eq, Show)
@@ -45,6 +48,7 @@ data Action = AddArticle | ChangeTitle | ChangeReadState | DeleteArticle | Issue
 route :: Method -> [Text] -> Maybe Route
 route method segments = case segments of
     ["b", bearer] | readOnly -> Just (BearerPage bearer)
+    ["b", bearer, "links"] | readOnly -> Just (LinksPage bearer)
     ["b", bearer, verb]
         | method == "POST" -> BearerAction bearer <$> action verb
         | readOnly ->

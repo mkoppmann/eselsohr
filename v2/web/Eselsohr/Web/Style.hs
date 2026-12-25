@@ -58,8 +58,8 @@ stylesheet =
     .notice, .error { padding: .5rem .75rem; border: 1px solid; border-left-width: .375rem; }
     .error { color: var(--error); }
 
-    nav { display: flex; flex-wrap: wrap; gap: 0 1.5rem; margin-bottom: .75rem; }
-    nav a { min-width: 2.75rem; padding: .625rem 0; }
+    nav, .share { display: flex; flex-wrap: wrap; gap: 0 1.5rem; margin-bottom: .75rem; }
+    nav a, .share a { min-width: 2.75rem; padding: .625rem 0; }
     [aria-current] { padding-bottom: .4375rem; border-bottom: .1875rem solid; color: inherit; font-weight: bold; text-decoration: none; }
     .pages span { margin: 0 auto; padding: .625rem 0; }
 

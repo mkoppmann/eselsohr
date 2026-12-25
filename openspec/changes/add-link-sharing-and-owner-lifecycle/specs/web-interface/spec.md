@@ -65,12 +65,31 @@ The page leads back to the place in the list from which the holder came.
 - **WHEN** a holder opens the form for an article that has been deleted, or an address whose identifier is damaged
 - **THEN** the page says that the article no longer exists and has no form
 
+### Requirement: Page of issued links
+The page at `/b/<bearer>/links` SHALL list the links below the presented one, 50 at a time and each before those issued below it, and show the last page for every number beyond it.
+A holder who can share something and inspect links finds it through a link on its own page, and a holder who can’t inspect links receives its own page at this address.
+The entries describe what a link permits and when it expires in the words of the page that showed the new link.
+Each entry names the link below which it was issued, unless this is the presented one, and refers to the entry of this link, also on another page.
+It also says how many links depend on it, because these end no later.
+
+#### Scenario: Parent on another page
+- **WHEN** a holder follows the reference of a link on the second page to one that the first page lists
+- **THEN** the browser shows the first page at the entry of this link
+
+#### Scenario: Holder that can’t inspect links
+- **WHEN** a holder without InspectLinks, or with a link that can have none below it, opens the address of the list
+- **THEN** it receives its own page, which has no link to this address
+
+#### Scenario: Number after the last page
+- **WHEN** a holder opens the third page of a list of 60 links
+- **THEN** it receives the second one with status 200
+
 ## MODIFIED Requirements
 
 ### Requirement: One page per bearer
 Each bearer URL SHALL have exactly one page, derived from the presented grant's own permissions and scope.
-Only a holder who can share something has another page, which contains the forms for links and stands at their target.
-The query SHALL only select which of the articles that the grant permits are listed or shared, and whether the page shows the fixed notice after an addition.
+Only two parts have pages of their own, each for the holders who can use it: the forms for links, which stand at their target, and the list of issued links.
+The query SHALL only select which of the articles that the grant permits are listed or shared, which page of the issued links is shown, and whether the page shows the fixed notice after an addition.
 The pages MUST offer only the forms that the grant permits, and every link and form target MUST be rendered by the server, so a holder never constructs a URL.
 
 #### Scenario: Add-only holder
@@ -79,7 +98,7 @@ The pages MUST offer only the forms that the grant permits, and every link and f
 
 #### Scenario: Owner
 - **WHEN** the owner opens the owner URL
-- **THEN** the page lists the newest unread articles with their edit and deletion forms, links to the others, and shows the add form and the buttons for sharing
+- **THEN** the page lists the newest unread articles with their edit and deletion forms, links to the others and to the list of issued links, and shows the add form and the buttons for sharing
 
 #### Scenario: Grant without usable permissions
 - **WHEN** a holder whose grant permits no action available on the page opens its bearer URL

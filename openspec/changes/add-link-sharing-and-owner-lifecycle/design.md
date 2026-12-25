@@ -230,6 +230,7 @@ A link to one article is shown with the title of this article only if the presen
 | Order | the newest first, by the order of the stored rows; by a stored time; by deadline | The newest first, so that a link whose URL never arrived is easy to find. A column for the time would only serve this order. |
 | Owner link | left out; the first entry | Left out. The owner’s page already describes it, and it can’t be revoked. The policy lets the owner inspect it, but no operation does. |
 | Amount | all links at once; one page from the database | All, because there are at most 999 of them, and the policy needs their paths and the page their numbers. The page shows 50 at a time. |
+| Tree on the page | nested lists; one sequence, in which a link names the one it was created with | One sequence. Nested lists take width from a phone, and a page could begin in the middle of a tree. |
 | Malformed link | fail the list as corrupt; leave the link out | Fail, as with a malformed article. Its chain is invalid, so nobody can use the link, but leaving it out would hide that it takes a place. |
 
 The policy decides about every link that the query returns, so a link outside the subtree would fail the list instead of appearing in it.

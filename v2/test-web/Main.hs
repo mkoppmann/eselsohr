@@ -14,6 +14,7 @@ import ConfigTests (configTests)
 import ExecutableTests (executableTests)
 import FlowTests (flowTests)
 import LinkPageTests (linkPageTests)
+import LinksPageTests (linksPageTests)
 import PageTests (pageTests)
 import RouteTests (routeTests)
 import ServerTests (serverTests)
@@ -27,4 +28,4 @@ import ViewTests (viewTests)
 import WordingTests (wordingTests)
 
 main :: IO ()
-main = suiteMain . localOption (NumThreads 1) $ testGroup "Web" [configTests, routeTests, styleTests, viewTests, wordingTests, pageTests, structureTests, bearerPageTests, listTests, additionTests, editFormTests, deletionFormTests, sharePageTests, linkPageTests, flowTests, serverTests, executableTests]
+main = suiteMain . localOption (NumThreads 1) $ testGroup "Web" [configTests, routeTests, styleTests, viewTests, wordingTests, pageTests, structureTests, bearerPageTests, listTests, additionTests, editFormTests, deletionFormTests, sharePageTests, linkPageTests, linksPageTests, flowTests, serverTests, executableTests]

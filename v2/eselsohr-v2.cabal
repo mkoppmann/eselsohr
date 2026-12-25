@@ -109,6 +109,7 @@ library web
         Eselsohr.Web.Answer
         Eselsohr.Web.Form
         Eselsohr.Web.Html
+        Eselsohr.Web.LinksPage
         Eselsohr.Web.Page
         Eselsohr.Web.Route
         Eselsohr.Web.Server
@@ -316,6 +317,7 @@ test-suite eselsohr-v2-web-test
         ExecutableTests
         FlowTests
         LinkPageTests
+        LinksPageTests
         Markup
         PageTests
         RawHttp
