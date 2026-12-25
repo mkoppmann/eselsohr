@@ -72,7 +72,7 @@ Each task gets its own branch from `rewrite`, with a short kebab-case name, and 
 A change outside the paths that the job `changes` in `rewrite.yml` lists also builds the legacy package, which takes half an hour.
 Open such a change first and on its own, without `AGENTS.md` and other files that most tasks edit, because a conflict starts this build again.
 
-1. Run `scripts/check.sh`, which is also what CI runs. Without a working toolchain, CI is the only evidence, and the description says so.
+1. Run `scripts/check.sh`, which is also what CI runs. Without a working toolchain, CI is the only evidence, and the description says so. If the change rewrites, merges, or replaces tests, also break the code for a moment in the ways that the old ones caught, and check that the new ones fail, because a wider test can silently cover less.
 2. Have the diff reviewed by a subagent with a fresh context. It gets the spec, the diff, and this file, but not the reasoning behind the change.
 3. For changes to authorization, grants, bearer handling, storage, or fetching, a second subagent tries to break the property that the change should guarantee. Every hole it finds becomes a failing test first.
 4. Fold each fix into the commit it belongs to, since the rebase merge keeps every commit.
