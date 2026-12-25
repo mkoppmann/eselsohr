@@ -6,6 +6,9 @@ Description : Application functions behind the web routes
 Only the grant decides which of them is read, so the view changes nothing for a grant limited to one article or without ReadArticles.
 It receives only the capabilities to describe the grant and to read articles, so it performs no other IO and cannot change articles; the web entry passes it the ones bound to the presented bearer.
 
+'showShared' gathers what the page with the forms for links needs, with the title of the article that these links are about if the grant may read it.
+It never chooses the collection for an article that is gone or for a malformed identifier, and it shows the page of the bearer to a holder who can’t share anything.
+
 'submitArticle' validates a submitted URL and title and adds them, 'submitTitle' validates a submitted title and changes it at the submitted revision, and 'submitState' changes the read state in the same way.
 'submitDeletion' deletes an article, and its outcome has no place for the contents of one.
 'submitLink' issues a link, and only its outcome contains the new bearer.
@@ -23,6 +26,8 @@ A missing permission gives the same denial as an expired, revoked, or unknown be
 module Eselsohr.Web.Handler
     ( PageContent (..)
     , showPage
+    , SharedContent (..)
+    , showShared
     , SubmitOutcome (..)
     , submitArticle
     , ChangeOutcome (..)
@@ -34,16 +39,18 @@ module Eselsohr.Web.Handler
     ) where
 
 import Bluefin.Eff (Eff, type (<:))
+import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Eselsohr.Article (Article, mkTitle)
+import Eselsohr.Article (Article (..), mkTitle)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId)
-import Eselsohr.Link (LinkRequest)
+import Eselsohr.Link (LinkRequest, LinkScope (..))
 import Eselsohr.Listing (Focus (..), View)
 import Eselsohr.Store
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), LinkProblem (..), RejectedEdit (..), StateInput (..), TitleInput (..), TitleProblem (..), rejectedArticle, validateAdd)
-import Eselsohr.Web.Page (Readable (..), mayAddArticles, mayChangeReadState, mayChangeTitle, mayDeleteArticle, mayIssueLinks)
+import Eselsohr.Web.Page (Readable (..), mayAddArticles, mayChangeReadState, mayChangeTitle, mayDeleteArticle, mayIssueLinks, mayShare, ownScope)
+import Eselsohr.Web.SharePage (Shared (..))
 
 -- | What the bound grant permits, and what it lets its holder read.
 data PageContent = PageContent GrantView Readable
@@ -59,6 +66,33 @@ showPage grants reader view focus = do
                 fmap (PageContent grant) <$> case viewScope grant of
                     WholeCollection _ -> fmap ReadableCollection <$> listArticles reader view focus
                     OneArticle _ identifier -> fmap ReadableArticle <$> readArticle reader identifier
+
+-- | What the page with the forms for links needs, or the page of a holder who gets no forms.
+data SharedContent
+    = SharedContent GrantView Shared
+    | NothingToShare PageContent
+
+-- | The content for the article in the address, or for 'Nothing' the content for the scope of the bound grant, which also decides if it is an article.
+showShared :: (e1 <: es, e2 <: es) => GrantReader e1 -> ArticleReader e2 -> View -> Maybe (Maybe ArticleId) -> Eff es (Either Failure SharedContent)
+showShared grants reader view chosen = do
+    described <- describeGrant grants
+    case described of
+        Left failure -> pure (Left failure)
+        Right grant
+            | mayShare grant (fromMaybe LinkToCollection target) ->
+                fmap (SharedContent grant) <$> case target of
+                    Just LinkToCollection -> pure (Right SharedCollection)
+                    Just (LinkToArticle identifier) -> article grant identifier
+                    Nothing -> pure (Right SharedNothing)
+            | otherwise -> fmap NothingToShare <$> showPage grants reader view Nothing
+          where
+            target = case (ownScope grant, chosen) of
+                (LinkToCollection, Just named) -> LinkToArticle <$> named
+                (own, _) -> Just own
+  where
+    article grant identifier
+        | ReadArticles `Set.notMember` viewPermissions grant = pure (Right (SharedArticle identifier Nothing))
+        | otherwise = fmap (maybe SharedNothing (SharedArticle identifier . Just . articleTitle . revisedValue)) <$> readArticle reader identifier
 
 -- | Continue if the bound grant permits a submission, with the same denial for a grant that doesn’t and an unusable bearer.
 whenPermitted :: (e <: es) => GrantReader e -> (GrantView -> Bool) -> (GrantView -> Eff es (Either Failure outcome)) -> Eff es (Either Failure outcome)
@@ -132,17 +166,18 @@ submitDeletion grants writer identifier =
 
 -- | The result of a request for a link.
 data LinkOutcome
-    = LinkIssued IssuedLink
+    = -- | The link, with the presenting grant.
+      LinkIssued GrantView IssuedLink
     | -- | No link was issued; the page belongs to a holder who may issue links.
       LinkRejected LinkProblem PageContent
 
 submitLink :: (e1 <: es, e2 <: es, e3 <: es) => GrantReader e1 -> ArticleReader e2 -> LinkIssuer e3 -> View -> LinkRequest -> Eff es (Either Failure LinkOutcome)
 submitLink grants reader issuer view request =
-    whenPermitted grants mayIssueLinks $ \_ -> do
+    whenPermitted grants mayIssueLinks $ \grant -> do
         result <- issueLink issuer request
         case result of
             Left failure -> pure (Left failure)
-            Right (Issued link) -> pure (Right (LinkIssued link))
+            Right (Issued link) -> pure (Right (LinkIssued grant link))
             Right ArticleMissing -> reject LinkArticleGone
             Right LinkLimitReached -> reject NoPlaceForLink
   where

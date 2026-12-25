@@ -86,18 +86,22 @@ stylesheet =
       display: block; width: 100%; min-height: 2.75rem; padding: .5rem;
       border: 1px solid var(--line); background: var(--back); color: inherit; font: inherit;
     }
+    fieldset { margin: 0 0 .75rem; padding: 0; border: 0; }
+    legend { margin-bottom: .5rem; padding: 0; }
+    .choice { display: flex; gap: .25rem; }
     [aria-invalid] { border: 2px solid var(--error); }
     [type=checkbox] {
       display: inline-block; width: 1.5rem; height: 1.5rem; min-height: 0; margin: 0 .25rem 0 0;
-      vertical-align: middle; accent-color: var(--link);
+      flex: none; vertical-align: middle; accent-color: var(--link);
     }
     button {
       min-height: 2.75rem; padding: .5rem .75rem;
       border: 1px solid; background: var(--back); color: var(--link); font: inherit; cursor: pointer;
     }
     .main { background: var(--link); color: var(--back); }
-    .state:not(:last-child) { float: left; margin-right: 1.5rem; }
-    .state button { padding: .5rem 0; border: 0; text-align: inherit; text-decoration: underline; }
+    .state, li > button { float: left; margin-right: 1.5rem; }
+    .state:last-child, li > button:last-child { float: none; margin: 0; }
+    .state button, .share button, li > button { padding: .5rem 0; border: 0; text-align: inherit; text-decoration: underline; }
     .title + .delete { padding-top: .75rem; border-top: 1px dotted var(--line); }
     .delete button { color: var(--error); }
     time { white-space: nowrap; }

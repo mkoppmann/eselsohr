@@ -26,16 +26,66 @@ If the article of the new link no longer exists, or the collection has no place 
 
 #### Scenario: Reopened address
 - **WHEN** a holder opens the address that its browser shows after issuing a link, for example from its history
-- **THEN** it receives its own page without the new URL, and no other link is issued
+- **THEN** it receives the page with the forms for links without the new URL, and no other link is issued
+
+### Requirement: Page with the forms for links
+A holder who can issue a link that allows something SHALL find a button on its page that opens the form for a link to its whole scope, and in the list of a collection a button at each article for a link to this article.
+The page with this form SHALL say that the link works for everyone who has it, and its heading whether it is about the collection or one article.
+It offers only permissions that a link of this scope could use, each in words that say what the holder of the new link can do, and lets the holder choose a lifetime and a name.
+If the holder’s own link expires, the page also says when, because the new link can’t outlive it.
+For the collection, the owner SHALL get a second form for a link to one of the owner’s devices.
+Both start with the defaults that the [link-sharing spec](../link-sharing/spec.md) sets, and the page MUST show each of them.
+
+If the address names an article that no longer exists, or contains a malformed identifier, the page has no form, instead of one for the collection, which would share more than the holder chose.
+Without ReadArticles, a holder gets the form without the title of the article, whether it exists or not.
+The page leads back to the place in the list from which the holder came.
+
+#### Scenario: Share one article
+- **WHEN** a holder opens the form from the button at an article and submits it
+- **THEN** the new link shows only this article, and the way back leads to its place in the list
+
+#### Scenario: Own link that expires first
+- **WHEN** a holder whose own link expires in three days submits the form with seven days
+- **THEN** the form said when the own link expires, and the new link expires at the same time
+
+#### Scenario: Holder who can’t pass on everything
+- **WHEN** a holder without ReadArticles opens the form
+- **THEN** the form offers no permission that needs reading too, such as changing titles
+
+#### Scenario: Holder who can’t issue links
+- **WHEN** a holder without Delegate, or with a link at the last depth, opens the address of the page with the forms
+- **THEN** it receives its own page, which has no button for sharing
+
+#### Scenario: Article deleted in the meantime
+- **WHEN** a holder opens the form for an article that has been deleted, or an address whose identifier is damaged
+- **THEN** the page says that the article no longer exists and has no form
 
 ## MODIFIED Requirements
+
+### Requirement: One page per bearer
+Each bearer URL SHALL have exactly one page, derived from the presented grant's own permissions and scope.
+Only a holder who can share something has another page, which contains the forms for links and stands at their target.
+The query SHALL only select which of the articles that the grant permits are listed or shared, and whether the page shows the fixed notice after an addition.
+The pages MUST offer only the forms that the grant permits, and every link and form target MUST be rendered by the server, so a holder never constructs a URL.
+
+#### Scenario: Add-only holder
+- **WHEN** a holder whose grant has only AddArticles on the whole collection opens its bearer URL
+- **THEN** the page shows the add form and no article, count, or other form
+
+#### Scenario: Owner
+- **WHEN** the owner opens the owner URL
+- **THEN** the page lists the newest unread articles with their edit and deletion forms, links to the others, and shows the add form and the buttons for sharing
+
+#### Scenario: Grant without usable permissions
+- **WHEN** a holder whose grant permits no action available on the page opens its bearer URL
+- **THEN** the page shows no article and no form
 
 ### Requirement: Bearer URL form
 A bearer URL SHALL be the configured public origin followed by `/b/` and the bearer.
 Each page and form target MUST have exactly one path form; a trailing slash or extra segment receives the invalid-link response instead of a redirect.
 A percent-encoded character counts as the character it stands for.
-A GET request for the target of a form SHALL receive the page of the bearer, because browsers keep this address if the response to the submission is no redirect.
-The only query parameters interpreted are the server-generated `added` notice flag, the choice `all` of the list of all articles, and the page number `page`.
+A GET request for the target of a form SHALL receive the page that contains this form if the grant permits it, and otherwise the holder’s page, because browsers keep this address if the response to the submission is no redirect.
+The only query parameters interpreted are the server-generated `added` notice flag, the choice `all` of the list of all articles, the page number `page`, and on the page with the forms for links the identifier `article` of the article to share.
 Other query parameters are ignored, and no query leads to an error.
 
 #### Scenario: Trailing slash

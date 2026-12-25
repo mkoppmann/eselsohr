@@ -27,7 +27,9 @@ A grant that may delete a listed article, as 'mayDeleteArticle' decides, sees a 
 Its checkbox makes the browser ask for a confirmation, which the server never receives.
 Without ReadArticles, a grant limited to one article sees this form on a page without the title or URL, while one for the whole collection can’t name an article and sees no form.
 A grant that permits none of this sees a page without articles or forms.
-No form issues links yet; 'mayIssueLinks' decides who may send such a request.
+A grant that may issue a link that allows something, as 'mayShare' decides, sees a button that opens the page with the forms for links to its scope.
+In the list of a collection, another button at each article opens this page for the article.
+All of these buttons belong to one form, whose request changes nothing and which contains the view for the way back, because a link at each article would repeat the bearer.
 
 The title and deletion forms of a listed article are folded, and so is the add form if the holder may read the articles of the collection and there are some.
 Every control in the list refers to the title of its article, because its own text is the same for each of them.
@@ -55,8 +57,14 @@ module Eselsohr.Web.Page
     , mayChangeReadState
     , mayDeleteArticle
     , mayIssueLinks
+    , mayShare
+    , ownScope
+    , shareable
+    , aboutLinks
     , listAddress
+    , returnAddress
     , renderDeadline
+    , describedBy
     ) where
 
 import Control.Monad (unless, when, zipWithM_)
@@ -69,13 +77,14 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime, defaultTimeLocale, formatTime)
 import Eselsohr.Article (Article (..), ArticleState (..), renderTitle)
-import Eselsohr.Capability (Permission (..), Scope (..))
+import Eselsohr.Capability (Permission (..), Permissions, Scope (..))
 import Eselsohr.Id (ArticleId, renderArticleId)
+import Eselsohr.Link (LinkScope (..))
 import Eselsohr.Listing (Filter (..), Listing (..), Sizes (..), View (..), listingPages, withNeighbors)
 import Eselsohr.Store (GrantView (..), Revised (..), Revision (..))
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), LinkProblem (..), RejectedEdit (..), TitleInput (..), TitleProblem (..), emptyAddInput, rejectedArticle)
 import Eselsohr.Web.Html (document)
-import Eselsohr.Web.View (renderView)
+import Eselsohr.Web.View (renderView, viewFields)
 import Eselsohr.WebUrl (renderWebUrl, urlHost)
 import Lucid
 import Lucid.Base (makeAttribute)
@@ -107,6 +116,7 @@ renderBearerPage presented extras view readable = renderBS . document title head
     mapM_ (staleState presented (listingView <$> listing)) stale
     mapM_ expiration (viewExpiresAt view)
     when mayAdd (addForm presented (extrasInput extras) listing)
+    when (mayShare view (ownScope view)) (shareButton presented view (listingView <$> listing))
     case readable of
         ReadableCollection shown -> collectionList presented (extrasRejected extras) view shown
         ReadableArticle _ -> articleList presented (extrasRejected extras) view (map (noPlaces,) articles)
@@ -148,6 +158,39 @@ mayDeleteArticle = permitsOn [DeleteArticles]
 mayIssueLinks :: GrantView -> Bool
 mayIssueLinks view = Delegate `Set.member` viewPermissions view
 
+{- | The permissions that a link of this scope below the grant can have and that its holder could use on a page.
+A link without ReadArticles shows no article whose title or read state could be changed, and in a collection also none that could be deleted.
+If only the permissions about links remain, there are none, because the further links would do nothing either.
+-}
+shareable :: GrantView -> LinkScope -> Permissions
+shareable view scope
+    | offered `Set.isSubsetOf` aboutLinks = Set.empty
+    | otherwise = offered
+  where
+    offered = Set.filter usable (viewIssuable view)
+    readable = ReadArticles `Set.member` viewIssuable view
+    whole = scope == LinkToCollection
+    usable = \case
+        AddArticles -> whole
+        ChangeTitles -> readable
+        ChangeReadState -> readable
+        DeleteArticles -> readable || not whole
+        _ -> True
+
+-- | The permissions that only matter for the links below a grant.
+aboutLinks :: Permissions
+aboutLinks = Set.fromList [Delegate, InspectLinks, RevokeLinks]
+
+-- | Whether the grant can issue a link of this scope that allows something.
+mayShare :: GrantView -> LinkScope -> Bool
+mayShare view = not . Set.null . shareable view
+
+-- | The scope of a link that reaches as much as the grant.
+ownScope :: GrantView -> LinkScope
+ownScope view = case viewScope view of
+    WholeCollection _ -> LinkToCollection
+    OneArticle _ identifier -> LinkToArticle identifier
+
 mayEdit :: Permission -> GrantView -> ArticleId -> Bool
 mayEdit permission = permitsOn [ReadArticles, permission]
 
@@ -174,6 +217,18 @@ linkProblemText :: LinkProblem -> Html ()
 linkProblemText = \case
     LinkArticleGone -> "The article for the new link no longer exists, so no link was created."
     NoPlaceForLink -> "This collection has no place for another link, so none was created."
+
+------------------------------------------------------------------------
+-- Sharing
+------------------------------------------------------------------------
+
+-- | The form that opens the page with the forms for links, whose identifier the buttons at the articles of a list name.
+shareButton :: Text -> GrantView -> Maybe View -> Html ()
+shareButton presented view listed = form_ [id_ "share", class_ "share", method_ "get", action_ ("/b/" <> presented <> "/link")] $ do
+    mapM_ (mapM_ hidden . viewFields) listed
+    button_ (if wholeCollection (viewScope view) then "Share this collection" else "Share this article")
+  where
+    hidden (name, value) = input_ [type_ "hidden", name_ name, value_ value]
 
 ------------------------------------------------------------------------
 -- Adding articles
@@ -256,6 +311,12 @@ pageOf listing = "Page " <> Text.show (viewPage (listingView listing)) <> " of "
 listAddress :: Text -> View -> Text
 listAddress presented view = "/b/" <> presented <> renderView view
 
+-- | The page of the bearer for the way back to a view and, if it is a list, to the place of this article.
+returnAddress :: Text -> View -> GrantView -> Maybe ArticleId -> Text
+returnAddress presented listed view = \case
+    Just identifier | ReadArticles `Set.member` viewPermissions view && wholeCollection (viewScope view) -> "/b/" <> presented <> articlePlace listed identifier
+    _ -> listAddress presented listed
+
 -- | The query of a view and the fragment of an article that it lists.
 articlePlace :: View -> ArticleId -> Text
 articlePlace view identifier = renderView view <> "#" <> renderArticleId identifier
@@ -308,6 +369,8 @@ articleItem presented places rejected view heading listed@(Revised article _) = 
         time_ (toHtml (formatTime defaultTimeLocale "%Y-%m-%d" (articleCreatedAt article)))
 
     when (mayChangeReadState view identifier) (stateForm presented (afterState places) heading listed)
+    when (wholeCollection (viewScope view) && mayShare view (LinkToArticle identifier)) $
+        button_ ([form_ "share", name_ "article", value_ (renderArticleId identifier)] <> describedBy [heading]) "Share"
     when (mayTitle || mayDelete) . details_ [open_ "" | isJust rejected] $ do
         summary_ (describedBy [heading]) (if mayTitle then "Edit" else "Delete")
         when mayTitle (titleForm presented (afterTitle places) rejected heading listed)

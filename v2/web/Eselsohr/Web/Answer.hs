@@ -4,13 +4,15 @@ Description : Answering a request with the capabilities of its bearer
 
 'answer' answers one request of the routes of "Eselsohr.Web.Route".
 It receives the public origin, the collections of a host, a stream for operator messages, and the action that reads the next chunk of the request body, and performs no other IO.
-It serves the deletion notice, the page of each bearer, and the submissions of the add, title, read-state, and deletion forms and of requests for links.
+It serves the deletion notice, the page of each bearer, the page with the forms for links, and the submissions of the add, title, read-state, and deletion forms and of requests for links.
 Bearer routes pass the presented text to 'present', which rejects text that is not a well-formed bearer before any file is opened.
 
 A bearer page comes from 'showPage' of "Eselsohr.Web.Handler", which receives only the two readers of the presented bearer and so can’t write, and is rendered with "Eselsohr.Web.Page".
 'parseView' reads the list and the page number from the query, the @added@ flag adds the fixed submission notice, and other query parameters are ignored.
 It also reads the view from the query of a submission, for every grant, although only the page of a whole-collection reader depends on it.
 A redirect to the page of the bearer is rendered from the presented bearer and this view, so nothing else of the request reaches it.
+
+The page with the forms for links comes from 'showShared' in the same way and is rendered with "Eselsohr.Web.SharePage".
 
 Submissions are read and decoded with "Eselsohr.Web.Form" before any Store call; an undecodable body gives 400.
 
@@ -63,12 +65,13 @@ import Eselsohr.Listing (Filter, View (..))
 import Eselsohr.Store (Failure (..), GrantView (..), IssuedLink (..), StoreFault (..))
 import Eselsohr.Store.Runtime (Collections, Presented (..), present)
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), RejectedEdit (..), TitleProblem (..), decodeAddForm, decodeDeleteForm, decodeLinkForm, decodeStateForm, decodeTitleForm)
-import Eselsohr.Web.Handler (ChangeOutcome (..), LinkOutcome (..), PageContent (..), SubmitOutcome (..), showPage, submitArticle, submitDeletion, submitLink, submitState, submitTitle)
+import Eselsohr.Web.Handler (ChangeOutcome (..), LinkOutcome (..), PageContent (..), SharedContent (..), SubmitOutcome (..), showPage, showShared, submitArticle, submitDeletion, submitLink, submitState, submitTitle)
 import Eselsohr.Web.Html (Page (..), renderPage)
 import Eselsohr.Web.LinkPage (renderLinkPage)
-import Eselsohr.Web.Page (PageExtras (..), listAddress, plainPage, renderBearerPage)
+import Eselsohr.Web.Page (PageExtras (..), listAddress, plainPage, renderBearerPage, returnAddress)
 import Eselsohr.Web.Route (Action (..), Route (..), route)
-import Eselsohr.Web.View (parseView, renderAdded)
+import Eselsohr.Web.SharePage (renderSharePage)
+import Eselsohr.Web.View (parseShared, parseView, renderAdded)
 import Network.HTTP.Types
 import Network.Wai (Request, RequestBodyLength (..), Response, mapResponseHeaders, pathInfo, queryString, requestBodyLength, requestMethod, responseLBS)
 
@@ -84,6 +87,8 @@ answer origin collections messages nextChunk request
         Just DeletionNotice -> pure (pageResponse status200 DeletionNoticePage)
         Just (BearerPage bearer) -> withPresented bearer $ \(Presented collection grants reader _ _ _ _) ->
             showPage grants reader view Nothing >>= respondWith messages collection (contentResponse status200 bearer plainPage{extrasSubmitted = added})
+        Just (SharePage bearer) -> withPresented bearer $ \(Presented collection grants reader _ _ _ _) ->
+            showShared grants reader view (parseShared (queryString request)) >>= respondWith messages collection (sharedResult bearer view)
         Just (BearerAction bearer action) -> withPresented bearer $ \(Presented collection grants reader writer issuer _ _) -> do
             let submission :: (ByteString -> Maybe form) -> (form -> Eff es (Either Failure outcome)) -> (outcome -> Response) -> Eff es Response
                 submission decode submit result = withForm size nextChunk decode (submit >=> respondWith messages collection result)
@@ -184,11 +189,21 @@ deleteResult bearer view = \case
     WholeCollection _ -> redirect (listAddress bearer view)
     OneArticle _ _ -> redirect "/deleted"
 
+-- | The page with the forms for links, or the page of a holder who gets none.
+sharedResult :: Text -> View -> SharedContent -> Response
+sharedResult bearer view = \case
+    SharedContent grant shared -> htmlResponse status200 (renderSharePage bearer view grant shared)
+    NothingToShare content -> contentResponse status200 bearer plainPage content
+
 -- | The page with the new link, or the submitted view with the reason why there is none.
 linkResult :: PublicOrigin -> Text -> View -> LinkOutcome -> Response
 linkResult origin bearer view = \case
-    LinkIssued (IssuedLink issued granted) -> htmlResponse status200 (renderLinkPage (listAddress bearer view) (bearerUrl origin issued) (viewExpiresAt granted))
+    LinkIssued grant (IssuedLink issued granted) -> htmlResponse status200 (renderLinkPage (returnAddress bearer view grant (shared granted)) (bearerUrl origin issued) (viewExpiresAt granted))
     LinkRejected problem content -> contentResponse status409 bearer plainPage{extrasLink = Just problem} content
+  where
+    shared granted = case viewScope granted of
+        WholeCollection _ -> Nothing
+        OneArticle _ identifier -> Just identifier
 
 invalidLink :: Response
 invalidLink = pageResponse status404 InvalidLinkPage

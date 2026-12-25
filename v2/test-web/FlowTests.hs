@@ -9,15 +9,17 @@ The flows know no route, query, or hidden field, so they fail if a page and the 
 -}
 module FlowTests (flowTests) where
 
+import Control.Monad (forM_)
 import Data.ByteString (ByteString)
-import Data.Maybe (fromMaybe, listToMaybe)
+import Data.List (find)
+import Data.Maybe (fromMaybe, isJust, listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Eselsohr.Article (ArticleState (..), setReadState)
 import Eselsohr.Capability (Permission (..), Scope (..))
-import Eselsohr.Store.Runtime (CollectionHost)
+import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Markup
 import Network.HTTP.Types (decodePath, renderSimpleQuery)
 import Network.Wai (Request, defaultRequest, pathInfo, queryString)
@@ -43,7 +45,7 @@ flowTests =
 
             deleted <- submit host "Delete" [] unread
             links deleted @?= []
-            map formButton (forms deleted) @?= ["Add"]
+            map formButton (forms deleted) @?= ["Add", "Share this collection"]
         , testCase "a contributor adds an article, and a holder who can’t see it deletes it" . withCollections $ \_ host -> do
             owner <- newCollection host
             contributor <- addGrant owner 1 (Set.singleton AddArticles) (WholeCollection (collectionIdentifier owner)) later
@@ -128,7 +130,74 @@ flowTests =
             (place, rejected) <- submitExpecting 409 host "Mark as read" [] outdated
             (place, map snd (links rejected)) @?= (Nothing, ["Article 3", "Article 1"])
             [content message | message <- elements ["p"] rejected, attribute "class" message == Just "error"] @?= ["The article you edited no longer exists."]
+        , testCase "the owner shares the collection with the values that the form suggests, until exactly the end of the seventh day" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            addArticles owner (map numberedArticle [1 .. 2])
+            sharing <- open (at 0 host) ("/b/" <> ownerToken owner) >>= send host "Share this collection" []
+            shared <- send (at 0 host) "Create link" [] sharing >>= newLink
+            page <- open (at 6 host) shared
+            (map snd (links page), map formButton (forms page), expiration page) @?= (["Article 2", "Article 1"], [], ["This link expires on 2026-01-08 at 00:00 UTC."])
+            assertInvalid (at 7 host) shared
+        , testCase "the owner creates a link for a device, which does everything with articles for 90 days, but creates no links" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            addArticles owner [numberedArticle 1]
+            sharing <- open host ("/b/" <> ownerToken owner) >>= send host "Share this collection" []
+            device <- send (at 0 host) "Create link for a device" [] sharing >>= newLink
+            page <- open (at 89 host) device
+            map formButton (forms page) @?= ["Add", "Mark as read", "Change title", "Delete"]
+            assertInvalid (at 90 host) device
+
+            sharer <- send (at 0 host) "Create link for a device" [("permission", "delegate inspect revoke")] sharing >>= newLink >>= open (at 0 host)
+            map formButton (forms sharer) @?= ["Add", "Share this collection", "Mark as read", "Share", "Change title", "Delete"]
+        , testCase "a holder chooses permissions, a lifetime, and a name" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            addArticles owner [numberedArticle 1]
+            sharing <- open host ("/b/" <> ownerToken owner) >>= send host "Share this collection" []
+            shared <- send (at 0 host) "Create link" [("permission", "add"), ("permission", "title"), ("days", "30"), ("name", "Book club")] sharing >>= newLink
+            page <- open (at 29 host) shared
+            map formButton (forms page) @?= ["Add", "Change title"]
+            assertInvalid (at 30 host) shared
+        , testCase "a link that would outlive the one of its holder ends with it" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            holder <- addGrant owner 1 (Set.fromList [ReadArticles, Delegate]) (WholeCollection (collectionIdentifier owner)) (day 5)
+            sharing <- open (at 0 host) ("/b/" <> holder) >>= send (at 0 host) "Share this collection" []
+            [content note | field <- elements ["input"] sharing, attribute "name" field == Just "days", note <- described sharing field]
+                @?= ["Your own link expires on 2026-01-06 at 00:00 UTC, and the new one no later."]
+            shared <- send (at 0 host) "Create link" [] sharing >>= newLink
+            page <- open (at 4 host) shared
+            expiration page @?= ["This link expires on 2026-01-06 at 00:00 UTC."]
+            assertInvalid (at 5 host) shared
+        , testCase "the owner shares one article from the second page of the list and returns to its place" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            addArticles owner (map numberedArticle [1 .. 120])
+            start <- open host ("/b/" <> ownerToken owner) >>= follow host "All (120)" >>= follow host "Older"
+            sharing <- listed "Article 50" start >>= send host "Share" [] . ([form | form <- elements ["form"] start, attribute "id" form == Just "share"] <>)
+            (map content (elements ["h1", "strong"] sharing), map formButton (forms sharing)) @?= (["Share this article", "Article 50"], ["Create link"])
+            created <- send host "Create link" [] sharing
+            shared <- newLink created >>= open host
+            map snd (links shared) @?= ["Article 50"]
+
+            forM_ [sharing, created] $ \page -> do
+                address <- case navigation page of
+                    [(address, "Back to your page")] -> pure address
+                    found -> assertFailure ("the page has the links " <> show found)
+                back <- open host address
+                (targetOf address back, shownPage back) @?= (Just "Article 50", ["Page 2 of 3"])
+        , testCase "a holder shares the article to which its link is limited, whose holder shares it again" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Target" "https://example.com/target" (day 0)
+            _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174003" "Other" "https://example.com/other" (day 0)
+            holder <- addGrant owner 1 (Set.fromList [ReadArticles, Delegate]) (OneArticle (collectionIdentifier owner) target) later
+            let shareAgain address = open host address >>= send host "Share this article" [] >>= send host "Create link" [("permission", "delegate")] >>= newLink
+            page <- shareAgain ("/b/" <> holder) >>= shareAgain >>= open host
+            (map snd (links page), map formButton (forms page)) @?= (["Target"], ["Share this article"])
         ]
+  where
+    at time host = host{hostClock = pure (day time)}
+    expiration page = [content note | note <- elements ["p"] page, attribute "class" note == Just "quiet", "This link expires" `Text.isPrefixOf` content note]
+    assertInvalid host address = do
+        response <- runApplication (application ignoreMessages host) (requestFor address defaultRequest)
+        exchangeStatus response @?= 404
 
 ------------------------------------------------------------------------
 -- Requests
@@ -156,6 +225,16 @@ pagesToward host text = go (10 :: Int)
         | steps == 0 = assertFailure ("the link " <> show text <> " never ends")
         | otherwise = (page :) <$> (follow host text page >>= go (steps - 1))
 
+-- | The path of the new link that a page shows.
+newLink :: [Node] -> IO Text
+newLink page = case [path | (address, shown) <- addresses (elements ["main"] page), address == shown, Just path <- [Text.stripPrefix "https://eselsohr.example" address]] of
+    [path] -> pure path
+    found -> assertFailure ("found " <> show (length found) <> " new links")
+
+-- | Submit a form like 'submit' whose response is a page instead of a redirect.
+send :: CollectionHost -> Text -> [(ByteString, Text)] -> [Node] -> IO [Node]
+send host button typed = fmap snd . submitExpecting 200 host button typed
+
 -- | Fill in the only form of the page or article with this button, submit it, and open the page that the redirect names.
 submit :: CollectionHost -> Text -> [(ByteString, Text)] -> [Node] -> IO [Node]
 submit host button typed = fmap snd . submitAt host button typed
@@ -164,17 +243,24 @@ submit host button typed = fmap snd . submitAt host button typed
 submitAt :: CollectionHost -> Text -> [(ByteString, Text)] -> [Node] -> IO (Maybe Text, [Node])
 submitAt = submitExpecting 303
 
--- | Submit a form and return the page of the response with this status, or the page to which it redirects.
+{- | Submit a form and return the page of the response with this status, or the page to which it redirects.
+The typed values replace those of the text fields and choose the checkboxes with these values, besides the ones that are already chosen.
+-}
 submitExpecting :: Int -> CollectionHost -> Text -> [(ByteString, Text)] -> [Node] -> IO (Maybe Text, [Node])
 submitExpecting status host button typed page = do
     form <- case filter ((== button) . formButton) (forms page) of
         [form] -> pure form
         found -> assertFailure ("found " <> show (length found) <> " forms with the button " <> show button)
-    formMethod form @?= "post"
-    assertBool "the form lacks a field" (all ((`elem` map fst (formFields form)) . fst) typed)
+    assertBool "the form lacks a field" (all (\choice -> any (fills choice) (formFields form)) typed)
 
-    let fields = [(name, encodeUtf8 (fromMaybe shown (lookup name typed))) | (name, shown) <- formFields form]
-    request <- requestFor (formAction form) <$> formRequest "" "" (renderSimpleQuery False fields)
+    let fields = [(fieldName field, encodeUtf8 text) | field <- formFields form, Just text <- [submitted field]] <> formSubmitter form
+        submitted field = case fieldKind field of
+            Box False | not (any (`fills` field) typed) -> Nothing
+            _ -> Just (maybe (fieldValue field) snd (find (`fills` field) typed))
+    request <- case formMethod form of
+        "post" -> requestFor (formAction form) <$> formRequest "" "" (renderSimpleQuery False fields)
+        "get" -> pure (requestFor (formAction form <> decodeUtf8 (renderSimpleQuery True fields)) defaultRequest)
+        method -> assertFailure ("a form with the method " <> show method)
     response <- runApplication (application ignoreMessages host) request
     exchangeStatus response @?= status
     shown <- case lookup "Location" (exchangeHeaders response) of
@@ -201,15 +287,46 @@ requestFor address request = request{pathInfo = segments, queryString = query}
 data Form = Form
     { formMethod :: Text
     , formAction :: Text
-    , formFields :: [(ByteString, Text)]
+    , formFields :: [Field]
     , formButton :: Text
+    , formSubmitter :: [(ByteString, ByteString)]
+    -- ^ The name and value of the button, if it has any.
     }
 
+data Field = Field
+    { fieldName :: ByteString
+    , fieldValue :: Text
+    , fieldKind :: Kind
+    }
+
+-- | A checkbox with whether it is chosen at first, or another field.
+data Kind = Hidden | Typed | Box Bool
+
+-- | Whether a holder who types this value into a field with this name, or chooses the checkbox with both, means this field.
+fills :: (ByteString, Text) -> Field -> Bool
+fills (name, text) field =
+    name == fieldName field && case fieldKind field of
+        Hidden -> False
+        Typed -> True
+        Box _ -> text == fieldValue field
+
+-- | The form of each button, which can stand elsewhere and name its form.
 forms :: [Node] -> [Form]
 forms page =
-    [ Form (value "method" form) (value "action" form) [(encodeUtf8 name, value "value" input) | input <- elements ["input", "button"] [form], Just name <- [attribute "name" input]] (Text.concat (map content (elements ["button"] [form])))
-    | form <- elements ["form"] page
+    [ Form (value "method" form) (value "action" form) (mapMaybe field (elements ["input"] [form])) (content button) [(name, encodeUtf8 (value "value" button)) | Just name <- [nameOf button]]
+    | (button, around) <- elementsIn ["button"] page
+    , form <- case attribute "form" button of
+        Just identifier -> [found | found <- elements ["form"] page, attribute "id" found == Just identifier]
+        Nothing -> [found | found@(Element "form" _ _) <- around]
     ]
+  where
+    nameOf = fmap encodeUtf8 . attribute "name"
+    field input = do
+        name <- nameOf input
+        pure . Field name (value "value" input) $ case attribute "type" input of
+            Just "hidden" -> Hidden
+            Just "checkbox" -> Box (isJust (attribute "checked" input))
+            _ -> Typed
 
 -- | The part of the page that shows the article with this title.
 listed :: Text -> [Node] -> IO [Node]

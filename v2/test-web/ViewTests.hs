@@ -30,6 +30,12 @@ viewTests =
             (query, parseView (parseQuery query)) @?= (query, view)
         , testProperty "parsing a rendered view returns it" . forAll views $ \view ->
             parseView (parseQuery (encodeUtf8 (renderView view))) === view
+        , testProperty "parsing the query of the page with the forms for links returns the view and the article" . forAll ((,) <$> views <*> elements (Nothing : map (Just . articleId . numberedArticle) [1, 2])) $ \(view, article) -> do
+            let query = parseQuery (encodeUtf8 (renderShared view article))
+            (parseView query, parseShared query) === (view, Just <$> article)
+        , testCase "a query that names no article is told apart from one without the parameter" $ do
+            map (parseShared . parseQuery) ["", "?all&page=2", "?Article=1"] @?= [Nothing, Nothing, Nothing]
+            map (parseShared . parseQuery) ["?article", "?article=", "?article=collection", "?article=%FF", "?article=123E4567-E89B-42D3-A456-426614174002", "?article=&article=123e4567-e89b-42d3-a456-426614174002"] @?= replicate 6 (Just Nothing)
         , testCase "the query after an addition selects the first page of the list and the notice" $
             map renderAdded [OnlyUnread, Everything] @?= ["?added", "?all&added"]
         , testProperty "every query gives a page number that a list can have" . forAll generatedQuery $ \query -> do

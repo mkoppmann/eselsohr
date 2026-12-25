@@ -6,6 +6,7 @@ Description : Reading rendered pages as trees of elements
 It decodes the character references that Lucid writes, so a test compares the text that a holder sees or submits.
 
 'elements' finds the elements of a page by name, 'elementsIn' also returns the ancestors of each, from the innermost to the outermost, and 'withAncestors' does so for every element.
+'described' follows the references of an element to the ones that describe it.
 -}
 module Markup
     ( Node (..)
@@ -13,6 +14,10 @@ module Markup
     , elements
     , elementsIn
     , withAncestors
+    , allElements
+    , references
+    , described
+    , isShown
     , attribute
     , content
     ) where
@@ -47,6 +52,21 @@ withAncestors = go []
     go around = concatMap $ \case
         Content _ -> []
         node@(Element _ _ children) -> (node, around) : go (node : around) children
+
+allElements :: [Node] -> [Node]
+allElements = map fst . withAncestors
+
+-- | The identifiers of the elements that describe this one.
+references :: Node -> [Text]
+references = maybe [] Text.words . attribute "aria-describedby"
+
+-- | The elements of the page that describe this one.
+described :: [Node] -> Node -> [Node]
+described page node = [element | reference <- references node, element <- allElements page, attribute "id" element == Just reference]
+
+-- | Whether a holder sees the field or button.
+isShown :: Node -> Bool
+isShown = (/= Just "hidden") . attribute "type"
 
 -- | The value of an attribute, or 'Nothing' if the element doesn’t have it.
 attribute :: Text -> Node -> Maybe Text

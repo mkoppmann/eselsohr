@@ -124,7 +124,7 @@ pageTests =
                 scoped = render (viewOf blind oneArticle Nothing) []
             assertContains scoped "This link lets you delete one article, but not see it."
             assertContains scoped "name=\"article\" value=\"123e4567-e89b-42d3-a456-426614174002\""
-            scoped @?= render (viewOf (Set.singleton DeleteArticles) oneArticle Nothing) []
+            render (viewOf (Set.difference blind (Set.fromList [Delegate, InspectLinks, RevokeLinks])) oneArticle Nothing) [] @?= render (viewOf (Set.singleton DeleteArticles) oneArticle Nothing) []
             assertMissing scoped "This link offers no actions"
             let unnamed = render (viewOf (Set.singleton DeleteArticles) whole Nothing) []
             assertMissing unnamed "<form"

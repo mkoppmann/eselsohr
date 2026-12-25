@@ -395,6 +395,8 @@ servedRequests =
     , Served "GET" "?added" "" 200
     , Served "GET" "/add" "" 200
     , Served "GET" "/delete" "" 200
+    , Served "GET" "/link" "" 200
+    , Served "GET" ("/link?article=" <> encodeUtf8 storedArticle) "" 200
     , Served "POST" "/add" "url=https%3A%2F%2Fexample.com%2Fnew&title=New" 303
     , Served "POST" "/add" "url=https%3A%2F%2Fexample.com%2Fstored&title=New" 409
     , Served "POST" "/add" "url=&title=" 422

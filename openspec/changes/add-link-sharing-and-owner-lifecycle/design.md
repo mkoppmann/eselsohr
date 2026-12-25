@@ -82,8 +82,11 @@ Browsers keep this address after a link was issued, so opening it again leads to
 | Markup of this button | a button that belongs to one form for the whole page; a link | One form, whose buttons only contain the identifier of their article. A link would repeat the bearer and exceed the size that the design of the pages allows. |
 | Permissions in the share form | a checkbox for each article permission, and one for the three about links; eight checkboxes; presets such as “read only” | A checkbox for each article permission, since every combination of them can make sense. InspectLinks and RevokeLinks only reach links below the holder’s own, so they add nothing to what Delegate already exposes, and three checkboxes would need three explanations. A request can still name them separately. |
 | Permissions that need another one | an explanation in the form; a rejection | An explanation. Changing titles or the read state needs reading too, but the policy accepts a link that has one without the other, and the page of the new link shows what it permits. |
-| Permissions that no new link could use | leave them out; show them disabled | Leave them out: AddArticles in the form for one article, and the changes that need reading if the holder can’t pass on ReadArticles. |
+| Permissions that no new link could use | leave them out; show them disabled | Leave them out: AddArticles in the form for one article, the changes that need reading if the holder can’t pass on ReadArticles, and the permissions about links if nothing else remains. |
 | Lifetime | a number field with a minimum and maximum; a list of lifetimes | A number field, which allows every lifetime and shows the default. The browser checks the value, so a value beyond the limits reaches the server only from other clients, which get the page for an undecodable form. |
+
+The page of the bearer opens this page with a form that uses GET, because it only shows something, and the form contains the list and its page as hidden fields.
+To make room for a button at each of 50 articles, the identifiers of the titles are shorter, and the read state is the value of its button instead of a hidden field.
 
 The words of the form complete the sentence “Whoever has the link can …”, because a link works for everyone who has it, and that is what a holder has to understand before sharing one.
 They say that the read state is the same for everyone, since readers of other applications expect one of their own.
