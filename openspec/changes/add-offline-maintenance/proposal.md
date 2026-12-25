@@ -26,7 +26,7 @@ This change covers milestone M9: make persisted data maintainable without underm
 ### Modified Capabilities
 
 - `collection-administration`: the creation also prints the identifier of the collection.
-- `runtime-configuration`: every command reads the same variables, not only the server and the creation, and paths as UTF-8 in every locale.
+- `runtime-configuration`: commands read paths as UTF-8 in every locale.
 
 ## Non-goals
 
