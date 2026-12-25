@@ -15,4 +15,4 @@ A command that deletes files would need a schedule, a place, and names for them,
 Changing the number costs a sentence.
 The command would be a slice of its own, and the backup itself would stay as it is.
 
-Relied on by: the operator guidance of [add-offline-maintenance](../changes/add-offline-maintenance/design.md#backup).
+Relied on by: the operator guidance in the [README](../../README.md#backups), and the design of [add-offline-maintenance](../changes/add-offline-maintenance/design.md#backup).

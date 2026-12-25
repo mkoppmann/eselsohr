@@ -136,6 +136,67 @@ The image isn’t in any registry, so an update, also of its C libraries, means 
 The collections stay in the volume `eselsohr`.
 To use the directory `/srv/eselsohr` instead, prepare it with `install -d -m 700 -o 65532 -g 65532 /srv/eselsohr /srv/eselsohr/collections`.
 
+### Backups
+
+The rewrite in `v2/` can back up a collection while it is in use.
+The backup is an SQLite database, which one of these commands writes to standard output:
+
+* on NixOS, as root: `eselsohr-backup COLLECTION`
+* with the container: `docker exec eselsohr eselsohr-v2 backup COLLECTION`
+* with the executable, as the user and with the variables of the server: `eselsohr-v2 backup COLLECTION`
+
+`COLLECTION` is the name of a file in the directory `collections`, without `.sqlite`.
+Don’t copy this file itself while Eselsohr runs, because a copy that is made during a write can be damaged.
+
+On NixOS, root can back up all collections with this script:
+
+```shell
+#!/bin/sh
+set -eu
+collections=/var/lib/eselsohr/collections
+backup() { eselsohr-backup "$1"; }
+target=/var/backups/eselsohr
+
+umask 077
+mkdir -p "$target"
+rm -f "$target"/new.* # from an interrupted run
+failed=0
+for file in "$collections"/*.sqlite; do
+  # Eselsohr can write to this directory, so the names could contain anything.
+  collection=$(basename "$file" .sqlite | tr -cd '0-9a-f-')
+  new=$(mktemp "$target/new.XXXXXX")
+  if backup "$collection" > "$new"; then
+    sync "$new"
+    mv "$new" "$target/$collection.sqlite"
+  else
+    echo "There is no new backup of $collection." >&2
+    rm "$new"
+    failed=1
+  fi
+done
+exit "$failed"
+```
+
+With the container, run it as root too, because it looks for the files in the volume, and replace the lines of `collections` and `backup`:
+
+```shell
+collections=$(docker volume inspect --format '{{.Mountpoint}}' eselsohr)/collections
+backup() { docker exec eselsohr eselsohr-v2 backup "$1"; }
+```
+
+If the container uses the directory `/srv/eselsohr` instead of a volume, the files are in `/srv/eselsohr/collections`.
+
+A backup that fails leaves the previous one in place, and the script ends with a failing status.
+This happens with a damaged collection, and also with one that its owner deleted, whose file no command removes yet.
+If you send a backup through a pipe, for example to encrypt it, use Bash with `set -o pipefail`, or the script takes a failed one for a success.
+For a moment, each backup needs as much memory, and as much space in the data directory, as the file of the collection.
+
+Whoever can read a backup can read all articles in it, so only root has access to those of the script.
+It doesn’t contain the links to the collection, only their hashes, names, and permissions.
+The script keeps the latest backup of each collection, and a backup program can save this directory to go back further.
+Deleted articles, deleted collections, and revoked links stay in earlier backups and come back when one is restored, for which there is no command yet.
+So delete every backup after 30 days, also the last one of a deleted collection.
+
 ### Docker-based
 
 Alternatively, a Docker image of the previous version is provided.

@@ -11,12 +11,13 @@ die() {
     exit 1
 }
 
+backup=$(mktemp)
 clean() {
     docker rm --force --volumes "$name" || true
     docker volume rm --force "$name" || true
     docker network rm --force "$name" || true
 } >/dev/null 2>&1
-trap clean EXIT
+trap 'clean; rm "$backup"' EXIT
 
 start() {
     docker run --detach --name "$name" --read-only --ulimit core=0 \
@@ -47,10 +48,20 @@ owner=${owner#"$origin"}
 request "$owner/add" --data-urlencode url=https://example.org/birds --data-urlencode title='Migratory birds'
 [[ $(request "$owner") == *'Migratory birds'* ]] || die "The article is missing."
 
-echo "The owner URL doesn’t reach the log"
-log=$(docker logs "$name" 2>&1)
+echo "The container writes a backup, or a message and a failing status"
+collection=$(docker cp "$name:/data/collections" - | tar --list | sed -n 's|.*/\(.*\)\.sqlite$|\1|p')
+docker exec "$name" eselsohr-v2 backup "$collection" >"$backup"
+titles=$(nix run --inputs-from . nixpkgs#sqlite -- "$backup" 'SELECT title FROM article')
+[ "$titles" = 'Migratory birds' ] || die "The backup contains: $titles"
+if message=$(docker exec "$name" eselsohr-v2 backup 00000000-0000-4000-8000-000000000000 2>&1 >"$backup"); then die "It ended without a failure."; fi
+[[ $message == *'There is no collection with this identifier.'* ]] || die "It says: $message"
+[ ! -s "$backup" ] || die "It wrote something."
+
+echo "Neither the owner URL nor the backup reaches the log"
+log=$(docker logs "$name" 2>&1 | tr -d '\0')
 [[ $log == *"$origin"* ]] || die "The log is empty."
 [[ $log != *"${owner##*.}"* ]] || die "The log contains the owner URL."
+[[ $log != *'Migratory birds'* ]] || die "The log contains the backup."
 
 echo "The container stops without being killed"
 docker stop --timeout 5 "$name" >/dev/null

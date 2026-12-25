@@ -44,7 +44,7 @@ A migration has no task; see the open decision [first-migration](../../decisions
   - Security constraints: the copy is created exclusively with mode 0600 and loses its name before the first page is written; the stored collection is closed before the check begins.
   - Execution: no change to the schema; measure how long the stored collection stays locked for 5,000 articles with long URLs, and page loads and additions during repeated backups, against a run without them.
   - Verified on x86-64 Linux and Apple Silicon macOS: `scripts/check.sh build` passed, and on Linux also the other checks. By hand on Linux: an output of every size below the one that the backup needs, a full collections directory, a collection that stays blocked, leftovers with the names that the command chooses first, and additions without a pause on a slowed disk. Mutations of the steps were caught, except leaving out the last check, which no known file fails. The second reviewer ended about 2,000 backups at random moments and damaged about 7,900 collections.
-- [ ] 1.4 Let operators run backups on NixOS and in a container.
+- [x] 1.4 Let operators run backups on NixOS and in a container.
   - Goal: a backup of a deployed Eselsohr takes one documented command, before the first collection there matters to someone.
   - Scope: the command `eselsohr-backup` of the NixOS module, which runs like `eselsohr-create-collection`; a backup in `nix/test-module.nix` and `nix/test-image.sh`; the guidance in the README for the plain executable, NixOS, and the container: a loop over all collections, which finds them as root in the volume of the container, because the image has no shell, a new file that replaces the previous backup only after a success, the permissions that the shell chooses, what a backup contains, how long to keep it, and why nobody should copy the file of a collection in use.
   - Non-goals: a timer, a place for backups, and other maintenance commands.
@@ -52,6 +52,10 @@ A migration has no task; see the open decision [first-migration](../../decisions
   - Dependencies: 1.3, and the open decision [backup-retention](../../decisions/backup-retention.md).
   - Completion checks: `nix flake check` and `nix/test-image.sh`, where the output is an SQLite database with the added article; the loop of the README tried with two collections, of which one is damaged and keeps its previous backup.
   - Security constraints: the backup reaches neither the journal nor the Nix store, and other users of the machine can’t run the command or read its output.
+  - Verified on x86-64 Linux: `nix flake check` and `nix/test-image.sh` passed.
+    The test of the module takes the script from the README and runs it with two collections, of which one is damaged.
+    A backup that systemd stops early was first reported as a success, which a reviewer noticed; the new test failed before the correction.
+    By hand, the previous backups also survived a full disk and a stopped container.
 
 ## 2. Restore
 

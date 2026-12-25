@@ -98,6 +98,28 @@ It leaves no contents of the collection in another file of the data directory.
 - **WHEN** a backup is killed while it writes its output
 - **THEN** the collections directory contains no copy of the collection
 
+### Requirement: Backups of a deployed application
+The NixOS module SHALL install a command with which root backs up a collection as the user of the service, with its configuration and restrictions, and the container image SHALL allow an operator to do this in the running container.
+The backup MUST only appear on the standard output of the command, not in the journal or the log of the container.
+A failure MUST reach the operator with its message and a failing status.
+Operator guidance SHALL show how to back up all collections such that a new backup replaces the previous one only after a success and is closed to other users, and state what a backup contains and how long to keep it.
+
+#### Scenario: Backup on NixOS
+- **WHEN** root runs the command while the service is running
+- **THEN** its output is a backup with the articles of the collection, and the journal contains none of them
+
+#### Scenario: Backup in the running container
+- **WHEN** the operator executes `eselsohr-v2 backup` in the running container
+- **THEN** its output is a backup with the articles of the collection, and the log of the container contains none of them
+
+#### Scenario: Unprivileged user
+- **WHEN** another user of the server runs the command of the module
+- **THEN** the command fails without a backup
+
+#### Scenario: Damaged collection among others
+- **WHEN** the operator follows the guidance for all collections and one of them is damaged
+- **THEN** the others get a new backup, the previous one of the damaged collection stays unchanged, and the operator sees which collection failed
+
 ### Requirement: Restore in one step
 A restore SHALL read a backup from standard input, check a copy of it, and only then replace the collection in one step.
 After an error or an interruption at any point, the collection is either as it was before, or no file if there was none, or the complete backup; after a success, it is the backup.
