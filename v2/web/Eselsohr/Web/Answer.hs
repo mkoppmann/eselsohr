@@ -28,7 +28,7 @@ A denial gives the invalid-link page; a busy collection gives 503 with @Retry-Af
 HEAD requests route like GET, and Warp sends their headers without a body.
 
 A request that declares a body longer than 'bodyLimit' receives the too-large page with 413 before routing.
-A form with a chunked body gives 411, because Warp reports the end of such a body even when the connection closed before the last chunk.
+A form with a chunked body gives 411, because it declares no length that the received body could be compared with.
 'readDeclaredBody' accepts only a body of the declared length, and any other gives 400, unless Warp notices the closed connection first and sends no response.
 
 Responses are built from values only, because one that streams or names a file would run IO after the answer.
