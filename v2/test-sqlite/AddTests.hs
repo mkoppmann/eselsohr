@@ -75,8 +75,8 @@ addTests =
             addArticle connection owner (pure instant) quota (pure newIdentifier) storedUrl newTitle >>= (@?= Right AlreadyStored)
             storedArticles connection >>= assertSame before
             assertAutocommit connection
-        , testCase "a grant with ReadArticles learns that its URL was already stored" $ mapM_ (checkAdditions AlreadyStored . ([AddArticles, ReadArticles] <>)) otherPermissionSets
-        , testCase "any other grant gets the same result for a new and a stored URL" $ mapM_ (checkAdditions Accepted . (AddArticles :)) otherPermissionSets
+        , testCase "a grant with ReadArticles learns that its URL was already stored" $ checkAdditions AlreadyStored [AddArticles, ReadArticles]
+        , testCase "any other grant gets the same result for a new and a stored URL" $ checkAdditions Accepted [AddArticles]
         , testCase "a URL that is stored while the addition waits for the write lock counts as stored" . withDeletionDatabase $ \path connection owner -> do
             SQL.execute_ connection "DELETE FROM article"
             SQL.withConnection path $ \writer -> do
@@ -130,9 +130,14 @@ addTests =
         ]
   where
     otherPermissionSets = filterM (const [False, True]) (filter (`notElem` [AddArticles, ReadArticles]) [minBound .. maxBound])
-    checkAdditions known permissions = withAddDatabase $ \connection _ -> do
-        insertArticle connection articleFixture
-        holder <- installHolder connection permissions (WholeCollection collection)
+    -- All grants use one database, and each starts with a single commit, because every commit waits for the disk.
+    checkAdditions known required = withAddDatabase $ \connection _ -> forM_ otherPermissionSets $ \others -> do
+        let permissions = required <> others
+        holder <- SQL.withTransaction connection $ do
+            SQL.execute_ connection "DELETE FROM article"
+            SQL.execute_ connection "DELETE FROM capability WHERE depth = 1"
+            insertArticle connection articleFixture
+            installHolder connection permissions (WholeCollection collection)
         let add = addArticle connection holder (pure instant) quota
 
         fresh <- add (pure newIdentifier) newUrl newTitle
