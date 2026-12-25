@@ -14,7 +14,6 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
-import Data.Time (UTCTime (..), fromGregorian)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Store.Runtime (CollectionHost)
 import Eselsohr.Web.Server (application)
@@ -45,7 +44,7 @@ flowTests =
         , testCase "a contributor adds an article, and a holder who can’t see it deletes it" . withCollections $ \_ host -> do
             owner <- newCollection host
             contributor <- addGrant owner 1 (Set.singleton AddArticles) (WholeCollection (collectionIdentifier owner)) later
-            target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Target" "https://example.com/target" (UTCTime (fromGregorian 2026 1 1) 0)
+            target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Target" "https://example.com/target" (day 0)
             holder <- addGrant owner 2 (Set.singleton DeleteArticles) (OneArticle (collectionIdentifier owner) target) later
 
             receipt <- open host ("/b/" <> contributor) >>= submit host "Add" [("url", "https://example.com/new"), ("title", "New")]
@@ -55,8 +54,6 @@ flowTests =
             remaining <- open host ("/b/" <> ownerToken owner)
             links remaining @?= [("https://example.com/new", "New")]
         ]
-  where
-    later = UTCTime (fromGregorian 2100 1 1) 0
 
 ------------------------------------------------------------------------
 -- Requests

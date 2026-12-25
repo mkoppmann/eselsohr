@@ -1,12 +1,14 @@
 {- |
 Module      : WebFixtures
-Description : Real collections and in-process requests for web tests
+Description : Real collections, in-process requests, and assertions for web tests
 
 'withCollections' supplies a host with a fresh temporary collections directory, the system clock, and the random generator of the operating system, and 'newCollection' creates a collection in it through the production creation code, returning its identifier, file, and owner bearer text.
 'addGrant', 'addArticle', 'removeGrant', 'corruptArticle', 'exhaustRevision', and 'damage' change a collection directly through SQLite, outside the protected operations, to set up delegated grants, articles, revocations, malformed rows, articles at the last revision, and collections that no request can use.
 
 'runApplication' calls a WAI application in process and collects its status, headers, and body, so tests can exercise the whole application, including its middleware, without a listener.
 'capturingMessages' supplies a sink for operator messages, while 'capturingStandardError' returns whatever the process writes there, also past this sink.
+
+'ownerPage' returns the page of the owner, 'withUnchangedPage' checks that an action doesn’t change it, and 'assertSameResponse', 'assertContains', and 'assertMissing' compare whole responses or search the HTML of a page.
 -}
 module WebFixtures
     ( -- * Collections
@@ -23,6 +25,10 @@ module WebFixtures
     , holdExclusive
     , holdWriteLock
 
+      -- * Times
+    , day
+    , later
+
       -- * Requests
     , Exchange (..)
     , runApplication
@@ -31,6 +37,13 @@ module WebFixtures
     , ignoreMessages
     , capturingMessages
     , capturingStandardError
+
+      -- * Pages
+    , ownerPage
+    , withUnchangedPage
+    , assertSameResponse
+    , assertContains
+    , assertMissing
     ) where
 
 import Control.Exception (bracket)
@@ -38,10 +51,11 @@ import Crypto.Random (getRandomBytes)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Builder (toLazyByteString)
+import Data.ByteString.Char8 qualified as Char8
 import Data.ByteString.Lazy qualified as LazyByteString
 import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Text (Text)
-import Data.Time (UTCTime, getCurrentTime)
+import Data.Time (UTCTime (..), addDays, fromGregorian, getCurrentTime)
 import Data.Word (Word8)
 import Database.SQLite.Simple (Connection, Only (..))
 import Database.SQLite.Simple qualified as SQL
@@ -53,6 +67,7 @@ import Eselsohr.Store.SQLite.Bearer (bearerCollection, bearerHash, newBearer, pa
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Create (createCollection)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, collectionPath, mkCollectionDirectory, withExistingCollection)
+import Eselsohr.Web.Server (application)
 import Eselsohr.WebUrl (parseWebUrl)
 import GHC.IO.Handle (hDuplicate, hDuplicateTo)
 import Network.HTTP.Types (ResponseHeaders, statusCode)
@@ -60,7 +75,7 @@ import Network.Wai (Application, Request, RequestBodyLength (..), defaultRequest
 import Network.Wai.Internal (ResponseReceived (..))
 import System.IO (BufferMode (..), SeekMode (..), hClose, hSeek, hSetBuffering, stderr)
 import System.IO.Temp (withSystemTempDirectory, withSystemTempFile)
-import Test.Tasty.HUnit (assertFailure)
+import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, (@?=))
 
 ------------------------------------------------------------------------
 -- Collections
@@ -172,6 +187,18 @@ requireRight :: (Show e) => Either e a -> IO a
 requireRight = either (assertFailure . show) pure
 
 ------------------------------------------------------------------------
+-- Times
+------------------------------------------------------------------------
+
+-- | Midnight this many days after the start of 2026.
+day :: Integer -> UTCTime
+day n = UTCTime (addDays n (fromGregorian 2026 1 1)) 0
+
+-- | A deadline that no clock of the tests reaches.
+later :: UTCTime
+later = UTCTime (fromGregorian 2100 1 1) 0
+
+------------------------------------------------------------------------
 -- Requests
 ------------------------------------------------------------------------
 
@@ -235,3 +262,29 @@ capturingStandardError action = withSystemTempFile "eselsohr-stderr" $ \_ file -
   where
     -- Production writes to standard error without a buffer, which a redirected handle would have.
     redirect target = hDuplicateTo target stderr >> hSetBuffering stderr NoBuffering
+
+------------------------------------------------------------------------
+-- Pages
+------------------------------------------------------------------------
+
+ownerPage :: CollectionHost -> Collection -> IO ByteString
+ownerPage host owner = exchangeBody <$> runApplication (application ignoreMessages host) (pageRequest (ownerToken owner))
+
+-- | The owner sees the same page before and after the action.
+withUnchangedPage :: CollectionHost -> Collection -> IO a -> IO a
+withUnchangedPage host owner action = do
+    before <- ownerPage host owner
+    result <- action
+    ownerPage host owner >>= (@?= before)
+    pure result
+
+assertSameResponse :: Exchange -> Exchange -> Assertion
+assertSameResponse expected response =
+    (exchangeStatus response, exchangeHeaders response, exchangeBody response)
+        @?= (exchangeStatus expected, exchangeHeaders expected, exchangeBody expected)
+
+assertContains :: ByteString -> ByteString -> Assertion
+assertContains html needle = assertBool ("missing " <> Char8.unpack needle) (needle `ByteString.isInfixOf` html)
+
+assertMissing :: ByteString -> ByteString -> Assertion
+assertMissing html needle = assertBool ("unexpected " <> Char8.unpack needle) . not $ needle `ByteString.isInfixOf` html

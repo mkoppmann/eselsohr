@@ -8,8 +8,6 @@ They also check the submission notice, the submitted values and messages of addi
 module PageTests (pageTests) where
 
 import Control.Monad (forM_, void)
-import Data.ByteString qualified as ByteString
-import Data.ByteString.Char8 qualified as Char8
 import Data.ByteString.Lazy qualified as LazyByteString
 import Data.Set qualified as Set
 import Data.Text qualified as Text
@@ -23,7 +21,8 @@ import Eselsohr.Web.Form (AddInput (..), FieldProblem (..), RejectedEdit (..), S
 import Eselsohr.Web.Page (PageExtras (..), mayChangeReadState, mayChangeTitle, mayDeleteArticle, plainPage, renderBearerPage)
 import Eselsohr.WebUrl (parseWebUrl)
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (Assertion, assertBool, testCase, (@?=))
+import Test.Tasty.HUnit (testCase, (@?=))
+import WebFixtures
 
 pageTests :: TestTree
 pageTests =
@@ -180,7 +179,7 @@ pageTests =
     render view = LazyByteString.toStrict . renderBearerPage "token" plainPage view
     whole = WholeCollection collection
     oneArticle = OneArticle collection article
-    listed = Revised (newArticle article (valid (mkTitle "Listed")) (valid (parseWebUrl "https://example.com/")) (UTCTime (fromGregorian 2026 1 1) 0)) (Revision 3)
+    listed = Revised (newArticle article (valid (mkTitle "Listed")) (valid (parseWebUrl "https://example.com/")) (day 0)) (Revision 3)
 
 collection :: CollectionId
 collection = valid (parseCollectionId "123e4567-e89b-42d3-a456-426614174000")
@@ -191,9 +190,3 @@ otherArticle = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174003")
 
 valid :: (Show e) => Either e a -> a
 valid = either (error . show) id
-
-assertContains :: ByteString.ByteString -> String -> Assertion
-assertContains html needle = assertBool ("missing " <> needle) (Char8.pack needle `ByteString.isInfixOf` html)
-
-assertMissing :: ByteString.ByteString -> String -> Assertion
-assertMissing html needle = assertBool ("unexpected " <> needle) . not $ Char8.pack needle `ByteString.isInfixOf` html

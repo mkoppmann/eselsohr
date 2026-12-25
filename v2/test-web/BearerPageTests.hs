@@ -21,13 +21,11 @@ module BearerPageTests
 import Control.Monad (forM_, (>=>))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
-import Data.ByteString.Char8 qualified as Char8
 import Data.IORef (atomicModifyIORef', newIORef)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
-import Data.Time (UTCTime (..), fromGregorian)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Config (Listener (..))
 import Eselsohr.Id (ArticleId, parseArticleId, renderArticleId, renderCollectionId)
@@ -637,9 +635,6 @@ submitForm verb logMessage host token fields = do
     form <- formRequest token verb (renderSimpleQuery False (map (fmap encodeUtf8) fields))
     runApplication (application logMessage host) form
 
-ownerPage :: CollectionHost -> Collection -> IO ByteString
-ownerPage host owner = exchangeBody <$> runApplication (application ignoreMessages host) (pageRequest (ownerToken owner))
-
 -- | Each edit receives the same response as a malformed link.
 assertDenied :: EditForm -> CollectionHost -> Text -> [[(ByteString, Text)]] -> Assertion
 assertDenied form host token edits = do
@@ -651,19 +646,6 @@ assertDeletionDenied :: CollectionHost -> Text -> ArticleId -> Assertion
 assertDeletionDenied host token article = do
     reference <- runApplication (application ignoreMessages host) (pageRequest "v2.malformed")
     submitDeletion host token article >>= assertSameResponse reference
-
-assertSameResponse :: Exchange -> Exchange -> Assertion
-assertSameResponse expected response =
-    (exchangeStatus response, exchangeHeaders response, exchangeBody response)
-        @?= (exchangeStatus expected, exchangeHeaders expected, exchangeBody expected)
-
--- | The owner sees the same page before and after the action.
-withUnchangedPage :: CollectionHost -> Collection -> IO a -> IO a
-withUnchangedPage host owner action = do
-    before <- ownerPage host owner
-    result <- action
-    ownerPage host owner >>= (@?= before)
-    pure result
 
 -- | The page has a title form for the article with the revision and the escaped title.
 assertForm :: ByteString -> ArticleId -> ByteString -> ByteString -> Assertion
@@ -686,21 +668,6 @@ formOf verb html article = encodeUtf8 . Text.concat . take 1 . filter matches . 
 
 articleField :: ArticleId -> ByteString
 articleField article = "name=\"article\" value=\"" <> encodeUtf8 (renderArticleId article) <> "\""
-
-day :: Integer -> UTCTime
-day n = UTCTime (fromGregorian 2026 1 1) 0 `addDays'` n
-  where
-    addDays' (UTCTime date time) days = UTCTime (toEnum (fromEnum date + fromInteger days)) time
-
--- | A deadline far in the future of the host clock that binds the bearer.
-later :: UTCTime
-later = UTCTime (fromGregorian 2100 1 1) 0
-
-assertContains :: ByteString -> ByteString -> Assertion
-assertContains html needle = assertBool ("missing " <> Char8.unpack needle) (needle `ByteString.isInfixOf` html)
-
-assertMissing :: ByteString -> ByteString -> Assertion
-assertMissing html needle = assertBool ("unexpected " <> Char8.unpack needle) . not $ needle `ByteString.isInfixOf` html
 
 assertOrder :: ByteString -> ByteString -> ByteString -> Assertion
 assertOrder html first' second' =
