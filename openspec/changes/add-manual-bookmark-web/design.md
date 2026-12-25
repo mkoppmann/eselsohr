@@ -311,8 +311,11 @@ The executable parses `serve`, `create-collection`, and `--version` by pattern m
 | Randomness | drawn inside the creation module; by the executable | Inside the module, so the trusted creation code decides about the format of identifiers and secret; `adopt-bluefin-capabilities` passes the generator as an argument. A variant taking explicit identifiers and secret serves tests. |
 | Atomicity | one transaction; `initializeSchema` followed by a second transaction | One transaction, so a collection never exists without its owner grant. |
 
-`createCollection` takes the resolved collections directory and the random generator, from which it draws the collection identifier, the root grant identifier, and the 256-bit secret; the executable passes `getRandomBytes` of `crypton`, which reads the operating system's generator; UUIDv4 identifiers come from 16 random bytes with the version and variant bits set.
+`createCollection` takes the resolved collections directory and the random generator, from which it draws the collection identifier, the root grant identifier, and the 256-bit secret; the executable passes `getRandomBytes` of `crypton`; UUIDv4 identifiers come from 16 random bytes with the version and variant bits set.
 `warp` already brings `crypton` into the plan, so the direct dependency adds no package.
+By default, `crypton` takes random bytes from the processor instruction RDRAND and asks the operating system only if this fails.
+Some processors have returned the same value every time while reporting success, so `cabal-v2.project` turns off the flag `support_rdrand`.
+A build without this file, for example with Nix, has to do the same, and a test fails if the flag is on and the processor has the instruction.
 It creates `<collection-id>.sqlite` exclusively with mode 0600, so it never opens or overwrites an existing file, and other local users cannot read titles and URLs.
 In one immediate transaction it installs the schema and identity and inserts a root grant with all eight permissions, whole-collection scope, no expiration, depth zero, and no petname.
 The schema module therefore provides its installation as a step without its own transaction, which both `initializeSchema` and creation use.

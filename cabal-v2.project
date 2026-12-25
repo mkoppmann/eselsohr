@@ -6,3 +6,6 @@ package direct-sqlite
 
 package cryptohash-sha256
     flags: +use-cbits
+
+package crypton
+    flags: -support_rdrand

@@ -3,11 +3,13 @@ Module      : CreateTests
 Description : Collection creation tests
 
 'createTests' creates collections in temporary directories and checks the file mode, the stored identity and schema, the single owner grant, that storage holds only the bearer's hash, and that the returned bearer reads the new collection when it is presented.
+Since storage can’t tell where a secret comes from, one test checks that @crypton@ was built without the random numbers of the processor, which it would prefer to those of the operating system.
 Failure cases check that an existing path is never opened or replaced and that a failure inside the creation transaction leaves no file.
 -}
 module CreateTests (createTests) where
 
 import Control.Monad (forM_)
+import Crypto.System.CPU (ProcessorOption (RDRAND), processorOptions)
 import Data.Bits ((.&.))
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Base64.URL qualified as Base64
@@ -70,6 +72,8 @@ createTests =
             assertBool "same root grant" (firstRoot /= secondRoot)
             files <- listDirectory directory
             length files @?= 2
+        , testCase "random bytes don't come from the processor" $
+            assertBool "crypton was built with support_rdrand" (RDRAND `notElem` processorOptions)
         , testCase "an existing file or link at the path is left unchanged" . withDirectory $ \directory root -> do
             let path = collectionPath root collection
             ByteString.writeFile path "keep"

@@ -26,7 +26,7 @@ Use a planning pass where an operator choice remains.
 ## 6. Optional packaging
 
 - [ ] 6.1 When needed, add a container that packages the same executable; verified by running the image with the native configuration.
-- [ ] 6.2 When needed, replace the legacy flake with a small one that builds the same package without blanket broken-package overrides; verified by a Nix build on each supported architecture, alongside the unchanged native Build and Test.
+- [ ] 6.2 When needed, replace the legacy flake with a small one that builds the same package with the flags of `cabal-v2.project` and without blanket broken-package overrides; verified by a Nix build on each supported architecture whose `crypton` has `support_rdrand` turned off, alongside the unchanged native Build and Test.
 
 ## 7. Exit review
 
