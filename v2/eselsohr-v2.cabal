@@ -56,6 +56,7 @@ library sqlite-internal
     exposed-modules:
         Eselsohr.Store.SQLite.Articles
         Eselsohr.Store.SQLite.Bearer
+        Eselsohr.Store.SQLite.Check
         Eselsohr.Store.SQLite.Codec
         Eselsohr.Store.SQLite.Create
         Eselsohr.Store.SQLite.Delete
@@ -242,6 +243,7 @@ test-suite eselsohr-v2-sqlite-test
     other-modules:
         AddTests
         BearerTests
+        CheckTests
         CodecTests
         CollectionDeletionTests
         CreateTests

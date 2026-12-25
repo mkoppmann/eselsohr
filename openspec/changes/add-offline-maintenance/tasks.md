@@ -21,15 +21,19 @@ A migration has no task; see the open decision [first-migration](../../decisions
     The new tests failed for versions that follow a link, wait for a named pipe, truncate the file, give it another mode, ignore the owner or a refused lock, request only a shared one, or lose the lock after a garbage collection.
     By hand on Linux, root was refused in a directory of another user and created no file, and the server kept the lock after SIGINT while requests were still writing.
     The test of an unreadable file does nothing for root, who can read every file.
-- [ ] 1.2 Check a copy of a collection.
+- [x] 1.2 Check a copy of a collection.
   - Goal: a backup and a restore accept exactly the same files; this comes before both, and can be reviewed without them.
   - Scope: a function that checks an opened copy in the order of `design.md` and returns its identity, or the reason for the refusal without stored values; the schema to compare with, from a new collection in memory; a backup of version 1 as a file in the tests, which is easy to replace, and the rule in the Haddock of `Eselsohr.Store.SQLite.Schema` when a changed schema needs a new version.
   - Non-goals: commands, copying, a comparison with several versions, and decoding every row, which each operation does itself.
   - Likely files: `v2/persistence/Eselsohr/Store/SQLite/Check.hs` (new), `v2/persistence/Eselsohr/Store/SQLite/Schema.hs`, `v2/test-sqlite/`.
   - Dependencies: 1.1, which changes the same manifest.
-  - Completion checks: `scripts/check.sh` with SQLite tests that accept new and filled collections and the stored backup, and that refuse, each with the expected reason, files without their last 1 to 12 bytes, whose last page belongs to `article`, files cut off at each page, two backups in one file, a header for a write-ahead log, a version 2 with an additional table, a view in the place of `article`, an additional view, trigger, table, and index, a missing index, a virtual table, another SQL text for the same table, another text encoding, version 0, a missing, second, and malformed identity, a damaged page, a violated foreign key, a repeated row of the schema, no grant, and grants without a root; and a test that a refused schema stops the check before any table is read.
+  - Completion checks: `scripts/check.sh` with SQLite tests that accept new and filled collections and the stored backup, and that refuse, each with the expected reason, files without their last 1 to 12 bytes, whose last page belongs to `article`, files cut off at each page, two backups in one file, a header for a write-ahead log, a version 2 with an additional table, a view in the place of `article`, an additional view, trigger, table, and index, a missing index, a virtual table, another SQL text for the same table, another text encoding, version 0, a missing, second, and malformed identity, a damaged page, a violated foreign key, a repeated row of the schema, an entry in the wrong place of each index with repeated keys, no grant, and grants without a root; and a test that a refused schema stops the check before any table is read.
   - Security constraints: nothing reads a table or runs the integrity check before the comparison of the schema has succeeded.
   - Execution: a second reviewer tries to get a file accepted that runs code of its own or shows other data than its tables contain.
+  - Verified on x86-64 Linux and Apple Silicon macOS: `scripts/check.sh build` passed, and on Linux also the other checks.
+    At least one test failed for each of 20 deliberate mistakes in the check, such as a missing or a later step.
+    The second reviewer got a file accepted whose index hid a link from its owner; the order of the indexes is checked since then.
+    About 44,000 random changes of a file found nothing else.
 - [ ] 1.3 Add the command for backups.
   - Goal: an operator can back up a collection without stopping the application, and knows from the status whether it worked.
   - Scope: the copy through the backup API into a file without a name, whose descriptor stays open; the command `backup COLLECTION` with binary output, the check before the first byte, the refusal of a terminal, and its messages; the longer wait for a blocked collection, for which `withExistingCollection` and `whileBlocked` take the time, while requests keep theirs.

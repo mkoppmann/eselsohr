@@ -4,6 +4,7 @@ Description : Opening existing collection databases
 
 A t'CollectionDirectory' identifies an existing directory resolved by 'mkCollectionDirectory', whose path is 'directoryPath', and 'collectionPath' names the file of a collection inside it.
 'withExistingCollection' opens the file named by a collection identifier, configures its connection, and checks its stored identity and schema version before invoking the callback.
+'storedIdentity' reads this identity from a database whose collection isn’t known yet.
 Opening does not create or initialize missing databases; a missing collection file is reported as 'Missing', while links, other file types, and other filesystem failures are 'Unavailable'.
 
 'withExistingFile' provides the same connection setup and cleanup for a literal absolute path, without the collection identity check.
@@ -22,6 +23,7 @@ module Eselsohr.Store.SQLite.Open
     , withExistingCollection
     , Connection
     , checkCollection
+    , storedIdentity
 
       -- * Connection setup
     , withExistingFile
@@ -32,7 +34,7 @@ module Eselsohr.Store.SQLite.Open
 
 import Control.Concurrent (threadDelay)
 import Control.Exception (IOException, SomeException, catch, mask, throwIO, try)
-import Control.Monad (join)
+import Control.Monad (join, unless)
 import Data.Bifunctor (first)
 import Data.IORef (newIORef)
 import Data.Text qualified as Text
@@ -178,11 +180,18 @@ validateSettings _ _ _ _ = Left DatabaseFault
 
 checkIdentity :: Connection -> CollectionId -> IO (Either OpenError ())
 checkIdentity connection expected = do
+    result <- storedIdentity connection
+    pure $ case result of
+        Left err -> Left err
+        Right stored -> unless (stored == expected) (Left InvalidMetadata)
+
+storedIdentity :: Connection -> IO (Either OpenError CollectionId)
+storedIdentity connection = do
     result <- databaseCheck . catchConversionErrors $ readIdentity connection
     pure $ case result of
         Left err -> Left err
         Right (Left _) -> Left InvalidMetadata
-        Right (Right rows) -> validateIdentity expected rows
+        Right (Right rows) -> decodeIdentity rows
 
 readIdentity :: Connection -> IO [[SQLData]]
 readIdentity connection = do
@@ -193,10 +202,9 @@ readIdentity connection = do
             SQL.query_ connection "SELECT singleton, collection_id FROM collection_meta LIMIT 2" `catch` \exception ->
                 if SQLite.sqlError exception == SQLite.ErrorError then pure [] else throwIO exception
 
-validateIdentity :: CollectionId -> [[SQLData]] -> Either OpenError ()
-validateIdentity expected [[SQLInteger 1, SQLBlob bytes]]
-    | fromCollectionBytes bytes == Right expected = Right ()
-validateIdentity _ _ = Left InvalidMetadata
+decodeIdentity :: [[SQLData]] -> Either OpenError CollectionId
+decodeIdentity [[SQLInteger 1, SQLBlob bytes]] = first (const InvalidMetadata) (fromCollectionBytes bytes)
+decodeIdentity _ = Left InvalidMetadata
 
 validPath :: FilePath -> Bool
 validPath path = not (null path) && all (\c -> c /= '\0' && (c < '\xD800' || c > '\xDFFF')) path

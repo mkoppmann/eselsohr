@@ -8,7 +8,13 @@ Two indexes allow one root grant per collection and one article per stored URL, 
 Two others find the children of a grant and the grants scoped to an article, which SQLite looks for whenever it deletes one of them, and the last one leads from a tag to its articles.
 Beside each title, the table of articles contains the form that 'Eselsohr.Store.SQLite.Codec.foldText' gives it.
 'installSchema' performs the same installation inside a transaction that the caller already began, so collection creation can add the owner grant to the same transaction.
-'checkSchemaVersion' checks whether a database has the supported version.
+
+'checkSchemaVersion' checks whether a database has the supported version, which is all that opening a collection asks of the schema.
+'checkSchemaObjects' doesn’t look at the version, but compares the text encoding and all tables, indexes, views, and triggers with those of a new collection, down to the text of their SQL.
+
+As long as nobody depends on stored collections, the tables may change without a new version or a migration, and earlier collections and backups have to be made again.
+Once somebody does, version 1 stays as it is, down to its indexes, and every change needs version 2 and a migration.
+A backup of version 1 belongs to the tests, as @test-sqlite\/backup-1.sqlite@, so that no change goes unnoticed.
 
 'withSchemaTransaction' provides the initialization transaction, committing a successful result and rolling back a failure.
 It rejects an existing transaction without committing or rolling back the caller's work.
@@ -18,7 +24,10 @@ module Eselsohr.Store.SQLite.Schema
       SchemaError (..)
     , initializeSchema
     , installSchema
+
+      -- * Schema checks
     , checkSchemaVersion
+    , checkSchemaObjects
 
       -- * Initialization transaction
     , withSchemaTransaction
@@ -30,7 +39,7 @@ import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.Int (Int64)
 import Data.Text (Text)
-import Database.SQLite.Simple (Connection (..), Only (..), SQLError (..))
+import Database.SQLite.Simple (Connection (..), Only (..), SQLData, SQLError (..))
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite3 qualified as SQLite
 import Database.SQLite3.Direct qualified as Direct
@@ -41,7 +50,7 @@ import Eselsohr.Store.SQLite.Codec (catchConversionErrors, toCollectionBytes)
 -- Schema installation
 ------------------------------------------------------------------------
 
-data SchemaError = TransactionActive | NoTransaction | NonEmptyDatabase | UnsupportedVersion | SchemaBusy | SchemaFault
+data SchemaError = TransactionActive | NoTransaction | NonEmptyDatabase | UnsupportedVersion | ForeignSchema | SchemaBusy | SchemaFault
     deriving stock (Eq, Show)
 
 -- | Install version 1 into an existing empty database without creating an owner grant.
@@ -73,6 +82,10 @@ prepareInitialization collection versions objects = do
     unless (versions == [Only 0] && null objects) (Left NonEmptyDatabase)
     first (const SchemaFault) (toCollectionBytes collection)
 
+------------------------------------------------------------------------
+-- Schema checks
+------------------------------------------------------------------------
+
 checkSchemaVersion :: Connection -> IO (Either SchemaError ())
 checkSchemaVersion connection = do
     result <- schemaCheck (SQL.query_ connection "PRAGMA main.user_version")
@@ -81,6 +94,22 @@ checkSchemaVersion connection = do
 validateSchemaVersion :: [Only Int64] -> Either SchemaError ()
 validateSchemaVersion [Only 1] = Right ()
 validateSchemaVersion _ = Left UnsupportedVersion
+
+{- | Compare everything that the database defines with a new collection in memory, and report a difference as 'ForeignSchema'.
+This parses the stored SQL but reads no table and runs no view, trigger, or virtual table.
+-}
+checkSchemaObjects :: Connection -> IO (Either SchemaError ())
+checkSchemaObjects connection = fmap join . schemaCheck $ do
+    expected <- SQL.withConnection ":memory:" $ \new -> mapM_ (SQL.execute_ new) schema >> readObjects new
+    stored <- readObjects connection
+    pure (unless (stored == expected) (Left ForeignSchema))
+
+-- | The text encoding, in which SQLite also sorts, and the objects in an order that doesn’t depend on when they were created.
+readObjects :: Connection -> IO ([[SQLData]], [[SQLData]])
+readObjects connection = do
+    encoding <- SQL.query_ connection "PRAGMA main.encoding"
+    objects <- SQL.query_ connection "SELECT type, name, tbl_name, sql FROM main.sqlite_schema ORDER BY type, name, tbl_name, sql"
+    pure (encoding, objects)
 
 ------------------------------------------------------------------------
 -- Initialization transaction
