@@ -18,14 +18,14 @@ A binding proves no current authority, because every operation authorizes its be
 - **THEN** the later call is denied
 
 ### Requirement: Separate read and write interfaces
-Describing the bound grant, reading articles, writing articles, issuing links, listing links, and revoking links SHALL be separate capabilities, which a function can use only if its caller passes them.
+Describing the bound grant, reading articles, writing articles, issuing links, listing links, revoking links, and deleting the collection SHALL be separate capabilities, which a function can use only if its caller passes them.
 The first two are the read capabilities; listing links is not one of them, since most code that shows articles has no use for it.
-Code that receives only the read capabilities MUST NOT be able to call a write operation or to issue, list, or revoke links, whatever the bound bearer permits.
+Code that receives only the read capabilities MUST NOT be able to call a write operation, to issue, list, or revoke links, or to delete the collection, whatever the bound bearer permits.
 Type checking enforces this for cooperating code; the test suite checks that a read-only function compiles, but not that a writing one is rejected.
 
 #### Scenario: Read-only composition
 - **WHEN** an application function receives only the read capabilities
-- **THEN** it compiles only if it uses no write operation and neither issues, lists, nor revokes links
+- **THEN** it compiles only if it uses no write operation, neither issues, lists, nor revokes links, and doesn’t delete the collection
 
 ### Requirement: Results of additions and deletions
 An addition SHALL tell every caller that may add whether the collection was full, and compare the URL with the stored ones only if it was not.
@@ -117,4 +117,16 @@ Revoking any other link is denied, including the bound one.
 
 #### Scenario: Revoke the bound link
 - **WHEN** application code revokes the link of the bound bearer or the owner link
+- **THEN** the operation is denied and nothing changes
+
+### Requirement: Results of deleting the collection
+Deleting the collection SHALL take no input besides the bound bearer, which has to be the owner’s, and return nothing.
+Every later operation with any bearer of the collection is denied, including another deletion.
+
+#### Scenario: Delete the collection twice
+- **WHEN** application code deletes the collection through the owner’s bearer and repeats this
+- **THEN** the first call succeeds, and the second one is denied
+
+#### Scenario: Delete the collection through another bearer
+- **WHEN** application code deletes the collection through the bearer of a link with every permission
 - **THEN** the operation is denied and nothing changes

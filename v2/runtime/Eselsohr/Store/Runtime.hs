@@ -45,6 +45,7 @@ import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.Runtime.Result (editResult, operationResult, revised)
 import Eselsohr.Store.SQLite.Articles qualified as SQLite
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, parseBearer)
+import Eselsohr.Store.SQLite.Delete qualified as Delete
 import Eselsohr.Store.SQLite.Descendants qualified as Descendants
 import Eselsohr.Store.SQLite.Grants qualified as Grants
 import Eselsohr.Store.SQLite.Links qualified as Links
@@ -77,6 +78,7 @@ data Presented e = Presented
     , presentedIssuer :: LinkIssuer e
     , presentedInspector :: LinkInspector e
     , presentedRevoker :: LinkRevoker e
+    , presentedDeleter :: CollectionDeleter e
     }
 
 -- | The capabilities of the presented text, or 'Nothing' if it is not a well-formed bearer.
@@ -103,6 +105,7 @@ bound io host bearer =
         , presentedIssuer = LinkIssuer (effIO io . issueStored host bearer)
         , presentedInspector = LinkInspector (effIO io (inspectStored host bearer))
         , presentedRevoker = LinkRevoker (effIO io . revokeStored host bearer)
+        , presentedDeleter = CollectionDeleter (effIO io (deleteStoredCollection host bearer))
         }
 
 describeBound :: CollectionHost -> Bearer -> IO (Either Failure DescribedGrant)
@@ -163,4 +166,10 @@ revokeStored :: CollectionHost -> Bearer -> CapabilityId -> IO (Either Failure (
 revokeStored host bearer identifier = do
     result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
         Descendants.revokeLink connection bearer (hostClock host) identifier
+    pure (operationResult result)
+
+deleteStoredCollection :: CollectionHost -> Bearer -> IO (Either Failure ())
+deleteStoredCollection host bearer = do
+    result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
+        Delete.deleteCollection connection bearer (hostClock host)
     pure (operationResult result)

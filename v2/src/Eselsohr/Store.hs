@@ -2,14 +2,14 @@
 
 {- |
 Module      : Eselsohr.Store
-Description : Capabilities to read and change articles and to issue, list, and revoke links for one presented bearer
+Description : Capabilities to read and change articles, to issue, list, and revoke links, and to delete the collection for one presented bearer
 
-With an t'ArticleReader' application code reads articles, with an t'ArticleWriter' it changes them, with a t'GrantReader' it learns what the bound grant permits, with a t'LinkIssuer' it issues links below this grant, with a t'LinkInspector' it lists the links below it, and with a t'LinkRevoker' it revokes them.
+With an t'ArticleReader' application code reads articles, with an t'ArticleWriter' it changes them, with a t'GrantReader' it learns what the bound grant permits, with a t'LinkIssuer' it issues links below this grant, with a t'LinkInspector' it lists the links below it, with a t'LinkRevoker' it revokes them, and with a t'CollectionDeleter' it deletes the whole collection.
 All of them are values bound to one presented bearer, and a function can use only those that its caller passes to it.
 Each operation is one complete protected operation, which authenticates the bearer, checks current authority, and runs in one transaction.
 Application code names no collection, connection, path, or clock, and this module provides no way to bind a bearer.
 Holding a capability proves no current authority, because the bound bearer determines what each operation may do.
-Code that receives only an t'ArticleReader' and a t'GrantReader' can neither change articles nor issue, list, or revoke links, whatever their bearer permits.
+Code that receives only an t'ArticleReader' and a t'GrantReader' can neither change articles, nor issue, list, or revoke links, nor delete the collection, whatever their bearer permits.
 The type parameter is the scope of the computation that a capability was made for, which keeps cooperating code without unrestricted IO from returning or storing the capability beyond it.
 
 'readArticle' returns one article of the bound collection, or 'Nothing' if it doesn’t exist.
@@ -33,6 +33,8 @@ A link to one article is listed with the title of this article if the bound gran
 'revokeLink' requires RevokeLinks and ends a link below the bound grant and every link below that one.
 It gives the same result if the link no longer exists, and denies every other link, including the bound one.
 An operation that was authorized before may still finish, and nothing takes back what a holder has read.
+'deleteCollection' deletes every article and every link of the bound collection, which only the owner’s bearer permits.
+Every bearer of the collection, including this one, is denied from then on like an unknown one, so a repeated deletion is a denial too.
 A submitted revision is untrusted concurrency metadata: it is compared with storage only after authorization, and any mismatch is a conflict, even if the edit would change nothing.
 
 > retitle :: (e1 <: es, e2 <: es) => ArticleReader e1 -> ArticleWriter e2 -> ArticleId -> Title -> Eff es (Maybe (Either EditFailure (Revised Article)))
@@ -92,6 +94,10 @@ module Eselsohr.Store
       -- * Revoking links
     , LinkRevoker (..)
     , revokeLink
+
+      -- * Deleting the collection
+    , CollectionDeleter (..)
+    , deleteCollection
     ) where
 
 import Bluefin.Compound (Generic, Handle, OneWayCoercible (..), OneWayCoercibleHandle (..), gOneWayCoercible, mapHandle)
@@ -346,3 +352,21 @@ instance (e <: es) => OneWayCoercible (LinkRevoker e) (LinkRevoker es) where
 -- | Revoke a link below the bound grant, if it still exists, and every link below that one.
 revokeLink :: (e <: es) => LinkRevoker e -> CapabilityId -> Eff es (Either Failure ())
 revokeLink = revokeLinkImpl . mapHandle
+
+------------------------------------------------------------------------
+-- Deleting the collection
+------------------------------------------------------------------------
+
+-- | The authority to delete the bound collection.
+newtype CollectionDeleter e = CollectionDeleter
+    { deleteCollectionImpl :: Eff e (Either Failure ())
+    }
+    deriving stock (Generic)
+    deriving (Handle) via OneWayCoercibleHandle CollectionDeleter
+
+instance (e <: es) => OneWayCoercible (CollectionDeleter e) (CollectionDeleter es) where
+    oneWayCoercibleImpl = gOneWayCoercible
+
+-- | Delete every article and every link of the bound collection, including the bound one.
+deleteCollection :: (e <: es) => CollectionDeleter e -> Eff es (Either Failure ())
+deleteCollection = deleteCollectionImpl . mapHandle

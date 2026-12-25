@@ -280,7 +280,8 @@ There is no other mark of a deleted collection, because no other operation of th
 - The root reset replaces the grant tree in one transaction and refuses a collection without a root.
 
 A file that has articles but no grants was therefore damaged and not deleted, and the cleanup leaves it alone.
-Deletion removes all rows of articles, grants, and permissions instead of relying on the cascade from the root, so malformed rows can’t survive it.
+Deletion removes all rows of articles, grants, and permissions instead of relying on the cascade from the root, so it also reaches malformed rows and grants that no chain connects to the root.
+SQLite follows a chain of at most 1,000 grants, so a longer one makes the deletion fail without any change; only a file edited outside the application can contain one.
 
 | Choice | Alternatives | Reason and cost |
 | --- | --- | --- |

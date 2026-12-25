@@ -164,7 +164,7 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
 
 ## 6. Root-only collection deletion
 
-- [ ] 6.1 Delete a collection in a protected operation.
+- [x] 6.1 Delete a collection in a protected operation.
   - Goal: the owner can end every link to a collection and delete all its articles at once; this comes before the page, because it decides what the page can promise.
   - Scope: the policy check for the owner, and the deletion of all articles, grants, and permissions in the same write transaction; a Store capability of its own; the deltas for `application-store` and `protected-article-operations`.
   - Non-goals: a route or a page, and the removal of the file, which belongs to the cleanup of `add-offline-maintenance`.
@@ -173,6 +173,7 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
   - Completion checks: `scripts/check.sh` with SQLite tests that only the owner of a tree of grants can delete the collection, that malformed rows and those that refer to nothing are deleted too, that the file stays intact with its identity and schema version, that every operation with every former bearer is denied afterward, and that no other operation of the owner removes the owner grant; with real connections and barriers, that every operation that waits for the deletion is denied, that those that began before finish, and that a connection that is open for the whole time keeps its file; and of rollback after a failure, a cancellation, and a blocked commit.
   - Security constraints: the policy decides in the transaction that deletes, and no database file is unlinked.
   - Execution: no change to the manifests except for the new modules, and none to the schema.
+  - Verified on x86-64 Linux: `scripts/check.sh` passed.
 - [ ] 6.2 Let the owner delete the collection from a page.
   - Goal: the owner can do this without the operator, understands what it ends and what it doesn’t erase, and can’t do it by accident.
   - Scope: the page at `/b/<bearer>/delete-collection`, to which only the owner’s page leads; the POST request to the same address with the confirmation that the server requires; the redirect to the receipt at `/deleted/collection`; the text of the invalid-link page, which names a deletion as a possible reason; the deltas for `web-interface` and `collection-deletion`; the pages in `scripts/screenshots.js`; the status in `AGENTS.md`.
