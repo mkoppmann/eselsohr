@@ -5,7 +5,7 @@ Description : Validated configuration from environment variables
 A t'Config' holds the values that Eselsohr reads from environment variables:
 
 * @ESELSOHR_DATA_DIR@ names the data directory and is required.
-* @ESELSOHR_LISTEN@ names the listener as @host:port@ or as the path of a Unix socket, and defaults to @127.0.0.1:6979@.
+* @ESELSOHR_LISTEN@ names the listener as @host:port@, as the path of a Unix socket, or as @systemd@ for a socket that systemd passes, and defaults to @127.0.0.1:6979@.
 * @ESELSOHR_PUBLIC_ORIGIN@ names the origin that printed URLs start with and is required.
 * @ESELSOHR_COLLECTION_QUOTA@ is the number of articles at which a collection is full, and defaults to 5000.
 
@@ -136,6 +136,8 @@ data Listener
       PortListener Text Int
     | -- | The path of a Unix socket.
       SocketListener FilePath
+    | -- | A socket that systemd opens and passes to the server.
+      SystemdListener
     deriving stock (Eq, Show)
 
 defaultListener :: Listener
@@ -143,6 +145,7 @@ defaultListener = PortListener "127.0.0.1" 6979
 
 parseListener :: Text -> Either ConfigError Listener
 parseListener input
+    | input == "systemd" = Right SystemdListener
     | "/" `Text.isPrefixOf` input = if isSocketPath then Right (SocketListener (Text.unpack input)) else malformed
     | otherwise = maybe malformed Right (parsePortListener input)
   where
@@ -292,7 +295,7 @@ renderConfigError = \case
     UnknownVariable name -> name <> " is not a variable of Eselsohr. It reads only these: " <> Text.intercalate ", " knownNames <> "."
     MissingValue variable -> variableName variable <> " is not set."
     MalformedValue DataDirectoryVariable -> "ESELSOHR_DATA_DIR must not be empty."
-    MalformedValue ListenVariable -> "ESELSOHR_LISTEN must be host:port, such as 127.0.0.1:6979 or [::1]:6979, or the absolute path of a Unix socket, with at most 103 visible ASCII characters."
+    MalformedValue ListenVariable -> "ESELSOHR_LISTEN must be host:port, such as 127.0.0.1:6979 or [::1]:6979, the absolute path of a Unix socket with at most 103 visible ASCII characters, or systemd for a socket that systemd passes."
     MalformedValue PublicOriginVariable ->
         "ESELSOHR_PUBLIC_ORIGIN must be a lowercase origin such as https://example.org, without a trailing slash, path, query, fragment, or user information."
     MalformedValue QuotaVariable -> "ESELSOHR_COLLECTION_QUOTA must be a positive whole number of articles such as 5000, without a sign, leading zeros, or separators."

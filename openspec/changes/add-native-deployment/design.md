@@ -40,9 +40,9 @@ A file generated from the module was rejected, because only someone with Nix cou
 
 ### Binaries for a version
 
-A workflow builds the executable for a tag such as `v2.0.0`, runs it with the service file, and attaches both to the draft of a GitHub release.
+A workflow builds the executable for a tag such as `v2.0.0`, runs it with the files for systemd, and attaches all of them to the draft of a GitHub release.
 The author raises the version, sets the tag, tries the draft, which nobody else sees, and publishes it.
-Without a tag, it only builds and tests, for a pull request that changes the workflow or the service file, and whenever someone starts it.
+Without a tag, it only builds and tests, for a pull request that changes the workflow or these files, and whenever someone starts it.
 Only the job that creates the draft may write to the repository, and it runs no code of the project.
 
 The binary comes from the runner of `gate`, so it needs the glibc of Ubuntu 24.04 or a later one, which Debian has since version 13.
@@ -70,8 +70,8 @@ The executable passes only the variables with this prefix to the configuration, 
 
 ### Unix socket
 
-`ESELSOHR_LISTEN` also accepts an absolute path, which can’t be mistaken for `host:port`.
-The server then listens on a Unix socket, which only processes with access to its directory and to the socket itself can reach, while every user of a server can connect to a loopback port.
+`ESELSOHR_LISTEN` also accepts an absolute path and the value `systemd`, which can’t be mistaken for `host:port`.
+With a path, the server listens on a Unix socket, which only processes with access to its directory and to the socket itself can reach, while every user of a server can connect to a loopback port.
 
 The socket gets the mode 0660, so the reverse proxy needs the group of the socket, which also comes from a directory with the setgid bit.
 On NixOS, this group is `eselsohr`, whose members still can’t open the data directory.
@@ -86,16 +86,20 @@ A server that ended leaves its socket behind.
 The next one connects to it first and removes it only if the operating system refuses the connection, which it does if nobody listens.
 After any other result, such as a connection, a full queue, or a path that names something else than a socket, it fails.
 Two gaps remain: of two servers that start at the same moment, one can replace the socket of the other, and macOS refuses a connection to a full queue too.
-A lock file would close both, but systemd starts only one server, and macOS is only for development.
+A lock file would close both, but a deployment runs only one server, and macOS is only for development.
 
-A socket that systemd opens and passes on was rejected.
-It would survive a restart without a pause, but Docker can’t pass one on, and a request would start a stopped service again, for example during a restore.
-The cost of our own socket is that the service needs the address family of Unix sockets and another writable directory.
-It keeps both if the operator chooses a port, so that one service file is enough.
-Only the service and not its commands gets this directory, because systemd would otherwise remove it, together with the socket, when a command such as `eselsohr-backup` ends.
+With the value `systemd`, the server takes over a socket that systemd opened, on NixOS and with the files for systemd.
+The service then needs neither the address family of Unix sockets, with which it could reach other services, nor a directory in `/run`, and it can’t replace the socket to which the proxy connects.
+The same socket file also works for a port.
+The server doesn’t detect such a socket by itself, because it would otherwise open a port if the socket is missing by mistake.
 
+The service still starts with the system and not with the first request, so a mistake in its configuration shows at once.
+Its socket stops with it, because a request would otherwise start it again, for example during a restore.
+The cost is that a restart still refuses connections for a moment.
+
+Docker can’t pass a socket on, so containers need the path.
 The executable keeps the loopback port as its default, because it needs no preparation.
-Under systemd, where the service prepares the directory, the socket is the default, also on NixOS.
+Under systemd, the Unix socket is the default, also on NixOS.
 
 ### Graceful shutdown
 

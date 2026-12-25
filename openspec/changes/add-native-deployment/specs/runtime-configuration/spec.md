@@ -38,10 +38,22 @@ If another process listens on this socket, or if the path leads to something els
 - **WHEN** the path leads to a regular file
 - **THEN** the server fails, and the file is unchanged
 
+### Requirement: Listener from systemd
+If `ESELSOHR_LISTEN` is `systemd`, the server SHALL listen on the socket that systemd passes to its process, and name the address of this socket at the start.
+If it doesn’t receive exactly one socket, the server MUST fail.
+
+#### Scenario: Passed socket
+- **WHEN** systemd starts the server with a Unix socket or with a port on which it listens
+- **THEN** the server answers there
+
+#### Scenario: Start without a socket
+- **WHEN** the operator sets `ESELSOHR_LISTEN` to `systemd` and starts the server in a shell
+- **THEN** the server doesn’t start, and its message says that systemd has to pass a socket
+
 ## MODIFIED Requirements
 
 ### Requirement: Listener format
-`ESELSOHR_LISTEN` SHALL have the form `host:port`, where the host is a name, a dotted IPv4 address, or an IPv6 address in brackets, or be an absolute path of at most 103 visible ASCII characters.
+`ESELSOHR_LISTEN` SHALL have the form `host:port`, where the host is a name, a dotted IPv4 address, or an IPv6 address in brackets, or be an absolute path of at most 103 visible ASCII characters or the word `systemd`.
 A name MUST be resolved at the start, and the server doesn’t start if this fails.
 
 #### Scenario: IPv6 loopback

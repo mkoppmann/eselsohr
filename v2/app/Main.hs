@@ -67,7 +67,7 @@ import Eselsohr.Web.Server qualified as Server
 import GHC.IO.Encoding (setFileSystemEncoding)
 import Numeric.Natural (Natural)
 import System.Directory (doesDirectoryExist, setCurrentDirectory)
-import System.Environment (getArgs, getEnvironment)
+import System.Environment (getArgs, getEnvironment, lookupEnv)
 import System.Exit (ExitCode (..), exitFailure)
 import System.IO (hClose, hFlush, hIsTerminalDevice, hPutStrLn, mkTextEncoding, stderr, stdin, stdout)
 import System.IO.Error (isFullError, isResourceVanishedError)
@@ -186,7 +186,7 @@ serve awaitStop config (directory, inPlace) = do
         connector <- openWeb
         -- The slowest page takes about 0.2 seconds, so 5 are enough for many requests with the same link.
         turns <- newTurns 5000000
-        Server.serve config (collections turns) (fmap (\found io -> publicWeb io found own) connector) (Server.writeMessage stderr) awaitStop
+        Server.serve lookupEnv config (collections turns) (fmap (\found io -> publicWeb io found own) connector) (Server.writeMessage stderr) awaitStop
     case served of
         Left err -> failWith ("The server stopped: " <> Text.pack (show err))
         Right () -> pure ()

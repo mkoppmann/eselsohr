@@ -79,6 +79,7 @@ listenerTests =
             mapM_
                 (\input -> (input, parseListener (Text.pack input)) @?= (input, Right (SocketListener input)))
                 ["/run/eselsohr/socket", "/run/eselsohr:6979", "/~!", longestPath]
+        , testCase "a socket that systemd passes" $ parseListener "systemd" @?= Right SystemdListener
         , testCase "rejected listeners" $
             mapM_
                 (\input -> (input, parseListener input) @?= (input, Left (MalformedValue ListenVariable)))
@@ -104,6 +105,8 @@ listenerTests =
                 , "./socket"
                 , "unix:/run/eselsohr/socket"
                 , "@eselsohr"
+                , "Systemd"
+                , "systemd:"
                 , " /run/eselsohr/socket"
                 , "/run/esel sohr/socket"
                 , "/run/eselsohr/socket\n"

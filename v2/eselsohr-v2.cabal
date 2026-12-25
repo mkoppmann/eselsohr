@@ -133,6 +133,7 @@ library web
         Eselsohr.Web.Server
         Eselsohr.Web.SharePage
         Eselsohr.Web.Style
+        Eselsohr.Web.SystemdSocket
         Eselsohr.Web.UnixSocket
         Eselsohr.Web.View
         Eselsohr.Web.Wording
