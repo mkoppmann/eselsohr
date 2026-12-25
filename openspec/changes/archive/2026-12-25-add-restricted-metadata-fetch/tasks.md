@@ -197,4 +197,4 @@ Automatic fetching stayed off until 6.2, so no earlier task gave the web compone
     On macOS: `scripts/pull-request.sh macos` passed, whose tests of the executable contain a server with and one without certificates.
     On the runners of GitHub for x86-64 and ARM, the container found the titles of 18 public websites, one of them behind a redirect from `http` to `https`, and none of four websites with a certificate that is expired, for another name, self-signed, or from an unknown authority.
   - Unverified: public websites through IPv6, which the runner doesn’t have, and the certificates that macOS trusts.
-- [ ] 6.3 Sync the specs, whose purpose of `article-management` only speaks of adding manually, archive the change, and update the status in `AGENTS.md`.
+- [x] 6.3 Sync the specs, whose purpose of `article-management` only speaks of adding manually, archive the change, and update the status in `AGENTS.md`.

@@ -2,22 +2,22 @@
 
 ## Context
 
-The legacy application fetches a submitted URL and extracts the first `h1`, not an article archive; see [the scraper](../../../src/Lib/Infra/Adapter/Scraper.hs).
-`Command.createArticle` in [Command.hs](../../../src/Lib/App/Command.hs) calls the scraper before `canCreateArticles`, so an unauthorized add attempt can reach the network-fetch path.
-[Uri.hs](../../../src/Lib/Domain/Uri.hs) checks schemes, ports, literal addresses, and the name `localhost`, but does not bind a DNS result to the actual socket.
-It also exports its constructor and `unfilteredUri`, and the [controller](../../../src/Lib/Ui/Web/Controller/ArticleList.hs) uses unfiltered parsing in Dev and Test modes.
+The legacy application fetches a submitted URL and extracts the first `h1`, not an article archive; see [the scraper](../../../../src/Lib/Infra/Adapter/Scraper.hs).
+`Command.createArticle` in [Command.hs](../../../../src/Lib/App/Command.hs) calls the scraper before `canCreateArticles`, so an unauthorized add attempt can reach the network-fetch path.
+[Uri.hs](../../../../src/Lib/Domain/Uri.hs) checks schemes, ports, literal addresses, and the name `localhost`, but does not bind a DNS result to the actual socket.
+It also exports its constructor and `unfilteredUri`, and the [controller](../../../../src/Lib/Ui/Web/Controller/ArticleList.hs) uses unfiltered parsing in Dev and Test modes.
 The validation even permits a missing scheme.
 
 The production scraper calls Scalpel's ordinary `scrapeURL` with `MonadIO`.
 The inspected code does not establish redirect revalidation, DNS-rebinding protection, public-address socket pinning, or application-specific response limits.
 Literal-address validation tests cannot establish those properties.
-The [HTTP test setup](../../../test/Test/Ui/Web/Controller/Shared.hs) starts asynchronous servers on fixed port 6980 without retaining and cancelling their handles, and bypasses production URI validation.
+The [HTTP test setup](../../../../test/Test/Ui/Web/Controller/Shared.hs) starts asynchronous servers on fixed port 6980 without retaining and cancelling their handles, and bypasses production URI validation.
 The legacy suite therefore does not establish the fetcher's restrictions.
 
-The replacement’s `WebUrl` requires an absolute HTTP(S) URL with a nonempty host, no userinfo, and an omitted or default port; see [validated values](../../specs/validated-values/spec.md).
+The replacement’s `WebUrl` requires an absolute HTTP(S) URL with a nonempty host, no userinfo, and an omitted or default port; see [validated values](../../../specs/validated-values/spec.md).
 It accepts local and private hosts without DNS or address classification, because URL syntax does not establish a safe network destination.
 Protected operations check authority inside the transaction that executes their sealed request, as D3 requires.
-Application code receives its authority as Bluefin capabilities, and the [module-authority spec](../../specs/module-authority/spec.md) limits unrestricted IO to the executable and the adapters, of which the network handler becomes one.
+Application code receives its authority as Bluefin capabilities, and the [module-authority spec](../../../specs/module-authority/spec.md) limits unrestricted IO to the executable and the adapters, of which the network handler becomes one.
 
 ## Goals / Non-Goals
 
@@ -156,7 +156,7 @@ Two mistakes of the libraries need a workaround, and a test for each shows wheth
 `crypton-x509` evaluates the certificates of the authorities during a handshake, and if this handshake is cancelled, it stores the cancellation in their place, so every later one fails until a restart; the handler evaluates them at its start.
 The connections of `http-client` have a finalizer that can close the socket while the last chunk is still awaited, so the handler makes the connections itself.
 
-The HTTP and TLS libraries are the open decision [fetch-libraries](../../decisions/fetch-libraries.md).
+The HTTP and TLS libraries are the open decision [fetch-libraries](../../../decisions/fetch-libraries.md).
 Its assumption is `http-client` with connections that the handler opens itself, and `tls`.
 
 ### Requests and redirects
@@ -224,7 +224,7 @@ There is no variable that turns fetching off, because a holder decides about eac
 
 ### Limits
 
-The numbers are the open decision [fetch-limits](../../decisions/fetch-limits.md): five redirects, five seconds in total including DNS and body reading, 100 response headers of up to 16 KiB each, 64 KiB before the body, one MiB of the body, 32 MiB of memory, and eight fetches at once.
+The numbers are the open decision [fetch-limits](../../../decisions/fetch-limits.md): five redirects, five seconds in total including DNS and body reading, 100 response headers of up to 16 KiB each, 64 KiB before the body, one MiB of the body, 32 MiB of memory, and eight fetches at once.
 The limit of 64 KiB belongs to the handler, because `http-client` counts neither interim responses nor lines that aren’t headers, and keeps the headers of any number of early hints.
 It counts the bytes at the socket instead of those that a library returns, because `tls` and `http-client` also receive bytes that they handle themselves, and a limit must not depend on how they do it.
 
@@ -263,7 +263,7 @@ If Eselsohr can fetch titles, the add form doesn’t require one and says what h
 A title that shows nothing, such as a space, counts as none, like a name of a link that shows nothing.
 One that shows something but breaks another rule, such as the limit of its length, is still rejected, because the holder probably wanted it.
 
-If a page has no title, the article gets the host of its URL as one, which is the open decision [missing-title](../../decisions/missing-title.md).
+If a page has no title, the article gets the host of its URL as one, which is the open decision [missing-title](../../../decisions/missing-title.md).
 Every host is a valid title, since it has at most 255 visible ASCII characters.
 
 | Choice | Alternatives | Reason and cost |
@@ -318,4 +318,4 @@ At the end, `curl` requests the same forbidden URLs and redirects as this user a
 
 ## Open Questions
 
-- [fetch-libraries](../../decisions/fetch-libraries.md), [fetch-limits](../../decisions/fetch-limits.md), and [missing-title](../../decisions/missing-title.md).
+- [fetch-libraries](../../../decisions/fetch-libraries.md), [fetch-limits](../../../decisions/fetch-limits.md), and [missing-title](../../../decisions/missing-title.md).
