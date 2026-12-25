@@ -6,23 +6,27 @@ The article and its pure state transitions, independent of storage and authoriza
 ## Requirements
 
 ### Requirement: New articles start unread
-An article SHALL consist of an identifier, a validated title, a validated URL, a read state of Unread or Read, and a creation time.
-A new article keeps the supplied values, including the time, and starts Unread.
+An article SHALL consist of an identifier, a validated title, a validated URL, its tags, a read state of Unread or Read, and a creation time.
+A new article keeps the supplied values, including the time, has no tags, and starts Unread.
 
 #### Scenario: Create an article
 - **WHEN** an article is created from an identifier, title, URL, and time
-- **THEN** it has those exact values and is Unread
+- **THEN** it has those exact values, has no tags, and is Unread
 
 ### Requirement: Field-preserving edits
-Renaming and setting the read state SHALL each change only their own field, and assigning the current value changes nothing.
+Renaming, replacing the tags, and setting the read state SHALL each change only their own field, and assigning the current value changes nothing.
 There is no URL editing operation.
 
 #### Scenario: Rename an article
 - **WHEN** an article is renamed
 - **THEN** only its title changes
 
+#### Scenario: Replace the tags
+- **WHEN** an article gets other tags
+- **THEN** it has exactly these tags, and nothing else changes
+
 #### Scenario: Assign the current value
-- **WHEN** an article is assigned its current title or read state
+- **WHEN** an article is assigned its current title, tags, or read state
 - **THEN** the result equals the original article
 
 ### Requirement: Persistence ignorance

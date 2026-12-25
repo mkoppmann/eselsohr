@@ -69,7 +69,7 @@ Any failure leaves the database as it was.
 
 ### Requirement: Storage constraints
 The schema SHALL enforce the limits of articles and grants that SQLite can express as constraints, allow at most one root grant, and delete the descendants of a deleted grant and the grants scoped to a deleted article.
-It MUST NOT be relied on for canonical identifiers, titles, and URLs, the permissions of the root, cycles, attenuation, deadlines, or the existence of a root, which decoding and the grant checks validate.
+It MUST NOT be relied on for canonical identifiers, titles, tags, and URLs, the number of tags, the permissions of the root, cycles, attenuation, deadlines, or the existence of a root, which decoding and the grant checks validate.
 
 #### Scenario: A second root
 - **WHEN** trusted SQL inserts a second grant without a parent
@@ -88,7 +88,7 @@ Decoding a grant doesn’t validate it, because only listing links reads the sto
 - **THEN** decoding fails instead of normalizing it
 
 #### Scenario: A root missing a permission row
-- **WHEN** a stored root grant has only seven permission rows
+- **WHEN** one permission row of a stored root grant is missing
 - **THEN** decoding fails
 
 #### Scenario: A foreign grant
@@ -122,3 +122,33 @@ The schema SHALL allow at most one article per stored URL, which is always the c
 #### Scenario: A second article with the same URL
 - **WHEN** trusted SQL inserts an article with the URL of an existing article
 - **THEN** the database rejects it
+
+### Requirement: Tags stored with their article
+The schema SHALL store each tag of an article once, reject a tag with a comma, which separates tags when an article is read, and delete the tags with their article.
+The deletion of a collection MUST also delete tags that belong to no article.
+Decoding an article MUST reject stored tags that are not in the form that validation gives them, or that are too many.
+
+#### Scenario: Delete an article with tags
+- **WHEN** an article that has tags is deleted
+- **THEN** the database contains none of them for this article, and the tags of other articles are unchanged
+
+#### Scenario: A stored tag with a comma
+- **WHEN** a statement writes the tag `haskell, security`
+- **THEN** the database rejects it, so it can’t be read as two tags
+
+#### Scenario: A noncanonical stored tag
+- **WHEN** a stored tag contains an upper-case letter or surrounding whitespace
+- **THEN** decoding its article fails instead of normalizing the tag
+
+### Requirement: Folded titles
+Beside each title, the schema SHALL store the same title after Unicode’s case folding, so that a search can ignore the case of letters outside of ASCII.
+Every operation that writes a title MUST write both.
+Reading an article doesn’t compare them, so a folded title that doesn’t belong to its title only changes what a search finds.
+
+#### Scenario: Title with an umlaut
+- **WHEN** an article is stored with the title `Über Straßen`
+- **THEN** the folded title is `über strassen`, and reading the article returns `Über Straßen`
+
+#### Scenario: Folded title after an edit
+- **WHEN** the title of an article is changed
+- **THEN** the folded title is that of the new title

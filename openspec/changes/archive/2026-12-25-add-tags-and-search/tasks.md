@@ -91,4 +91,9 @@ One pull request each, in the order of the numbers.
 
 ## 5. Review
 
-- [ ] 5.1 Review the finished pages on a narrow screen, with text at 200%, with a keyboard, and with a screen reader, compare the time of a page with the state before this change, sync the specs, and archive the change.
+- [x] 5.1 Review the finished pages on a narrow screen, with text at 200%, with a keyboard, and with a screen reader, compare the time of a page with the state before this change, sync the specs, and archive the change.
+  - Found and fixed: Firefox and WebKit cut off the tags of an article that didn’t fit on one line, and a long tag in the list of tags widened the page in WebKit; `scripts/screenshots.js` only looks at Chromium.
+  - Added to the deltas: the query parameters of a bearer URL in `web-interface`, tags and searched texts in `page-design`, and what else no longer matched, such as the deletion of tags with the collection.
+  - Verified on x86-64 Linux: `scripts/check.sh` and `node scripts/screenshots.js` passed; every page with tags or a search in Chromium, Firefox, and WebKit at 320 pixels, also with text at 200%, and in Chromium and Firefox with forced colors; the search, the choice of a tag, and the form for tags in Firefox and WebKit with the keyboard and the screen reader Orca.
+  - Verified: compared with the state before this change, the first page of a full collection took about 1 ms longer without tags, and about 7 ms longer with ten tags for each article.
+  - Unverified: Safari, real phones, and other screen readers.

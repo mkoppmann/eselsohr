@@ -55,7 +55,7 @@ Restoring a backup can restore revoked authority, since preventing this needs ex
 - **THEN** revocation stops later use but cannot recall the delivered data
 
 ### Requirement: Database copies and compromise
-A copy of one database SHALL be treated as disclosing its articles, whose URLs and titles might contain secrets, and its grant metadata, but no reusable bearer secrets and no authority for other collections.
+A copy of one database SHALL be treated as disclosing its articles, whose URLs, titles, and tags might contain secrets, and its grant metadata, but no reusable bearer secrets and no authority for other collections.
 A writer of a database MUST be assumed able to add a grant of its own, so integrity is not promised against it, and SQLite’s constraints are no sandbox for a malicious file.
 
 #### Scenario: A writable database copy
