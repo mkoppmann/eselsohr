@@ -60,9 +60,9 @@ At the largest revision, an edit that changes the article MUST be rejected.
 ## ADDED Requirements
 
 ### Requirement: Limited lists
-A list SHALL be limited to the articles with one tag, to those that contain a text in their title or in the first 2,000 characters of their URL, or to both, if its sealed request says so.
-The text is compared without regard to case, by Unicode’s case folding in titles and for the letters of ASCII in URLs, while composed and decomposed letters stay different.
-Its whitespace is normalized like that of a title, only its first 100 code points count, and one that is empty or contains a character that no title can contain limits nothing.
+A list SHALL be limited to the articles with one tag, to those that contain a text in their title or in the first 500 characters of their URL, or to both, if its sealed request says so.
+The text is compared without regard to case, by Unicode’s case folding, while composed and decomposed letters stay different, and so do a letter and its percent-encoded form in a URL.
+Only its first 100 code points count, their whitespace is normalized like that of a title, and a text that then shows nothing or contains a character that no title can contain limits nothing.
 The tag and the text only reach SQLite as parameters, and none of their characters has a special meaning.
 
 #### Scenario: Search for a title with an umlaut
@@ -72,6 +72,10 @@ The tag and the text only reach SQLite as parameters, and none of their characte
 #### Scenario: Text from the keyboard of a phone
 - **WHEN** a holder searches for `haskell ` with a space at the end
 - **THEN** the list contains the articles whose titles or URLs contain `haskell`
+
+#### Scenario: Search for a part of an address
+- **WHEN** a holder searches for `Example.org/News`
+- **THEN** the list contains the articles whose URLs contain `example.org/news`, whatever the case of its letters is
 
 #### Scenario: Characters with a meaning in SQL patterns
 - **WHEN** a holder searches for `100%` or `[a]*`

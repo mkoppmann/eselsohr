@@ -104,10 +104,12 @@ Its whitespace is collapsed and trimmed like that of a title, because phones add
 The column is only written, together with the title, and compared; a page never shows it.
 It costs about as much space as the titles.
 
-A canonical URL is ASCII, so `lower` is enough for it, and only its first 2,000 characters are searched.
-In a trial with 5,000 articles, evaluating the condition once took 2 ms, and at worst, with URLs of 8,100 characters, 88 ms.
-A page evaluates it for the numbers and for its articles, and again to find a named article, all in one transaction that keeps every commit out.
-The task of the search therefore measures the whole page and, if needed, selects the matching articles once.
+A canonical URL is ASCII, so `lower` is enough for it, and only its first 500 characters are searched, so that the longest URLs don’t take the most time.
+The folded text is compared with it too, so “Straße” finds an address with `strasse`, but “über” none with its percent-encoded form.
+A page evaluates this condition for the numbers, for its articles, and to find a named article, so up to three times for each article in one transaction, which keeps every commit out.
+A temporary table with the matching articles would save two of them, but isn’t worth its complexity: in a trial with 5,000 articles of ordinary length, a search made a page about one millisecond slower.
+The slowest collection of this trial had 5,000 titles of 500 and URLs of 8,100 characters, which nearly matched a text of 100 characters at every place.
+A rejected edit took 134 ms there in the list of all articles and 248 ms in that of a search, and every addition beside four clients with such a search succeeded.
 
 ## Risks / Trade-offs
 
@@ -124,4 +126,4 @@ The task of the search therefore measures the whole page and, if needed, selects
 
 ## Open Questions
 
-- Whether a search looks for the submitted text as a whole or for each of its words. Its task starts with the whole text, which needs one parameter.
+- Whether a search looks for the submitted text as a whole or for each of its words. It starts with the whole text, which needs one parameter.

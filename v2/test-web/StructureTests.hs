@@ -21,10 +21,10 @@ import Data.Maybe (isJust, isNothing, listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Eselsohr.Article (Article (..), ArticleState (..), mkTag, mkTitle, newArticle, parseTags, renderTag, renderTitle, retag, setReadState, tagList)
+import Eselsohr.Article (Article (..), ArticleState (..), mkTitle, newArticle, parseTags, renderTag, renderTitle, retag, setReadState, tagList)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (parseArticleId, parseCollectionId, renderArticleId)
-import Eselsohr.Listing (Filter (..), View (..), unlimited)
+import Eselsohr.Listing (Filter (..), Limits (..), View (..), noLimits, unlimited)
 import Eselsohr.Store (DescribedGrant (..), Revised (..), Revision (..))
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditField (..), EditInput (..), EditProblem (..), LinkProblem (..), RejectedEdit (..))
 import Eselsohr.Web.Page (PageExtras (..), Readable (..), plainPage, renderBearerPage)
@@ -89,8 +89,7 @@ structureTests =
             texts [] @?= ["No articles yet."]
             texts [setReadState Read first'] @?= ["No unread articles."]
         , testCase "a reader of the collection chooses one of the tags in use, and can remove the filter" $ do
-            let tagOf = Just . valid . mkTag
-                chosen view articles = do
+            let chosen view articles = do
                     let page = render [ReadArticles] whole plainPage view articles
                     ( [(attribute "method" form, attribute "action" form, attribute "autocomplete" form, [(attribute "name" field, attribute "value" field) | field <- elements ["input"] [form]]) | form <- elements ["form"] page]
                         , [(attribute "value" option, content option, isJust (attribute "selected" option)) | option <- elements ["option"] page]
@@ -102,14 +101,14 @@ structureTests =
                 anyTag = (Just "", "Any", False)
             chosen (unlimited OnlyUnread 1) [second'] @?= ([], [], [], [])
             chosen (unlimited Everything 1) [setReadState Read (tagged "b, a")] @?= (form [(Just "all", Just "")], [anyTag, (Nothing, "a", False), (Nothing, "b", False)], [], ["Read, second.example, added 2026-01-02", "Tags: a, b"])
-            chosen (View OnlyUnread (tagOf "b") 1) [tagged "a, b"] @?= (form [], [anyTag, (Nothing, "a", False), (Nothing, "b", True)], [("Only articles with the tag b are listed. Remove the filter", [Just "/b/token"])], ["Tags: a, b"])
-            chosen (View OnlyUnread (tagOf "b") 1) [setReadState Read (tagged "b")] @?= (form [], [anyTag, (Nothing, "b", True)], [("Only articles with the tag b are listed. Remove the filter", [Just "/b/token"])], ["No unread articles with this tag."])
-            chosen (View Everything (tagOf "<i>") 3) [tagged "a"] @?= (form [(Just "all", Just "")], [anyTag, (Nothing, "<i>", True), (Nothing, "a", False)], [("Only articles with the tag <i> are listed. Remove the filter", [Just "/b/token?all"])], ["No articles with this tag."])
-            chosen (View Everything (tagOf "b") 1) [] @?= (form [(Just "all", Just "")], [anyTag, (Nothing, "b", True)], [("Only articles with the tag b are listed. Remove the filter", [Just "/b/token?all"])], ["No articles yet."])
+            chosen (View OnlyUnread (only "b") 1) [tagged "a, b"] @?= (form [], [anyTag, (Nothing, "a", False), (Nothing, "b", True)], [("Only articles with the tag b are listed. Remove the filter", [Just "/b/token"])], ["Tags: a, b"])
+            chosen (View OnlyUnread (only "b") 1) [setReadState Read (tagged "b")] @?= (form [], [anyTag, (Nothing, "b", True)], [("Only articles with the tag b are listed. Remove the filter", [Just "/b/token"])], ["No unread articles with this tag."])
+            chosen (View Everything (only "<i>") 3) [tagged "a"] @?= (form [(Just "all", Just "")], [anyTag, (Nothing, "<i>", True), (Nothing, "a", False)], [("Only articles with the tag <i> are listed. Remove the filter", [Just "/b/token?all"])], ["No articles with this tag."])
+            chosen (View Everything (only "b") 1) [] @?= (form [(Just "all", Just "")], [anyTag, (Nothing, "b", True)], [("Only articles with the tag b are listed. Remove the filter", [Just "/b/token?all"])], ["No articles yet."])
         , testCase "a view changes nothing on the page of any other holder" $
             forM_ [(permissions, scope) | permissions <- subsequences [minBound .. maxBound], scope <- [whole, one], scope == one || ReadArticles `notElem` permissions] $ \(permissions, scope) -> do
                 let page view = render permissions scope plainPage view [setReadState Read first']
-                forM_ [unlimited Everything 2, View OnlyUnread (Just (valid (mkTag "economy"))) 1] $ \view -> page view @?= page (unlimited OnlyUnread 1)
+                forM_ [unlimited Everything 2, View OnlyUnread (only "economy") 1] $ \view -> page view @?= page (unlimited OnlyUnread 1)
                 elements ["nav"] (page (unlimited Everything 2)) @?= []
                 [address | element <- allElements (page (unlimited Everything 2)), name <- ["href", "action"], Just address <- [attribute name element], Text.any (`elem` ['?', '#']) address] @?= []
         , testCase "a message about a stored URL names its article and links to its place among all articles" $
@@ -143,7 +142,7 @@ structureTests =
         , testCase "a page of 50 articles with two tags, and titles and URLs of 60 characters, stays small, also if a tag limits the list" . forM_ [(Nothing, 100000), (Just "economics", 104000)] $ \(limit, most) -> do
             let url = Text.justifyLeft 60 'x' "https://magazine.example.org/"
                 articles = [article{articleTitle = valid (mkTitle (Text.replicate 11 "Word " <> "Words")), articleUrl = valid (parseWebUrl url), articleTags = valid (parseTags ("economics, public transport " <> Text.show (number `mod` 50)))} | number <- [1 .. 150], let article = numberedArticle number]
-                listing = listingOf revisedValue (map (`Revised` Revision 3) articles) (View Everything (valid . mkTag <$> limit) 2) Nothing
+                listing = listingOf revisedValue (map (`Revised` Revision 3) articles) (View Everything (maybe noLimits only limit) 2) Nothing
                 bearer = Text.justifyLeft 69 'x' "v2."
                 size = LazyByteString.length (renderBearerPage bearer plainPage (DescribedGrant (day 0) (viewOf (Set.fromList [minBound .. maxBound]) whole Nothing)) (ReadableCollection listing))
             assertBool (show size <> " bytes") (size < most)
@@ -242,7 +241,7 @@ listTable =
     query names = case filter (not . Text.null) names of
         [] -> ""
         parameters -> "?" <> Text.intercalate "&" parameters
-    tag = Just (valid (mkTag "long reads"))
+    tag = only "long reads"
     withTag = retag (valid (parseTags "long reads"))
     long = [setReadState (if number > 50 then Read else Unread) (numberedArticle number) | number <- [1 .. 120]]
 
@@ -258,7 +257,7 @@ returnTable =
     , (unread, unlimited Everything 1, 100, "?all", returns "?all" 100 100 99)
     , (unread, unlimited Everything 2, 21, "?all&page=2", returns "?all&page=2" 21 21 20)
     , (take 101 unread, unlimited Everything 3, 1, "?all&page=3", returns "?all&page=3" 1 1 2)
-    , (concat [[numberedArticle number, tagged (number + 1)] | number <- [1, 3 .. 119]], View OnlyUnread (Just (valid (mkTag "haskell"))) 2, 10, "?tag=haskell&page=2", returns "?tag=haskell&page=2" 8 10 8)
+    , (concat [[numberedArticle number, tagged (number + 1)] | number <- [1, 3 .. 119]], View OnlyUnread (only "haskell") 2, 10, "?tag=haskell&page=2", returns "?tag=haskell&page=2" 8 10 8)
     , ([numberedArticle 1], unlimited OnlyUnread 1, 1, "", [("state", "", Nothing), ("edit", "", Just 1), ("delete", "", Nothing)])
     , (map (\number -> setReadState (if number == 2 then Read else Unread) (numberedArticle number)) [1 .. 3], unlimited OnlyUnread 1, 3, "", returns "" 1 3 1)
     ]
@@ -300,7 +299,7 @@ overEveryPage check =
     forM_ [(permissions, listed, extras) | permissions <- subsequences [ReadArticles, ChangeTitles, ChangeTags, ChangeReadState, DeleteArticles, AddArticles, Delegate], listed <- lists, (_, extras, _, _) <- submissions] $ \(permissions, (scope, view, articles), extras) ->
         check (if ReadArticles `elem` permissions then articles else []) (render permissions scope extras view articles)
   where
-    lists = [(whole, firstPage, [first', second']), (whole, unlimited Everything 1, [first', setReadState Read second']), (whole, View OnlyUnread (listToMaybe (tagList (articleTags first'))) 1, [first']), (whole, firstPage, []), (one, firstPage, [first'])]
+    lists = [(whole, firstPage, [first', second']), (whole, unlimited Everything 1, [first', setReadState Read second']), (whole, View OnlyUnread (Limits (listToMaybe (tagList (articleTags first'))) Nothing) 1, [first']), (whole, firstPage, []), (one, firstPage, [first'])]
 
 render :: [Permission] -> Scope -> PageExtras -> View -> [Article] -> [Node]
 render permissions scope extras view = parsePage . renderedPage extras view (viewOf (Set.fromList permissions) scope Nothing) . map (`Revised` Revision 3)

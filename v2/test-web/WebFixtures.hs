@@ -63,6 +63,7 @@ module WebFixtures
     , assertMissing
 
       -- * Values
+    , only
     , valid
     ) where
 
@@ -84,12 +85,12 @@ import Data.Time (UTCTime (..), addDays, fromGregorian, getCurrentTime)
 import Data.Word (Word8)
 import Database.SQLite.Simple (Connection, Only (..))
 import Database.SQLite.Simple qualified as SQL
-import Eselsohr.Article (Article (..), Title, mkTitle, newArticle)
+import Eselsohr.Article (Article (..), Title, mkTag, mkTitle, newArticle)
 import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Permissions, Scope (..))
 import Eselsohr.Config (PublicOrigin, parsePublicOrigin)
 import Eselsohr.Fetch (PublicWeb (..))
 import Eselsohr.Id (ArticleId, CapabilityId, CollectionId, parseArticleId, parseCapabilityId, renderArticleId)
-import Eselsohr.Listing (Focus (..), View)
+import Eselsohr.Listing (Focus (..), Limits (..), View)
 import Eselsohr.Store (DescribedGrant (..), GrantView (..), Revised (..), grantView)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.SQLite.Bearer (bearerCollection, bearerHash, newBearer, parseBearer, renderBearer)
@@ -419,6 +420,10 @@ assertMissing html needle = assertBool ("unexpected " <> Char8.unpack needle) . 
 ------------------------------------------------------------------------
 -- Values
 ------------------------------------------------------------------------
+
+-- | The limits that contain only a tag with this name.
+only :: Text -> Limits
+only name = Limits (Just (valid (mkTag name))) Nothing
 
 -- | The value of a constructor whose input the test wrote itself.
 valid :: (Show e) => Either e a -> a
