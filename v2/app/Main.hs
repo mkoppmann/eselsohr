@@ -3,7 +3,7 @@ Module      : Main
 Description : Command entry point
 
 @--version@ prints the package name and version.
-@serve@ loads the configuration from the environment, resolves the collections directory, and runs the web server with the system clock until the process ends.
+@serve@ loads the configuration from the environment, opens the collections directory, and runs the web server with the system clock until the process ends.
 @create-collection@ loads the same configuration, creates a collection in the collections directory, and prints its owner URL once on standard output, formed as the public origin, @/b/@, and the owner bearer.
 A configuration error, an unusable collections directory, or a listener that cannot be resolved or bound is reported on standard error with a failing exit status before any request is served or file created.
 Other arguments produce a usage message on standard error and a failing exit status.
@@ -16,10 +16,10 @@ import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
 import Data.Time (getCurrentTime)
 import Eselsohr.Config (Config (..), PublicOrigin, collectionsDirectory, loadConfig, renderConfigError, renderPublicOrigin)
-import Eselsohr.Store.Runtime (resolveDirectory)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.SQLite.Bearer (Bearer, renderBearer)
 import Eselsohr.Store.SQLite.Create (CreateError (..), createCollection)
+import Eselsohr.Store.SQLite.Open (mkCollectionDirectory)
 import Eselsohr.Version (version)
 import Eselsohr.Web.Server qualified as Server
 import System.Environment (getArgs, lookupEnv)
@@ -46,10 +46,10 @@ withConfig run = do
 
 serve :: Config -> IO ()
 serve config = do
-    resolved <- resolveDirectory (collectionsDirectory config)
-    case resolved of
-        Nothing -> failWith "The collections directory cannot be opened."
-        Just directory -> do
+    opened <- mkCollectionDirectory (collectionsDirectory config)
+    case opened of
+        Left _ -> failWith "The collections directory cannot be opened."
+        Right directory -> do
             served <- try @IOException (Server.serve config (CollectionHost directory getCurrentTime) (Server.writeMessage stderr))
             case served of
                 Left err -> failWith ("The server stopped: " <> Text.pack (show err))
@@ -57,10 +57,10 @@ serve config = do
 
 createOwnerUrl :: Config -> IO ()
 createOwnerUrl config = do
-    resolved <- resolveDirectory (collectionsDirectory config)
-    case resolved of
-        Nothing -> failWith "The collections directory cannot be opened."
-        Just directory -> do
+    opened <- mkCollectionDirectory (collectionsDirectory config)
+    case opened of
+        Left _ -> failWith "The collections directory cannot be opened."
+        Right directory -> do
             created <- createCollection directory
             case created of
                 Left err -> failWith (creationFailure err)
