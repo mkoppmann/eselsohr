@@ -58,7 +58,7 @@ The integration branch is `rewrite`, which is also the default branch for the ti
 
 ### Choosing the next task
 
-1. Repair what slows everyone down: a red `rewrite` branch, a failed macOS run on `rewrite`, a stuck pull request (`scripts/pull-request.sh list`), a flaky test, a broken tool, or a warm `gate` run above ten minutes.
+1. Repair what slows everyone down: a red `rewrite` branch, a failed run of `macos` or `advisories` on it, a stuck pull request (`scripts/pull-request.sh list` shows both), a flaky test, a broken tool, or a warm `gate` run above ten minutes.
 2. Apply answers that the author gave to open decisions.
 3. Take the next open task from `openspec/changes/`, in this order: `add-page-design`, `add-link-sharing-and-owner-lifecycle`, `add-restricted-metadata-fetch`, `add-offline-maintenance`, `add-native-deployment`, `cut-over-to-root-package`.
 4. Between two milestones, do a health pass: read the code, tests, specs, and docs of the finished milestone again with fresh eyes, then simplify, remove what is unused or outdated, and close gaps in the tests.
@@ -182,7 +182,7 @@ M1 to M6 are implemented: CI on Linux for every pull request and on macOS every 
 An operator creates collections with the executable, and no page issues further links yet.
 `add-page-design` comes next.
 D1–D5 are approved.
-[Automatic merges](openspec/decisions/auto-merge.md) are an open decision with an assumption.
+[Automatic merges](openspec/decisions/auto-merge.md) and [macOS in the gate](openspec/decisions/macos-gate.md) are open decisions with assumptions.
 
 For documentation-only changes, run `openspec validate --all --strict`, inspect new files and relative links, run `git status --short` and `git diff --check`, and check untracked files explicitly.
 `git diff` does not show their contents.
