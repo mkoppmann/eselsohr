@@ -58,6 +58,7 @@ The data directory and its writers are trusted; the application is not a sandbox
 ### Form lengths and compression
 
 The application answers a chunked form with 411, so the proxy has to pass on the `Content-Length` of a form.
+It speaks no HTTP/2, so the proxy has to use HTTP/1.1 toward it.
 The proxy must not compress pages, because the length of a compressed page could reveal parts of its bearer; see [add-page-design](../add-page-design/design.md).
 
 ### Proxy logs

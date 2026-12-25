@@ -14,6 +14,7 @@ It also forbids a base URL, allows form submissions only to the same origin, and
 'serverSettings' configures Warp for a t'Listener' and an operator-message sink.
 Warp answers malformed requests and uncaught exceptions itself, outside the application, so its exception-response hook renders the error pages with the same headers.
 Its exception hook writes only a fixed message with the exception's type, never the exception's text or the request, and skips the exceptions that Warp's default hook skips, such as malformed requests and closed connections.
+HTTP/2 is disabled, because its threads let some exceptions escape both hooks, and GHC then prints their text.
 
 'writeMessage' turns a handle into an operator-message sink that keeps messages of parallel requests apart.
 It writes each message at once, while @Text.hPutStrLn@ can write the characters one by one to an unbuffered handle such as standard error.
@@ -107,6 +108,7 @@ serverSettings :: Listener -> (Text -> IO ()) -> Settings
 serverSettings listener logMessage =
     setHost (fromString (Text.unpack (listenerHost listener)))
         . setPort (listenerPort listener)
+        . setHTTP2Disabled
         . setOnException (const (logException logMessage))
         . setOnExceptionResponse exceptionResponse
         $ defaultSettings
