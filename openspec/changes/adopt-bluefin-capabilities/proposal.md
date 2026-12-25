@@ -33,7 +33,7 @@ This change moves the replacement from `effectful` to Bluefin and applies the sa
 ## Non-goals
 
 - New features, or changes to responses, the operation policy, the schema, or the sealed requests of D3.
-- Moving the inside of the storage adapter into `Eff`, see [module-authority](../../decisions/module-authority.md).
+- Moving the inside of the storage adapter into `Eff`, see [Reach of the rules](design.md#reach-of-the-rules).
 - General clock or random capabilities for application code, which has no use for them.
 - Containing malicious code, which neither Bluefin nor these rules can do.
 
@@ -44,7 +44,7 @@ The remaining tasks of that change, and every later change with application code
 Both changes edit the same modules, so only one of them is worked on at a time.
 
 The author decided on Bluefin and on object-capability rules for modules.
-How far these rules reach into the storage adapter is an [open decision](../../decisions/module-authority.md).
+For now, the storage adapter [keeps `IO` inside](design.md#reach-of-the-rules).
 D3 stays as it is.
 
 ## Impact

@@ -181,7 +181,7 @@ The contributor workflow should support Linux and macOS without requiring Nix or
 M1 to M5 are implemented: CI on Linux for every pull request and on macOS every night, validated values, article transitions, grant validation, operation policy, a private SQLite adapter with protected article reads and title changes, and Bluefin capabilities, each bound to one presented bearer, to describe its grant and to read and write articles.
 The rest of `adopt-bluefin-capabilities` comes next, which precedes new features, followed by the rest of `add-manual-bookmark-web` (M6) and `add-page-design`.
 D1–D5 are approved.
-The [reach of the module rules](openspec/decisions/module-authority.md) and [automatic merges](openspec/decisions/auto-merge.md) are open decisions with an assumption.
+[Automatic merges](openspec/decisions/auto-merge.md) are an open decision with an assumption.
 
 For documentation-only changes, run `openspec validate --all --strict`, inspect new files and relative links, run `git status --short` and `git diff --check`, and check untracked files explicitly.
 `git diff` does not show their contents.

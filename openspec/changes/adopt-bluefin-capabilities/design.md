@@ -77,7 +77,17 @@ Test suites choose their own clocks, files, and generators.
 | --- | --- | --- |
 | Parameters of a module | function arguments; Backpack signatures | Arguments. Backpack fixes the authority of a module when it is built, but the directory and the bearer are only known at runtime. |
 | A single action such as a file check | an argument in `Eff es`; a capability type per action | An argument. A type pays off when several functions share it. |
-| Storage adapter | stays in `IO` and `Tx`; moves to `Eff` | Stays, as assumed in [module-authority](../../decisions/module-authority.md). It receives its directory, clock, and generator as arguments. |
+| Storage adapter | stays in `IO` and `Tx`; moves to `Eff` | Stays, see [Reach of the rules](#reach-of-the-rules). It receives its directory, clock, and generator as arguments. |
+
+### Reach of the rules
+
+The storage adapter keeps `IO` and its transaction types inside, and receives the directory, the clock, and the random generator as arguments.
+Application code and the handling of a request use Bluefin capabilities.
+The author decided to continue with this boundary for now and may come back to it.
+
+The alternative is an adapter that also runs in `Eff`, with the connection and the transaction as capabilities.
+Its transaction types would have to stay either way, because they seal a checked request more strictly than Bluefin’s scopes do, see [below](#the-sealed-requests-of-d3-stay), and its rollback and cancellation are tested in their current form.
+Moving it later means another port of the adapter and its tests, and changes to the runtime and `Main`, but none to application or web code.
 
 ### Store capabilities
 
@@ -237,4 +247,4 @@ The entries about Bluefin’s scopes come from attempts to use a reader after it
 
 ## Open Questions
 
-How far the module rules reach into the storage adapter: [module-authority](../../decisions/module-authority.md).
+None.
