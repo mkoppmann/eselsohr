@@ -1,0 +1,265 @@
+{- |
+Module      : ExecutableTests
+Description : Tests that start the built executable
+
+Only the executable chooses the clock, the random generator, the streams, the exit status, and the check of the directories, so these tests run it as an operator does, with arguments, temporary data directories, and an environment with only the variables of the test.
+Cabal builds it for this suite and puts it into the search path, so the suite has to be started through Cabal.
+
+'commandTests' check what a run prints without a command that can start, and that it leaves the data directory as it was.
+'creationTests' do the same for @create-collection@, also when it fails or nobody can read its output.
+'serveTests' add articles to a created collection through the running server.
+Every run ends after 'limit' at the latest.
+-}
+module ExecutableTests (executableTests) where
+
+import Control.Exception (bracket)
+import Control.Monad (forM, forM_)
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as ByteString
+import Data.ByteString.Char8 qualified as Char8
+import Data.List (nub, sort)
+import Data.Text qualified as Text
+import Data.Text.Encoding (encodeUtf8)
+import Data.Time (getCurrentTime)
+import Database.SQLite.Simple qualified as SQL
+import Eselsohr.Id (renderCollectionId)
+import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, parseBearer, renderBearer)
+import Eselsohr.Store.SQLite.Codec (fromTimestamp)
+import Eselsohr.Version (version)
+import Network.Socket (PortNumber, close)
+import Network.Wai.Handler.Warp (openFreePort)
+import RawHttp (exchange, header, rawBody, rawStatus, request)
+import System.Directory (createDirectory, createDirectoryIfMissing, doesDirectoryExist, findExecutable, listDirectory)
+import System.Exit (ExitCode (..))
+import System.FilePath ((</>))
+import System.IO (Handle, IOMode (..), hClose, openFile)
+import System.IO.Temp (withSystemTempDirectory)
+import System.Info (os)
+import System.Process (CreateProcess (..), StdStream (..), createPipe, proc, terminateProcess, waitForProcess, withCreateProcess)
+import System.Timeout (timeout)
+import Test.Tasty (TestTree, testGroup)
+import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
+
+executableTests :: TestTree
+executableTests = testGroup "Executable" [commandTests, creationTests, serveTests]
+
+------------------------------------------------------------------------
+-- Commands and configuration
+------------------------------------------------------------------------
+
+commandTests :: TestTree
+commandTests =
+    testGroup
+        "Commands and configuration"
+        [ testCase "--version prints the name and the version" $ do
+            run [] ["--version"] >>= (@?= Finished ExitSuccess ("eselsohr-v2 " <> Char8.pack version <> "\n") "")
+        , testCase "other arguments print the usage" $ do
+            let usage = "Usage: eselsohr-v2 serve | eselsohr-v2 create-collection | eselsohr-v2 --version\n"
+            finished <- mapM (run []) [[], ["--help"], ["serve", "extra"], ["create-collection", "extra"], ["--version", "extra"]]
+            nub finished @?= [Finished (ExitFailure 1) "" usage]
+        , testCase "an unusable configuration starts nothing and creates nothing" . withSystemTempDirectory "eselsohr-executable" $ \directory -> do
+            let empty = directory </> "empty"
+                occupied = directory </> "occupied"
+                usable = directory </> "usable"
+                file = directory </> "file"
+            mapM_ createDirectory [empty, occupied, usable, usable </> "collections"]
+            writeFile file "kept"
+            writeFile (occupied </> "collections") "kept"
+            before <- contents directory
+
+            let missing = "ESELSOHR_DATA_DIR must name an existing directory.\n"
+                incomplete = "ESELSOHR_DATA_DIR must contain an existing collections directory.\n"
+                rows =
+                    [ ([], "ESELSOHR_DATA_DIR is not set.\n")
+                    , ([dataDirectory (directory </> "absent"), publicOrigin], missing)
+                    , ([dataDirectory file, publicOrigin], missing)
+                    , ([dataDirectory empty, publicOrigin], incomplete)
+                    , ([dataDirectory occupied, publicOrigin], incomplete)
+                    , ([dataDirectory usable], "ESELSOHR_PUBLIC_ORIGIN is not set.\n")
+                    , ([dataDirectory usable, ("ESELSOHR_PUBLIC_ORIGIN", "https://example.org/")], "ESELSOHR_PUBLIC_ORIGIN must be a lowercase origin such as https://example.org, without a trailing slash, path, query, fragment, or user information.\n")
+                    , ([dataDirectory usable, publicOrigin, ("ESELSOHR_LISTEN", "127.0.0.1")], "ESELSOHR_LISTEN must be host:port, such as 127.0.0.1:6979 or [::1]:6979.\n")
+                    ]
+            forM_ rows $ \(environment, message) -> forM_ ["serve", "create-collection"] $ \command ->
+                run environment [command] >>= (@?= Finished (ExitFailure 1) "" message)
+            contents directory >>= (@?= before)
+        ]
+  where
+    -- Every path below this one, and the content of each file.
+    contents path = do
+        isDirectory <- doesDirectoryExist path
+        if isDirectory
+            then listDirectory path >>= fmap (((path, Nothing) :) . concat) . mapM (contents . (path </>)) . sort
+            else (\content -> [(path, Just content)]) <$> ByteString.readFile path
+
+------------------------------------------------------------------------
+-- Creating collections
+------------------------------------------------------------------------
+
+creationTests :: TestTree
+creationTests =
+    testGroup
+        "Creating collections"
+        [ testCase "each collection has its own file and owner URL" . withData $ \directory -> do
+            owners <- forM [1 :: Int, 2, 3] $ \_ -> createOwner directory
+
+            files <- listDirectory (directory </> "collections")
+            sort files @?= sort (map collectionFile owners)
+            length (nub files) @?= 3
+            length (nub (map secret owners)) @?= 3
+        , testCase "a failed creation is an error and leaves no file" . withData $ \directory -> do
+            -- SQLite opens no file with a path this long, although the file system does.
+            let long = foldl (</>) directory (replicate 3 (replicate 200 'x'))
+            createDirectoryIfMissing True (long </> "collections")
+
+            run [dataDirectory long, publicOrigin] ["create-collection"] >>= (@?= Finished (ExitFailure 1) "" "The collections directory cannot hold a new collection file.\n")
+            listDirectory (long </> "collections") >>= (@?= [])
+        , testCase "an owner URL that cannot be printed is an error and keeps the collection" . forM_ brokenOutputs $ \(name, withOutput) -> withData $ \directory -> do
+            finished <- withOutput $ \output -> runTo (UseHandle output) [dataDirectory directory, publicOrigin] ["create-collection"]
+
+            files <- listDirectory (directory </> "collections")
+            case files of
+                [file] | Just identifier <- Text.stripSuffix ".sqlite" (Text.pack file) -> do
+                    let message = "The owner URL could not be printed. Nobody can open collection " <> identifier <> " without it, so delete its file if the URL did not arrive.\n"
+                    (name, finished) @?= (name, Finished (ExitFailure 1) "" (encodeUtf8 message))
+                _ -> assertFailure (name <> " left " <> show files)
+        ]
+  where
+    secret = Text.takeWhileEnd (/= '.') . renderBearer
+
+-- | Outputs that accept no text. macOS has no device that behaves like a full disk.
+brokenOutputs :: [(String, (Handle -> IO Finished) -> IO Finished)]
+brokenOutputs = ("a closed pipe", (closedPipe >>=)) : [("a full disk", (openFile "/dev/full" WriteMode >>=)) | os == "linux"]
+  where
+    closedPipe = do
+        (readEnd, writeEnd) <- createPipe
+        writeEnd <$ hClose readEnd
+
+------------------------------------------------------------------------
+-- Serving collections
+------------------------------------------------------------------------
+
+serveTests :: TestTree
+serveTests =
+    testGroup
+        "Serving collections"
+        [ testCase "the server adds articles with the current time and prints only its address" . withData $ \directory -> do
+            owner <- createOwner directory
+            port <- freePort
+            before <- getCurrentTime
+
+            (page, finished) <- serving directory port $ do
+                forM_ ["first", "second"] $ \name -> do
+                    let body = "url=https%3A%2F%2Fexample.com%2F" <> name <> "&title=" <> name
+                    added <- exchange port (request "POST" (path owner <> "/add") ["Content-Length: " <> Char8.pack (show (ByteString.length body))] body)
+                    (rawStatus added, header "Location" added) @?= (303, [path owner <> "?added"])
+                exchange port (request "GET" (path owner) [] "")
+            after <- getCurrentTime
+
+            rawStatus page @?= 200
+            forM_ ["first", "second"] $ \name ->
+                assertBool (Char8.unpack name <> " is missing") (("href=\"https://example.com/" <> name <> "\"") `ByteString.isInfixOf` rawBody page)
+            finished @?= ("", "")
+            stored <- SQL.withConnection (directory </> "collections" </> collectionFile owner) $ \connection ->
+                SQL.query_ connection "SELECT created_at FROM article ORDER BY url"
+            let times = [before] <> map (fromTimestamp . SQL.fromOnly) stored <> [after]
+            assertBool (show times) (length times == 4 && and (zipWith (<) times (drop 1 times)))
+        , testCase "an occupied address stops the server" . withData $ \directory ->
+            bracket openFreePort (close . snd) $ \(port, _) -> do
+                finished <- run [dataDirectory directory, publicOrigin, listener (fromIntegral port)] ["serve"]
+                finishedStatus finished @?= ExitFailure 1
+                finishedOutput finished @?= ""
+                assertBool (show finished) ("The server stopped: " `ByteString.isPrefixOf` finishedErrors finished)
+        ]
+  where
+    path owner = "/b/" <> encodeUtf8 (renderBearer owner)
+
+-- | Use the running server, and return what it wrote to standard output and standard error after its start message.
+serving :: FilePath -> PortNumber -> IO a -> IO (a, (ByteString, ByteString))
+serving directory port use = do
+    command <- executable CreatePipe [dataDirectory directory, publicOrigin, listener port] ["serve"]
+    within "the server did not end in time" . withCreateProcess command $ \_ output errors process -> case (output, errors) of
+        (Just output', Just errors') -> do
+            started <- within "the server did not start in time" (Char8.hGetLine errors')
+            started @?= "Eselsohr listens on 127.0.0.1:" <> Char8.pack (show port) <> " for https://example.org."
+            result <- use
+            terminateProcess process
+            _ <- waitForProcess process
+            written <- (,) <$> ByteString.hGetContents output' <*> ByteString.hGetContents errors'
+            pure (result, written)
+        _ -> assertFailure "the server has no pipes"
+
+-- | A port that was free a moment ago.
+freePort :: IO PortNumber
+freePort = do
+    (port, reserved) <- openFreePort
+    fromIntegral port <$ close reserved
+
+------------------------------------------------------------------------
+-- Running the executable
+------------------------------------------------------------------------
+
+data Finished = Finished
+    { finishedStatus :: ExitCode
+    , finishedOutput :: ByteString
+    , finishedErrors :: ByteString
+    }
+    deriving stock (Eq, Show)
+
+-- | Run the executable to its end with these environment variables and arguments.
+run :: [(String, String)] -> [String] -> IO Finished
+run = runTo CreatePipe
+
+-- | Run the executable with a standard output, which is only returned if it is a pipe created here.
+runTo :: StdStream -> [(String, String)] -> [String] -> IO Finished
+runTo output environment arguments = do
+    command <- executable output environment arguments
+    within "the executable did not end in time" . withCreateProcess command $ \_ piped errors process -> do
+        -- Neither stream gets more than a few lines, which fit into the buffer of a pipe.
+        printed <- maybe (pure "") ByteString.hGetContents piped
+        reported <- maybe (pure "") ByteString.hGetContents errors
+        status <- waitForProcess process
+        pure (Finished status printed reported)
+
+-- | The process of the built executable, whose standard input and standard error are pipes.
+executable :: StdStream -> [(String, String)] -> [String] -> IO CreateProcess
+executable output environment arguments = do
+    found <- findExecutable "eselsohr-v2"
+    path <- maybe (assertFailure "The executable isn’t in the search path; start this suite with cabal test.") pure found
+    pure (proc path arguments){env = Just environment, std_in = CreatePipe, std_out = output, std_err = CreatePipe}
+
+-- | Fail with this message if the action takes longer than 'limit'.
+within :: String -> IO a -> IO a
+within message action = timeout limit action >>= maybe (assertFailure message) pure
+
+-- | Ten seconds in microseconds.
+limit :: Int
+limit = 10000000
+
+-- | Run a test with a data directory that contains an empty collections directory.
+withData :: (FilePath -> IO a) -> IO a
+withData use = withSystemTempDirectory "eselsohr-executable" $ \directory -> do
+    createDirectory (directory </> "collections")
+    use directory
+
+-- | Create a collection with the command and return the bearer in the owner URL that it prints.
+createOwner :: FilePath -> IO Bearer
+createOwner directory = do
+    finished <- run [dataDirectory directory, publicOrigin] ["create-collection"]
+    (finishedStatus finished, finishedErrors finished) @?= (ExitSuccess, "")
+    case Char8.lines (finishedOutput finished) of
+        ["Created a collection. Its owner URL grants full access to it and cannot be shown again:", "", url]
+            | Just bearer <- ByteString.stripPrefix "https://example.org/b/" url ->
+                either (assertFailure . show) pure (parseBearer (Text.pack (Char8.unpack bearer)))
+        _ -> assertFailure (show finished)
+
+collectionFile :: Bearer -> FilePath
+collectionFile owner = Text.unpack (renderCollectionId (bearerCollection owner)) <> ".sqlite"
+
+dataDirectory :: FilePath -> (String, String)
+dataDirectory = ("ESELSOHR_DATA_DIR",)
+
+publicOrigin :: (String, String)
+publicOrigin = ("ESELSOHR_PUBLIC_ORIGIN", "https://example.org")
+
+listener :: PortNumber -> (String, String)
+listener port = ("ESELSOHR_LISTEN", "127.0.0.1:" <> show port)
