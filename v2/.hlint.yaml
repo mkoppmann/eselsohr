@@ -42,6 +42,11 @@
     within: []
     message: Responses are built from values only.
 
+  # Cabal generates it with functions that read environment variables; PackageInfo_eselsohr_v2 contains only constants.
+  - name: Paths_eselsohr_v2
+    within: Main
+    message: The executable chooses the environment.
+
   - name: Eselsohr.Store.Runtime.Host
     within: [Main, Eselsohr.Store.Runtime]
     message: Only the executable constructs a host.
