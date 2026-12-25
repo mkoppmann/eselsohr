@@ -6,7 +6,7 @@ How contributors build, test, and check Eselsohr 2 natively on Linux and macOS, 
 ## Requirements
 
 ### Requirement: Independent replacement package
-The replacement SHALL build and test as the `eselsohr-v2` package of `cabal-v2.project` with GHC 9.10.3 and Cabal 3.16.1.0, and MUST NOT use code of the legacy package.
+The replacement SHALL build and test as the `eselsohr-v2` package of `cabal-v2.project` with GHC 9.12.5 and Cabal 3.16.1.0, and MUST NOT use code of the legacy package.
 The legacy `cabal build` and `cabal test` in the repository root fail and say nothing about the replacement.
 
 #### Scenario: Build and test the replacement
@@ -48,7 +48,7 @@ Every Haskell source in `v2/` SHALL pass Fourmolu 0.20.1.0 with the root `fourmo
 - **THEN** `scripts/check.sh quality` fails
 
 ### Requirement: Editor integration
-The root `hie.yaml` SHALL let HLS 2.14.0.0 typecheck every v2 source and no source outside `v2/`.
+The root `hie.yaml` SHALL let HLS 2.15.0.0 typecheck every v2 source and no source outside `v2/`.
 As a language server, HLS starts and stops cleanly, but its behavior inside an editor is not verified.
 
 #### Scenario: Typecheck every replacement source

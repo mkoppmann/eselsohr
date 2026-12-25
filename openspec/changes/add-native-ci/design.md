@@ -2,7 +2,8 @@
 
 ## Context
 
-The replacement builds and tests on x86-64 Linux and Apple Silicon macOS with GHC 9.10.3 and Cabal 3.16.1.0, and its formatting, linting, and HLS checks pass on both platforms.
+The replacement builds and tests on x86-64 Linux and Apple Silicon macOS with the pinned GHC and Cabal, and its formatting and linting checks pass on both platforms.
+HLS typechecks every source on Linux.
 The [replacement workflow](../../../.github/workflows/rewrite.yml) runs all of them except HLS on Linux, for pull requests and pushes to `rewrite`.
 They cover the current domain, policy, and SQLite work; SQLite integration uses the bundled engine and needs no separate system SQLite development package.
 On macOS, the local verification also passed from empty Cabal caches, and the SQLite test executable links no SQLite library.
@@ -99,6 +100,26 @@ The legacy Fourmolu and HLint jobs use pinned versions, since a new release woul
 The image is still scanned once a week, since new vulnerabilities appear without a change.
 This run starts from the default branch, whose legacy application is the one on `main`.
 Both scanners report to the code scanning alerts and don’t fail on a finding, so `gate` shows that a scan took place, not that it found nothing.
+
+### Compiler version
+
+GHC 9.12.5, because it contains the fix of [GHC issue 26324](https://gitlab.haskell.org/ghc/ghc/-/issues/26324) and can be used with HLS, which the development-workflow spec requires.
+With several capabilities, a thread that waits for a thunk under evaluation in another thread may otherwise never wake up.
+
+| Release | Fix of the lost wakeup | HLS 2.15.0.0 | Result |
+| --- | --- | --- | --- |
+| 9.10.3 | missing, and there is no later 9.10 release | published build | replaced |
+| [9.12.4](https://downloads.haskell.org/ghc/9.12.4/docs/users_guide/9.12.4-notes.html) and [9.14.1](https://downloads.haskell.org/ghc/9.14.1/docs/users_guide/9.14.1-notes.html) | included | published build | rejected, because they lack later fixes for black holes and for a missing memory barrier on processors such as Apple Silicon |
+| [9.12.5](https://downloads.haskell.org/ghc/9.12.5/docs/users_guide/9.12.5-notes.html) | included, with the later fixes | has to be compiled | chosen |
+| [9.14.2](https://downloads.haskell.org/ghc/9.14.2/docs/users_guide/9.14.2-notes.html) | included, with the later fixes | doesn’t compile, because `hie-bios` 0.21 doesn’t support it | next |
+
+9.14 is the [first series with long-term support](https://www.haskell.org/ghc/blog/20250702-ghc-release-schedules.html), so move to 9.14.2 or later once HLS supports it.
+In a trial, the replacement built with 9.14.2 and passed its tests after its own bounds were adjusted, without overriding those of a dependency.
+
+`ghcup compile hls --source-dist 2.15.0.0 --ghc 9.12.5` compiles HLS in about 20 minutes on four cores.
+
+The release notes decide this, since the hang is too rare for a test.
+With four capabilities, the web test suite hung in 2 of 952 runs with 9.10.3 and in none of 1883 with 9.12.5, which fits the fix but could also be chance.
 
 ### macOS workflow
 

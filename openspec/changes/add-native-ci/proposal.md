@@ -13,6 +13,7 @@ This change covers the deferred GitHub part of milestone M2: tasks 2.2 and 2.3 a
 - After that workflow is green on an actual runner, scope the triggers and paths of the existing `ci.yml` and `code-scanning.yml` so that v2-only changes do not rebuild the legacy application or image, without dropping scanner coverage.
 - Add a manual or scheduled native macOS workflow that runs Build, Test, and Version without Nix.
 - Check the cloud environment, which shares its scripts and tool versions with the Linux workflow, and keep its setup short enough to be cached.
+- Move to a GHC without the lost wakeups that made the web test suite hang.
 
 ## Capabilities
 
@@ -47,4 +48,4 @@ Runner results come from the runs of pull requests and of `rewrite`.
 - The badge in the README shows the replacement workflow.
 - A shorter setup in `scripts/cloud-setup.sh`.
 - Concise command notes where the workflows need them.
-- No source, dependency, or freeze changes.
+- Other versions of GHC and of the packages it ships in the bounds and the freeze file, and no new dependency.
