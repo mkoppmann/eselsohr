@@ -2,6 +2,7 @@
 
 ### Requirement: Certificates of trusted authorities
 The server SHALL trust, when it fetches titles, the authorities whose certificates are in the file that `SSL_CERT_FILE` names or in the directories that `SSL_CERT_DIR` names, or, if neither variable is set, those that the operating system trusts.
+Except on macOS, `SYSTEM_CERTIFICATE_PATH` can name another place for the latter.
 These variables belong to the system rather than to the configuration of Eselsohr, and other programs use them too.
 It reads them once at its start, so a later change needs a restart.
 If it finds none, the server SHALL report this on standard error and run without fetching titles.

@@ -41,7 +41,7 @@ Keep the overview proportional to the module's complexity; avoid task-style inst
 Use section dividers for distinct concepts within a module, following the style in Capability.hs and matching export and body headings where applicable.
 Leave focused modules unsectioned, and keep small helpers beside the code they support.
 Follow object-capability rules in modules: an import gives no authority, and a function is pure or takes the authority it uses as an argument.
-Treat `IO` and `IOE` as all authority of the process, pass on only what the callee uses, and let the executable choose the clock, the random generator, the environment, the directories, and where operator messages go.
+Treat `IO` and `IOE` as all authority of the process, pass on only what the callee uses, and let the executable choose the clock, the random generator, the network, the trusted certificates, the environment, the directories, and where operator messages go.
 The [module-authority spec](openspec/specs/module-authority/spec.md) states these rules, and the design of the archived change [adopt-bluefin-capabilities](openspec/changes/archive/2026-12-25-adopt-bluefin-capabilities/design.md) explains them.
 Keep substantive decisions in pure functions and sequence effects in short, named steps (Pure Core, Imperative Shell).
 Use explicit Either matches where a result determines whether another effect may run, and keep resource cleanup and exception handling visible.

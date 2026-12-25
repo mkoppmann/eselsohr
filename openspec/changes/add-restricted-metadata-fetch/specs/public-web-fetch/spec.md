@@ -187,6 +187,7 @@ A holder can still submit a URL of another site that contains a secret, for exam
 ### Requirement: Bounded fetch concurrency
 At most eight fetches SHALL be in progress at once on the whole server.
 A further one MUST fail at once instead of waiting.
+No limit applies to a single link, so its holder can cause any number of requests and take all places, and other articles without a title then get the host of their URL.
 
 #### Scenario: Many simultaneous add requests
 - **WHEN** twenty holders submit additions without a title at the same time
@@ -245,7 +246,7 @@ The addition MUST still repeat the checks of its insertion transaction.
 - **THEN** the request is denied, and no article is stored
 
 ### Requirement: Release gate for automatic fetching
-Automatic fetching SHALL be enabled only after tests against the real resolver and connector show that forbidden destinations are rejected, including through redirects and changed DNS answers.
+Eselsohr SHALL only fetch titles while tests against the real resolver and connector show that forbidden destinations are rejected, including through redirects and changed DNS answers.
 Otherwise the application MUST retain manual bookmarking only.
 Tests against a fake HTTP handler do not satisfy this gate.
 
