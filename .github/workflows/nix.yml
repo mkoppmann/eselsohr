@@ -67,8 +67,9 @@ jobs:
         run: |
           . scripts/versions.env
           checksum=NIX_SHA256_$(tr '[:lower:]' '[:upper:]' <<<'${{ matrix.system }}' | tr - _)
+          # artifacts.nixos.org redirects here too, but keeps its redirects for longer than they are valid.
           curl -fsSL --retry 3 --retry-all-errors --max-time 120 -o "$RUNNER_TEMP/nix-installer" \
-            "https://artifacts.nixos.org/nix-installer/tag/$NIX_VERSION/nix-installer-${{ matrix.system }}"
+            "https://github.com/NixOS/nix-installer/releases/download/$NIX_VERSION/nix-installer-${{ matrix.system }}"
           echo "${!checksum}  $RUNNER_TEMP/nix-installer" | shasum -a 256 --check
           chmod +x "$RUNNER_TEMP/nix-installer"
           "$RUNNER_TEMP/nix-installer" install --no-confirm \
