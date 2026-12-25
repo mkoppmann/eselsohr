@@ -122,6 +122,13 @@ creationTests =
             sort files @?= sort ("lock" : map collectionFile owners)
             length (nub files) @?= 4
             length (nub (map secret owners)) @?= 3
+        , testCase "the locale doesn’t change the path of the data directory" . withData $ \directory -> do
+            -- The executable gets no variable for the locale, so its encoding would be ASCII.
+            let umlaut = directory </> "f\252r sp\228ter"
+            createDirectoryIfMissing True (umlaut </> "collections")
+            owner <- createOwner umlaut
+            files <- listDirectory (umlaut </> "collections")
+            sort files @?= sort ["lock", collectionFile owner]
         , testCase "a failed creation is an error and leaves no file" . withData $ \directory -> do
             -- SQLite opens no file with a path this long, although the file system does.
             let long = foldl (</>) directory (replicate 3 (replicate 200 'x'))
