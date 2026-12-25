@@ -28,8 +28,8 @@ styleSource = "'sha256-" <> Base64.encode (SHA256.hash (encodeUtf8 stylesheet)) 
 
 -- Safari on a phone zooms in when a form field with a font below 16 pixels gets the focus, so fields inherit the font of the page.
 -- A font can draw a title or a tag far outside its lines, for example one with many accents on a letter, and a browser can’t break one that counts as a single character, so the block around each cuts off what leaves it.
--- A browser may break a line on either side of such a block for a tag, also before the comma behind it, so only the markup says where a line of tags can end.
--- WebKit places the bottom of such a block, and not its text, on the baseline of the line, so the block aligns with the top of its line instead.
+-- A browser may break a line on either side of such a block, also between a tag and the comma behind it, unless the element around both forbids it.
+-- WebKit places the bottom of such a block, and not its text, on the baseline of the line, so the block aligns with the bottom of its line instead, where the comma behind a tag of several lines belongs too.
 -- WebKit lets the Tab key stop at a hidden field if a rule gives it a box, so the rule for fields only covers those in a label.
 stylesheet :: Text
 stylesheet =
@@ -115,6 +115,6 @@ stylesheet =
     .edit + .delete { padding-top: .75rem; border-top: 1px dotted var(--line); }
     .delete button { color: var(--error); }
     time { white-space: nowrap; }
-    .tags { white-space: nowrap; }
-    bdi { display: inline-block; max-width: 100%; vertical-align: top; white-space: normal; }
+    .tags span { white-space: nowrap; }
+    bdi { display: inline-block; max-width: 100%; vertical-align: bottom; white-space: normal; }
     """
