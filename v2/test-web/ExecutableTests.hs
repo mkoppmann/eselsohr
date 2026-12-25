@@ -7,7 +7,7 @@ Cabal builds it for this suite and puts it into the search path, so the suite ha
 
 'commandTests' check what a run prints without a command that can start, and that it leaves the data directory as it was.
 'creationTests' do the same for @create-collection@, also when it fails or nobody can read its output.
-'serveTests' add articles to a created collection through the running server, also up to a configured quota, and without a title.
+'serveTests' add articles to a created collection through the running server, also up to a configured quota, and without a title, and start it with ports and Unix sockets that are free, abandoned, or occupied.
 Their only trusted authority is one of this module, so that the result doesn’t depend on the certificates of the system.
 'backupTests' back up a collection beside a running server, and try outputs and collections that make this fail.
 'exportTests' export the articles of a collection beside a running server, and try the same.
@@ -39,14 +39,14 @@ import Eselsohr.Store.SQLite.Open (Wait (..), mkCollectionDirectory, requestWait
 import Eselsohr.Version (version)
 import Network.Socket (PortNumber, close)
 import Network.Wai.Handler.Warp (openFreePort)
-import RawHttp (RawResponse, exchange, header, rawBody, rawStatus, request)
+import RawHttp (RawResponse, exchange, exchangeThrough, header, rawBody, rawStatus, request)
 import System.Directory (createDirectory, createDirectoryIfMissing, doesDirectoryExist, doesFileExist, findExecutable, listDirectory, removeFile)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import System.IO (Handle, IOMode (..), hClose, hFlush, openFile)
 import System.IO.Temp (withSystemTempDirectory)
 import System.Info (os)
-import System.Posix.Files (createNamedPipe, createSymbolicLink, ownerModes)
+import System.Posix.Files (accessModes, createNamedPipe, createSymbolicLink, fileMode, getFileStatus, intersectFileModes, ownerModes)
 import System.Posix.IO (FdOption (..), closeFd, dup, fdToHandle, setFdOption)
 import System.Posix.IO qualified as Posix
 import System.Posix.Signals (sigKILL, signalProcess)
@@ -97,7 +97,7 @@ commandTests =
                     , ([dataDirectory usable], "ESELSOHR_PUBLIC_ORIGIN is not set.\n")
                     , ([dataDirectory usable, ("ESELSOHR_PUBLIC_ORIGIN", "https://example.org/")], "ESELSOHR_PUBLIC_ORIGIN must be a lowercase origin such as https://example.org, without a trailing slash, path, query, fragment, or user information.\n")
                     , ([dataDirectory usable, ("ESELSOHR_PUBLIC_ORIGIN", "https://ab--cd.example")], "ESELSOHR_PUBLIC_ORIGIN must have a host that IDNA 2008 allows, so its name contains neither emoji, for example, nor a part such as ab--cd.\n")
-                    , ([dataDirectory usable, publicOrigin, ("ESELSOHR_LISTEN", "127.0.0.1")], "ESELSOHR_LISTEN must be host:port, such as 127.0.0.1:6979 or [::1]:6979.\n")
+                    , ([dataDirectory usable, publicOrigin, ("ESELSOHR_LISTEN", "127.0.0.1")], "ESELSOHR_LISTEN must be host:port, such as 127.0.0.1:6979 or [::1]:6979, or the absolute path of a Unix socket, with at most 103 visible ASCII characters.\n")
                     , ([dataDirectory usable, publicOrigin, quota "0"], "ESELSOHR_COLLECTION_QUOTA must be a positive whole number of articles such as 5000, without a sign, leading zeros, or separators.\n")
                     ]
             forM_ rows $ \(environment, message) -> forM_ collectionCommands $ run environment >=> (@?= Finished (ExitFailure 1) "" message)
@@ -227,13 +227,43 @@ serveTests =
                 titled <- add port owner "first"
                 pure (map rawStatus [untitled, titled])
             statuses @?= [422, 303]
+        , testCase "the server answers through a Unix socket, whose user and group alone can connect, also after a crash" . withData $ \directory -> do
+            owner <- createOwner directory
+            let path = directory </> "socket"
+                crash process = getFileStatus path >>= (@?= 0o660) . intersectFileModes accessModes . fileMode >> kill process
+            forM_ [crash, terminateProcess] $ \end -> do
+                (page, finished) <- servingAt path [] end [] directory (exchangeThrough path (request "GET" (ownerPage owner) [] ""))
+                rawStatus page @?= 200
+                assertBool (Char8.unpack (rawBody page)) ("Title (optional)" `ByteString.isInfixOf` rawBody page)
+                finished @?= ("", "")
+        , testCase "a second server leaves the socket to the first one" . withData $ \directory -> do
+            owner <- createOwner directory
+            let path = directory </> "socket"
+            (page, reported) <- servingAt path [] terminateProcess [] directory $ do
+                finished <- run [dataDirectory directory, publicOrigin, listener path, authority directory] ["serve"]
+                finished @?= Finished (ExitFailure 1) "" (occupied path "another process listens there")
+                exchangeThrough path (request "GET" (ownerPage owner) [] "")
+            (rawStatus page, reported) @?= (200, ("", ""))
+        , testCase "a file in the place of the socket stops the server and stays" . withData $ \directory -> do
+            let path = directory </> "socket"
+            writeFile path "contents"
+            finished <- run [dataDirectory directory, publicOrigin, listener path, authority directory] ["serve"]
+            finished @?= Finished (ExitFailure 1) "" (occupied path "the file there is not a socket")
+            readFile path >>= (@?= "contents")
+        , testCase "a socket in a missing directory stops the server, which names its path" . withData $ \directory -> do
+            -- The temporary directories of macOS leave only a few characters for a path.
+            let path = directory </> "no" </> "socket"
+            finished <- run [dataDirectory directory, publicOrigin, listener path, authority directory] ["serve"]
+            finished @?= Finished (ExitFailure 1) "" ("The server stopped: " <> Char8.pack path <> ": Network.Socket.bind: does not exist (No such file or directory)\n")
         , testCase "an occupied address stops the server" . withData $ \directory ->
             bracket openFreePort (close . snd) $ \(port, _) -> do
-                finished <- run [dataDirectory directory, publicOrigin, listener (fromIntegral port), authority directory] ["serve"]
+                finished <- run [dataDirectory directory, publicOrigin, listener (loopback (fromIntegral port)), authority directory] ["serve"]
                 finishedStatus finished @?= ExitFailure 1
                 finishedOutput finished @?= ""
                 assertBool (show finished) ("The server stopped: " `ByteString.isPrefixOf` finishedErrors finished)
         ]
+  where
+    occupied path reason = "The server stopped: " <> Char8.pack path <> ": listen: resource busy (" <> reason <> ")\n"
 
 -- | The path of the owner’s page.
 ownerPage :: Bearer -> ByteString
@@ -252,11 +282,15 @@ serving = servingAfter [] terminateProcess
 
 -- | The same with lines that the server writes to standard error before its start message, and with another way to end it.
 servingAfter :: [ByteString] -> (ProcessHandle -> IO ()) -> [(String, String)] -> FilePath -> PortNumber -> IO a -> IO (a, (ByteString, ByteString))
-servingAfter reports end variables directory port use = do
-    command <- executable ([dataDirectory directory, publicOrigin, listener port, authority directory] <> variables) ["serve"]
+servingAfter reports end variables directory port = servingAt (loopback port) reports end variables directory
+
+-- | The same with a listener as the server takes it and prints it.
+servingAt :: String -> [ByteString] -> (ProcessHandle -> IO ()) -> [(String, String)] -> FilePath -> IO a -> IO (a, (ByteString, ByteString))
+servingAt address reports end variables directory use = do
+    command <- executable ([dataDirectory directory, publicOrigin, listener address, authority directory] <> variables) ["serve"]
     within "the server did not end in time" . withCreateProcess command $ \_ output errors process -> case (output, errors) of
         (Just output', Just errors') -> do
-            forM_ (reports <> ["Eselsohr listens on 127.0.0.1:" <> Char8.pack (show port) <> " for https://example.org."]) $ \expected ->
+            forM_ (reports <> ["Eselsohr listens on " <> Char8.pack address <> " for https://example.org."]) $ \expected ->
                 within "the server did not start in time" (Char8.hGetLine errors') >>= (@?= expected)
             result <- use
             end process
@@ -670,7 +704,7 @@ lockTests =
 
             -- The server would report the occupied address if it tried to listen.
             bracket openFreePort (close . snd) $ \(port, _) -> forM_ collectionCommands $ \command -> do
-                finished <- run [dataDirectory directory, publicOrigin, listener (fromIntegral port)] command
+                finished <- run [dataDirectory directory, publicOrigin, listener (loopback (fromIntegral port))] command
                 finished @?= Finished (ExitFailure 1) "" (if command == ["restore"] then "Eselsohr or one of its commands is using the collections. Stop it and try again.\n" else "Another command of Eselsohr is replacing or removing collections. Try again when it has ended.\n")
             stored directory >>= (@?= before)
         , testCase "a server lets other commands share the lock until it is killed" . withData $ \directory -> do
@@ -803,8 +837,11 @@ publicOrigin = ("ESELSOHR_PUBLIC_ORIGIN", "https://example.org")
 quota :: String -> (String, String)
 quota = ("ESELSOHR_COLLECTION_QUOTA",)
 
-listener :: PortNumber -> (String, String)
-listener port = ("ESELSOHR_LISTEN", "127.0.0.1:" <> show port)
+listener :: String -> (String, String)
+listener = ("ESELSOHR_LISTEN",)
+
+loopback :: PortNumber -> String
+loopback port = "127.0.0.1:" <> show port
 
 -- | The file with the only certificate that the server trusts.
 authority :: FilePath -> (String, String)

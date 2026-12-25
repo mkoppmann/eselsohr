@@ -36,7 +36,6 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Eselsohr.Article (Article (..), ArticleState (..), mkTitle, parseTags, rename, retag, setReadState)
 import Eselsohr.Capability (Permission (..), Scope (..))
-import Eselsohr.Config (Listener (..))
 import Eselsohr.Id (ArticleId, parseArticleId, renderArticleId, renderCollectionId)
 import Eselsohr.Listing (View (..), unlimited)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
@@ -73,7 +72,7 @@ bearerPageTests =
             _ <- addArticle owner articleA "Listed article" "https://example.com/listed" (day 1)
             let path = "/b/" <> encodeUtf8 (ownerToken owner)
 
-            testWithApplicationSettings (serverSettings (Listener "127.0.0.1" 0) ignoreMessages) (pure (application ignoreMessages host)) $ \port -> do
+            testWithApplicationSettings (serverSettings ignoreMessages) (pure (application ignoreMessages host)) $ \port -> do
                 page <- exchange (fromIntegral port) (request "GET" path [] "")
                 head' <- exchange (fromIntegral port) (request "HEAD" path [] "")
                 rawStatus page @?= 200

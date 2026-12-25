@@ -10,6 +10,7 @@ Requests don’t ask to close the connection, like those of a reverse proxy.
 The reply is split into its status code, its headers with case-insensitive names, and the bytes after the header block.
 'exchangeMaybe' returns 'Nothing' when the server closes without answering, and 'exchangeBytes' returns the raw reply, which is empty then.
 'exchangeAll' sends bytes that may hold several requests, reads until the server closes the connection, and returns the status codes of all replies.
+'exchangeThrough' is 'exchange' for the path of a Unix socket.
 -}
 module RawHttp
     ( RawResponse (..)
@@ -17,6 +18,7 @@ module RawHttp
     , exchangeMaybe
     , exchangeBytes
     , exchangeAll
+    , exchangeThrough
     , request
     , requestTo
     , header
@@ -57,16 +59,19 @@ requestTo host method path headers body =
 exchange :: PortNumber -> ByteString -> IO RawResponse
 exchange port bytes = exchangeBytes port bytes >>= either fail pure . parseResponse
 
+exchangeThrough :: FilePath -> ByteString -> IO RawResponse
+exchangeThrough path bytes = exchangeUntil complete AF_UNIX (SockAddrUnix path) bytes >>= either fail pure . parseResponse
+
 exchangeMaybe :: PortNumber -> ByteString -> IO (Maybe RawResponse)
 exchangeMaybe port bytes = do
     reply <- exchangeBytes port bytes
     if ByteString.null reply then pure Nothing else Just <$> either fail pure (parseResponse reply)
 
 exchangeBytes :: PortNumber -> ByteString -> IO ByteString
-exchangeBytes = exchangeUntil complete
+exchangeBytes = exchangeUntil complete AF_INET . loopback
 
 exchangeAll :: PortNumber -> ByteString -> IO [Int]
-exchangeAll port bytes = statuses <$> exchangeUntil (const False) port bytes
+exchangeAll port bytes = statuses <$> exchangeUntil (const False) AF_INET (loopback port) bytes
   where
     -- Warp answers with HTTP/1.0 when it rejects a request itself.
     statuses replies = case ByteString.breakSubstring "HTTP/1." replies of
@@ -74,8 +79,8 @@ exchangeAll port bytes = statuses <$> exchangeUntil (const False) port bytes
         (_, reply) -> maybe [] (\(code, rest) -> code : statuses rest) (Char8.readInt (ByteString.drop 9 reply))
 
 -- | Send the bytes and read until the predicate holds for what was received or the server closes the connection.
-exchangeUntil :: (ByteString -> Bool) -> PortNumber -> ByteString -> IO ByteString
-exchangeUntil enough port bytes = do
+exchangeUntil :: (ByteString -> Bool) -> Family -> SockAddr -> ByteString -> IO ByteString
+exchangeUntil enough family address bytes = do
     reply <- timeout 5000000 . bracket open close $ \socket' -> do
         sendAll socket' bytes
         shutdown socket' ShutdownSend
@@ -83,14 +88,17 @@ exchangeUntil enough port bytes = do
     maybe (fail "no complete reply within five seconds") pure reply
   where
     open = do
-        socket' <- socket AF_INET Stream defaultProtocol
-        connect socket' (SockAddrInet port (tupleToHostAddress (127, 0, 0, 1)))
+        socket' <- socket family Stream defaultProtocol
+        connect socket' address
         pure socket'
     receive socket' received
         | enough received = pure received
         | otherwise = do
             chunk <- recv socket' 65536
             if ByteString.null chunk then pure received else receive socket' (received <> chunk)
+
+loopback :: PortNumber -> SockAddr
+loopback port = SockAddrInet port (tupleToHostAddress (127, 0, 0, 1))
 
 -- | Whether a reply holds its header block and as many body bytes as its @Content-Length@ declares.
 complete :: ByteString -> Bool

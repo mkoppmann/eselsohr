@@ -5,7 +5,7 @@ Description : Validated configuration from environment variables
 A t'Config' holds the values that Eselsohr reads from environment variables:
 
 * @ESELSOHR_DATA_DIR@ names the data directory and is required.
-* @ESELSOHR_LISTEN@ names the listener as @host:port@ and defaults to @127.0.0.1:6979@.
+* @ESELSOHR_LISTEN@ names the listener as @host:port@ or as the path of a Unix socket, and defaults to @127.0.0.1:6979@.
 * @ESELSOHR_PUBLIC_ORIGIN@ names the origin that printed URLs start with and is required.
 * @ESELSOHR_COLLECTION_QUOTA@ is the number of articles at which a collection is full, and defaults to 5000.
 
@@ -17,6 +17,7 @@ Its caller supplies the check of a directory, for which the executable passes @d
 
 A listener host is a name, a dotted IPv4 address, or an IPv6 address in brackets, and its port lies between 1 and 65535.
 Names are not resolved here.
+The path of a socket is absolute and consists of at most 103 visible ASCII characters, because macOS accepts no longer ones, and @network@ cuts every character to one byte.
 
 A t'PublicOrigin' is the configured text exactly: a lowercase @http@ or @https@ scheme, a lowercase ASCII host name or IP literal, and an optional port.
 It has no trailing slash, path, query, fragment, or user information, and it is not normalized.
@@ -127,22 +128,30 @@ collectionsDirectory config = configDataDirectory config </> "collections"
 -- Listener
 ------------------------------------------------------------------------
 
--- | A host name or IP address without brackets, and a port.
-data Listener = Listener
-    { listenerHost :: Text
-    , listenerPort :: Int
-    }
+data Listener
+    = -- | A host name or IP address without brackets, and a port.
+      PortListener Text Int
+    | -- | The path of a Unix socket.
+      SocketListener FilePath
     deriving stock (Eq, Show)
 
 defaultListener :: Listener
-defaultListener = Listener "127.0.0.1" 6979
+defaultListener = PortListener "127.0.0.1" 6979
 
 parseListener :: Text -> Either ConfigError Listener
-parseListener input = maybe (Left (MalformedValue ListenVariable)) Right $ do
+parseListener input
+    | "/" `Text.isPrefixOf` input = if isSocketPath then Right (SocketListener (Text.unpack input)) else malformed
+    | otherwise = maybe malformed Right (parsePortListener input)
+  where
+    malformed = Left (MalformedValue ListenVariable)
+    isSocketPath = Text.length input <= 103 && Text.all (\c -> c > ' ' && c <= '~') input
+
+parsePortListener :: Text -> Maybe Listener
+parsePortListener input = do
     (host, rest) <- splitHost input
     guard (isIPv6Host host || isIPv4 host || isHostName (Text.toLower host))
     port <- Text.stripPrefix ":" rest >>= parsePort
-    pure (Listener (unbracket host) port)
+    pure (PortListener (unbracket host) port)
   where
     unbracket host = fromMaybe host (Text.stripPrefix "[" host >>= Text.stripSuffix "]")
 
@@ -280,7 +289,7 @@ renderConfigError = \case
     UnknownVariable name -> name <> " is not a variable of Eselsohr. It reads only these: " <> Text.intercalate ", " knownNames <> "."
     MissingValue variable -> variableName variable <> " is not set."
     MalformedValue DataDirectoryVariable -> "ESELSOHR_DATA_DIR must not be empty."
-    MalformedValue ListenVariable -> "ESELSOHR_LISTEN must be host:port, such as 127.0.0.1:6979 or [::1]:6979."
+    MalformedValue ListenVariable -> "ESELSOHR_LISTEN must be host:port, such as 127.0.0.1:6979 or [::1]:6979, or the absolute path of a Unix socket, with at most 103 visible ASCII characters."
     MalformedValue PublicOriginVariable ->
         "ESELSOHR_PUBLIC_ORIGIN must be a lowercase origin such as https://example.org, without a trailing slash, path, query, fragment, or user information."
     MalformedValue QuotaVariable -> "ESELSOHR_COLLECTION_QUOTA must be a positive whole number of articles such as 5000, without a sign, leading zeros, or separators."
