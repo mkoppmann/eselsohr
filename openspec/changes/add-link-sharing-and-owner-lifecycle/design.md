@@ -54,7 +54,7 @@ Keep a long-lived, bookmarkable owner link for management and for issuing the li
 The root has all eight permissions and no expiration; every child has a finite deadline, with equality to that deadline already expired.
 
 The owner’s page offers two forms, one for a link to a device of the owner and one for a link to share.
-Both issue a link through the same operation and accept any lifetime up to the deadline of the presenting link, but they start with different values:
+Both issue a link through the same operation and accept the same lifetimes, but they start with different values:
 
 | Form | Lifetime | Permissions and scope |
 | --- | --- | --- |
@@ -101,12 +101,44 @@ This is accepted too, because an estimate reveals neither titles nor URLs, and a
 
 ### Issuance
 
-Generate a fresh secret in trusted code, validate the parent and requested child in a write transaction, insert the child's metadata, permissions, and hash, commit, and show the new URL once.
+One write transaction loads the acting grant, proposes the child, validates the whole chain with it, and stores its metadata, permissions, and hash.
+Only the response to this request contains the new URL.
 The secret has 256 bits from a CSPRNG; a password-style slow hash is unnecessary for a uniformly random secret.
 Secret and ID generation stay within the trusted issuance operation, which receives the generator from the executable; application code gets no capability for random values.
-An interrupted response does not justify storing a recoverable bearer: the holder or operator can revoke the unseen grant and issue another.
+An interrupted response does not justify storing a recoverable bearer: the holder can issue another link, and whoever may inspect and revoke links below the presenting one can remove the unseen grant.
 Parent and child IDs used by the interface are metadata, not secrets.
 Issuance follows D3 with its own sealed request, and the policy validates the complete proposed chain, including rejection of any reused ancestor ID.
+
+| Choice | Alternatives | Reason and cost |
+| --- | --- | --- |
+| Input | permissions, the whole collection or one article, and a lifetime; a complete grant | The caller can’t choose what only the transaction knows: the parent, the depth, the deadline, the identifier, and the secret. The policy still checks the finished grant, so a mistake in the proposal can’t store a wider one. |
+| Lifetime | whole days from 1 to 36,500; a deadline | Days, because the web component has no clock, and a date would need a timezone. The upper bound keeps the year of each deadline at four digits. The deadline counts from the time of the transaction in whole microseconds, since storage can’t represent a finer one and the checked grant has to be the stored one. |
+| Lifetime beyond the presenting link | shorten it; reject it | Shorten it to the deadline of the presenting link, and show the resulting deadline. A holder with a link of seven days would otherwise be rejected with the default of seven days, because its own link is always a little older. Permissions and scope aren’t reduced silently: a request beyond them is denied. |
+| Scope in the request | a required choice between the collection and one article; an article or nothing | A required choice, because a lost or malformed article would otherwise widen the link to the collection. |
+| Missing article | a result of its own; a denial | A result, because the holder may have read the page before someone deleted the article. A holder without ReadArticles can thus test whether an article exists, but only one whose random identifier it already knows. |
+
+### Number of links
+
+A holder with Delegate can issue links as fast as the server answers, and each one takes space, prolongs deletions, and appears in the list of its ancestors.
+A collection therefore stores at most 1,000 links, including the owner link and expired ones, which stay until someone revokes them.
+The last 100 places are left to the owner, so that no other holder can keep the owner from issuing links.
+Both numbers are the open decision [link-limit](../../decisions/link-limit.md).
+
+They count the links of a collection, since a limit for the children of each link would still allow its fourth power over four levels.
+The cost is that one holder can use up the places of all others, and each place that becomes free, until the owner revokes its link, which removes everything below it.
+The link list therefore shows below which link each one was issued, because this holder is otherwise hard to find among 900 similar entries.
+
+Like the quota of articles, the limit is checked after the authorization in the transaction that stores the link, and before the lookup of the article.
+A holder who reaches it can tell from the number of its own links how many others there are, and notices whenever one of them is revoked.
+By issuing links below each other until this is denied, a holder also learns the depth of its own link, which its description doesn’t reveal.
+Both are accepted, because they tell nothing about the holders or the permissions of other links.
+
+### The page with the new link
+
+The response to the POST request shows the URL directly, unlike the other mutations, which redirect.
+A redirect would need the secret in its address or in storage.
+Reloading this page sends the form again and issues another link, about which browsers warn.
+The URL is formed from the public origin and never from the Host header.
 
 ### Delegate and copying
 
@@ -183,10 +215,11 @@ File removal and backup retention must be explained separately from logical dele
 - [Restoring an old backup restores revoked links or a deleted collection] → Explain this limit; preventing rollback needs external trusted state that this design does not supply.
 - [Link lists become an authority-discovery channel, as in the legacy application] → Return descendant metadata only and never reconstruct bearers.
 - [A later operation leaves a collection without grants by mistake, and the cleanup removes its file] → The cleanup also requires that no articles are left, and the operations that write grants are tested to keep one root.
+- [A delegated holder uses up the links of a collection] → The owner keeps places of its own and revokes this holder’s link, once slice 5 adds revocation.
 - [Races between revoke, edit, delegate, and delete] → Test them with barriers between real connections and authorize each operation inside its own transaction.
 
 ## Open Questions
 
 - How an owner who loses the owner link recovers access, beyond the CLI root reset, is an open human choice.
 - What backup retention operators should expect remains open.
-- Numeric limits on grants, such as the number of links per collection, remain decisions for the slice that needs them.
+- How many links a collection may have, and whether the operator can change this, is the open decision [link-limit](../../decisions/link-limit.md).

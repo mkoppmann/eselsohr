@@ -1,6 +1,6 @@
 # Tasks
 
-Slices 2 to 7 are outlined; before `/opsx:apply`, expand the next slice into bounded tasks as the project's task rules require.
+Slices 3 to 7 are outlined; before `/opsx:apply`, expand the next slice into bounded tasks as the project's task rules require.
 Coordinate the Store and web interfaces on one feature branch; separate experiments must not both define the grant API.
 
 ## 1. Collection quota
@@ -29,12 +29,37 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
 
 ## 2. Bounded child issuance
 
-- [ ] 2.1 Add an index for `parent_id` and one for `scope_article_id` to the schema, before links can be issued, since the deletion of an article or a grant otherwise reads all grants for each one that it removes; verified by an SQLite test that each foreign key of the schema has an index that starts with its column.
-- [ ] 2.2 Add the protected issuance operation with its sealed request, CSPRNG secret generation, and hash-only storage in one write transaction, and a page that shows the new URL once, and decide whether the number of links needs a limit like the articles; verified by SQLite tests of permission, scope, deadline, and depth bounds, revocation racing issuance, and storage inspection for reusable secrets, and by HTTP tests that the URL appears only in the issuance response.
+- [ ] 2.1 Index the parents and scopes of grants.
+  - Goal: deleting an article or a grant finds the grants that go with it without reading all grants for each one that it removes; this comes first, because the next task lets the number of grants grow.
+  - Scope: an index on `parent_id` and one on `scope_article_id` in the schema, which keeps version 1.
+  - Non-goals: a migration of collections that exist already, whose consequences `design.md` states.
+  - Likely files: `v2/persistence/Eselsohr/Store/SQLite/Schema.hs`, `v2/test-sqlite/SchemaTests.hs`.
+  - Dependencies: none.
+  - Completion checks: `scripts/check.sh` with an SQLite test that each foreign key of the schema has an index that starts with its column.
+  - Security constraints: none, since an index changes no result.
+  - Execution: changes the schema, so no other open pull request may change it.
+- [ ] 2.2 Issue a child link in a protected operation.
+  - Goal: a holder with Delegate can get a new bearer that never carries more than its own link, before any page offers this.
+  - Scope: a pure function that proposes the child from the request, the acting grant, and the time; the policy check of the whole proposed chain; the identifier, the secret, and the hash in the write transaction; the limit on the number of links, with its open decision; a Store capability of its own for issuing, whose results are the new bearer with its deadline, a missing article, and a reached limit; the deltas for `application-store` and `protected-article-operations`.
+  - Non-goals: a route or a page, petnames, and the defaults of slice 3.
+  - Likely files: `v2/src/Eselsohr/Link.hs` and `v2/persistence/Eselsohr/Store/SQLite/Links.hs`, both new, `v2/persistence/Eselsohr/Store/SQLite/Internal/Authority.hs`, `v2/src/Eselsohr/Store.hs`, `v2/runtime/Eselsohr/Store/Runtime.hs`, `v2/test/`, `v2/test-sqlite/`.
+  - Dependencies: 2.1.
+  - Completion checks: `scripts/check.sh` with property tests that the policy accepts a proposed child exactly if the acting grant has Delegate, is above the last depth, and covers the permissions and the scope, and that no child outlives its parent; SQLite tests of each bound with stored grants, of a revocation and an expiration while the issuance waits for the write lock, of a missing article, of a number of links below and at the limit of the owner and of other holders, of two connections that compete for the last place, of a full collection, which denies a request beyond the presenting link and doesn’t tell whether an article exists, of rollback after a failure and a cancellation, and of the database file and its journal, which contain neither the secret nor the bearer.
+  - Security constraints: the caller chooses neither the parent, the depth, the identifier, the deadline, nor the secret; whatever it requests, the policy decides about exactly the grant that is stored.
+  - Execution: no change to the manifests except for the new modules, and none to the schema.
+- [ ] 2.3 Show a new link once.
+  - Goal: a request with a bearer and the chosen values issues a link and shows its URL in the response, and nowhere else.
+  - Scope: the POST route `/b/<bearer>/link` with a repeated field for the permissions, one for the scope, which contains either `collection` or the identifier of an article, and one for the days; the page with the URL, formed from the public origin, and its deadline; 409 with the holder’s page and a message for a missing article and for a reached limit; the delta for `web-interface`; the new page in `scripts/screenshots.js`.
+  - Non-goals: the forms that send this request, which slice 3 adds together with their defaults.
+  - Likely files: `v2/web/Eselsohr/Web/`, `v2/app/Main.hs`, `v2/test-web/`, `scripts/screenshots.js`.
+  - Dependencies: 2.2.
+  - Completion checks: `scripts/check.sh` with HTTP tests that the new link opens the page of its grant, that no other response and no operator message contains it, that each request beyond the presenting link gives the invalid-link response and stores nothing, that a missing or malformed scope or lifetime and an unknown permission give 400 instead of a default, while no permission at all is a valid choice, and that a foreign Host header doesn’t change the URL; screenshots of the page.
+  - Security constraints: a missing scope or lifetime never counts as the whole collection or the longest lifetime.
+  - Execution: no change to the manifests or the schema.
 
 ## 3. Links for own devices and links to share
 
-- [ ] 3.1 Offer the owner a form for a link to a device, which defaults to 90 days and no link permissions, and every holder with Delegate a form for a link to share, which defaults to seven days; verified by Test at both defaults, at a chosen lifetime, with a presenting link that expires before the default, and at deadline equality.
+- [ ] 3.1 Offer the owner a form for a link to a device, which defaults to 90 days and no link permissions, and every holder who may issue links a form for a link to share, which defaults to seven days, and decide how a grant at depth four learns that its Delegate, InspectLinks, and RevokeLinks have no effect, since its description names them but not its depth; accept an optional petname with a limited length, because the link list otherwise can’t tell two links with the same settings apart; verified by Test at both defaults, at a chosen lifetime, with a presenting link that expires before the default, and at deadline equality.
 - [ ] 3.2 Show the time left beside the deadline on the holder’s page and wherever the previous tasks show one, computed from the time of the transaction, which every operation that returns a deadline returns as well, with the deltas for `application-store` and `protected-article-operations`; verified by unit tests on both sides of each change of unit and of the deadline, and by HTTP tests with a fixed clock, one of them for a new link with the default lifetime.
 
 ## 4. Add-only contribution
@@ -43,7 +68,7 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
 
 ## 5. Descendant metadata and revocation
 
-- [ ] 5.1 Add descendant link inspection for holders with InspectLinks, with the permissions, scope, deadline, and time left of each link, including expired descendants and the owner’s root metadata; verified by tests that lists contain no bearer URLs and no ancestor, sibling, or self grants for delegated holders, that they name each of the eight permissions and both scopes, and that the title of an article appears only for a holder who may read it.
+- [ ] 5.1 Add descendant link inspection for holders with InspectLinks, with the permissions, scope, deadline, and time left of each link and the link below which it was issued, including expired descendants and the owner’s root metadata; verified by tests that lists contain no bearer URLs and no ancestor, sibling, or self grants for delegated holders, that they name each of the eight permissions and both scopes, and that the title of an article appears only for a holder who may read it.
 - [ ] 5.2 Add transactional subtree revocation for holders with RevokeLinks; verified by SQLite tests with barriers showing that operations authorized after revocation commits fail while earlier ones may finish, that parents never change, and that the root cannot be revoked, and by HTTP tests of denied revocation attempts.
 
 ## 6. Root-only collection deletion
