@@ -57,12 +57,10 @@ stylesheet =
     .notice, .error { padding: .5rem .75rem; border: 1px solid; border-left-width: .375rem; }
     .error { color: var(--error); }
 
-    nav { display: flex; gap: 1.5rem; margin-bottom: .75rem; }
+    nav { display: flex; flex-wrap: wrap; gap: 0 1.5rem; margin-bottom: .75rem; }
     nav a { min-width: 2.75rem; padding: .625rem 0; }
     [aria-current] { padding-bottom: .4375rem; border-bottom: .1875rem solid; color: inherit; font-weight: bold; text-decoration: none; }
-    .pages { display: grid; grid-template-columns: 1fr auto 1fr; }
-    .pages span { grid-column: 2; padding: .625rem 0; }
-    .pages [rel=next] { grid-column: 3; text-align: right; }
+    .pages span { margin: 0 auto; padding: .625rem 0; }
 
     ul { margin: 0; padding: 0; list-style: none; }
     li { margin-bottom: .75rem; padding: .5rem .75rem .375rem; border: 1px dotted var(--line); scroll-margin-top: 1rem; }
@@ -99,7 +97,7 @@ stylesheet =
     }
     .main { background: var(--link); color: var(--back); }
     .state:not(:last-child) { float: left; margin-right: 1.5rem; }
-    .state button { padding: .5rem 0; border: 0; text-decoration: underline; }
+    .state button { padding: .5rem 0; border: 0; text-align: inherit; text-decoration: underline; }
     .title + .delete { padding-top: .75rem; border-top: 1px dotted var(--line); }
     .delete button { color: var(--error); }
     time { white-space: nowrap; }

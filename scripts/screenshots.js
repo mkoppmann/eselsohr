@@ -1,5 +1,5 @@
 // Screenshots of the pages of eselsohr-v2 with invented articles, for pull requests.
-// It also fails if a page with extreme articles doesn’t fit a narrow phone, if a link or control is covered or too small for a finger,
+// It also fails if a page with extreme articles doesn’t fit a narrow phone, also with text of twice the size, if a link or control is covered or too small for a finger,
 // if the message about a stored URL doesn’t lead to its article, if a submission loses the place in the list or hides its message, if a deletion needs no confirmation,
 // or if Chromium reports a problem, such as a style that the policy forbids.
 // Usage: node scripts/screenshots.js DIRECTORY
@@ -12,8 +12,8 @@ const os = require('node:os')
 const path = require('node:path')
 const { chromium } = require('playwright')
 
-// Enough articles for a second page, older than the others.
-const letters = Array.from({ length: 54 }, (_, index) => [`https://letters.example.net/${index + 1}`, `Letters from a mountain hut, part ${index + 1}`])
+// Enough articles for three pages, older than the others.
+const letters = Array.from({ length: 104 }, (_, index) => [`https://letters.example.net/${index + 1}`, `Letters from a mountain hut, part ${index + 1}`])
 
 const articles = [
   ['https://example.org/bells', 'An interview with a bell founder'],
@@ -50,10 +50,10 @@ const views = {
 const states = {
   '': async () => {},
   'all-': async (page) => {
-    await page.getByRole('link', { name: 'All (62)' }).click()
+    await page.getByRole('link', { name: `All (${common.length})` }).click()
   },
   'pages-': async (page) => {
-    await page.getByRole('link', { name: 'All (62)' }).click()
+    await page.getByRole('link', { name: `All (${common.length})` }).click()
     await page.getByRole('link', { name: 'Older' }).click()
     await page.getByRole('link', { name: 'Newer' }).scrollIntoViewIfNeeded()
   },
@@ -133,6 +133,13 @@ async function checkLayout(page) {
   assert.deepEqual(layout, { width: 320, small: [], covered: [] })
 }
 
+// Twice the size of the browser’s own text, on which the size of all text in the stylesheet depends.
+async function enlargeText(page) {
+  const session = await page.context().newCDPSession(page)
+  await session.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 32 } })
+  assert.equal(await page.evaluate(() => getComputedStyle(document.body).fontSize), '32px')
+}
+
 async function checkExtremes(browser, owner) {
   const page = await open(browser, { viewport: { width: 320, height: 640 } })
   await page.goto(owner)
@@ -158,6 +165,9 @@ async function checkExtremes(browser, owner) {
   await shortest.getByRole('button', { name: 'Delete' }).click()
   await shortest.waitFor({ state: 'detached' })
   await addAgain(page, extremes[0])
+  for (const fold of await page.getByText('Edit', { exact: true }).all()) await fold.click()
+  await checkLayout(page)
+  await enlargeText(page)
   await checkLayout(page)
   await page.close()
 }
@@ -168,11 +178,16 @@ async function checkPages(browser, owner) {
   await checkLayout(page)
   const [, title] = letters[3]
   await (await addAgain(page, letters[3])).click()
-  await page.waitForURL(`${owner}?all&page=2#*`)
+  await page.waitForURL(`${owner}?all&page=3#*`)
   const target = page.locator('li:target')
   assert.equal(await target.getByRole('heading').textContent(), title)
   const { y, height } = await target.boundingBox()
   assert.ok(y >= 0 && y + height <= 640, 'the browser didn’t scroll to the article of a stored URL')
+  await checkLayout(page)
+  await page.getByRole('link', { name: 'Newer' }).click()
+  await page.getByText('Page 2 of 3').waitFor()
+  await checkLayout(page)
+  await enlargeText(page)
   await checkLayout(page)
   await page.close()
 }
@@ -181,8 +196,8 @@ async function checkPages(browser, owner) {
 async function checkPlace(browser, owner) {
   const page = await open(browser, { viewport: { width: 320, height: 640 } })
   await page.goto(owner)
-  await listed(page, letters[30][1]).getByRole('button', { name: 'Mark as read' }).click()
-  for (const index of [29, 28, 27]) {
+  await listed(page, letters[80][1]).getByRole('button', { name: 'Mark as read' }).click()
+  for (const index of [79, 78, 77]) {
     const [, title] = letters[index]
     const next = page.locator('li:target')
     await next.getByRole('heading', { name: title, exact: true }).waitFor()
@@ -190,11 +205,11 @@ async function checkPlace(browser, owner) {
     assert.ok(y >= 0 && y < 320, `after a submission, the next article is at ${y} pixels`)
     await page.keyboard.press('Tab')
     assert.equal(await page.evaluate(() => document.activeElement.textContent), title)
-    if (index === 27) break
+    if (index === 77) break
     await page.keyboard.press('Tab')
     await page.keyboard.press('Enter')
   }
-  await page.getByText('Unread (59)').waitFor()
+  await page.getByText(`Unread (${common.length - 3})`).waitFor()
   await page.close()
 }
 
@@ -242,7 +257,7 @@ async function main(target) {
     const reader = await open(browser)
     await reader.goto(owner)
     await reader.getByRole('button', { name: 'Mark as read', exact: true }).nth(1).click()
-    await reader.getByText('Unread (58)').waitFor()
+    await reader.getByText(`Unread (${common.length - 4})`).waitFor()
     await reader.close()
     for (const [prefix, prepare] of Object.entries(states)) {
       for (const [name, options] of Object.entries(views)) {
