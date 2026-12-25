@@ -50,5 +50,5 @@ A storage fault MUST NOT be reported as a denial, and an unexpected exception MU
 - **THEN** the operation reports a corrupt collection
 
 #### Scenario: Contention
-- **WHEN** another connection holds the collection’s write lock during a title change
-- **THEN** the operation reports a busy collection at once
+- **WHEN** another connection holds the collection’s write lock for longer than a title change waits
+- **THEN** the operation reports a busy collection

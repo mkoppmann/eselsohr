@@ -10,9 +10,9 @@ module Main (main) where
 import AddTests (addTests)
 import BearerTests (bearerTests)
 import CodecTests (codecTests)
-import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar)
-import Control.Exception (AsyncException (..), Exception, bracket, fromException, throwIO, try)
-import Control.Monad (forM_, (>=>))
+import Control.Concurrent (forkFinally, forkIOWithUnmask, killThread, newEmptyMVar, putMVar, takeMVar)
+import Control.Exception (AsyncException (..), Exception, bracket, evaluate, fromException, throwIO, try)
+import Control.Monad (forM_, replicateM, (>=>))
 import CreateTests (createTests)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
@@ -27,10 +27,12 @@ import Database.SQLite3 qualified as SQLite
 import Eselsohr.Id (CollectionId, parseCollectionId, renderCollectionId)
 import Eselsohr.Store.SQLite.Open hiding (collectionPath)
 import Eselsohr.Store.SQLite.Schema qualified as Schema
+import GHC.Clock (getMonotonicTime)
 import GrantTests (grantTests)
 import ReadTests (readTests)
 import RuntimeTests (runtimeTests)
 import SchemaTests (schemaTests)
+import SqliteFixtures (blockedUntil)
 import Suite (suiteMain)
 import System.Directory (createDirectory, doesPathExist, listDirectory, removeFile)
 import System.FilePath ((</>))
@@ -130,7 +132,18 @@ openingTests =
 
             withExistingCollection root collection (`SQL.execute_` "UPDATE probe SET title = 'changed'") >>= (@?= Right ())
             withExistingCollection root otherCollection readTitle >>= (@?= Right "second")
-        , testCase "exclusive lock fails fast as Busy and releases cleanly" . withFixture $ \path root ->
+        , testCase "opening waits for an exclusive lock that is released" . withFixture $ \path root ->
+            SQL.withConnection path $ \holder -> do
+                SQL.execute_ holder "BEGIN EXCLUSIVE"
+                blockedUntil (SQL.execute_ holder "ROLLBACK") (withExistingCollection root collection readTitle) >>= (@?= Right "original")
+        , testCase "waiting ends in time on a busy processor" $ do
+            let compute n = evaluate (length (show [n .. n + 200])) >>= compute . (`mod` 1000) . (+ n)
+            bracket (replicateM 16 (forkIOWithUnmask (\unmask -> unmask (compute (1 :: Int))))) (mapM_ killThread) $ \_ -> do
+                start <- getMonotonicTime
+                whileBlocked (const True) (pure ())
+                end <- getMonotonicTime
+                assertBool "the processor load prolongs the wait" (end - start < 2)
+        , testCase "a lasting exclusive lock is Busy and releases cleanly" . withFixture $ \path root ->
             SQL.withConnection path $ \holder -> do
                 SQL.execute_ holder "BEGIN EXCLUSIVE"
                 await (withExistingCollection root collection unexpectedCallback) >>= (@?= Left Busy)

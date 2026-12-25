@@ -226,7 +226,22 @@ transactionTests =
                 void (SQL.query_ connection setting :: IO [[SQLite.SQLData]])
                 readAt connection bearer (WholeCollection collection) >>= assertLeft StoreFault
                 assertAutocommit connection
-        , testCase "exclusive contention returns Busy promptly and retains no transaction" . withReadDatabase $ \path connection bearer -> do
+        , testCase "a read waits for another connection's commit and sees its changes" . withReadDatabase $ \path connection bearer ->
+            SQL.withConnection path $ \writer -> do
+                SQL.execute_ writer "BEGIN EXCLUSIVE"
+                SQL.execute_ writer "UPDATE article SET revision = 42"
+                blockedUntil (SQL.execute_ writer "COMMIT") (readAt connection bearer (OneArticle collection articleIdentifier))
+                    >>= assertSame (Right [articleFixture{storedRevision = 42}])
+                assertAutocommit connection
+        , testCase "a connection that has read nothing yet waits as well" . withReadDatabase $ \path connection bearer ->
+            void . requireRight
+                =<< withExistingFile
+                    path
+                    ( \fresh -> do
+                        SQL.execute_ connection "BEGIN EXCLUSIVE"
+                        blockedUntil (SQL.execute_ connection "ROLLBACK") (readAt fresh bearer (OneArticle collection articleIdentifier)) >>= assertSame (Right [articleFixture])
+                    )
+        , testCase "lasting exclusive contention returns Busy and retains no transaction" . withReadDatabase $ \path connection bearer -> do
             SQL.withConnection path $ \holder -> bracket_ (SQL.execute_ holder "BEGIN EXCLUSIVE") (SQL.execute_ holder "ROLLBACK") $ do
                 await (readAt connection bearer (WholeCollection collection)) >>= assertLeft StoreBusy
                 assertAutocommit connection

@@ -182,7 +182,7 @@ A stale read-state edit has no typed text to keep, so its form only shows the st
 A redirect to the page with a notice flag was rejected for stale edits, because it loses the submitted title, and so was a fixed conflict page, which also hides what changed.
 A submission that the grant doesn’t permit receives the invalid-link page, whether its values are valid or not, so the response doesn’t reveal which check failed.
 The handler therefore describes the grant before it validates the submission, and only a submission that the grant permits starts a write transaction.
-Otherwise a denied submission would compete for the write lock like a permitted one, and answer 503 as long as another connection holds it, not only while that connection commits.
+Otherwise a denied submission would compete for the write lock like a permitted one, and wait or answer 503 whenever another connection holds it.
 This costs one more read per submission and doesn’t replace the authorization inside the protected operation.
 
 Redirects after a mutation are a pure function of the action and the grant's scope.

@@ -7,6 +7,8 @@ A t'CollectionDirectory' identifies an existing directory resolved by 'mkCollect
 Opening does not create or initialize missing databases; a missing collection file is reported as 'Missing', while links, other file types, and other filesystem failures are 'Unavailable'.
 
 'withExistingFile' provides the same connection setup and cleanup for a literal absolute path, without the collection identity check.
+Its connections have no busy timeout, because SQLite would sleep in a foreign call, which occupies an operating system thread and can’t be cancelled.
+'whileBlocked' waits in Haskell instead; opening and the transactions use it before they report a collection as busy.
 Callbacks must finish their statements and leave connection closure to the opening function.
 -}
 module Eselsohr.Store.SQLite.Open
@@ -20,8 +22,12 @@ module Eselsohr.Store.SQLite.Open
 
       -- * Connection setup
     , withExistingFile
+
+      -- * Waiting for locks
+    , whileBlocked
     ) where
 
+import Control.Concurrent (threadDelay)
 import Control.Exception (IOException, SomeException, catch, mask, throwIO, try)
 import Control.Monad (join)
 import Data.Bifunctor (first)
@@ -33,6 +39,7 @@ import Database.SQLite3 qualified as SQLite
 import Eselsohr.Id (CollectionId, renderCollectionId)
 import Eselsohr.Store.SQLite.Codec (catchConversionErrors, fromCollectionBytes)
 import Eselsohr.Store.SQLite.Schema qualified as Schema
+import GHC.Clock (getMonotonicTime)
 import System.Directory (canonicalizePath, makeAbsolute)
 import System.FilePath (isAbsolute, (</>))
 import System.IO.Error (isDoesNotExistError)
@@ -79,7 +86,7 @@ checkCollectionFile path = check `catch` (pure . Left . classify)
 
 useCollection :: Connection -> CollectionId -> (Connection -> IO a) -> IO (Either OpenError a)
 useCollection connection collection use = do
-    checked <- checkCollection connection collection
+    checked <- whileBlocked (== Left Busy) (checkCollection connection collection)
     case checked of
         Left err -> pure (Left err)
         Right () -> Right <$> use connection
@@ -197,3 +204,22 @@ databaseCheck action = (Right <$> action) `catch` \exception -> pure . Left . cl
         SQLite.ErrorNotADatabase -> InvalidMetadata
         SQLite.ErrorCorrupt -> InvalidMetadata
         _ -> DatabaseFault
+
+------------------------------------------------------------------------
+-- Waiting for locks
+------------------------------------------------------------------------
+
+{- | Repeat an action while its result says that another connection blocks it, and return the last result after about half a second.
+The time is measured instead of adding up the pauses, which last longer on a busy processor.
+The pauses grow from 1 to 50 milliseconds, so that many waiting threads don’t keep the processor busy themselves, and cancellation interrupts them even under 'mask'.
+-}
+whileBlocked :: (a -> Bool) -> IO a -> IO a
+whileBlocked blocked action = do
+    start <- getMonotonicTime
+    let go pause = do
+            result <- action
+            now <- getMonotonicTime
+            if blocked result && now - start < 0.5
+                then threadDelay pause >> go (min 50000 (2 * pause))
+                else pure result
+    go 1000

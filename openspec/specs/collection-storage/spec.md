@@ -41,7 +41,7 @@ It MUST NOT initialize, migrate, or otherwise change a file, such as its journal
 
 ### Requirement: Connections end with their use
 A connection SHALL be closed after success, failure, exceptions, and cancellation, and the caller receives exceptions and cancellation unchanged.
-If another connection blocks the database, opening reports it as busy without waiting.
+If another connection blocks the database, opening waits for a short, limited time and then reports it as busy.
 
 #### Scenario: An exception while the database is open
 - **WHEN** code that uses an open collection throws an exception
@@ -49,7 +49,7 @@ If another connection blocks the database, opening reports it as busy without wa
 
 #### Scenario: A locked database
 - **WHEN** another connection holds a lock that blocks the identity check
-- **THEN** opening reports the database as busy at once
+- **THEN** opening succeeds if the lock is released during the wait, and otherwise reports the database as busy
 
 ### Requirement: Atomic schema initialization
 Initialization SHALL install the schema, the collection identity, and the schema version in one transaction, and only into an empty database.

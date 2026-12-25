@@ -14,7 +14,7 @@ import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeM
 import Control.Exception (AsyncException (..), MaskingState (..), bracket, bracket_, fromException, getMaskingState, mask_, throwIO, try)
 import Control.Monad (forM_, void, when, (>=>))
 import Data.ByteString (ByteString)
-import Data.IORef (modifyIORef', newIORef, readIORef)
+import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Int (Int64)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -33,6 +33,7 @@ import Eselsohr.Store.SQLite.Open (withExistingFile)
 import Eselsohr.Store.SQLite.Schema (initializeSchema)
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)
 import SqliteFixtures
+import System.Timeout (timeout)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
 
@@ -387,7 +388,38 @@ transactionTests =
             assertStored connection articleFixture
             assertAutocommit connection
             requireRight =<< withExistingFile path (\other -> bracket_ (SQL.execute_ other "BEGIN IMMEDIATE") (SQL.execute_ other "ROLLBACK") (pure ()))
-        , testCase "COMMIT Busy rolls back the attempted title and revision change" . withTitleDatabase $ \path connection bearer ->
+        , testCase "a commit waits for the reads in progress and admits no new ones" . withTitleDatabase $ \path connection bearer ->
+            withReader path $ \reader newcomer -> do
+                let release = do
+                        awaitBlocked newcomer
+                        assertStored reader articleFixture
+                        SQL.execute_ reader "ROLLBACK"
+
+                blockedUntil release (writeAt connection bearer articleIdentifier newTitle 0) >>= assertSame (Right (renamed newTitle 1 articleFixture))
+                assertStored newcomer (renamed newTitle 1 articleFixture)
+        , testCase "cancellation while a commit waits rolls back and releases the locks" . withTitleDatabase $ \path connection bearer ->
+            withReader path $ \reader newcomer -> do
+                finished <- newEmptyMVar
+                bracket (forkFinally (writeAt connection bearer articleIdentifier newTitle 0) (putMVar finished)) killThread $ \worker -> do
+                    awaitBlocked newcomer
+                    killThread worker
+
+                    outcome <- await (takeMVar finished)
+                    case outcome of
+                        Left exception -> fromException exception @?= Just ThreadKilled
+                        Right _ -> assertFailure "cancellation was swallowed"
+
+                assertAutocommit connection
+                assertStored newcomer articleFixture
+                SQL.execute_ reader "ROLLBACK"
+                SQL.withImmediateTransaction newcomer (assertStored newcomer articleFixture)
+        , testCase "cancellation while the start waits leaves no transaction" . withTitleDatabase $ \path connection bearer ->
+            SQL.withConnection path $ \holder -> do
+                SQL.execute_ holder "BEGIN IMMEDIATE"
+                timeout 50000 (writeAt connection bearer articleIdentifier newTitle 0) >>= assertSame Nothing
+                assertAutocommit connection
+                SQL.execute_ holder "ROLLBACK"
+        , testCase "a commit that lasting reads block rolls back the title and revision change" . withTitleDatabase $ \path connection bearer ->
             void $
                 requireRight
                     =<< withExistingFile
@@ -428,6 +460,11 @@ transactionTests =
 
             writeAt connection bearer articleIdentifier otherTitle 0 >>= assertLeft StoreConflict
             assertStored connection (renamed newTitle 1 articleFixture)
+        , testCase "an edit that waits for another one conflicts with it" . withTitleDatabase $ \path connection bearer ->
+            heldWrite connection bearer $ \resume finish -> do
+                let first = resume >> finish >>= assertSame (Right (renamed newTitle 1 articleFixture))
+                requireRight =<< withExistingFile path (\other -> blockedUntil first (writeAt other bearer articleIdentifier otherTitle 0) >>= assertLeft StoreConflict)
+                assertStored connection (renamed newTitle 1 articleFixture)
         , testCase "a write ordered before ancestor revocation may finish; later writes deny" . withTitleDatabase $ \path connection _ -> do
             bearer <- installGrandchild connection
             heldWrite connection bearer $ \resume finish -> do
@@ -453,13 +490,25 @@ transactionTests =
                 =<< withExistingFile
                     path
                     ( \revoker -> do
-                        SQL.execute_ revoker "BEGIN IMMEDIATE"
+                        SQL.execute_ revoker "BEGIN EXCLUSIVE"
                         revokeAncestor revoker
                         await (writeAt connection bearer articleIdentifier newTitle 0) >>= assertLeft StoreBusy
-                        SQL.execute_ revoker "COMMIT"
+                        blockedUntil (SQL.execute_ revoker "COMMIT") (writeAt connection bearer articleIdentifier newTitle 0) >>= assertLeft StoreDenied
                     )
 
             writeAt connection bearer articleIdentifier newTitle 0 >>= assertLeft StoreDenied
+            assertStored connection articleFixture
+        , testCase "a grant that expires while its edit waits for the write lock is denied" . withTitleDatabase $ \path connection _ -> do
+            bearer <- installChild connection
+            now <- newIORef instant
+            requireRight
+                =<< withExistingFile
+                    path
+                    ( \holder -> do
+                        SQL.execute_ holder "BEGIN IMMEDIATE"
+                        let release = writeIORef now deadline >> SQL.execute_ holder "ROLLBACK"
+                        blockedUntil release (writeWithClock (readIORef now) connection bearer articleIdentifier newTitle 0) >>= assertLeft StoreDenied
+                    )
             assertStored connection articleFixture
         ]
 
@@ -551,6 +600,13 @@ loosenArticles connection = do
     SQL.execute_ connection "DROP TABLE article"
     SQL.execute_ connection "CREATE TABLE article AS SELECT * FROM copy"
     SQL.execute_ connection "PRAGMA foreign_keys = ON"
+
+-- | Supply a connection with a read in progress and one that has not read yet.
+withReader :: FilePath -> (Connection -> Connection -> IO ()) -> IO ()
+withReader path use = SQL.withConnection path $ \reader -> SQL.withConnection path $ \newcomer -> do
+    SQL.execute_ reader "BEGIN DEFERRED"
+    assertStored reader articleFixture
+    use reader newcomer
 
 heldWrite :: Connection -> Bearer -> (IO () -> IO (Either StoreError StoredArticle) -> IO a) -> IO a
 heldWrite connection bearer use = do
