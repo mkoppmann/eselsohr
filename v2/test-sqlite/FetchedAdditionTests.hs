@@ -22,7 +22,7 @@ import Data.Text (Text)
 import Data.Tree (Tree (..))
 import Database.SQLite.Simple (Connection)
 import Database.SQLite.Simple qualified as SQL
-import Eselsohr.Article (Article (..), Title, mkTitle, renderTitle)
+import Eselsohr.Article (Article (..), Title, hostTitle, mkTitle, renderTitle)
 import Eselsohr.Capability
 import Eselsohr.Fetch (PublicWeb (..))
 import Eselsohr.Fetch.Addition (addWithFetchedTitle)
@@ -54,10 +54,9 @@ requestTests :: TestTree
 requestTests =
     testGroup
         "Requests"
-        [ testCase "a page without a title adds nothing" . withHolder [AddArticles] whole $ \connection host ->
-            forM_ [freshUrl, storedUrl] $ \url -> do
-                add host holder (pure Nothing) url >>= (@?= (Right Nothing, [renderWebUrl url]))
-                assertArticles connection []
+        [ testCase "an article whose page has no title gets its host as one" . withHolder [AddArticles] whole $ \connection host -> do
+            forM_ [storedUrl, freshUrl] $ \url -> add host holder (pure Nothing) url >>= (@?= (Right Accepted, [renderWebUrl url]))
+            assertArticles connection [(freshUrl, hostTitle freshUrl)]
         , testCase "a link that may not add causes no request" $
             forM_ (([minBound .. maxBound], OneArticle collection articleIdentifier) : [(permissions, whole) | permissions <- everythingElse : [] : map pure everythingElse]) $ \(permissions, scope) ->
                 withHolder permissions scope $ \_ host -> do
@@ -68,10 +67,10 @@ requestTests =
             revoke 3 connection
             forM_ [(host{hostClock = pure (later 90)}, bearerOf 2), (host, holder), (host, bearerOf 8), (host, elsewhere)] $ \(asked, bearer) ->
                 add asked bearer titled freshUrl >>= (@?= (Left Denied, []))
-            add host (bearerOf 2) titled freshUrl >>= (@?= (Right (Just Accepted), [renderWebUrl freshUrl]))
+            add host (bearerOf 2) titled freshUrl >>= (@?= (Right Accepted, [renderWebUrl freshUrl]))
         , testCase "a full collection causes no request" $
             forM_ [[AddArticles], [minBound .. maxBound]] $ \permissions -> withHolder permissions whole $ \_ host ->
-                forM_ [freshUrl, storedUrl] $ add host{hostQuota = 2} holder titled >=> (@?= (Right (Just CollectionFull), []))
+                forM_ [freshUrl, storedUrl] $ add host{hostQuota = 2} holder titled >=> (@?= (Right CollectionFull, []))
         , testCase "a busy and a corrupt collection cause no request" . withHolder [AddArticles] whole $ \connection host -> do
             -- The Store reports a busy collection without knowing the bearer.
             SQL.execute_ connection "BEGIN EXCLUSIVE"
@@ -82,11 +81,11 @@ requestTests =
             add host holder titled freshUrl >>= (@?= (Left (Fault Corrupt), []))
         , testCase "a holder with ReadArticles learns about a stored URL without a request" $
             forM_ [[AddArticles, ReadArticles], [minBound .. maxBound]] $ \permissions -> withHolder permissions whole $ \connection host -> do
-                add host holder titled storedUrl >>= (@?= (Right (Just AlreadyStored), []))
+                add host holder titled storedUrl >>= (@?= (Right AlreadyStored, []))
                 assertArticles connection []
         , testCase "for any other holder, a stored URL is requested like a new one and stays as it is" $
             forM_ [[AddArticles], filter (/= ReadArticles) [minBound .. maxBound]] $ \permissions -> withHolder permissions whole $ \connection host -> do
-                forM_ [storedUrl, freshUrl] $ \url -> add host holder titled url >>= (@?= (Right (Just Accepted), [renderWebUrl url]))
+                forM_ [storedUrl, freshUrl] $ \url -> add host holder titled url >>= (@?= (Right Accepted, [renderWebUrl url]))
                 assertArticles connection [(freshUrl, fetchedTitle)]
         ]
   where
@@ -100,28 +99,27 @@ eventTests :: TestTree
 eventTests =
     testGroup
         "Events during the request"
-        [ event "nothing happens" (\_ _ -> pure ()) (Right (Just Accepted)) [(freshUrl, fetchedTitle)]
-        , event "another connection locks the collection" (\connection _ -> SQL.execute_ connection "BEGIN EXCLUSIVE" >> SQL.execute_ connection "ROLLBACK") (Right (Just Accepted)) [(freshUrl, fetchedTitle)]
-        , event "the link is revoked" (\connection _ -> revoke 3 connection) (Left Denied) []
-        , event "the link above it is revoked" (\connection _ -> revoke 2 connection) (Left Denied) []
-        , event "the link expires" (\_ expire -> expire) (Left Denied) []
-        , event "the last free place is taken" (\connection _ -> addByOwner connection otherUrl) (Right (Just CollectionFull)) [(otherUrl, ownTitle)]
+        [ event "nothing happens" (\_ _ -> pure ()) (Right Accepted) added
+        , event "another connection locks the collection" (\connection _ -> SQL.execute_ connection "BEGIN EXCLUSIVE" >> SQL.execute_ connection "ROLLBACK") (Right Accepted) added
+        , event "the link is revoked" (\connection _ -> revoke 3 connection) (Left Denied) (const [])
+        , event "the link above it is revoked" (\connection _ -> revoke 2 connection) (Left Denied) (const [])
+        , event "the link expires" (\_ expire -> expire) (Left Denied) (const [])
+        , event "the last free place is taken" (\connection _ -> addByOwner connection otherUrl) (Right CollectionFull) (const [(otherUrl, ownTitle)])
         , testCase "the collection is deleted" . withHolder [AddArticles] whole $ \connection host -> do
             add host holder (deleteCollection connection (bearerOf 1) (pure instant) >>= (@?= Right ()) >> titled) freshUrl >>= (@?= (Left Denied, [renderWebUrl freshUrl]))
             storedArticles connection >>= assertSame []
-        , testCase "the link is revoked, and the page has no title" . withHolder [AddArticles] whole $ \connection host -> do
-            add host holder (Nothing <$ revoke 3 connection) freshUrl >>= (@?= (Right Nothing, [renderWebUrl freshUrl]))
-            assertArticles connection []
         , testCase "the URL is stored" $
             forM_ [(AlreadyStored, [AddArticles, ReadArticles]), (Accepted, [AddArticles])] $ \(expected, permissions) -> withHolder permissions whole $ \connection host -> do
-                add host{hostQuota = 4} holder (addByOwner connection freshUrl >> titled) freshUrl >>= (@?= (Right (Just expected), [renderWebUrl freshUrl]))
+                add host{hostQuota = 4} holder (addByOwner connection freshUrl >> titled) freshUrl >>= (@?= (Right expected, [renderWebUrl freshUrl]))
                 assertArticles connection [(freshUrl, ownTitle)]
         ]
   where
-    event name act expected added = testCase name . withHolder [AddArticles] whole $ \connection host -> do
+    -- Each event happens during two requests, one that finds a title and one that finds none.
+    event name act expected remaining = testCase name . forM_ [(Just fetchedTitle, fetchedTitle), (Nothing, hostTitle freshUrl)] $ \(answer, title) -> withHolder [AddArticles] whole $ \connection host -> do
         now <- newIORef instant
-        add host{hostClock = readIORef now} holder (act connection (writeIORef now (later 60)) >> titled) freshUrl >>= (@?= (expected, [renderWebUrl freshUrl]))
-        assertArticles connection added
+        add host{hostClock = readIORef now} holder (answer <$ act connection (writeIORef now (later 60))) freshUrl >>= (@?= (expected, [renderWebUrl freshUrl]))
+        assertArticles connection (remaining title)
+    added title = [(freshUrl, title)]
     addByOwner connection url = addArticle connection (bearerOf 1) (pure instant) 4 (pure otherNewIdentifier) url ownTitle >>= (@?= Right Accepted)
 
 ------------------------------------------------------------------------
@@ -165,7 +163,7 @@ holder :: Bearer
 holder = bearerOf 3
 
 -- | Add a URL with the title that the website answers, and return the result with all requested URLs.
-add :: CollectionHost -> Bearer -> IO (Maybe Title) -> WebUrl -> IO (Either Failure (Maybe AddResult), [Text])
+add :: CollectionHost -> Bearer -> IO (Maybe Title) -> WebUrl -> IO (Either Failure AddResult, [Text])
 add host bearer answer url = do
     requests <- newIORef []
     result <- runEff $ \io -> withHost io host $ \collections ->

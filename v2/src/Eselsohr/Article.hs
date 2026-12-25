@@ -6,6 +6,7 @@ An t'Article' contains an identifier, title, bookmark URL, tags, read state, and
 
 'mkTitle' constructs validated titles by normalizing whitespace and checking input limits and characters.
 A title contains at least one visible character, because it is also the text of the link to its article.
+'hostTitle' is the title of an article for which nobody entered or found one.
 
 A t'Tag' is a short text that several articles can share, such as their topic.
 'mkTag' checks it like a title and writes it in lower case, because phones capitalize the first letter of a field and one topic would otherwise get two tags.
@@ -25,6 +26,7 @@ module Eselsohr.Article
       Title
     , TitleError (..)
     , mkTitle
+    , hostTitle
     , renderTitle
 
       -- * Tags
@@ -57,7 +59,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Eselsohr.Id (ArticleId)
-import Eselsohr.WebUrl (WebUrl)
+import Eselsohr.WebUrl (WebUrl, urlHost)
 
 ------------------------------------------------------------------------
 -- Titles
@@ -83,6 +85,10 @@ mkTitle input
     | otherwise = Right (Title normalized)
   where
     normalized = Text.intercalate " " . filter (not . Text.null) $ Text.split isWhitespace input
+
+-- | The host of a URL, which every rule for titles allows, because it consists of at most 255 visible ASCII characters.
+hostTitle :: WebUrl -> Title
+hostTitle = Title . urlHost
 
 -- Data.Char.isSpace excludes these three Unicode White_Space characters.
 isWhitespace :: Char -> Bool
