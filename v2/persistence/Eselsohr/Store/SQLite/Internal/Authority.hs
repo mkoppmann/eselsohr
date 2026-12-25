@@ -18,15 +18,13 @@ module Eselsohr.Store.SQLite.Internal.Authority
 
 import Control.Monad (unless, void)
 import Data.Bifunctor (first)
-import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Set qualified as Set
 import Data.Time (UTCTime)
 import Database.SQLite.Simple (Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Authorization (Operation, decide)
 import Eselsohr.Capability
-import Eselsohr.Id (CapabilityId)
 import Eselsohr.Store.SQLite.Bearer (bearerCollection, lookupBearer)
 import Eselsohr.Store.SQLite.Bearer qualified as Bearer
 import Eselsohr.Store.SQLite.Codec
@@ -46,7 +44,7 @@ authorizeAt operation = do
     matched <- liftTxIO (lookupBearer connection bearer) >>= checked . first lookupError
     leaf <- checked (maybe (Left StoreDenied) (Right . storedGrant) matched)
 
-    grants <- loadChain Set.empty maxDelegationDepth leaf
+    grants <- loadChain maxDelegationDepth leaf
     roots <- liftTxIO (SQL.query_ connection "SELECT id FROM capability WHERE parent_id IS NULL LIMIT 2")
     rootId <- decoded . toCapabilityBytes . grantId $ NonEmpty.last grants
     checked $ unless (roots == [Only rootId]) (Left StoreCorrupt)
@@ -56,28 +54,27 @@ authorizeAt operation = do
     checked . first (const StoreDenied) $ decide instant chain operation
     pure (leaf, instant)
 
-loadChain :: Set.Set CapabilityId -> Int -> GrantSnapshot -> Tx mode tx (NonEmpty GrantSnapshot)
-loadChain seen remaining grant = do
-    checked $ unless (grantId grant `Set.notMember` seen) (Left StoreDenied)
-    rest <- case grantParentId grant of
-        Nothing -> pure []
-        Just parent -> do
-            let visited = Set.insert (grantId grant) seen
-            checked $ unless (remaining > 0 && parent `Set.notMember` visited) (Left StoreDenied)
+{- | Load the chain from a grant up to its root.
+The limit on the number of ancestors also ends a cycle.
+-}
+loadChain :: Int -> GrantSnapshot -> Tx mode tx (NonEmpty GrantSnapshot)
+loadChain remaining grant = case grantParentId grant of
+    Nothing -> pure (NonEmpty.singleton grant)
+    Just parent -> do
+        checked $ unless (remaining > 0) (Left StoreDenied)
 
-            TxContext connection bearer _ <- askContext
-            identifier <- decoded (toCapabilityBytes parent)
-            rows <- liftTxIO (SQL.query connection "SELECT id, token_hash, parent_id, scope_article_id, expires_at, depth, petname FROM capability WHERE id = ? LIMIT 2" (Only identifier))
-            row <- checked $ case rows of
-                [] -> Left StoreDenied
-                [value] -> Right value
-                _ -> Left StoreCorrupt
+        TxContext connection bearer _ <- askContext
+        identifier <- decoded (toCapabilityBytes parent)
+        rows <- liftTxIO (SQL.query connection "SELECT id, token_hash, parent_id, scope_article_id, expires_at, depth, petname FROM capability WHERE id = ? LIMIT 2" (Only identifier))
+        row <- checked $ case rows of
+            [] -> Left StoreDenied
+            [value] -> Right value
+            _ -> Left StoreCorrupt
 
-            permissions <- liftTxIO (SQL.query connection "SELECT capability_id, permission FROM capability_permission WHERE capability_id = ? LIMIT 9" (Only identifier))
-            ancestor <- decoded (fromGrantRows (bearerCollection bearer) row permissions)
+        permissions <- liftTxIO (SQL.query connection "SELECT capability_id, permission FROM capability_permission WHERE capability_id = ? LIMIT 9" (Only identifier))
+        ancestor <- decoded (fromGrantRows (bearerCollection bearer) row permissions)
 
-            NonEmpty.toList <$> loadChain visited (remaining - 1) (storedGrant ancestor)
-    pure (grant :| rest)
+        NonEmpty.cons grant <$> loadChain (remaining - 1) (storedGrant ancestor)
 
 lookupError :: Bearer.LookupError -> StoreError
 lookupError = \case
