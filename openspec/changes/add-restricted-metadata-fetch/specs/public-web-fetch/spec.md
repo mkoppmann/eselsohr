@@ -14,8 +14,8 @@ Returned metadata is untrusted text from a possibly hostile website.
 - **THEN** it receives either extracted metadata or a fetch failure, and no connection or raw response
 
 ### Requirement: Accepted URL forms
-The fetch handler SHALL request only absolute HTTP and HTTPS URLs on the selected standard ports.
-It MUST reject URLs containing userinfo before resolving or connecting.
+The fetch handler SHALL request only absolute HTTP and HTTPS URLs without userinfo, on the default port of their scheme.
+It MUST refuse a URL whose host is the one of the configured public origin, because such a URL can contain a bearer.
 URL syntax validation alone does not establish that a destination is safe to fetch.
 
 #### Scenario: Userinfo is rejected
@@ -23,12 +23,19 @@ URL syntax validation alone does not establish that a destination is safe to fet
 - **THEN** the fetch fails without a DNS lookup or connection
 
 #### Scenario: Unsupported scheme or port is rejected
-- **WHEN** a URL to fetch uses a scheme other than HTTP or HTTPS, or a port outside the selected set
+- **WHEN** a URL to fetch uses a scheme other than HTTP or HTTPS, or another port than the default one of its scheme
 - **THEN** the fetch fails without a connection
+
+#### Scenario: A page of Eselsohr
+- **WHEN** a holder submits a URL whose host is the one of the configured public origin, also in other letter case or with a trailing dot
+- **THEN** the fetch fails without a DNS lookup or connection
 
 ### Requirement: Public destinations only
 The fetch handler SHALL resolve the host and classify every IPv4 and IPv6 address before connecting.
-It MUST NOT connect to loopback, private, link-local, cloud metadata, or other non-public addresses, whether the URL names them literally or through DNS.
+It MUST NOT connect to loopback, private, link-local, multicast, reserved, cloud metadata, or other special-purpose addresses, whether the URL names them literally, in any notation that the resolver accepts, or through DNS.
+Of IPv6, only global unicast addresses outside the special-purpose blocks count as public.
+It also MUST NOT connect to an address of the server on which it runs, to another address in the same IPv6 `/64`, or to an address of the host in the configured public origin.
+It can’t recognize other public addresses of the operator’s network, nor the public address of a server behind NAT if the public origin leads elsewhere.
 
 #### Scenario: Name resolving to loopback
 - **WHEN** a URL's hostname resolves only to a loopback address
@@ -38,13 +45,22 @@ It MUST NOT connect to loopback, private, link-local, cloud metadata, or other n
 - **WHEN** a URL names a private IPv4 or IPv6 address literally
 - **THEN** the fetch fails without a connection
 
-#### Scenario: Cloud metadata address
-- **WHEN** a URL names or resolves to a cloud metadata address
+#### Scenario: Unusual notation of a loopback address
+- **WHEN** a URL has the host `127.1` or `2130706433`
 - **THEN** the fetch fails without a connection
 
-### Requirement: Mixed answers and mapped addresses
-The fetch handler SHALL classify IPv6 addresses that embed an IPv4 address, such as IPv4-mapped addresses, so that they cannot bypass the IPv4 restrictions.
-It MUST handle DNS answers that contain both public and non-public addresses explicitly and never connect to a non-public address from such an answer.
+#### Scenario: Cloud metadata address
+- **WHEN** a URL names or resolves to a cloud metadata address, such as `169.254.169.254` or `168.63.129.16`
+- **THEN** the fetch fails without a connection
+
+#### Scenario: Public address of the server
+- **WHEN** the host of a URL resolves to a public address of an interface of the server
+- **THEN** the fetch fails without a connection
+
+### Requirement: Mixed answers and embedded addresses
+The fetch handler SHALL reject every IPv4-mapped, IPv4-compatible, 6to4, and Teredo address and those with the NAT64 prefixes `64:ff9b::/96` and `64:ff9b:1::/48`, whatever IPv4 address they contain.
+It can’t recognize a NAT64 prefix that a network chose from its own addresses.
+It MUST reject a DNS answer that contains an address that isn’t public, also if it contains public ones.
 
 #### Scenario: Mapped loopback address
 - **WHEN** a URL's hostname resolves to an IPv4-mapped IPv6 loopback address
@@ -52,18 +68,22 @@ It MUST handle DNS answers that contain both public and non-public addresses exp
 
 #### Scenario: Mixed DNS answer
 - **WHEN** a URL's hostname resolves to both public and private addresses
-- **THEN** the handler does not connect to any private address
+- **THEN** the fetch fails without a connection
 
 ### Requirement: Redirect checks
 The fetch handler SHALL apply the same URL and destination checks to every redirect target before connecting to it.
-It MUST follow only a bounded number of redirects.
+It MUST follow at most five redirects.
 
 #### Scenario: Redirect to a private address
 - **WHEN** a public site redirects to a URL whose host resolves to a private address
 - **THEN** the fetch fails without connecting to that address
 
+#### Scenario: Relative redirect
+- **WHEN** a site redirects to a relative reference
+- **THEN** the handler resolves it against the URL that it requested and checks the result
+
 #### Scenario: Too many redirects
-- **WHEN** a redirect chain exceeds the redirect bound
+- **WHEN** a site answers the sixth request of a fetch with another redirect
 - **THEN** the fetch fails
 
 ### Requirement: Connections pinned to validated addresses
@@ -75,7 +95,8 @@ It MUST NOT perform a second, uncontrolled DNS lookup between validation and con
 - **THEN** the connection uses only the validated address
 
 ### Requirement: TLS hostname verification
-HTTPS fetches over a pinned connection SHALL send the requested hostname through SNI and MUST verify the server certificate against that hostname.
+HTTPS fetches over a pinned connection SHALL send the requested host name, without a dot at its end, through SNI and MUST verify the server certificate against it.
+If the URL names an address instead, no SNI is sent, and the certificate MUST be valid for this address.
 
 #### Scenario: Certificate for another name
 - **WHEN** an HTTPS server at a validated address presents a certificate that does not match the requested hostname
@@ -119,7 +140,8 @@ The fetch handler MUST ignore proxy settings from the process environment.
 - **THEN** the handler connects directly to the validated address and sends no cookie, authorization, or referrer header
 
 ### Requirement: No bearer URLs in outbound requests
-Outbound metadata requests MUST NOT contain bearer URLs or bearer tokens in their URL or headers.
+The application MUST NOT add a bearer to an outbound metadata request, neither to its URL nor to its headers.
+A holder can still submit a URL of another site that contains a secret, for example a link of another Eselsohr installation, which the handler can’t recognize.
 
 #### Scenario: Add through a capability-bearing page
 - **WHEN** a holder adds an article with fetching from a page whose URL contains a bearer
