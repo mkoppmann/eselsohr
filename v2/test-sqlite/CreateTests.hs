@@ -63,7 +63,7 @@ createTests =
             assertBool "hash missing" (bearerHash bearer `ByteString.isInfixOf` contents)
         , testCase "the owner bearer reads the new collection when it is presented" . withDirectory $ \_ root -> do
             bearer <- requireRight =<< createCollection getRandomBytes root
-            articles <- withPresented (Holder (CollectionHost root (pure now) getRandomBytes) (renderBearer bearer)) $ \presented -> listArticles (presentedReader presented) AllArticles
+            articles <- withPresented (Holder (CollectionHost root (pure now) getRandomBytes 5000) (renderBearer bearer)) $ \presented -> listArticles (presentedReader presented) AllArticles
             assertSame (Right []) articles
         , testCase "two creations differ in identifiers and secrets" . withDirectory $ \directory root -> do
             first' <- requireRight =<< createCollection getRandomBytes root

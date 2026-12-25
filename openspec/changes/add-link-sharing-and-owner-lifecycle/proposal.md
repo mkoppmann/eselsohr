@@ -27,8 +27,9 @@ This change covers milestone M7: make delegated access and its limits observable
 ### Modified Capabilities
 
 - `article-management`: a quota of articles per collection.
-- `runtime-configuration`: a variable for this quota. This modifies requirements of `add-manual-bookmark-web`, which has to be archived first.
-- `application-store` and `protected-article-operations`: an addition reports a full collection, and an operation that returns a deadline also returns the time of its transaction. Their deltas follow with the tasks.
+- `runtime-configuration`: a variable for this quota.
+- `application-store` and `protected-article-operations`: an addition reports a full collection, and an operation that returns a deadline also returns the time of its transaction. The delta for this time follows with its task.
+- `module-authority`: the executable chooses the quota like the rest of the host.
 
 ## Non-goals
 

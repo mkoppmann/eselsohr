@@ -131,6 +131,12 @@ operationTests =
 
             addWith owner url title >>= (@?= Right Accepted)
             readWith owner (SingleArticle generated) >>= assertSame (Right [Revised (newArticle generated title url instant) (Revision 0)])
+        , testCase "an addition respects the quota of the host" . withCollections $ \_ root -> do
+            let holder limit = Holder (CollectionHost root (pure instant) fixedBytes limit) goldenToken
+                add limit = addWith (holder limit) (articleUrl stored) (articleTitle stored)
+                stored = storedArticle articleFixture
+            add 1 >>= (@?= Right CollectionFull)
+            add 2 >>= (@?= Right AlreadyStored)
         , testCase "a deletion reaches only the collection of its bearer and can be repeated" . withCollections $ \directory root -> do
             createCollection (collectionFile directory otherCollection) otherCollection (ownerGrant otherCollection otherDigest) [articleFixture]
             let owner = holderOf root goldenToken
@@ -192,7 +198,7 @@ operationTests =
         , testCase "expiry between calls through an advancing clock denies the later call" . withCollections $ \directory root -> do
             addDelegatedReader (collectionFile directory collection)
             now <- newIORef instant
-            let reader = Holder (CollectionHost root (readIORef now) fixedBytes) zeroToken
+            let reader = Holder (CollectionHost root (readIORef now) fixedBytes 5000) zeroToken
 
             readWith reader AllArticles >>= assertSame (Right [revised articleFixture])
             writeIORef now afterDeadline
@@ -229,7 +235,7 @@ operationTests =
             samples <- newIORef []
             SQL.withConnection path $ \probe -> do
                 let sample = sampleLock probe samples
-                    owner = Holder (CollectionHost root (instant <$ sample) (\count -> sample >> fixedBytes count)) goldenToken
+                    owner = Holder (CollectionHost root (instant <$ sample) (\count -> sample >> fixedBytes count) 5000) goldenToken
                 readWith owner AllArticles >>= assertSame (Right [revised articleFixture])
                 changeWith owner articleIdentifier newTitle (Revision 0) >>= assertSame (Right (revised (retitled newTitle 1 articleFixture)))
                 addWith owner url newTitle >>= (@?= Right Accepted)
@@ -255,7 +261,7 @@ presentedTests =
             directory <- requireRight =<< mkCollectionDirectory path
             forM_ ["", "v2.", Text.dropEnd 1 goldenToken, goldenToken <> "A", Text.replicate 1000000 "A"] $ \text -> do
                 rejected <- runEff $ \io ->
-                    withHost io (CollectionHost directory (pure instant) fixedBytes) $ \collections -> pure (isNothing (present collections text))
+                    withHost io (CollectionHost directory (pure instant) fixedBytes 5000) $ \collections -> pure (isNothing (present collections text))
                 assertBool (show (Text.take 80 text)) rejected
             listDirectory path >>= (@?= [])
         ]
@@ -315,7 +321,7 @@ cleanupTests =
         "Cleanup"
         [ testCase "an exception from the clock propagates after rollback" . withCollections $ \directory root -> do
             newTitle <- requireRight (mkTitle "Never stored")
-            let failing = Holder (CollectionHost root (throwIO CallbackFailure) fixedBytes) goldenToken
+            let failing = Holder (CollectionHost root (throwIO CallbackFailure) fixedBytes 5000) goldenToken
 
             result <- try @CallbackFailure (changeWith failing articleIdentifier newTitle (Revision 0))
             case result of
@@ -327,7 +333,7 @@ cleanupTests =
             entered <- newEmptyMVar
             blocked <- newEmptyMVar @()
             finished <- newEmptyMVar
-            let blocking = Holder (CollectionHost root (putMVar entered () >> takeMVar blocked >> pure instant) fixedBytes) goldenToken
+            let blocking = Holder (CollectionHost root (putMVar entered () >> takeMVar blocked >> pure instant) fixedBytes 5000) goldenToken
                 action = changeWith blocking articleIdentifier newTitle (Revision 0)
 
             bracket (forkFinally action (putMVar finished)) killThread $ \thread -> do
@@ -372,7 +378,7 @@ deleteWith :: Holder -> ArticleId -> IO (Either Failure ())
 deleteWith holder identifier = withPresented holder $ \presented -> deleteArticle (presentedWriter presented) identifier
 
 holderOf :: CollectionDirectory -> Text.Text -> Holder
-holderOf root = Holder (CollectionHost root (pure instant) fixedBytes)
+holderOf root = Holder (CollectionHost root (pure instant) fixedBytes 5000)
 
 -- | A generator that returns the bytes from 0xf0 to 0xff each time, which are enough for one identifier.
 fixedBytes :: Int -> IO ByteString.ByteString

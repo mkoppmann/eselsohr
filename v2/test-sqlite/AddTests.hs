@@ -6,10 +6,13 @@ Description : Protected article addition and deletion tests
 Only a grant with ReadArticles may learn that a URL was already stored; every other grant must receive the same result for a new and a stored URL, and both must be written to the file.
 Failure cases cover a one-article grant, a primary-key collision from a fixed generator, and rollback after an exception and after cancellation.
 
+'quotaTests' checks that a full collection gives every grant with AddArticles the same result for a new and a stored URL and writes nothing, that it accepts additions again after a deletion, and that a grant without AddArticles is denied before the articles are counted.
+Two connections compete for the last free place.
+
 'deletionTests' checks that deleting requires only DeleteArticles on the article, removes the grants scoped to it with their descendants and no others, and has the same result for a missing article.
 Failure cases cover expiry, revocation, and rollback after an exception, a cancellation, and a blocked commit.
 -}
-module AddTests (addTests, deletionTests) where
+module AddTests (addTests, quotaTests, deletionTests) where
 
 import BearerTests (goldenDigest, goldenToken, zeroDigest, zeroToken)
 import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar)
@@ -32,8 +35,10 @@ import Eselsohr.Store (AddResult (..))
 import Eselsohr.Store.SQLite.Articles
 import Eselsohr.Store.SQLite.Bearer (Bearer, parseBearer)
 import Eselsohr.Store.SQLite.Codec
+import Eselsohr.Store.SQLite.Open (withExistingFile)
 import Eselsohr.Store.SQLite.Schema (initializeSchema)
 import Eselsohr.WebUrl (WebUrl, parseWebUrl, renderWebUrl)
+import Numeric.Natural (Natural)
 import SqliteFixtures
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, testCase, (@?=))
@@ -43,31 +48,31 @@ addTests =
     testGroup
         "Protected addition"
         [ testCase "the owner adds an unread article at revision zero" . withAddDatabase $ \connection owner -> do
-            addArticle connection owner (pure instant) (pure newIdentifier) newUrl newTitle >>= (@?= Right Accepted)
+            addArticle connection owner (pure instant) quota (pure newIdentifier) newUrl newTitle >>= (@?= Right Accepted)
             stored <- storedArticles connection
             assertSame [StoredArticle (Article newIdentifier newTitle newUrl Unread instant) 0] stored
         , testCase "the creation time is the authorization instant in whole microseconds" . withAddDatabase $ \connection owner -> do
             let precise = UTCTime (utctDay instant) (picosecondsToDiffTime 1234567891)
-            addArticle connection owner (pure precise) (pure newIdentifier) newUrl newTitle >>= (@?= Right Accepted)
+            addArticle connection owner (pure precise) quota (pure newIdentifier) newUrl newTitle >>= (@?= Right Accepted)
             stored <- storedArticles connection
             map (articleCreatedAt . storedArticle) stored @?= [UTCTime (utctDay instant) (picosecondsToDiffTime 1234000000)]
         , testCase "an add-only contributor may add, a one-article grant may not" . withAddDatabase $ \connection _ -> do
             insertArticle connection articleFixture
             insertGrant connection collection (contributor (WholeCollection collection))
             child <- bearerFor zeroToken
-            addArticle connection child (pure instant) (pure newIdentifier) newUrl newTitle >>= (@?= Right Accepted)
+            addArticle connection child (pure instant) quota (pure newIdentifier) newUrl newTitle >>= (@?= Right Accepted)
 
             SQL.execute connection "DELETE FROM capability WHERE token_hash = ?" (Only zeroDigest)
             insertGrant connection collection (contributor (OneArticle collection articleIdentifier))
             other <- requireRight (parseArticleId "123e4567-e89b-42d3-a456-426614174011")
             otherUrl <- requireRight (parseWebUrl "https://example.com/other")
-            addArticle connection child (pure instant) (pure other) otherUrl newTitle >>= (@?= Left StoreDenied)
+            addArticle connection child (pure instant) quota (pure other) otherUrl newTitle >>= (@?= Left StoreDenied)
             identifiers <- map (articleId . storedArticle) <$> storedArticles connection
             identifiers @?= [articleIdentifier, newIdentifier]
         , testCase "a stored URL with another title leaves one unchanged article" . withAddDatabase $ \connection owner -> do
             insertArticle connection articleFixture{storedArticle = setReadState Read (storedArticle articleFixture), storedRevision = 4}
             before <- storedArticles connection
-            addArticle connection owner (pure instant) (pure newIdentifier) storedUrl newTitle >>= (@?= Right AlreadyStored)
+            addArticle connection owner (pure instant) quota (pure newIdentifier) storedUrl newTitle >>= (@?= Right AlreadyStored)
             storedArticles connection >>= assertSame before
             assertAutocommit connection
         , testCase "a grant with ReadArticles learns that its URL was already stored" $ mapM_ (checkAdditions AlreadyStored . ([AddArticles, ReadArticles] <>)) otherPermissionSets
@@ -77,23 +82,20 @@ addTests =
             SQL.withConnection path $ \writer -> do
                 SQL.execute_ writer "BEGIN IMMEDIATE"
                 insertArticle writer otherArticle
-                blockedUntil (SQL.execute_ writer "COMMIT") (addArticle connection owner (pure instant) (pure missingIdentifier) newUrl newTitle) >>= (@?= Right AlreadyStored)
+                blockedUntil (SQL.execute_ writer "COMMIT") (addArticle connection owner (pure instant) quota (pure missingIdentifier) newUrl newTitle) >>= (@?= Right AlreadyStored)
             storedArticles connection >>= assertSame [otherArticle]
         , testCase "a stored URL is written to the file like a new one" . withDeletionDatabase $ \path connection _ -> do
             holder <- installHolder connection [AddArticles] (WholeCollection collection)
-            freshUrl <- requireRight (parseWebUrl "https://example.com/fresh")
-            SQL.withConnection path $ \observer -> do
-                -- SQLite changes this value when another connection has written to the file.
-                let version = SQL.query_ observer "PRAGMA data_version" :: IO [Only Int64]
+            SQL.withConnection path $ \observer ->
                 forM_ [storedUrl, freshUrl] $ \url -> do
-                    before <- version
-                    addArticle connection holder (pure instant) (pure missingIdentifier) url newTitle >>= (@?= Right Accepted)
-                    after <- version
+                    before <- dataVersion observer
+                    addArticle connection holder (pure instant) quota (pure missingIdentifier) url newTitle >>= (@?= Right Accepted)
+                    after <- dataVersion observer
                     assertBool ("nothing was written for " <> show (renderWebUrl url)) (after /= before)
         , testCase "a primary-key collision is a fault and changes nothing" . withAddDatabase $ \connection owner -> do
             insertArticle connection articleFixture
             before <- storedArticles connection
-            addArticle connection owner (pure instant) (pure articleIdentifier) newUrl newTitle >>= (@?= Left StoreFault)
+            addArticle connection owner (pure instant) quota (pure articleIdentifier) newUrl newTitle >>= (@?= Left StoreFault)
             storedArticles connection >>= assertSame before
             assertAutocommit connection
         , testCase "authorization and the generator run inside the write transaction" . withAddDatabase $ \connection owner -> do
@@ -103,10 +105,10 @@ addTests =
                     modifyIORef' samples ((label, autocommit) :)
                 clock = inside "clock" >> pure instant
                 generate = inside "generator" >> pure newIdentifier
-            addArticle connection owner clock generate newUrl newTitle >>= (@?= Right Accepted)
+            addArticle connection owner clock quota generate newUrl newTitle >>= (@?= Right Accepted)
             readIORef samples >>= (@?= [("generator", False), ("clock", False)])
         , testCase "an exception from the generator rolls the addition back" . withAddDatabase $ \connection owner -> do
-            result <- try @ErrorCall (addArticle connection owner (pure instant) (throwIO (ErrorCall "generator failed")) newUrl newTitle)
+            result <- try @ErrorCall (addArticle connection owner (pure instant) quota (throwIO (ErrorCall "generator failed")) newUrl newTitle)
             either (const (pure ())) (const (assertFailure "the exception was not propagated")) result
             storedArticles connection >>= assertSame []
             assertAutocommit connection
@@ -115,7 +117,7 @@ addTests =
             release <- newEmptyMVar
             finished <- newEmptyMVar
             let generate = putMVar entered () >> takeMVar release >> pure newIdentifier
-            worker <- forkFinally (addArticle connection owner (pure instant) generate newUrl newTitle) (putMVar finished)
+            worker <- forkFinally (addArticle connection owner (pure instant) quota generate newUrl newTitle) (putMVar finished)
 
             await (takeMVar entered)
             killThread worker
@@ -131,7 +133,7 @@ addTests =
     checkAdditions known permissions = withAddDatabase $ \connection _ -> do
         insertArticle connection articleFixture
         holder <- installHolder connection permissions (WholeCollection collection)
-        let add = addArticle connection holder (pure instant)
+        let add = addArticle connection holder (pure instant) quota
 
         fresh <- add (pure newIdentifier) newUrl newTitle
         repeated <- add (pure missingIdentifier) newUrl newTitle
@@ -146,6 +148,58 @@ addTests =
             , storedTokenHash = zeroDigest
             , storedPetname = Nothing
             }
+
+------------------------------------------------------------------------
+-- Quota
+------------------------------------------------------------------------
+
+quotaTests :: TestTree
+quotaTests =
+    testGroup
+        "Collection quota"
+        [ testCase "a collection accepts additions until it stores as many articles as the quota" $
+            forM_ [(1, CollectionFull), (2, CollectionFull), (3, Accepted), (2 ^ (64 :: Int), Accepted)] $ \(limit, expected) ->
+                withDeletionDatabase $ \_ connection owner -> do
+                    result <- addArticle connection owner (pure instant) limit (pure missingIdentifier) freshUrl newTitle
+                    (limit, result) @?= (limit, Right expected)
+                    count <- length <$> storedArticles connection
+                    count @?= if expected == Accepted then 3 else 2
+        , testCase "a full collection treats a new and a stored URL alike and writes neither" $
+            forM_ [[AddArticles], [AddArticles, ReadArticles], [minBound .. maxBound]] $ \permissions -> withDeletionDatabase $ \path connection _ -> do
+                holder <- installHolder connection permissions (WholeCollection collection)
+                SQL.withConnection path $ \observer -> do
+                    before <- dataVersion observer
+                    forM_ [freshUrl, storedUrl] $ \url -> do
+                        result <- addArticle connection holder (pure instant) 2 (assertFailure "an identifier was generated") url newTitle
+                        (permissions, result) @?= (permissions, Right CollectionFull)
+                    dataVersion observer >>= (@?= before)
+                storedArticles connection >>= assertSame [articleFixture, otherArticle]
+                assertAutocommit connection
+        , testCase "a deletion makes room for one article" . withDeletionDatabase $ \_ connection owner -> do
+            let add = addArticle connection owner (pure instant) 2
+            deleteArticle connection owner (pure instant) articleIdentifier >>= (@?= Right ())
+            add (pure missingIdentifier) freshUrl newTitle >>= (@?= Right Accepted)
+            add (pure articleIdentifier) storedUrl newTitle >>= (@?= Right CollectionFull)
+        , testCase "a grant that may not add is denied before the articles are counted" . withDeletionDatabase $ \_ connection _ -> do
+            holder <- installHolder connection (filter (/= AddArticles) [minBound .. maxBound]) (WholeCollection collection)
+            SQL.execute_ connection "ALTER TABLE article RENAME TO hidden"
+            addArticle connection holder (pure instant) 2 (pure missingIdentifier) freshUrl newTitle >>= (@?= Left StoreDenied)
+        , testCase "only one of two connections gets the last free place" . withDeletionDatabase $ \path connection owner -> do
+            entered <- newEmptyMVar
+            release <- newEmptyMVar
+            finished <- newEmptyMVar
+            let generate = putMVar entered () >> takeMVar release >> pure missingIdentifier
+                first = addArticle connection owner (pure instant) 3 generate freshUrl newTitle
+
+            bracket (forkFinally first (putMVar finished)) killThread $ \_ -> do
+                await (takeMVar entered)
+                second <- withExistingFile path $ \other ->
+                    blockedUntil (putMVar release ()) (addArticle other owner (pure instant) 3 (assertFailure "an identifier was generated") lastUrl newTitle)
+                requireRight second >>= (@?= Right CollectionFull)
+                await (takeMVar finished) >>= either throwIO (@?= Right Accepted)
+            urls <- map (articleUrl . storedArticle) <$> storedArticles connection
+            assertSame [storedUrl, newUrl, freshUrl] urls
+        ]
 
 ------------------------------------------------------------------------
 -- Deletion
@@ -282,22 +336,28 @@ newIdentifier, missingIdentifier :: ArticleId
 missingIdentifier = either (error . show) id (parseArticleId "123e4567-e89b-42d3-a456-426614174099")
 newIdentifier = either (error . show) id (parseArticleId "123e4567-e89b-42d3-a456-426614174010")
 
-newUrl, storedUrl :: WebUrl
+newUrl, storedUrl, freshUrl, lastUrl :: WebUrl
 newUrl = either (error . show) id (parseWebUrl "https://example.com/new")
+freshUrl = either (error . show) id (parseWebUrl "https://example.com/fresh")
+lastUrl = either (error . show) id (parseWebUrl "https://example.com/last")
 storedUrl = articleUrl (storedArticle articleFixture)
 
 newTitle :: Title
 newTitle = either (error . show) id (mkTitle "A new article")
 
--- | A second article at another revision, with the identifier and URL that additions use.
+-- | A second article that is read and has another revision, with the identifier and URL that additions use.
 otherArticle :: StoredArticle
-otherArticle = articleFixture{storedArticle = (storedArticle articleFixture){articleId = newIdentifier, articleUrl = newUrl}, storedRevision = 7}
+otherArticle = articleFixture{storedArticle = setReadState Read (storedArticle articleFixture){articleId = newIdentifier, articleUrl = newUrl}, storedRevision = 7}
 
 wholeGrant, scopedGrant, scopedChild, otherGrant :: CapabilityId
 wholeGrant = either (error . show) id (parseCapabilityId "123e4567-e89b-42d3-a456-426614174021")
 scopedGrant = either (error . show) id (parseCapabilityId "123e4567-e89b-42d3-a456-426614174022")
 scopedChild = either (error . show) id (parseCapabilityId "123e4567-e89b-42d3-a456-426614174023")
 otherGrant = either (error . show) id (parseCapabilityId "123e4567-e89b-42d3-a456-426614174024")
+
+-- | A quota that none of the tests reaches.
+quota :: Natural
+quota = 5000
 
 instant, deadline :: UTCTime
 instant = fromTimestamp 1000000
@@ -343,6 +403,10 @@ storedGrants connection = do
 
 bearerFor :: Text -> IO Bearer
 bearerFor = requireRight . parseBearer
+
+-- | A value that SQLite changes when another connection has written to the file.
+dataVersion :: Connection -> IO [Only Int64]
+dataVersion connection = SQL.query_ connection "PRAGMA data_version"
 
 storedArticles :: Connection -> IO [StoredArticle]
 storedArticles connection = do

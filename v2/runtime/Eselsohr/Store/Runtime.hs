@@ -17,7 +17,7 @@ The web component depends on this library, but not on the storage adapter, so it
 Each operation opens the collection the bearer names, runs one protected operation with the clock of the host, and closes the connection before returning, so no connection outlives an operation.
 A capability holds the bearer but no checked authority: every operation reloads the bearer’s grants in a fresh transaction, so revocation and expiry apply to the next call.
 The capabilities catch no exceptions; unexpected exceptions and cancellation propagate after the brackets roll back an open transaction and close the connection, so a cancelled change can already be stored.
-An addition draws the article’s identifier from the random generator of the host.
+An addition draws the article’s identifier from the random generator of the host, whose quota limits the articles of each collection.
 A missing collection file and a denied bearer give the same denial, and "Eselsohr.Store.Runtime.Result" translates every other failure.
 -}
 module Eselsohr.Store.Runtime
@@ -107,7 +107,7 @@ readSelection host bearer selection = do
 addStored :: CollectionHost -> Bearer -> WebUrl -> Title -> IO (Either Failure AddResult)
 addStored host bearer url title = do
     result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
-        SQLite.addArticle connection bearer (hostClock host) (SQLite.randomArticleId (hostRandomBytes host)) url title
+        SQLite.addArticle connection bearer (hostClock host) (hostQuota host) (SQLite.randomArticleId (hostRandomBytes host)) url title
     pure (operationResult result)
 
 changeStoredTitle :: CollectionHost -> Bearer -> ArticleId -> Title -> Revision -> IO (Either EditFailure (Revised Article))

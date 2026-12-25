@@ -13,7 +13,7 @@ A bearer page comes from 'showPage' of "Eselsohr.Web.Handler", which receives on
 Submissions are read and decoded with "Eselsohr.Web.Form" before any Store call; an undecodable body gives 400.
 
 An addition runs 'submitArticle' and redirects with 303 to @/b/\<bearer\>?added@, for a grant without ReadArticles also if the collection already contains the URL.
-A grant with ReadArticles receives 409 for such a URL, and invalid input gives 422, both with the page, the submitted values, and a message for each problem.
+A grant with ReadArticles receives 409 for such a URL, every grant that may add receives 409 for a full collection, and invalid input gives 422, each with the page, the submitted values, and a message for each problem.
 
 A title edit runs 'submitTitle' and redirects with 303 to @/b/\<bearer\>@.
 An invalid title gives 422 and a stale edit 409, both with the page and the submitted title, or with a notice when the article no longer exists.
@@ -55,7 +55,7 @@ import Eselsohr.Capability (Scope (..))
 import Eselsohr.Id (CollectionId, renderCollectionId)
 import Eselsohr.Store (Failure (..), StoreFault (..))
 import Eselsohr.Store.Runtime (Collections, Presented (..), present)
-import Eselsohr.Web.Form (AddInput (..), FieldProblem (..), RejectedEdit (..), TitleProblem (..), decodeAddForm, decodeDeleteForm, decodeStateForm, decodeTitleForm)
+import Eselsohr.Web.Form (AddInput (..), AddProblem (..), RejectedEdit (..), TitleProblem (..), decodeAddForm, decodeDeleteForm, decodeStateForm, decodeTitleForm)
 import Eselsohr.Web.Handler (ChangeOutcome (..), PageContent (..), SubmitOutcome (..), showPage, submitArticle, submitDeletion, submitState, submitTitle)
 import Eselsohr.Web.Html (Page (..), renderPage)
 import Eselsohr.Web.Page (PageExtras (..), plainPage, renderBearerPage)
@@ -156,7 +156,7 @@ submitResult bearer = \case
     SubmitRejected input content -> contentResponse (inputStatus input) bearer plainPage{extrasInput = input} content
   where
     inputStatus input
-        | StoredUrl `elem` inputProblems input = status409
+        | any (`elem` inputProblems input) [StoredUrl, FullCollection] = status409
         | otherwise = status422
 
 -- | The redirect to the page, or the response to an edit that was not applied.

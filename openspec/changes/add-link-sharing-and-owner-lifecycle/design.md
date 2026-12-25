@@ -75,7 +75,7 @@ The owner can manage descendants and inspect its own root metadata; root revocat
 An add-only link lets its holder add articles without seeing them, and without a limit it could fill the disk and slow down every page of the owner, for which the Store reads all articles.
 A collection therefore holds at most 5,000 articles, unless the operator sets another quota in `ESELSOHR_COLLECTION_QUOTA`.
 Since titles and URLs have their own limits, this also bounds the space that articles take.
-The Store reads and checks 5,000 articles in about 100 ms on a cloud machine, and 10,000 would take longer on every page.
+The Store reads and checks 5,000 articles with ordinary URLs in about 100 ms on a cloud machine, and 10,000 would take longer on every page.
 A default of 1,000 would be too low, since a single owner seems likely to reach it over the years.
 
 | Choice | Alternatives | Reason and cost |
@@ -93,7 +93,12 @@ A holder without ReadArticles learns from one response only whether the collecti
 With enough additions it learns more: it can count the free places, which gives the number of articles if it knows the quota, and at the last free place, it can test URLs until one of them isn’t stored.
 This works again whenever a place becomes free, through a deletion or a higher quota.
 It is accepted, because the owner sees the articles that fill the collection, although not the URLs that were guessed correctly, and hiding it would need a separate allowance for every link.
-The Store reports it as a failure of its own, next to a denial and a fault.
+The Store reports a full collection as a result of the addition, like a stored URL, but to every holder who may add.
+A separate kind of failure would need its own type, because no other operation can fail this way.
+
+The time of the count grows with the number of articles, to less than 0.1 ms for 5,000 articles with ordinary URLs.
+An add-only holder who submits its own URL again and again can therefore estimate from many times how many articles there are, and the owner doesn’t see it.
+This is accepted too, because an estimate reveals neither titles nor URLs, and a stored counter would be a second value that every change of the articles has to keep correct.
 
 ### Issuance
 

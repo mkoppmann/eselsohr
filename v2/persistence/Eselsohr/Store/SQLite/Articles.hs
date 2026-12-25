@@ -9,8 +9,9 @@ The caller supplies the clock: the runtime passes the host clock, and tests pass
 Each check produces a request that only this module can construct and that retains the exact checked inputs.
 Its transaction parameter prevents a request from being used in a different transaction.
 
-'addArticle' also takes a generator of article identifiers, which it samples once inside its transaction; the runtime passes 'randomArticleId' with the random generator of the host, and tests pass fixed identifiers.
+'addArticle' also takes the quota of articles for the collection and a generator of article identifiers, which it samples at most once inside its transaction; the runtime passes 'randomArticleId' with the random generator of the host, and tests pass fixed identifiers.
 It requires AddArticles on the whole collection and inserts a new unread article at revision zero, created at the instant of its authorization truncated to the whole microseconds that storage keeps.
+If the number of stored articles has reached the quota, it inserts nothing and returns 'CollectionFull' to every grant that may add, without comparing the URL with the stored ones, because the difference would name them.
 If the collection already stores the article's canonical URL, it inserts nothing and changes no value.
 It returns 'AlreadyStored' in this case only if the grant that authorized it has ReadArticles, and 'Accepted' otherwise, so the result cannot tell an add-only holder whether the URL was new.
 It still writes the stored URL again, because a commit without a write is so much faster that its time would tell this.
@@ -72,6 +73,7 @@ import Eselsohr.Store.SQLite.Internal.Authority (authorize, authorizeAt)
 import Eselsohr.Store.SQLite.Internal.Random (randomUuidBytes)
 import Eselsohr.Store.SQLite.Internal.Transaction
 import Eselsohr.WebUrl (WebUrl)
+import Numeric.Natural (Natural)
 
 ------------------------------------------------------------------------
 -- Reading articles
@@ -116,15 +118,27 @@ data AddRequest tx = AddRequest WebUrl Title UTCTime Disclosure
 -- | Whether the result may say that the URL was already stored.
 data Disclosure = Disclosed | Withheld
 
-addArticle :: Connection -> Bearer -> IO UTCTime -> IO ArticleId -> WebUrl -> Title -> IO (Either StoreError AddResult)
-addArticle connection bearer clock generate url title =
-    runWriteTransaction connection bearer clock $ checkAdd url title >>= writeArticle generate
+addArticle :: Connection -> Bearer -> IO UTCTime -> Natural -> IO ArticleId -> WebUrl -> Title -> IO (Either StoreError AddResult)
+addArticle connection bearer clock quota generate url title =
+    runWriteTransaction connection bearer clock $ do
+        request <- checkAdd url title
+        full <- hasReached quota
+        if full then pure CollectionFull else writeArticle generate request
 
 checkAdd :: WebUrl -> Title -> WriteTx tx (AddRequest tx)
 checkAdd url title = do
     TxContext _ bearer _ <- askContext
     (acting, instant) <- authorizeAt (AddArticle (bearerCollection bearer))
     pure . AddRequest url title instant $ if ReadArticles `Set.member` grantPermissions acting then Disclosed else Withheld
+
+-- | Whether the collection stores as many articles as the quota or more.
+hasReached :: Natural -> WriteTx tx Bool
+hasReached quota = do
+    TxContext connection _ _ <- askContext
+    counts <- liftTxIO (SQL.query_ connection "SELECT count(*) FROM article")
+    checked $ case counts of
+        [Only count] -> Right (count >= toInteger quota)
+        _ -> Left StoreCorrupt
 
 -- | URL, title, creation instant, and disclosure come only from this transaction's checked request.
 writeArticle :: IO ArticleId -> AddRequest tx -> WriteTx tx AddResult
