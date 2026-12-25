@@ -165,7 +165,7 @@ holderTests =
             let everything = ["read", "add", "title", "state", "delete", "delegate", "inspect", "revoke"]
                 article = encodeUtf8 (renderArticleId target)
             tablet <- issue host (ownerToken owner) "Tablet" everything "collection"
-            neighbor <- issue host (ownerToken owner) "Neighbor" ["delegate", "inspect"] "collection"
+            neighbor <- issue host (ownerToken owner) "Neighbor" ["add", "delegate", "inspect"] "collection"
             reader <- issue host tablet "Reader" ["read"] article
             club <- issue host tablet "Club" everything article
             guest <- issue host neighbor "Guest" [] article

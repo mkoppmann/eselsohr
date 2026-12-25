@@ -117,6 +117,7 @@ Nobody else learns anything, since the description of a grant at depth four is t
 
 The Store doesn’t judge the other permissions, whose use depends on the scope and on the page.
 The page leaves out those that need another permission or the whole collection.
+If only permissions about links remain, the link can do nothing, and neither can any link below it.
 
 ### Names of links
 
@@ -182,6 +183,10 @@ Both numbers are the open decision [link-limit](../../decisions/link-limit.md).
 They count the links of a collection, since a limit for the children of each link would still allow its fourth power over four levels.
 The cost is that one holder can use up the places of all others, and each place that becomes free, until the owner revokes its link, which removes everything below it.
 The link list therefore shows below which link each one was issued, because this holder is otherwise hard to find among 900 similar entries.
+
+A holder whose own link can do nothing gets no links either, although it has Delegate.
+The page that showed this link to its issuer said that it can do nothing, and using up the places of others would contradict that.
+The web component decides this, because it depends on the use of the other permissions, which the Store doesn’t judge.
 
 Like the quota of articles, the limit is checked after the authorization in the transaction that stores the link, and before the lookup of the article.
 A holder who reaches it can tell from the number of its own links how many others there are, and notices whenever one of them is revoked.

@@ -31,7 +31,7 @@ A grant that may issue a link that allows something, as 'mayShare' decides, sees
 In the list of a collection, another button at each article opens this page for the article.
 All of these buttons belong to one form, whose request changes nothing and which contains the view for the way back, because a link at each article would repeat the bearer.
 If such a grant may see the links below it, as 'mayInspectLinks' decides, it also sees a link to the page that lists them.
-Without the button there is no such link either, because every link created with this grant could do nothing.
+Without the button there is no such link either, because the grant can create no links, or only for articles that its page doesn’t show.
 Below the list, the owner, whom 'mayDeleteCollection' recognizes, sees a link to the page that deletes the collection.
 
 The title and deletion forms of a listed article are folded, and so is the add form if the holder may read the articles of the collection and there are some.
@@ -164,9 +164,11 @@ mayChangeReadState = mayEdit ChangeReadState
 mayDeleteArticle :: GrantView -> ArticleId -> Bool
 mayDeleteArticle = permitsOn [DeleteArticles]
 
--- | Whether the grant may issue links, which needs Delegate; a description leaves it out for a grant at the last depth.
+{- | Whether the grant may issue links, which needs Delegate; a description leaves it out for a grant at the last depth.
+It also needs a permission that allows something besides, because no link below it could do anything otherwise, and useless links would only use up the places of others.
+-}
 mayIssueLinks :: GrantView -> Bool
-mayIssueLinks view = Delegate `Set.member` viewPermissions view
+mayIssueLinks view = Delegate `Set.member` effective (subjectOf (ownScope view)) (viewPermissions view)
 
 -- | Whether the grant may see the links below it, which needs InspectLinks; a description leaves it out for a grant that can have none.
 mayInspectLinks :: GrantView -> Bool

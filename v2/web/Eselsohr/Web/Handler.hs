@@ -18,6 +18,7 @@ It never chooses the collection for an article that is gone or for a malformed i
 'submitCollectionDeletion' deletes the collection if the owner confirmed it, and otherwise calls 'showDeletion'.
 Each first checks with 'mayAddArticles', 'mayChangeTitle', 'mayChangeReadState', 'mayDeleteArticle', 'mayIssueLinks', 'mayRevokeLinks', or 'mayDeleteCollection' that the bound grant permits the submission, so a grant that doesn’t is denied for every input and never starts a write transaction.
 This check grants nothing, because the protected operation authorizes the submission again.
+Only 'mayIssueLinks' denies more than this operation, namely links below one that can do nothing.
 When the input is invalid, the collection is full or already contains the submitted URL, or the edited article changed or no longer exists, the first three call 'showPage', so that the holder can correct the submission on the current page.
 The t'Focus' of this page is the edited article, so the holder sees it wherever it is now, or the submitted URL, whose article the message names.
 The Store names an already stored URL only to a grant with ReadArticles, so the outcome of an addition through any other grant is the same for a new and a stored URL.
