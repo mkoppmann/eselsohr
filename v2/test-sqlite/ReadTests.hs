@@ -171,13 +171,13 @@ storageTests =
             SQL.execute_ connection "DROP INDEX one_root"
             insertGrant connection collection rootFixture{storedGrant = (storedGrant rootFixture){grantId = chainId 9}}
             readAt connection bearer (WholeCollection collection) >>= assertLeft StoreCorrupt
-        , testCase "duplicate parent matches are corruption" . withReadDatabase $ \_ connection _ -> do
+        , testCase "duplicate matches of any ancestor are corruption" . forM_ [0 .. 3 :: Int] $ \depth -> withReadDatabase $ \_ connection _ -> do
             installChain connection
             SQL.execute_ connection "PRAGMA foreign_keys = OFF"
             SQL.execute_ connection "CREATE TABLE copy AS SELECT * FROM capability"
             SQL.execute_ connection "DROP TABLE capability"
             SQL.execute_ connection "CREATE TABLE capability AS SELECT * FROM copy"
-            SQL.execute_ connection "INSERT INTO capability SELECT * FROM copy WHERE depth = 2"
+            SQL.execute connection "INSERT INTO capability SELECT * FROM copy WHERE depth = ?" (Only depth)
             SQL.execute_ connection "PRAGMA foreign_keys = ON"
             bearer <- requireRight (parseBearer zeroToken)
             readAt connection bearer (WholeCollection collection) >>= assertLeft StoreCorrupt
@@ -189,6 +189,16 @@ storageTests =
                 bearer <- requireRight (parseBearer zeroToken)
                 readAt connection bearer (WholeCollection collection) >>= assertLeft StoreCorrupt
                 assertAutocommit connection
+        , testCase "an unknown permission beside all known ones is corruption" . forM_ [2, 4 :: Int] $ \depth -> withReadDatabase $ \_ connection _ -> do
+            installChain connection
+            SQL.execute_ connection "PRAGMA ignore_check_constraints = ON"
+            SQL.execute connection "DELETE FROM capability_permission WHERE capability_id = (SELECT id FROM capability WHERE depth = ?)" (Only depth)
+            -- The unknown one sorts last, so a query for only as many rows as there are permissions would miss it.
+            SQL.execute connection "INSERT INTO capability_permission SELECT (SELECT id FROM capability WHERE depth = ?), permission FROM (SELECT permission FROM capability_permission JOIN capability ON capability_id = id WHERE depth = 0 UNION SELECT 'zzz')" (Only depth)
+            [Only count] <- SQL.query connection "SELECT count(*) FROM capability_permission JOIN capability ON capability_id = id WHERE depth = ?" (Only depth)
+            count @?= (9 :: Int)
+            bearer <- requireRight (parseBearer zeroToken)
+            readAt connection bearer (WholeCollection collection) >>= assertLeft StoreCorrupt
         , testCase "duplicate article IDs fail both full and single-article reads" . withReadDatabase $ \_ connection bearer -> do
             loosenArticles connection
             SQL.execute_ connection "INSERT INTO article SELECT * FROM copy"
@@ -385,7 +395,10 @@ installChain connection = forM_ [1 .. 4] $ \depth -> do
 
 chainCorruptions :: [SQL.Query]
 chainCorruptions =
-    [ "DELETE FROM capability WHERE depth = 2"
+    [ "DELETE FROM capability WHERE depth = 0"
+    , "DELETE FROM capability WHERE depth = 1"
+    , "DELETE FROM capability WHERE depth = 2"
+    , "DELETE FROM capability WHERE depth = 3"
     , "UPDATE capability SET parent_id = (SELECT id FROM capability WHERE depth = 4) WHERE depth = 2"
     , "UPDATE capability SET depth = 1 WHERE depth = 2"
     , "DELETE FROM capability_permission WHERE permission = 'delegate' AND capability_id = (SELECT id FROM capability WHERE depth = 2)"
