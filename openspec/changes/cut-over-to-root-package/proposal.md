@@ -8,6 +8,7 @@ This change covers milestone M10: leave one comprehensible application that buil
 ## What Changes
 
 - Move the replacement to the repository root without behavior changes.
+- Keep version 1 available behind a tag on its last commit, to which the README links.
 - **BREAKING**: remove the now-unused legacy code, including the `eselsohr-exe` executable and its compressed JSON collection format; no legacy data or URL compatibility is required.
 - Prune dependencies, scripts, and workflows that only the legacy package used.
 - Update or remove documentation and specs that no longer describe the code, including those that mention `v2/` paths, `cabal-v2.project`, or `eselsohr-v2`.
@@ -20,7 +21,7 @@ None.
 
 ### Modified Capabilities
 
-- `development-workflow`: the replacement builds, tests, and runs from the root Cabal project instead of the independent `cabal-v2.project`.
+- `development-workflow`: the replacement builds, tests, and runs from the root Cabal project instead of the independent `cabal-v2.project`, and a tag that the README links to keeps version 1 available.
 
 ## Non-goals
 
@@ -33,6 +34,7 @@ None.
 Depends on acceptance of the intended replacement feature and security baseline, not merely on a seed that builds.
 The accepted baseline follows `add-link-sharing-and-owner-lifecycle` (M7) and `add-offline-maintenance` (M9).
 This change completes D1, which started the replacement as an independent package with a later root cutover.
+The author sets the tag on version 1 before merging the cutover.
 The executable name remains open; verification uses `eselsohr`, subject to the accepted name.
 
 ## Impact
