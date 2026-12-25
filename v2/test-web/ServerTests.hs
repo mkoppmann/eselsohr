@@ -28,7 +28,6 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
-import Data.Time (UTCTime (..), fromGregorian)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Config (Config (..), Listener (..), parsePublicOrigin)
 import Eselsohr.Id (renderCollectionId)
@@ -192,8 +191,8 @@ parallelTests =
                     titlesIn page @?= [title number n | n <- [1 .. size]]
         , testCase "bearers of one collection see only what their own grant permits" . withCollections $ \_ host -> do
             owner <- newCollection host
-            first' <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "First" "https://example.com/1" dayOne
-            second' <- addArticle owner "123e4567-e89b-42d3-a456-426614174003" "Second" "https://example.com/2" dayOne
+            first' <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "First" "https://example.com/1" (day 0)
+            second' <- addArticle owner "123e4567-e89b-42d3-a456-426614174003" "Second" "https://example.com/2" (day 0)
             let collection = collectionIdentifier owner
                 scopes = [OneArticle collection first', OneArticle collection second', WholeCollection collection]
             readers <- forM (zip [1 ..] scopes) $ \(seed, scope) -> addGrant owner seed (Set.singleton ReadArticles) scope later
@@ -208,7 +207,7 @@ parallelTests =
             map (map rawBody) together @?= map (replicate (length rounds)) alone
         , testCase "operator messages of requests that fail at once stay whole" . withCollections $ \_ host -> do
             owners <- mapM (const (newCollection host)) numbers
-            forM_ owners $ \owner -> corruptArticle owner "123e4567-e89b-42d3-a456-426614174002" dayOne
+            forM_ owners $ \owner -> corruptArticle owner "123e4567-e89b-42d3-a456-426614174002" (day 0)
             meet <- newBarrier (length owners)
 
             written <- withPackets $ \handle receive -> do
@@ -267,7 +266,7 @@ secrecyTests =
         "Secrecy of links"
         [ testCase "a denied bearer" . withStored $ \host owner -> do
             unknown <- unknownBearer owner
-            expired <- addGrant owner 2 (Set.fromList [minBound .. maxBound]) (WholeCollection (collectionIdentifier owner)) dayOne
+            expired <- addGrant owner 2 (Set.fromList [minBound .. maxBound]) (WholeCollection (collectionIdentifier owner)) (day 0)
             forM_ [ownerToken owner <> ".", wellFormed, unknown, expired] $ \bearer -> allFail host bearer 404 ""
         , testCase "a path or method outside the route table" . withStored $ \host owner ->
             forM_ [("GET", "/"), ("GET", "/unknown"), ("PUT", "/add"), ("POST", ""), ("DELETE", ""), ("POST", "/unknown")] $ \(method, path) ->
@@ -422,9 +421,9 @@ bearerPath bearer = "/b/" <> encodeUtf8 bearer
 withStored :: (CollectionHost -> Collection -> IO a) -> IO a
 withStored use = withCollections $ \_ host -> do
     owner <- newCollection host
-    _ <- addArticle owner storedArticle "Stored" "https://example.com/stored" dayOne
-    _ <- addArticle owner otherStoredArticle "Other" "https://example.com/other" dayOne
-    use host{hostClock = pure (UTCTime (fromGregorian 2026 1 2) 0)} owner
+    _ <- addArticle owner storedArticle "Stored" "https://example.com/stored" (day 0)
+    _ <- addArticle owner otherStoredArticle "Other" "https://example.com/other" (day 0)
+    use host{hostClock = pure (day 1)} owner
 
 storedArticle, otherStoredArticle :: Text
 storedArticle = "123e4567-e89b-42d3-a456-426614174002"
@@ -478,14 +477,6 @@ serveLogged host sent = capturingStandardError $ do
         outcome <- timeout 5000000 (takeMVar ended) >>= maybe (assertFailure "the connection did not end within five seconds") pure
         either (throwIO @SomeException) pure outcome
         pure reply
-
--- | The day on which the articles of the tests were added.
-dayOne :: UTCTime
-dayOne = UTCTime (fromGregorian 2026 1 1) 0
-
--- | A deadline that no clock of the tests reaches.
-later :: UTCTime
-later = UTCTime (fromGregorian 2100 1 1) 0
 
 loopback :: Listener
 loopback = Listener "127.0.0.1" 0

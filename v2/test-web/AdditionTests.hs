@@ -17,7 +17,6 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
-import Data.Time (UTCTime (..), fromGregorian)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Config (Listener (..))
 import Eselsohr.Store.Runtime (CollectionHost)
@@ -43,15 +42,14 @@ additionTests =
             page <- runApplication (application ignoreMessages host) (pageRequest (ownerToken owner)){queryString = [("added", Nothing)]}
             assertContains (exchangeBody page) "Your article was submitted."
             assertContains (exchangeBody page) "A new article"
-            plain <- runApplication (application ignoreMessages host) (pageRequest (ownerToken owner))
-            assertMissing (exchangeBody plain) "Your article was submitted."
+            plain <- ownerPage host owner
+            assertMissing plain "Your article was submitted."
         , testCase "a reader learns that the collection already contains the URL and keeps the submitted values" . withCollections $ \_ host -> do
             owner <- newCollection host
             _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Stored article" "https://example.com/stored" (day 1)
             reader <- addGrant owner 2 (Set.fromList [ReadArticles, AddArticles]) (WholeCollection (collectionIdentifier owner)) later
-            before <- runApplication (application ignoreMessages host) (pageRequest (ownerToken owner))
 
-            forM_ [ownerToken owner, reader] $ \holder -> do
+            withUnchangedPage host owner . forM_ [ownerToken owner, reader] $ \holder -> do
                 rejected <- submit host holder [("url", " HTTPS://EXAMPLE.com:443/stored"), ("title", "\"><script>alert(1)</script>")]
                 (exchangeStatus rejected, lookup "Location" (exchangeHeaders rejected)) @?= (409, Nothing)
                 assertContains (exchangeBody rejected) "This collection already contains an article with this URL"
@@ -60,9 +58,6 @@ additionTests =
                 assertContains (exchangeBody rejected) ">Stored article</a>"
                 mapM_ (assertMissing (exchangeBody rejected)) ["<script", "Your article was submitted.", "The URL must be", "The title must"]
                 assertSingleBearer (exchangeBody rejected) holder
-
-            after <- runApplication (application ignoreMessages host) (pageRequest (ownerToken owner))
-            exchangeBody after @?= exchangeBody before
         , testCase "receipts for new and stored URLs are identical and reveal nothing to a contributor" . withCollections $ \_ host -> forM_ [Set.singleton AddArticles, Set.delete ReadArticles (Set.fromList [minBound .. maxBound])] $ \permissions -> do
             owner <- newCollection host
             _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Stored article" "https://example.com/stored" (day 1)
@@ -71,17 +66,17 @@ additionTests =
             fresh <- submit host contributor [("url", "https://example.com/fresh"), ("title", "Fresh")]
             stored <- submit host contributor [("url", "https://example.com/stored"), ("title", "Another title")]
             exchangeStatus stored @?= 303
-            (exchangeStatus fresh, exchangeHeaders fresh, exchangeBody fresh) @?= (exchangeStatus stored, exchangeHeaders stored, exchangeBody stored)
+            assertSameResponse stored fresh
 
             receipt <- runApplication (application ignoreMessages host) (pageRequest contributor){queryString = [("added", Nothing)]}
             assertContains (exchangeBody receipt) "Your article was submitted."
             mapM_ (assertMissing (exchangeBody receipt)) ["Stored article", "Fresh", "example.com", encodeUtf8 (ownerToken owner)]
             assertSingleBearer (exchangeBody receipt) contributor
 
-            ownerPage <- runApplication (application ignoreMessages host) (pageRequest (ownerToken owner))
-            assertContains (exchangeBody ownerPage) "Stored article"
-            assertMissing (exchangeBody ownerPage) "Another title"
-            assertContains (exchangeBody ownerPage) "Fresh"
+            remaining <- ownerPage host owner
+            assertContains remaining "Stored article"
+            assertMissing remaining "Another title"
+            assertContains remaining "Fresh"
         , testCase "invalid and empty fields give 422 with escaped values and store nothing" . withCollections $ \_ host -> do
             owner <- newCollection host
             rejected <- submit host (ownerToken owner) [("url", "\"><script>alert(1)</script>"), ("title", "")]
@@ -96,8 +91,8 @@ additionTests =
             exchangeStatus invisible @?= 422
             assertContains (exchangeBody invisible) "The title must"
 
-            page <- runApplication (application ignoreMessages host) (pageRequest (ownerToken owner))
-            assertContains (exchangeBody page) "No articles yet."
+            page <- ownerPage host owner
+            assertContains page "No articles yet."
         , testCase "method override and redirect fields are ignored" . withCollections $ \_ host -> do
             owner <- newCollection host
             response <- submit host (ownerToken owner) [("url", "https://example.com/a"), ("title", "A"), ("_method", "DELETE"), ("goto", "https://evil.example/")]
@@ -109,8 +104,8 @@ additionTests =
             holder <- addGrant owner 3 (Set.fromList [ReadArticles, AddArticles]) (OneArticle (collectionIdentifier owner) target) later
             assertDenied host holder
 
-            page <- runApplication (application ignoreMessages host) (pageRequest (ownerToken owner))
-            assertMissing (exchangeBody page) "https://example.com/new"
+            page <- ownerPage host owner
+            assertMissing page "https://example.com/new"
         , testCase "a denied addition gets the same response beside a writer or a corrupt article" . withCollections $ \_ host -> do
             owner <- newCollection host
             let whole = WholeCollection (collectionIdentifier owner)
@@ -130,8 +125,8 @@ additionTests =
             busy <- holdWriteLock owner (submit host (ownerToken owner) [("url", "https://example.com/new"), ("title", "New")])
             (exchangeStatus busy, lookup "Retry-After" (exchangeHeaders busy)) @?= (503, Just "1")
 
-            page <- runApplication (application ignoreMessages host) (pageRequest (ownerToken owner))
-            assertContains (exchangeBody page) "No articles yet."
+            page <- ownerPage host owner
+            assertContains page "No articles yet."
         , testCase "an undecodable body gives 400 and an oversized one 413" . withCollections $ \_ host -> do
             owner <- newCollection host
             undecodable <- formRequest (ownerToken owner) "add" "url=%FF&title=x"
@@ -151,8 +146,8 @@ additionTests =
             testWithApplicationSettings (serverSettings (Listener "127.0.0.1" 0) ignoreMessages) (pure (application ignoreMessages host)) $ \port -> do
                 cutOff <- exchangeBytes (fromIntegral port) (form (ByteString.length body + 1))
                 cutOff @?= ""
-                page <- runApplication (application ignoreMessages host) (pageRequest (ownerToken owner))
-                assertContains (exchangeBody page) "No articles yet."
+                page <- ownerPage host owner
+                assertContains page "No articles yet."
 
                 complete <- exchange (fromIntegral port) (form (ByteString.length body))
                 rawStatus complete @?= 303
@@ -166,8 +161,8 @@ additionTests =
                 response <- runApplication (application ignoreMessages host) form{requestBodyLength = declared}
                 (show declared, exchangeStatus response) @?= (show declared, status)
 
-            page <- runApplication (application ignoreMessages host) (pageRequest (ownerToken owner))
-            assertContains (exchangeBody page) "No articles yet."
+            page <- ownerPage host owner
+            assertContains page "No articles yet."
         ]
 
 submit :: CollectionHost -> Text -> [(ByteString, ByteString)] -> IO Exchange
@@ -179,16 +174,8 @@ submit host token fields = do
 assertDenied :: CollectionHost -> Text -> Assertion
 assertDenied host token = do
     reference <- runApplication (application ignoreMessages host) (pageRequest "v2.malformed")
-    forM_ [[("url", "https://example.com/new"), ("title", "New")], [("url", ""), ("title", "")]] $ \fields -> do
-        response <- submit host token fields
-        (exchangeStatus response, exchangeHeaders response, exchangeBody response)
-            @?= (exchangeStatus reference, exchangeHeaders reference, exchangeBody reference)
-
-day :: Integer -> UTCTime
-day n = UTCTime (toEnum (fromEnum (fromGregorian 2026 1 1) + fromInteger n)) 0
-
-later :: UTCTime
-later = UTCTime (fromGregorian 2100 1 1) 0
+    forM_ [[("url", "https://example.com/new"), ("title", "New")], [("url", ""), ("title", "")]] $ \fields ->
+        submit host token fields >>= assertSameResponse reference
 
 -- | The page contains no bearer path other than the given bearer's own.
 assertSingleBearer :: ByteString -> Text -> Assertion
@@ -200,9 +187,3 @@ assertSingleBearer html token =
         (before, rest)
             | ByteString.null rest -> [before]
             | otherwise -> before : splitOn separator (ByteString.drop (ByteString.length separator) rest)
-
-assertContains :: ByteString -> ByteString -> Assertion
-assertContains html needle = assertBool ("missing " <> Char8.unpack needle) (needle `ByteString.isInfixOf` html)
-
-assertMissing :: ByteString -> ByteString -> Assertion
-assertMissing html needle = assertBool ("unexpected " <> Char8.unpack needle) . not $ needle `ByteString.isInfixOf` html
