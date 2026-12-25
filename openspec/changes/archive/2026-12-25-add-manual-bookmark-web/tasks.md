@@ -1,6 +1,5 @@
 # Tasks
 
-Slices 1 to 6 are expanded into bounded tasks; slice 7 is outlined, and before `/opsx:apply` reaches it, expand it into bounded tasks as the project’s task rules require.
 The decisions they consume are settled in `design.md`.
 Every task runs in normal Code mode in the main checkout, in order; none needs a separate branch or worktree, because each builds on the previous one and 1.1 changes the freeze file.
 Each task ends with Diff checks and a report of the commands run, their results, and the unverified cases.
@@ -254,5 +253,18 @@ Until task 3.2 connects the Store, every bearer route answers with the invalid-l
 
 ## 7. Review
 
-- [ ] 7.1 Review a real owner, manual-add, edit, and delete flow end to end with HTML forms and JavaScript disabled; run Build, Test, Version, Offline, Quality, HLS, and Diff checks, and record unverified platforms and cases.
-- [ ] 7.2 When syncing the specs, update the Purpose sections of `application-store` and `protected-article-operations`, which name only reads and title changes, and the M6 status in `AGENTS.md`.
+- [x] 7.1 Review the change with fresh eyes.
+  - Goal: the delta specs, the design, the code, and the tests agree, and a real owner completes the flow of adding, editing, and deleting with HTML forms and JavaScript disabled.
+  - Scope: the executable with a temporary data directory, and Chromium as an owner in two tabs, a contributor who may only add, an editor of one article, and a holder who may only delete one article; every scenario of the delta specs against the tests; fixes of what this finds.
+  - Non-goals: the look of the page, long lists, and a test that runs the executable.
+  - Completion checks: `scripts/check.sh`; Offline; HLS; the macOS workflow.
+  - Verified on x86-64 Linux with GHC 9.12.5 and Cabal 3.16.1.0: `scripts/check.sh` and Offline passed with 139, 259, and 148 tests, and HLS typechecked every file.
+    The macOS workflow passed with the new Warp, before the other fixes, which don’t depend on the platform.
+    In Chromium, a title with markup and an international URL stayed text, and submissions with an invalid value, a stored URL, a stale title, or a stale read state kept what was typed and could be corrected on the page they led to.
+    No page requested anything besides pages, and the server wrote only its startup message.
+    An unresolvable listener and one in use stopped `serve` with a message and status 1.
+  - Fixed: Warp 3.4.15 could take the end of one request for the start of the next one on a connection that a proxy shares; the address that a browser keeps after a rejected submission led to the invalid-link page; `create-collection` reported success when it couldn’t print the owner URL; no test took its requests from the rendered forms or noticed an add form without POST, and two scenarios of the web-interface spec had no test.
+  - Unverified: an IPv6 listener, because the cloud environment has no IPv6; Firefox and Safari; `v2/app/Main.hs` beyond these manual runs, because no test starts the executable.
+- [x] 7.2 Sync the specs and archive the change.
+  - Scope: the Purpose sections of `application-store` and `protected-article-operations`, which named only reads and title changes, and the status and the order of the changes in `AGENTS.md`.
+  - Completion checks: `openspec validate --all --strict`; the relative links of the archived change.
