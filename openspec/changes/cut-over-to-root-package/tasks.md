@@ -5,7 +5,7 @@ Work on a dedicated cutover branch and avoid parallel branches that change paths
 
 ## 1. Move without behavior changes
 
-- [ ] 1.1 Move the replacement package, its project and freeze files, and the HLS configuration to the root with the accepted executable name and unchanged pins; verified by root build, test, and `cabal run eselsohr -- --version`, Quality, HLS, and a solved plan whose dependency versions match the previous freeze file.
+- [ ] 1.1 Move the replacement package, its project and freeze files, the HLS configuration, and the paths and names in the Nix files to the root with the accepted executable name and unchanged pins; verified by root build, test, and `cabal run eselsohr -- --version`, Quality, HLS, `nix flake check`, and a solved plan whose dependency versions match the previous freeze file.
 
 ## 2. Remove legacy code
 
@@ -18,7 +18,7 @@ Work on a dedicated cutover branch and avoid parallel branches that change paths
 ## 4. Update documentation and specs
 
 - [ ] 4.1 Update `AGENTS.md`, the README, and the verification vocabulary in `openspec/config.yaml`, and remove documentation that no longer describes the code; verified by a search for `v2/`, `cabal-v2.project`, and `eselsohr-v2`, and Diff checks.
-- [ ] 4.2 Extend this change's `development-workflow` delta from the main spec as it stands at cutover: MODIFIED requirements for `Version command`, `Pinned dependency resolution`, `Formatting and linting`, `Editor integration`, and any requirement archived since, such as those from `add-native-ci`, that names `v2/`, `cabal-v2.project`, or `eselsohr-v2`, and a RENAMED entry for `Independent replacement package`; verified by `openspec show cut-over-to-root-package`, the same search over the delta, and the Specs check.
+- [ ] 4.2 Extend this change's `development-workflow` delta from the main spec as it stands at cutover: MODIFIED requirements for `Version command`, `Pinned dependency resolution`, `Formatting and linting`, `Editor integration`, and any requirement archived since, such as those from `add-native-ci`, that names `v2/`, `cabal-v2.project`, or `eselsohr-v2`, a RENAMED entry for `Independent replacement package`, and the same for `nix-packaging`; verified by `openspec show cut-over-to-root-package`, the same search over the delta, and the Specs check.
 
 ## 5. Exit review
 

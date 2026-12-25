@@ -1,0 +1,96 @@
+## Purpose
+
+Defines what the Nix flake offers to users, contributors, and NixOS servers, and how its builds relate to those of Cabal, which work without Nix.
+
+## ADDED Requirements
+
+### Requirement: Package for three platforms
+The flake SHALL offer the `eselsohr-v2` executable as its default package for x86-64 Linux, ARM Linux, and Apple Silicon macOS.
+It MUST be possible to evaluate the package for one platform on another without building anything.
+
+#### Scenario: Run Eselsohr with Nix
+- **WHEN** someone with Nix runs `nix run . -- --version` in the repository
+- **THEN** the executable prints its version
+
+#### Scenario: Evaluate the Linux package on a Mac
+- **WHEN** the package for x86-64 Linux is evaluated on Apple Silicon macOS without a Linux builder
+- **THEN** the evaluation succeeds
+
+### Requirement: Same dependencies as Cabal
+The flake SHALL build Eselsohr with the versions and flags in `cabal-v2.project.freeze`, from the unpatched sources on Hackage, and with the version bounds of every package.
+GHC, the packages that come with it, and the C libraries apart from the bundled SQLite come from nixpkgs instead, and the comparison with the Haskell advisories doesn’t cover them.
+The checks of the flake MUST fail if a version or flag differs, or if `cabal-v2.project` contains a setting that Nix would ignore.
+
+#### Scenario: A pin changes without its Nix expression
+- **WHEN** the freeze file names another version or flag of a dependency than the flake uses
+- **THEN** the checks of the flake fail and name the package and the difference
+
+#### Scenario: The manifest changes without its Nix expression
+- **WHEN** `v2/eselsohr-v2.cabal` gains or loses a dependency and `nix/eselsohr-v2.nix` stays the same
+- **THEN** the checks of the flake fail
+
+### Requirement: Tests during the build
+The Nix build of Eselsohr SHALL run its three test suites, and fail if one of them fails.
+
+#### Scenario: A test fails
+- **WHEN** a test fails while Nix builds the package
+- **THEN** the build fails and installs nothing
+
+### Requirement: Nix workflow outside of the gate
+A workflow SHALL build the checks of the flake for its platform on x86-64 Linux, ARM Linux, and Apple Silicon macOS every night, whenever it is started manually, and for a pull request or a push to `rewrite` that changes the Nix files, the pins, the manifest, the tool versions, or the workflow itself.
+`gate` does not wait for it.
+It keeps built dependencies only in the cache of the repository’s workflows, and publishes nothing.
+
+#### Scenario: A pull request changes only Haskell code
+- **WHEN** a pull request changes modules in `v2/` but neither the manifest nor the pins
+- **THEN** the Nix workflow doesn’t run for it
+
+#### Scenario: Run with unchanged inputs
+- **WHEN** a run follows another one with the same Nix files and pins
+- **THEN** it builds and tests Eselsohr itself, but none of its dependencies
+
+### Requirement: Development shell
+`nix develop` SHALL provide GHC, Cabal, HLS, Fourmolu, HLint, and the pinned dependencies, such that `scripts/check.sh quality` and `scripts/check.sh build` succeed without a download from Hackage by Cabal.
+Contributing MUST NOT require this shell.
+
+#### Scenario: Build in the shell
+- **WHEN** a contributor enters the shell in a fresh checkout and runs `scripts/check.sh build`
+- **THEN** Cabal compiles only Eselsohr itself, and the tests pass
+
+### Requirement: NixOS module
+The flake SHALL offer a NixOS module that runs Eselsohr as a service under its own unprivileged user, with the public origin and the listener as options.
+The service MUST start with the system, keep its collections in one directory that only its user and root can access, and have no write access elsewhere.
+The module MUST NOT open a port in the firewall, and it does not configure a reverse proxy or TLS.
+It is only tested on x86-64 Linux.
+
+#### Scenario: Service on a new server
+- **WHEN** an operator enables the module with a public origin and activates the configuration
+- **THEN** Eselsohr answers on its listener, without any other preparation
+
+#### Scenario: Malformed option
+- **WHEN** the public origin has a trailing slash
+- **THEN** the service doesn’t start, and the journal names the variable
+
+#### Scenario: Another user reads the data
+- **WHEN** an unprivileged user of the server tries to list or read the collections
+- **THEN** the access is denied
+
+#### Scenario: Write outside of the data directory
+- **WHEN** a process with the user and the restrictions of the service writes outside of its data directory
+- **THEN** the write is denied
+
+#### Scenario: Restart
+- **WHEN** the server restarts
+- **THEN** an existing owner URL still opens its collection
+
+### Requirement: Collections on NixOS
+The module SHALL install a command with which root creates a collection as the user of the service, with its configuration and restrictions.
+The owner URL MUST only appear on the standard output of this command, not in the journal.
+
+#### Scenario: Create a collection
+- **WHEN** root runs the command while the service is running
+- **THEN** it prints an owner URL that the service opens at once, and the journal contains neither this URL nor its bearer
+
+#### Scenario: Create a collection before the first start
+- **WHEN** root runs the command on a server on which the service has never run
+- **THEN** it creates the collection, which the service opens after its start
