@@ -24,6 +24,7 @@ library
         Eselsohr.Article
         Eselsohr.Authorization
         Eselsohr.Capability
+        Eselsohr.Fetch.Address
         Eselsohr.Id
         Eselsohr.Link
         Eselsohr.Listing
@@ -188,6 +189,7 @@ test-suite eselsohr-v2-test
         Authorization
         Capabilities
         Chains
+        FetchAddresses
         StoreInterface
         SuiteTests
         Values

@@ -5,7 +5,7 @@ Automatic fetching stays off until 6.2, so no earlier task gives the web compone
 
 ## 1. Address and redirect policy
 
-- [ ] 1.1 Decide which addresses are public.
+- [x] 1.1 Decide which addresses are public.
   - Goal: one pure function decides about every address, so that the handler can’t connect to one that it hasn’t checked; this comes first, because everything else in this change relies on it.
   - Scope: an address type for IPv4 and IPv6; the blocks of `design.md`; a function from the addresses of the server and the answer of a resolver to a nonempty list of checked addresses, which rejects an empty answer and one with any address that isn’t public, belongs to the server, or is in its IPv6 `/64`; a checked address whose constructor is private.
   - Non-goals: parsing addresses, resolving names, finding the addresses of the server, and conversions from and to the types of `network`, which belong to 2.2.
@@ -15,6 +15,10 @@ Automatic fetching stays off until 6.2, so no earlier task gives the web compone
     By hand, a comparison with two other implementations on many addresses, a part of them around the boundaries of the blocks, with an explanation for each difference.
   - Security constraints: an address of a kind that nobody thought of is rejected for IPv6, and the reviewer compares the table for IPv4 with the registry.
   - Execution: no new dependency; a second reviewer tries to find an address that is accepted but reaches an internal host.
+  - Verified on x86-64 Linux: `scripts/check.sh` passed.
+    For three million generated addresses, the decision agreed with the prefixes that the Go module `code.dny.dev/ssrf` 0.3.0 takes from the registries of IANA, and it accepted no address that the module `ipaddress` of Python 3.13.18 calls private, reserved, or multicast.
+    It refuses more than they do: both accept the address of Azure, and Python also the blocks that the registries call globally reachable and some outside of `2000::/3`.
+  - Unverified: the registries themselves, which this environment can’t open.
 - [ ] 1.2 Decide which URLs are visited.
   - Goal: redirects can’t lead to a URL that the first request would have refused, and they end.
   - Scope: a visit with its current URL, the redirects that are left, and the host of the public origin; its start with a `WebUrl`; the next visit from a `Location` header; the resolution of a relative reference against a `WebUrl` in `Eselsohr.WebUrl`; the limit from the open decision `fetch-limits`.
