@@ -1,0 +1,253 @@
+{- |
+Module      : BackupTests
+Description : Tests of copying a collection for a backup
+
+The tests compare the bytes that 'withBackup' passes on with the stored collection, and look at the collections directory while they do and afterward.
+How the command writes a backup, and what a server can do meanwhile, is tested with the executable, in @ExecutableTests@ of the web suite.
+-}
+module BackupTests (backupTests) where
+
+import CheckTests (filledCollection)
+import Control.Concurrent (threadDelay)
+import Control.Monad (forM, forM_)
+import Data.Bits ((.&.))
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as ByteString
+import Data.List (sort)
+import Database.SQLite.Simple (Connection, Only (..), SQLData (..))
+import Database.SQLite.Simple qualified as SQL
+import Eselsohr.Store.SQLite.Backup
+import Eselsohr.Store.SQLite.Check (CopyError (..), checkCopy)
+import Eselsohr.Store.SQLite.Codec (toCollectionBytes)
+import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..), Wait (..), collectionPath, mkCollectionDirectory, requestWait, withExistingFile)
+import LinkTree (withTreeFile)
+import SqliteFixtures
+import System.Directory (copyFile, createDirectoryIfMissing, doesFileExist, listDirectory, removeDirectory, removeFile)
+import System.FilePath (takeDirectory, (</>))
+import System.IO (Handle, IOMode (..), withBinaryFile)
+import System.Posix.Files (fileMode, getFdStatus, linkCount)
+import System.Posix.IO (closeFd, handleToFd)
+import Test.Tasty (TestTree, testGroup)
+import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
+
+backupTests :: TestTree
+backupTests = testGroup "Backup" [copyTests, lockingTests, refusalTests]
+
+------------------------------------------------------------------------
+-- The copy
+------------------------------------------------------------------------
+
+copyTests :: TestTree
+copyTests =
+    testGroup
+        "The copy"
+        [ testCase "it contains every row, passes the check, and leaves all files as they were" . withStored $ \directory root stored -> do
+            -- Rows that are gone leave gaps in the numbers by which SQLite orders the others.
+            fill stored
+            SQL.execute_ stored "DELETE FROM article WHERE rowid % 3 = 0"
+            copyFile (collectionPath root collection) (collectionPath root otherCollection)
+            before <- contents directory
+
+            backup <- withBackup 0 root collection ByteString.hGetContents >>= requireRight
+            contents directory >>= assertSame before
+            withFile backup $ \path -> do
+                withBinaryFile path ReadMode (withExistingFile path . checkCopy) >>= (@?= Right (Right collection))
+                expected <- rows stored
+                SQL.withConnection path rows >>= assertSame expected
+        , testCase "it contains nothing of deleted articles and links" . withStored $ \_ root stored -> do
+            fill stored
+            let tokenHash = "The hash of a revoked bearer has "
+            SQL.execute_ stored "INSERT INTO article_tag SELECT id, 'deleted tag' FROM article WHERE title LIKE 'Filler%'"
+            SQL.execute stored "INSERT INTO capability SELECT zeroblob(16), ?, id, NULL, 0, 1, 'Deleted link' FROM capability WHERE parent_id IS NULL" (Only (ByteString.take 32 tokenHash))
+            SQL.execute_ stored "DELETE FROM capability WHERE petname = 'Deleted link'"
+            SQL.execute_ stored "DELETE FROM article WHERE title LIKE 'Filler%'"
+
+            let remains = ["Filler", "https://example.com/filler", "deleted tag", "Deleted link", ByteString.drop 8 (ByteString.take 32 tokenHash)]
+                foundIn bytes = filter (`ByteString.isInfixOf` bytes) remains
+            ByteString.readFile (collectionPath root collection) >>= (@?= remains) . foundIn
+            withBackup 0 root collection ByteString.hGetContents >>= requireRight >>= (@?= []) . foundIn
+        , testCase "it belongs to a file without a name that only its owner could open" . withStored $ \directory root _ -> do
+            before <- listDirectory directory
+            result <- withBackup 0 root collection $ \copy -> do
+                listDirectory directory >>= (@?= before)
+                descriptor <- handleToFd copy
+                status <- getFdStatus descriptor
+                closeFd descriptor
+                pure (linkCount status, fileMode status .&. 0o777)
+            result @?= Right (0, 0o600)
+        , testCase "an interrupted write is undone first" . withStored $ \directory root stored -> do
+            fill stored
+            expected <- rows stored
+            let path = collectionPath root collection
+                interrupted = directory </> "interrupted"
+            original <- ByteString.readFile path
+
+            -- With so little memory, SQLite writes changed pages to the file before the commit.
+            createDirectoryIfMissing False interrupted
+            other <- requireRight =<< mkCollectionDirectory interrupted
+            SQL.execute_ stored "PRAGMA cache_size = 1"
+            SQL.execute_ stored "BEGIN IMMEDIATE"
+            SQL.execute_ stored "UPDATE article SET title = 'Changed ' || title"
+            forM_ ["", "-journal"] $ \suffix -> copyFile (path <> suffix) (collectionPath other collection <> suffix)
+            SQL.execute_ stored "ROLLBACK"
+            changed <- ByteString.readFile (collectionPath other collection)
+            assertBool "the write changed nothing yet" (changed /= original)
+
+            backup <- withBackup 0 other collection ByteString.hGetContents >>= requireRight
+            withFile backup $ \copy -> SQL.withConnection copy rows >>= assertSame expected
+            contents interrupted >>= assertSame [(collectionPath other collection, original)]
+        ]
+
+------------------------------------------------------------------------
+-- Locking
+------------------------------------------------------------------------
+
+lockingTests :: TestTree
+lockingTests =
+    testGroup
+        "Locking"
+        [ testCase "nothing locks the collection while the copy is used, not even for another backup" . withStored $ \directory root stored -> do
+            -- An empty file is all that a killed backup can leave behind.
+            ByteString.writeFile (directory </> "backup1-0.tmp") ""
+            before <- contents directory
+            result <- withBackup 0 root collection $ \first -> do
+                SQL.withExclusiveTransaction stored (pure ())
+                second <- withBackup 0 root collection ByteString.hGetContents
+                (== second) . Right <$> ByteString.hGetContents first
+            result @?= Right True
+            contents directory >>= assertSame before
+        , testCase "a backup waits longer than a request" . withStored $ \_ root stored -> do
+            SQL.execute_ stored "BEGIN EXCLUSIVE"
+            let release = threadDelay (ceiling (1.4 * waitSeconds requestWait * 1000000)) >> SQL.execute_ stored "ROLLBACK"
+            result <- blockedUntil release (withBackup 5 root collection (const (pure ())))
+            result @?= Right ()
+        ]
+
+------------------------------------------------------------------------
+-- Refusals
+------------------------------------------------------------------------
+
+refusalTests :: TestTree
+refusalTests =
+    testGroup
+        "Refusals"
+        [ refused "a missing collection" (NotOpened Missing) (removeFile . pathIn)
+        , refused "a collection with another identity" (NotOpened InvalidMetadata) $ \root -> do
+            identity <- requireRight (toCollectionBytes otherCollection)
+            SQL.withConnection (pathIn root) $ \connection -> SQL.execute connection "UPDATE collection_meta SET collection_id = ?" (Only identity)
+        , refused "a newer schema version" (NotOpened UnsupportedSchema) (changing "PRAGMA user_version = 2")
+        , refused "a write-ahead log" (Refused UnsupportedJournal) (changing "PRAGMA journal_mode = WAL")
+        , refused "other definitions" (Refused ForeignSchema) (changing "CREATE VIEW additional AS SELECT * FROM article")
+        , refused "a deleted collection" (Refused NoOwner) $ \root ->
+            forM_ ["DELETE FROM capability_permission", "DELETE FROM capability", "DELETE FROM article_tag", "DELETE FROM article"] (`changing` root)
+        , refused "a violated constraint" (Refused Damaged) $ \root -> SQL.withConnection (pathIn root) $ \connection -> do
+            SQL.execute_ connection "PRAGMA ignore_check_constraints = ON"
+            SQL.execute_ connection "UPDATE article SET state = 'other'"
+        , -- The rebuild would leave out the wrong number of free pages, and then nothing would show the damage.
+          refused "damage that disappears when the copy is rebuilt" (Refused Damaged) $ \root -> do
+            bytes <- ByteString.readFile (pathIn root)
+            ByteString.writeFile (pathIn root) (replaceByte 39 1 bytes)
+        , -- SQLite reads the missing bytes as zeros, so that the copy is complete, but contains another time for this article.
+          testCase "a file without the last bytes of an article" . withDirectory $ \directory root -> do
+            bytes <- filledCollection
+            forM_ [1 .. 8] $ \missing -> do
+                ByteString.writeFile (pathIn root) (ByteString.dropEnd missing bytes)
+                before <- contents directory
+                withBackup 0 root collection unexpected >>= (@?= Left (Refused WrongLength))
+                contents directory >>= assertSame before
+        , -- The file is then shorter than the collection, which isn’t the reason for the refusal.
+          testCase "a write-ahead log that contains the newest pages" . withStored $ \_ root stored -> do
+            _ <- SQL.query_ stored "PRAGMA journal_mode = WAL" :: IO [[SQLData]]
+            fill stored
+            withBackup 0 root collection unexpected >>= (@?= Left (Refused UnsupportedJournal))
+        , testCase "a collection that stays blocked" . withStored $ \directory root stored -> do
+            before <- contents directory
+            SQL.execute_ stored "BEGIN EXCLUSIVE"
+            withBackup 0.1 root collection unexpected >>= (@?= Left (NotOpened Busy))
+            contents directory >>= assertSame before
+        , testCase "a directory that can’t hold the copy" . withDirectory $ \directory root -> do
+            removeDirectory directory
+            withBackup 0 root collection unexpected >>= (@?= Left NotCopied)
+            createDirectoryIfMissing False directory
+        , testCase "a path that is too long for SQLite, where no empty file stays behind" . withDirectory $ \directory _ -> do
+            let long = foldl (</>) directory (replicate 3 (replicate 200 'x'))
+            createDirectoryIfMissing True long
+            root <- requireRight =<< mkCollectionDirectory long
+            withBackup 0 root collection unexpected >>= (@?= Left NotCopied)
+            listDirectory long >>= (@?= [])
+        ]
+  where
+    pathIn root = collectionPath root collection
+    changing :: SQL.Query -> CollectionDirectory -> IO ()
+    changing statement root = SQL.withConnection (pathIn root) $ \connection -> do
+        _ <- SQL.query_ connection statement :: IO [[SQLData]]
+        pure ()
+
+    refused :: String -> BackupError -> (CollectionDirectory -> IO ()) -> TestTree
+    refused name expected change = testCase name $ withStoredFile $ \directory root -> do
+        change root
+        before <- contents directory
+        withBackup 0 root collection unexpected >>= (@?= Left expected)
+        contents directory >>= assertSame before
+
+    unexpected :: Handle -> IO ()
+    unexpected _ = assertFailure "there is a backup"
+
+------------------------------------------------------------------------
+-- Stored collections
+------------------------------------------------------------------------
+
+-- | Supply a directory with one collection, first with its path, and a connection to this collection.
+withStored :: (FilePath -> CollectionDirectory -> Connection -> IO a) -> IO a
+withStored use = withTreeFile $ \path stored -> do
+    let directory = takeDirectory path
+    root <- requireRight =<< mkCollectionDirectory directory
+    use directory root stored
+
+-- | The same without a connection, which would hide the changes of others behind its lock.
+withStoredFile :: (FilePath -> CollectionDirectory -> IO a) -> IO a
+withStoredFile use = do
+    bytes <- withStored $ \_ root _ -> ByteString.readFile (collectionPath root collection)
+    withDirectory $ \directory root -> do
+        ByteString.writeFile (collectionPath root collection) bytes
+        use directory root
+
+-- | Add enough articles for several pages.
+fill :: Connection -> IO ()
+fill stored =
+    SQL.execute_ stored $
+        "WITH RECURSIVE numbered(n) AS (VALUES (1) UNION ALL SELECT n + 1 FROM numbered WHERE n < 60)"
+            <> " INSERT INTO article (id, title, title_folded, url, state, created_at)"
+            <> " SELECT unhex(printf('%032x', n)), printf('Filler %d %0*d', n, 300, n), printf('Filler %d', n), printf('https://example.com/filler/%d', n), 'unread', n FROM numbered"
+
+-- | All rows of all tables, with the numbers by which SQLite orders them.
+rows :: Connection -> IO [[[SQLData]]]
+rows connection =
+    forM
+        [ "SELECT rowid, * FROM collection_meta"
+        , "SELECT rowid, * FROM article"
+        , "SELECT * FROM article_tag"
+        , "SELECT rowid, * FROM capability"
+        , "SELECT rowid, * FROM capability_permission"
+        ]
+        (SQL.query_ connection)
+
+-- | Every file in a directory with its bytes.
+contents :: FilePath -> IO [(FilePath, ByteString)]
+contents directory = do
+    names <- sort <$> listDirectory directory
+    concat
+        <$> forM
+            names
+            ( \name -> do
+                let path = directory </> name
+                isFile <- doesFileExist path
+                if isFile then (\bytes -> [(path, bytes)]) <$> ByteString.readFile path else pure []
+            )
+
+-- | Write bytes to a file in a directory of its own.
+withFile :: ByteString -> (FilePath -> IO a) -> IO a
+withFile bytes use = withDirectory $ \directory _ -> do
+    let path = directory </> "copy.sqlite"
+    ByteString.writeFile path bytes
+    use path

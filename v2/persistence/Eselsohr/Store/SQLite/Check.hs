@@ -14,6 +14,7 @@ The checks don’t show who made the file either.
 module Eselsohr.Store.SQLite.Check
     ( CopyError (..)
     , checkCopy
+    , inOrder
     ) where
 
 import Control.Exception (IOException, handle)
@@ -64,10 +65,10 @@ checkCopy file connection = do
                 Left _ -> pure (Left Damaged)
                 Right collection -> fmap (collection <$) (inOrder [checkIntegrity connection, checkIndexes connection, checkOwner connection])
 
--- | Run the checks until one of them fails.
-inOrder :: [IO (Either CopyError ())] -> IO (Either CopyError ())
+-- | Run steps until one of them fails.
+inOrder :: [IO (Either e ())] -> IO (Either e ())
 inOrder [] = pure (Right ())
-inOrder (check : later) = check >>= either (pure . Left) (const (inOrder later))
+inOrder (step : later) = step >>= either (pure . Left) (const (inOrder later))
 
 ------------------------------------------------------------------------
 -- Before a table is read

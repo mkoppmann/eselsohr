@@ -5,9 +5,11 @@ Description : Command entry point
 @--version@ prints the package name and version.
 @serve@ loads the configuration from the environment, locks the collections directory, and runs the web server with the system clock and the random generator of the operating system until the process ends.
 @create-collection@ loads the same configuration, locks the same directory, creates a collection in it with the same generator, and prints its owner URL once on standard output, formed as the public origin, @/b/@, and the owner bearer.
-Both share the lock of "Eselsohr.Store.SQLite.Lock", so they can run at the same time.
-A configuration error, a collections directory that is unusable, belongs to another user, or is locked by a command that needs it alone, or a listener that cannot be resolved or bound is reported on standard error with a failing exit status before any request is served or collection created.
+@backup@ takes the identifier of a collection, loads the same configuration, locks the same directory, and writes the database of 'withBackup' to standard output, unless this is a terminal.
+All three share the lock of "Eselsohr.Store.SQLite.Lock", so they can run at the same time.
+A configuration error, a collections directory that is unusable, belongs to another user, or is locked by a command that needs it alone, or a listener that cannot be resolved or bound is reported on standard error with a failing exit status before any request is served, collection created, or backup written.
 If the owner URL cannot be printed, the command fails too and names the collection, because nobody can open it without this URL.
+A backup that cannot be written completely is a failure as well, but what arrived of it remains where it was written.
 Paths are read as UTF-8 in every locale.
 Every command stops at once if standard output or standard error isn’t open for writing.
 Other arguments produce a usage message on standard error and a failing exit status.
@@ -17,24 +19,27 @@ module Main (main) where
 import Bluefin.IO (effIO, runEff)
 import Control.Exception (IOException, try)
 import Crypto.Random.Entropy (getEntropy)
+import Data.ByteString.Lazy qualified as Lazy
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
 import Data.Time (getCurrentTime)
 import Eselsohr.Config (Config (..), PublicOrigin, bearerUrl, collectionsDirectory, loadConfig, renderConfigError)
-import Eselsohr.Id (renderCollectionId)
+import Eselsohr.Id (CollectionId, parseCollectionId, renderCollectionId)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
+import Eselsohr.Store.SQLite.Backup (BackupError (..), withBackup)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, renderBearer)
+import Eselsohr.Store.SQLite.Check (CopyError (..))
 import Eselsohr.Store.SQLite.Create (CreateError (..), createCollection)
 import Eselsohr.Store.SQLite.Lock (LockError (..), holdSharedLock)
-import Eselsohr.Store.SQLite.Open (CollectionDirectory, mkCollectionDirectory)
+import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..), mkCollectionDirectory)
 import Eselsohr.Version (version)
 import Eselsohr.Web.Server qualified as Server
 import GHC.IO.Encoding (setFileSystemEncoding)
 import System.Directory (doesDirectoryExist)
 import System.Environment (getArgs, lookupEnv)
 import System.Exit (exitFailure)
-import System.IO (hFlush, hPutStrLn, mkTextEncoding, stderr, stdout)
+import System.IO (hClose, hFlush, hIsTerminalDevice, hPutStrLn, mkTextEncoding, stderr, stdout)
 import System.IO.Error (isFullError, isResourceVanishedError)
 import System.Posix.IO (fdWrite, stdError, stdOutput)
 
@@ -48,8 +53,9 @@ main = do
         ["--version"] -> putStrLn ("eselsohr-v2 " ++ version)
         ["serve"] -> withCollections serve
         ["create-collection"] -> withCollections createOwnerUrl
+        ["backup", identifier] -> backup (Text.pack identifier)
         _ -> do
-            hPutStrLn stderr "Usage: eselsohr-v2 serve | eselsohr-v2 create-collection | eselsohr-v2 --version"
+            hPutStrLn stderr "Usage: eselsohr-v2 serve | eselsohr-v2 create-collection | eselsohr-v2 backup COLLECTION | eselsohr-v2 --version"
             exitFailure
 
 {- | Stop if standard output or standard error isn’t open for writing.
@@ -121,6 +127,28 @@ ownerMessage origin bearer =
         , bearerUrl origin (renderBearer bearer)
         ]
 
+backup :: Text -> IO ()
+backup identifier = case parseCollectionId identifier of
+    Left _ -> failWith "The collection has to be named by its identifier, which is the name of its file without .sqlite."
+    Right collection -> do
+        terminal <- hIsTerminalDevice stdout
+        if terminal
+            then failWith "A backup is not text. Redirect it to a file or a pipe."
+            else withCollections (const (writeBackup collection))
+
+{- | Write the backup and close standard output, because some file systems report only then that something is missing, and GHC would ignore it at the end of the process.
+
+The wait for a blocked collection is longer than the one of a request, since nobody waits for a page and a missing backup is worse than a late one.
+-}
+writeBackup :: CollectionId -> CollectionDirectory -> IO ()
+writeBackup collection directory = do
+    written <- withBackup 10 directory collection $ \copy ->
+        try @IOException (Lazy.hGetContents copy >>= Lazy.hPut stdout >> hClose stdout)
+    case written of
+        Left err -> failWith ("No backup was written. " <> backupFailure err)
+        Right (Left _) -> failWith "The backup could not be written completely. Delete what was written."
+        Right (Right ()) -> pure ()
+
 lockFailure :: LockError -> Text
 lockFailure = \case
     ForeignDirectory -> "The collections directory belongs to another user, and only this user can run the command."
@@ -132,6 +160,22 @@ creationFailure = \case
     CollectionExists -> "A collection file with the new identifier already exists; nothing was changed."
     CreateUnavailable -> "The collections directory cannot hold a new collection file."
     CreateFault -> "Creating the collection failed, and no collection file was kept."
+
+backupFailure :: BackupError -> Text
+backupFailure = \case
+    NotOpened Missing -> "There is no collection with this identifier."
+    NotOpened Busy -> "Another program is using the collection. Try again later."
+    NotOpened UnsupportedSchema -> unsupportedVersion
+    NotOpened InvalidMetadata -> "The file of the collection is damaged or contains another collection."
+    NotOpened _ -> "The file of the collection cannot be opened or read."
+    NotCopied -> "The collection could not be copied. The command needs write access to the collections directory, space for a temporary copy there, and enough memory for another copy."
+    Refused UnsupportedJournal -> "Another program has changed the collection to use a write-ahead log, which Eselsohr does not support."
+    Refused UnsupportedVersion -> unsupportedVersion
+    Refused ForeignSchema -> "The tables of the collection differ from those that this version of Eselsohr creates."
+    Refused NoOwner -> "The collection has no owner link, because its owner deleted it or because it is damaged."
+    Refused _ -> "The collection is damaged."
+  where
+    unsupportedVersion = "This version of Eselsohr does not support the schema version of the collection."
 
 failWith :: Text -> IO ()
 failWith message = Server.writeMessage stderr message >> exitFailure

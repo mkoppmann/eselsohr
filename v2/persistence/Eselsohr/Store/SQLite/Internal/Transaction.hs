@@ -43,7 +43,7 @@ import Database.SQLite3 qualified as SQLite
 import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Codec (CodecError, catchConversionErrors)
-import Eselsohr.Store.SQLite.Open (whileBlocked)
+import Eselsohr.Store.SQLite.Open (requestWait, whileBlocked)
 
 ------------------------------------------------------------------------
 -- Transaction types
@@ -198,7 +198,7 @@ validateSettings _ _ _ _ _ = Left StoreFault
 
 -- | Run a step that changes nothing while another connection blocks it, and wait for that connection with 'whileBlocked'.
 waitCheck :: IO a -> IO (Either StoreError a)
-waitCheck = whileBlocked (either (== StoreBusy) (const False)) . storeCheck
+waitCheck = whileBlocked requestWait (either (== StoreBusy) (const False)) . storeCheck
 
 storeCheck :: IO a -> IO (Either StoreError a)
 storeCheck action =

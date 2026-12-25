@@ -185,7 +185,7 @@ On x86-64 Linux, this check also runs the NixOS module in a virtual machine, whi
 The workflow `nix` does all of this for such a pull request, except for the virtual machine on ARM Linux and macOS and the container on macOS, and `scripts/pull-request.sh merge` waits for it, although `gate` doesn’t include it.
 
 M1 to M7 and the design of the pages are implemented: CI on Linux for every pull request and on macOS every night, validated values, article transitions, grant validation, operation policy, a private SQLite adapter with protected operations, Bluefin capabilities, each bound to one presented bearer, to describe its grant, to read and write articles, to issue, list, and revoke links, and to delete the collection, and a web interface without JavaScript, designed for phones, keyboards, and screen readers, where the holder of a link lists, adds, edits, deletes, and shares articles, and sees and revokes the links created with it, and where only the owner deletes the collection.
-An operator creates collections with the executable.
+An operator creates collections and backs them up with the executable.
 A shared link never permits more than the presenting one, and a revocation ends all links below the revoked one too.
 `add-nix-flake`, `add-tags-and-search`, `add-restricted-metadata-fetch`, and `add-offline-maintenance` are in progress.
 D1–D5 are approved.

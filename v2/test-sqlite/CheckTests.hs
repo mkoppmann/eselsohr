@@ -9,7 +9,7 @@ A trace of the statements shows that nothing reads a table of a file with a fore
 'storedBackup' is a collection of schema version 1 that belongs to the source code.
 Its test fails when the schema changes, and says what to do.
 -}
-module CheckTests (checkTests) where
+module CheckTests (checkTests, filledCollection) where
 
 import Control.Exception (bracket_)
 import Control.Monad (forM, forM_, unless)

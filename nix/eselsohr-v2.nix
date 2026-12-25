@@ -76,6 +76,7 @@ mkDerivation {
   executableHaskellDepends = [
     base
     bluefin
+    bytestring
     crypton
     directory
     text

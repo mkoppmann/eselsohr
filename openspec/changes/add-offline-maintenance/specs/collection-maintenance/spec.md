@@ -67,18 +67,23 @@ No command migrates a file.
 
 ### Requirement: Consistent backups
 A backup SHALL write a complete copy of one collection to standard output, including grant hashes and grant metadata, in the state between two transactions.
-It MUST NOT contain recoverable bearer URLs.
+It MUST NOT contain recoverable bearer URLs, or anything of articles and grants that were deleted before.
 Before its first output, the command SHALL check the copy like a restore does, and fail without output if the check fails, so that every complete backup can be restored.
 The check doesn’t decode articles and grants, so a malformed one is backed up and restored like every other row.
-It MUST refuse to write to a terminal, and MUST NOT change the stored collection, except for SQLite’s own recovery of an interrupted transaction.
+It MUST refuse to write to a terminal, and MUST NOT change the articles and grants of the stored collection.
+Its file only changes where SQLite does this for every program that opens it: it undoes an interrupted transaction, and moves a write-ahead log, which Eselsohr doesn’t create, into the file.
 Operator guidance MUST NOT offer copying the file of a collection in use as a backup.
 
 #### Scenario: Backup while articles change
 - **WHEN** the operator backs up a collection to which the application adds articles at the same time
 - **THEN** the backup can be restored and contains every article that was stored before the command started
 
+#### Scenario: Backup after a deletion
+- **WHEN** the operator backs up a collection from which an article was deleted
+- **THEN** the title, the URL, and the tags of this article are nowhere in the backup
+
 #### Scenario: Damaged collection
-- **WHEN** the operator backs up a collection that fails the integrity check or whose owner deleted it
+- **WHEN** the operator backs up a collection that fails the integrity check, whose file lacks its last bytes, or whose owner deleted it
 - **THEN** the command fails and writes nothing to standard output
 
 ### Requirement: Interrupted backups

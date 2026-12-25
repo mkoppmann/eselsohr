@@ -8,30 +8,34 @@ Cabal builds it for this suite and puts it into the search path, so the suite ha
 'commandTests' check what a run prints without a command that can start, and that it leaves the data directory as it was.
 'creationTests' do the same for @create-collection@, also when it fails or nobody can read its output.
 'serveTests' add articles to a created collection through the running server, also up to a configured quota.
+'backupTests' back up a collection beside a running server, and try outputs and collections that make this fail.
 'lockTests' try which commands go together, where this process takes the exclusive lock, because no command needs it yet.
 Every run ends after 'limit' at the latest.
 -}
 module ExecutableTests (executableTests) where
 
+import Control.Concurrent (forkIO, killThread, newEmptyMVar, takeMVar, threadWaitRead, tryPutMVar)
 import Control.Exception (bracket)
-import Control.Monad (forM, forM_, void)
+import Control.Monad (forM, forM_, void, (>=>))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
+import Data.ByteString.Base64.URL qualified as Base64
 import Data.ByteString.Char8 qualified as Char8
+import Data.Char (toUpper)
 import Data.List (delete, nub, sort)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time (getCurrentTime)
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Id (renderCollectionId)
-import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, parseBearer, renderBearer)
+import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, parseBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec (fromTimestamp)
 import Eselsohr.Store.SQLite.Lock (LockError (..), holdExclusiveLock)
 import Eselsohr.Store.SQLite.Open (mkCollectionDirectory)
 import Eselsohr.Version (version)
 import Network.Socket (PortNumber, close)
 import Network.Wai.Handler.Warp (openFreePort)
-import RawHttp (exchange, header, rawBody, rawStatus, request)
+import RawHttp (RawResponse, exchange, header, rawBody, rawStatus, request)
 import System.Directory (createDirectory, createDirectoryIfMissing, doesDirectoryExist, findExecutable, listDirectory)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
@@ -39,14 +43,18 @@ import System.IO (Handle, IOMode (..), hClose, openFile)
 import System.IO.Temp (withSystemTempDirectory)
 import System.Info (os)
 import System.Posix.Files (createNamedPipe, createSymbolicLink, ownerModes)
+import System.Posix.IO (FdOption (..), closeFd, dup, fdToHandle, setFdOption)
+import System.Posix.IO qualified as Posix
 import System.Posix.Signals (sigKILL, signalProcess)
-import System.Process (CreateProcess (..), ProcessHandle, StdStream (..), createPipe, getPid, proc, terminateProcess, waitForProcess, withCreateProcess)
+import System.Posix.Terminal (openPseudoTerminal)
+import System.Posix.Types (Fd)
+import System.Process (CreateProcess (..), ProcessHandle, StdStream (..), createPipe, getPid, getProcessExitCode, proc, terminateProcess, waitForProcess, withCreateProcess)
 import System.Timeout (timeout)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 
 executableTests :: TestTree
-executableTests = testGroup "Executable" [commandTests, creationTests, serveTests, lockTests]
+executableTests = testGroup "Executable" [commandTests, creationTests, serveTests, backupTests, lockTests]
 
 ------------------------------------------------------------------------
 -- Commands and configuration
@@ -59,8 +67,8 @@ commandTests =
         [ testCase "--version prints the name and the version" $ do
             run [] ["--version"] >>= (@?= Finished ExitSuccess ("eselsohr-v2 " <> Char8.pack version <> "\n") "")
         , testCase "other arguments print the usage" $ do
-            let usage = "Usage: eselsohr-v2 serve | eselsohr-v2 create-collection | eselsohr-v2 --version\n"
-            finished <- mapM (run []) [[], ["--help"], ["serve", "extra"], ["create-collection", "extra"], ["--version", "extra"]]
+            let usage = "Usage: eselsohr-v2 serve | eselsohr-v2 create-collection | eselsohr-v2 backup COLLECTION | eselsohr-v2 --version\n"
+            finished <- mapM (run []) [[], ["--help"], ["serve", "extra"], ["create-collection", "extra"], ["backup"], ["backup", someCollection, "extra"], ["--version", "extra"]]
             nub finished @?= [Finished (ExitFailure 1) "" usage]
         , testCase "an unusable configuration starts nothing and creates nothing" . withSystemTempDirectory "eselsohr-executable" $ \directory -> do
             let empty = directory </> "empty"
@@ -85,14 +93,13 @@ commandTests =
                     , ([dataDirectory usable, publicOrigin, ("ESELSOHR_LISTEN", "127.0.0.1")], "ESELSOHR_LISTEN must be host:port, such as 127.0.0.1:6979 or [::1]:6979.\n")
                     , ([dataDirectory usable, publicOrigin, quota "0"], "ESELSOHR_COLLECTION_QUOTA must be a positive whole number of articles such as 5000, without a sign, leading zeros, or separators.\n")
                     ]
-            forM_ rows $ \(environment, message) -> forM_ ["serve", "create-collection"] $ \command ->
-                run environment [command] >>= (@?= Finished (ExitFailure 1) "" message)
+            forM_ rows $ \(environment, message) -> forM_ collectionCommands $ run environment >=> (@?= Finished (ExitFailure 1) "" message)
             contents directory >>= (@?= before)
         , testCase "a closed output stream stops every command" . withData $ \directory -> do
             let withoutInput process = process{std_in = NoStream}
                 withoutOutput process = process{std_out = NoStream}
                 withoutErrors process = process{std_err = NoStream}
-            forM_ [["--version"], ["create-collection"], ["serve"], []] $ \command -> do
+            forM_ (["--version"] : [] : collectionCommands) $ \command -> do
                 let stops change message =
                         runAs change [dataDirectory directory, publicOrigin] command >>= (@?= Finished (ExitFailure 1) "" message)
                 stops withoutOutput "Standard output is not open for writing, so nothing was done.\n"
@@ -173,8 +180,8 @@ serveTests =
             (page, finished) <- serving [] directory port $ do
                 forM_ ["first", "second"] $ \name -> do
                     added <- add port owner name
-                    (rawStatus added, header "Location" added) @?= (303, [path owner <> "?added"])
-                exchange port (request "GET" (path owner) [] "")
+                    (rawStatus added, header "Location" added) @?= (303, [ownerPage owner <> "?added"])
+                exchange port (request "GET" (ownerPage owner) [] "")
             after <- getCurrentTime
 
             rawStatus page @?= 200
@@ -197,11 +204,17 @@ serveTests =
                 finishedOutput finished @?= ""
                 assertBool (show finished) ("The server stopped: " `ByteString.isPrefixOf` finishedErrors finished)
         ]
-  where
-    path owner = "/b/" <> encodeUtf8 (renderBearer owner)
-    add port owner name = do
-        let body = "url=https%3A%2F%2Fexample.com%2F" <> name <> "&title=" <> name
-        exchange port (request "POST" (path owner <> "/add") ["Content-Length: " <> Char8.pack (show (ByteString.length body))] body)
+
+-- | The path of the owner’s page.
+ownerPage :: Bearer -> ByteString
+ownerPage owner = "/b/" <> encodeUtf8 (renderBearer owner)
+
+-- | Add an article whose title and URL contain this name.
+add :: PortNumber -> Bearer -> ByteString -> IO RawResponse
+add port owner name = post port (ownerPage owner <> "/add") ("url=https%3A%2F%2Fexample.com%2F" <> name <> "&title=" <> name)
+
+post :: PortNumber -> ByteString -> ByteString -> IO RawResponse
+post port target body = exchange port (request "POST" target ["Content-Length: " <> Char8.pack (show (ByteString.length body))] body)
 
 -- | Start the server with these additional variables, use it, and return what it wrote to standard output and standard error after its start message.
 serving :: [(String, String)] -> FilePath -> PortNumber -> IO a -> IO (a, (ByteString, ByteString))
@@ -229,6 +242,123 @@ freePort = do
     fromIntegral port <$ close reserved
 
 ------------------------------------------------------------------------
+-- Backing up a collection
+------------------------------------------------------------------------
+
+backupTests :: TestTree
+backupTests =
+    testGroup
+        "Backing up a collection"
+        [ testCase "a backup beside additions contains every article from before, and no bearer" . withData $ \directory -> do
+            owner <- createOwner directory
+            port <- freePort
+            _ <- serving [] directory port . forM_ ["a", "b", "c"] $ \round' -> do
+                forM_ ["1", "2"] $ \number -> add port owner (round' <> number) >>= (@?= 303) . rawStatus
+                before <- titles (directory </> "collections" </> collectionFile owner)
+                bytes <- beside [add port owner (round' <> "-" <> Char8.pack (show number)) | number <- [1 :: Int ..]] (backUp directory owner)
+
+                withSystemTempDirectory "eselsohr-backup" $ \other -> do
+                    ByteString.writeFile (other </> "backup") bytes
+                    copied <- titles (other </> "backup")
+                    (round', filter (`notElem` copied) before) @?= (round', [])
+                secret <- either (assertFailure . show) pure (Base64.decodeUnpadded (encodedSecret owner))
+                assertBool "no hash" (bearerHash owner `ByteString.isInfixOf` bytes)
+                assertBool "a secret" (not (any (`ByteString.isInfixOf` bytes) [secret, encodedSecret owner]))
+            pure ()
+        , testCase "the server works while nobody reads the output, which is then an error" . withData $ \directory -> do
+            owner <- createOwner directory
+            port <- freePort
+            _ <- serving [] directory port . waiting directory owner $ \output errors process -> do
+                add port owner "new" >>= (@?= 303) . rawStatus
+                page <- exchange port (request "GET" (ownerPage owner) [] "")
+                rawStatus page @?= 200
+                identifier <- SQL.withConnection (directory </> "collections" </> collectionFile owner) (`SQL.query_` "SELECT lower(hex(id)) FROM article WHERE title = 'new'")
+                deleted <- case identifier of
+                    [SQL.Only digits] -> post port (ownerPage owner <> "/delete") ("article=" <> encodeUtf8 (hyphenated digits))
+                    _ -> assertFailure "the article is missing"
+                rawStatus deleted @?= 303
+
+                getProcessExitCode process >>= (@?= Nothing)
+                closeFd output
+                waitForProcess process >>= (@?= ExitFailure 1)
+                ByteString.hGetContents errors >>= (@?= incomplete)
+            pure ()
+        , testCase "a killed backup leaves no file behind" . withData $ \directory -> do
+            owner <- createOwner directory
+            waiting directory owner $ \output _ process -> do
+                getProcessExitCode process >>= (@?= Nothing)
+                kill process
+                _ <- waitForProcess process
+                listDirectory (directory </> "collections") >>= (@?= sort ["lock", collectionFile owner]) . sort
+                closeFd output
+        , testCase "an output that accepts nothing is an error" . withData $ \directory -> do
+            owner <- createOwner directory
+            forM_ brokenOutputs $ \(name, withOutput) -> do
+                finished <- withOutput $ \output -> runAs (\command -> command{std_out = UseHandle output}) [dataDirectory directory, publicOrigin] ["backup", identifierOf owner]
+                (name, finished) @?= (name, Finished (ExitFailure 1) "" incomplete)
+        , testCase "a terminal is refused" . withData $ \directory -> do
+            owner <- createOwner directory
+            bracket openPseudoTerminal (\(outer, inner) -> closeFd outer >> closeFd inner) $ \(_, inner) -> do
+                terminal <- dup inner >>= fdToHandle
+                finished <- runAs (\command -> command{std_out = UseHandle terminal}) [dataDirectory directory, publicOrigin] ["backup", identifierOf owner]
+                finished @?= Finished (ExitFailure 1) "" "A backup is not text. Redirect it to a file or a pipe.\n"
+        , testCase "a malformed identifier is refused before anything else" $
+            forM_ ["", "../" <> someCollection, someCollection <> ".sqlite", map toUpper someCollection] $ \identifier -> do
+                finished <- run [] ["backup", identifier]
+                (identifier, finished) @?= (identifier, Finished (ExitFailure 1) "" "The collection has to be named by its identifier, which is the name of its file without .sqlite.\n")
+        , testCase "a collection without a usable copy gives a message and no output" . withData $ \directory -> do
+            let refuses identifier message = run [dataDirectory directory, publicOrigin] ["backup", identifier] >>= (@?= Finished (ExitFailure 1) "" ("No backup was written. " <> message <> "\n"))
+            refuses someCollection "There is no collection with this identifier."
+            forM_
+                [ (["PRAGMA user_version = 2"], "This version of Eselsohr does not support the schema version of the collection.")
+                , (["UPDATE collection_meta SET collection_id = x'123e4567e89b42d3a456426614174000'"], "The file of the collection is damaged or contains another collection.")
+                , (["PRAGMA journal_mode = WAL"], "Another program has changed the collection to use a write-ahead log, which Eselsohr does not support.")
+                , (["DROP INDEX article_tag_tag"], "The tables of the collection differ from those that this version of Eselsohr creates.")
+                , (["DELETE FROM capability_permission", "DELETE FROM capability"], "The collection has no owner link, because its owner deleted it or because it is damaged.")
+                , (["INSERT INTO article_tag VALUES (zeroblob(16), 'haskell')"], "The collection is damaged.")
+                ]
+                $ \(changes, message) -> do
+                    owner <- createOwner directory
+                    SQL.withConnection (directory </> "collections" </> collectionFile owner) $ \connection ->
+                        forM_ changes $ \change -> SQL.query_ connection change :: IO [[SQL.SQLData]]
+                    refuses (identifierOf owner) message
+        ]
+  where
+    incomplete = "The backup could not be written completely. Delete what was written.\n"
+    encodedSecret = encodeUtf8 . Text.takeWhileEnd (/= '.') . renderBearer
+    titles file = SQL.withConnection file (`SQL.query_` "SELECT title FROM article") :: IO [SQL.Only Text.Text]
+    hyphenated digits = Text.intercalate "-" [Text.take count (Text.drop start digits) | (start, count) <- [(0, 8), (8, 4), (12, 4), (16, 4), (20, 12)]]
+
+    -- Send requests in another thread for as long as the action takes, which starts after the first success.
+    beside requests action = do
+        succeeded <- newEmptyMVar
+        bracket (forkIO (forM_ requests (\send -> send >>= void . tryPutMVar succeeded . rawStatus))) killThread $ \_ -> do
+            takeMVar succeeded >>= (@?= 303)
+            action
+
+    backUp directory owner = do
+        finished <- run [dataDirectory directory, publicOrigin] ["backup", identifierOf owner]
+        (finishedStatus finished, finishedErrors finished) @?= (ExitSuccess, "")
+        pure (finishedOutput finished)
+
+{- | Start a backup that is a little larger than a pipe, wait until its output arrives, and leave it there.
+With 17 pages, the command waits when it closes its output, because its last part is smaller than the buffer of a handle.
+-}
+waiting :: FilePath -> Bearer -> (Fd -> Handle -> ProcessHandle -> IO a) -> IO a
+waiting directory owner use = do
+    -- This URL doesn’t fit into the page of its index.
+    SQL.withConnection (directory </> "collections" </> collectionFile owner) $ \connection ->
+        SQL.execute_ connection "INSERT INTO article (id, title, title_folded, url, state, created_at) VALUES (x'123e4567e89b42d3a456426614174002', 'long', 'long', printf('https://example.com/%01500d', 0), 'unread', 0)"
+    command <- executable [dataDirectory directory, publicOrigin] ["backup", identifierOf owner]
+    (readEnd, writeEnd) <- Posix.createPipe
+    -- The command would otherwise hold both ends of its output.
+    setFdOption readEnd CloseOnExec True
+    output <- fdToHandle writeEnd
+    within "the backup did not end in time" . withCreateProcess command{std_out = UseHandle output} $ \_ _ errors process -> case errors of
+        Just errors' -> threadWaitRead readEnd >> use readEnd errors' process
+        Nothing -> assertFailure "the backup has no pipe"
+
+------------------------------------------------------------------------
 -- Locking the collections directory
 ------------------------------------------------------------------------
 
@@ -242,8 +372,8 @@ lockTests =
             holdAlone directory >>= (@?= Right ())
 
             -- The server would report the occupied address if it tried to listen.
-            bracket openFreePort (close . snd) $ \(port, _) -> forM_ ["serve", "create-collection"] $ \command -> do
-                finished <- run [dataDirectory directory, publicOrigin, listener (fromIntegral port)] [command]
+            bracket openFreePort (close . snd) $ \(port, _) -> forM_ collectionCommands $ \command -> do
+                finished <- run [dataDirectory directory, publicOrigin, listener (fromIntegral port)] command
                 finished @?= Finished (ExitFailure 1) "" "Another command of Eselsohr is replacing or removing collections. Try again when it has ended.\n"
             stored directory >>= (@?= before)
         , testCase "a server lets other commands share the lock until it is killed" . withData $ \directory -> do
@@ -268,18 +398,19 @@ lockTests =
         , testCase "a named pipe in the place of the lock file stops every command" . withData $ \directory -> do
             -- If a command waited for a writer, only its parent could end it, which is why this is no test of the function.
             createNamedPipe (directory </> "collections" </> "lock") ownerModes
-            forM_ ["serve", "create-collection"] $ \command ->
-                run [dataDirectory directory, publicOrigin] [command] >>= (@?= Finished (ExitFailure 1) "" "The file collections/lock in the data directory cannot be opened or locked.\n")
+            forM_ collectionCommands $
+                run [dataDirectory directory, publicOrigin] >=> (@?= Finished (ExitFailure 1) "" "The file collections/lock in the data directory cannot be opened or locked.\n")
             listDirectory (directory </> "collections") >>= (@?= ["lock"])
         ]
   where
     visit port owner = exchange port (request "GET" ("/b/" <> encodeUtf8 (renderBearer owner)) [] "")
-    kill process = getPid process >>= mapM_ (signalProcess sigKILL)
-
     -- The files of the collections. While this process holds the lock, it can’t read the lock file.
     stored directory = do
         files <- filter (/= "lock") . sort <$> listDirectory (directory </> "collections")
         forM files $ \file -> (file,) <$> ByteString.readFile (directory </> "collections" </> file)
+
+kill :: ProcessHandle -> IO ()
+kill process = getPid process >>= mapM_ (signalProcess sigKILL)
 
 -- | Hold the lock alone in this process, which never releases it.
 holdAlone :: FilePath -> IO (Either LockError ())
@@ -307,7 +438,7 @@ runAs :: (CreateProcess -> CreateProcess) -> [(String, String)] -> [String] -> I
 runAs change environment arguments = do
     command <- change <$> executable environment arguments
     within "the executable did not end in time" . withCreateProcess command $ \_ output errors process -> do
-        -- Neither stream gets more than a few lines, which fit into the buffer of a pipe.
+        -- A command that writes a backup writes nothing to standard error before it, so neither stream waits for the other.
         printed <- maybe (pure "") ByteString.hGetContents output
         reported <- maybe (pure "") ByteString.hGetContents errors
         status <- waitForProcess process
@@ -345,8 +476,20 @@ createOwner directory = do
                 either (assertFailure . show) pure (parseBearer (Text.pack (Char8.unpack bearer)))
         _ -> assertFailure (show finished)
 
+-- | The identifier of the collection that a bearer belongs to, as the commands take it.
+identifierOf :: Bearer -> String
+identifierOf = Text.unpack . renderCollectionId . bearerCollection
+
 collectionFile :: Bearer -> FilePath
-collectionFile owner = Text.unpack (renderCollectionId (bearerCollection owner)) <> ".sqlite"
+collectionFile owner = identifierOf owner <> ".sqlite"
+
+-- | The arguments of every command that opens collections.
+collectionCommands :: [[String]]
+collectionCommands = [["serve"], ["create-collection"], ["backup", someCollection]]
+
+-- | An identifier that no test stores.
+someCollection :: String
+someCollection = "123e4567-e89b-42d3-a456-426614174000"
 
 dataDirectory :: FilePath -> (String, String)
 dataDirectory = ("ESELSOHR_DATA_DIR",)
