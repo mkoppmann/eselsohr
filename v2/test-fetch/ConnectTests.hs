@@ -12,7 +12,7 @@ import Certificates
 import Control.Concurrent (newEmptyMVar, putMVar, readMVar, takeMVar, threadDelay)
 import Control.Concurrent.Async (cancel, wait, withAsync)
 import Control.Exception (ErrorCall (..), throwIO, try, tryJust, uninterruptibleMask_)
-import Control.Monad (forever)
+import Control.Monad (forever, when)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.Foldable (for_)
@@ -106,6 +106,43 @@ connectTests keyLog =
                         }
             , testCase "the address of the public origin is refused" $
                 refused (Refused NotPublic) (internet [("site.example", [website]), ("eselsohr.example", [website6, website])] 1)
+            , testCase "an unknown host of the public origin is reported once, also after the fetch, and no fetch waits for the report" $ do
+                reported <- newIORef (0 :: Int)
+                asked <- newIORef (0 :: Int)
+                answered <- newEmptyMVar
+                let count counter = atomicModifyIORef' counter (\number -> (number + 1, ()))
+                    network = internet [("site.example", [website])] 1
+                    slow host = do
+                        -- Like a foreign call, this wait can’t be interrupted.
+                        when (host == "eselsohr.example") (count asked >> uninterruptibleMask_ (readMVar answered))
+                        resolveHost network host
+                connector <- newConnector network{resolveHost = slow} authority (pure issued) (count reported >> forever (threadDelay 1000000))
+                let connecting = withConnection connector 65536 (visitTo "http://site.example/") (const . connectionRead)
+
+                for_ [1 .. 8] $ \number ->
+                    withAsync connecting (const (waitUntil ((== number) <$> readIORef asked)))
+                connecting >>= (@?= Left TooManyLookups)
+                readIORef reported >>= (@?= 0)
+
+                putMVar answered ()
+                waitUntil ((== 1) <$> readIORef reported)
+                waitUntil ((/= Left TooManyLookups) <$> connecting)
+                timeout 5000000 connecting >>= (@?= Just (Left UnknownServer))
+                readIORef reported >>= (@?= 1)
+            , testCase "no other failure is reported"
+                $ for_
+                    [ (UnknownHost, internet [eselsohr] 1)
+                    , (UnknownServer, (internet names 1){serverAddressesFor = \_ -> ioError (userError "no interfaces")})
+                    , (Refused NotPublic, (internet names 1){serverAddressesFor = \address -> pure [address]})
+                    , (Unreachable, (internet names 1){openConnection = \_ _ -> ioError (userError "no route")})
+                    ]
+                $ \(expected, network) -> do
+                    reported <- newEmptyMVar
+                    connector <- newConnector network authority (pure issued) (putMVar reported ())
+                    connected <- withConnection connector 65536 (visitTo "http://site.example/") (const . connectionRead)
+                    connected @?= Left expected
+                    early <- timeout 10000 (takeMVar reported)
+                    (expected, early) @?= (expected, Nothing)
             , testCase "an address of the public origin is refused if a later answer lacks it" $ do
                 lookups <- newIORef (0 :: Int)
                 let answers = [("site.example", [website]), ("other.example", [website6])]
@@ -114,7 +151,7 @@ connectTests keyLog =
                             earlier <- atomicModifyIORef' lookups (\number -> (number + 1, number))
                             pure (IPv6 0x2a00 0 0 0 0 0 0 1 : [website | earlier == 0])
                         | otherwise = resolveHost (internet answers 1) host
-                connector <- newConnector (internet answers 1){resolveHost = partial} authority (pure issued)
+                connector <- newConnector (internet answers 1){resolveHost = partial} authority (pure issued) (pure ())
                 for_ [("http://other.example/", Unreachable), ("http://site.example/", Refused NotPublic)] $ \(url, expected) -> do
                     connected <- withConnection connector 65536 (visitTo url) (const . connectionRead)
                     (url, connected) @?= (url, Left expected)
@@ -174,14 +211,14 @@ connectTests keyLog =
             , testCase "a website without TLS is refused" $
                 withWebsite (refused Untrusted . internet names)
             , testCase "the certificates of the authorities are evaluated before the first connection" $ do
-                created <- try (newConnector (internet names 1) unreadableAuthority (pure issued))
+                created <- try (newConnector (internet names 1) unreadableAuthority (pure issued) (pure ()))
                 either (\(ErrorCall message) -> message) (const "not evaluated") created @?= "unreadable"
             , testCase "a website that asks for a certificate gets none, and the same limit applies to what it sends" $ do
                 let endless _ send = forever (send (ByteString.replicate 10000 0))
                     receivedFrom connection = tryJust connectionError (connectionRead connection) >>= either (const (pure [])) (\chunk -> (chunk :) <$> receivedFrom connection)
                 counts <- for [encrypted, encryptedAsking] $ \asking ->
                     withListener (asking (websiteCertificate [AltNameDNS "site.example"]) (const (pure ())) endless) $ \port -> do
-                        connector <- newConnector (internet names port) authority (pure issued)
+                        connector <- newConnector (internet names port) authority (pure issued) (pure ())
                         fmap (map ByteString.length) <$> withConnection connector 65536 (visitTo "https://site.example/") (const . receivedFrom)
                 counts @?= replicate 2 (Right (replicate 7 10000))
             , testCase "the keys of a connection aren’t written to a file" $
@@ -201,7 +238,7 @@ connectTests keyLog =
                             -- Like a foreign call, this wait can’t be interrupted.
                             uninterruptibleMask_ (readMVar answered)
                             resolveHost (internet names port) host
-                    connector <- newConnector (internet names port){resolveHost = slow} authority (pure issued)
+                    connector <- newConnector (internet names port){resolveHost = slow} authority (pure issued) (pure ())
                     let connecting = withConnection connector 65536 (visitTo "http://site.example/") (const . connectionRead)
                     for_ [1 .. 8] $ \number ->
                         withAsync connecting (const (waitUntil ((== number) <$> readIORef asked)))
@@ -239,7 +276,7 @@ connectTests keyLog =
                 before <- openDescriptors
                 for_ ["http://site.example/", "https://site.example/"] $ \url ->
                     withTlsWebsite (websiteCertificate [AltNameDNS "site.example"]) $ \port _ -> do
-                        connector <- newConnector (internet names port) authority (pure issued)
+                        connector <- newConnector (internet names port) authority (pure issued) (pure ())
                         failed <- try (withConnection connector 65536 (visitTo url) (\_ _ -> throwIO (ErrorCall "failed")))
                         failed @?= (Left (ErrorCall "failed") :: Either ErrorCall (Either ConnectFailure ()))
                         cancelled <- timeout 100000 (withConnection connector 65536 (visitTo url) (\_ _ -> forever (threadDelay 1000000)))
@@ -254,7 +291,7 @@ connect = connectAt issued
 
 connectAt :: UTCTime -> Network -> Visit -> IO (Either ConnectFailure ByteString)
 connectAt now network visit = do
-    connector <- newConnector network authority (pure now)
+    connector <- newConnector network authority (pure now) (pure ())
     withConnection connector 65536 visit (const . connectionRead)
 
 -- | Check that a visit of @https://site.example/@ fails without a connection, except for one that TLS ends.

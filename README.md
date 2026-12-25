@@ -189,6 +189,7 @@ Without any certificate, it says so, and every new article needs a title.
 
 The server also has to be able to resolve the host of its public origin.
 Otherwise, it can’t tell which addresses are its own, and doesn’t fetch any title.
+It reports this once, when it first keeps a page from being fetched.
 
 It never connects to a private address, but takes a host in your network with a public address for a website.
 Behind NAT, as in a container, this also applies to public addresses of the server to which the public origin doesn’t lead.

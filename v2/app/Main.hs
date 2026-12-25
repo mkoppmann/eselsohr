@@ -6,6 +6,7 @@ Description : Command entry point
 @serve@ loads the configuration from the environment, locks the collections directory, and runs the web server with the system clock and the random generator of the operating system until the process ends.
 The server fetches titles through the network of the operating system, and trusts the authorities whose certificates the system has at the start, or the variables @SSL_CERT_FILE@ and @SSL_CERT_DIR@ name.
 If there are none, it reports this and runs without fetching titles.
+If it can’t resolve the host of the public origin for a fetch, it reports this once.
 @create-collection@ loads the same configuration, locks the same directory, creates a collection in it with the same generator, and prints its identifier and its owner URL once on standard output, formed as the public origin, @/b/@, and the owner bearer.
 @backup@ takes the identifier of a collection, loads the same configuration, locks the same directory, and writes the database of 'withBackup' to standard output, unless this is a terminal.
 @backup-all@ takes a directory, loads the same configuration, locks the same directory as these commands, and lets 'backUpAll' store the backups of all collections and delete those that nobody needs to go back 30 days, or the number after @--days@.
@@ -177,8 +178,10 @@ openWeb :: IO (Maybe Connector)
 openWeb = do
     found <- try @IOException getSystemCertificateStore
     case found of
-        Right authorities | not (isEmptyCertificateStore authorities) -> Just <$> newConnector systemNetwork authorities getCurrentTime
+        Right authorities | not (isEmptyCertificateStore authorities) -> Just <$> newConnector systemNetwork authorities getCurrentTime reportUnknownOrigin
         _ -> Nothing <$ Server.writeMessage stderr "No certificates of trusted authorities were found, so no titles are fetched, and every new article needs one. Install them, or name their file in SSL_CERT_FILE, and start Eselsohr again. If SSL_CERT_FILE or SSL_CERT_DIR is set, the server reads only what it names."
+  where
+    reportUnknownOrigin = Server.writeMessage stderr "The host of ESELSOHR_PUBLIC_ORIGIN cannot be resolved. Until it can be, no titles are fetched, and new articles without one get their URL instead. This message is not repeated."
 
 createOwnerUrl :: Config -> CollectionDirectory -> IO ()
 createOwnerUrl config directory = do
