@@ -101,7 +101,7 @@ It needs the origin under which browsers will reach it:
 }
 ```
 
-As root, `eselsohr-create-collection` creates a collection and prints its owner URL, which can’t be shown again.
+As root, `eselsohr-create-collection` creates a collection and prints its name and its owner URL, which can’t be shown again.
 The collections are stored in `/var/lib/eselsohr`.
 
 Eselsohr listens on `127.0.0.1:6979` and leaves TLS to a reverse proxy, which the module doesn’t configure.
@@ -125,7 +125,7 @@ docker run --detach --name eselsohr --restart unless-stopped --read-only --ulimi
 docker exec eselsohr eselsohr-v2 create-collection
 ```
 
-The last command creates a collection and prints its owner URL, which can’t be shown again.
+The last command creates a collection and prints its name and its owner URL, which can’t be shown again.
 `docker run` can also create one, but writes this URL to the log of its container.
 
 The reverse proxy needs the same settings as on NixOS.
@@ -292,6 +292,7 @@ Start over then, with another file as `PREVIOUS`.
 
 A restore discards every change since the backup.
 Links that were created since then stop working, and links that were revoked since then work again, so ask the owner to look through the list of links afterward.
+If the owner link was replaced since then, replace it again.
 A collection that its owner deleted comes back with its links too.
 
 As long as the rewrite is in development, an update can change the format of the collections, and a restore then refuses earlier backups.
@@ -311,6 +312,20 @@ If the origin changes, replace it at the start of each link.
 Never let both servers have the collection, because each accepts all of its links, even those that are revoked on the other one.
 If the new server already has the collection, an earlier attempt succeeded, or its copy is older and has to be replaced.
 If it refuses the backup for another reason, restore it on the old server again.
+
+### Replacing the owner link
+
+If an owner link is lost or stolen, this command replaces it while Eselsohr runs, as the user and with the variables of the server:
+
+```shell
+eselsohr-v2 reset-owner COLLECTION
+```
+
+It ends every previous link to the collection, also the shared ones, and prints a new owner URL.
+If it is interrupted, run it again, because the previous links may have ended anyway.
+
+Recognize the owner by other means than a link, because others with a link know the collection too.
+So note whose it is when you create a collection.
 
 ### Exporting the articles
 

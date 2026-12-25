@@ -6,7 +6,8 @@ Description : Creating a collection with its owner grant
 It draws the collection identifier, the root grant identifier, and the 32-byte secret from the generator of its caller, which returns as many bytes as it is asked for; identifiers are UUIDv4 values made from 16 random bytes.
 The secret is all that protects the collection, so outside of tests this must be the generator of the operating system.
 
-'createCollectionWith' performs the creation for a given collection identifier and root grant, so tests can choose them; 'ownerGrant' builds the root grant that 'createCollection' uses.
+'newOwner' draws the last two, also for the reset of an owner, and 'ownerGrant' builds the root grant from them.
+'createCollectionWith' performs the creation for a given collection identifier and root grant, so tests can choose them.
 It creates @\<collection\>.sqlite@ exclusively with mode 0600, so it never opens, follows, or replaces an existing path.
 In one immediate transaction it installs the schema and identity and inserts the root grant with its permissions, so a collection never exists without its owner grant.
 Any failure or exception after the file exists removes the file, so a failed creation leaves no collection behind.
@@ -18,11 +19,11 @@ module Eselsohr.Store.SQLite.Create
     ( CreateError (..)
     , createCollection
     , createCollectionWith
+    , newOwner
     , ownerGrant
     ) where
 
 import Control.Exception (IOException, catch, mask, onException)
-import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.Set qualified as Set
 import Database.SQLite.Simple (Connection)
@@ -45,22 +46,23 @@ data CreateError = CollectionExists | CreateUnavailable | CreateFault
 
 createCollection :: (Int -> IO ByteString) -> CollectionDirectory -> IO (Either CreateError Bearer)
 createCollection randomBytes directory = do
-    collectionBytes <- randomUuidBytes randomBytes
+    identifier <- randomUuidBytes randomBytes
+    case fromCollectionBytes identifier of
+        Left _ -> pure (Left CreateFault)
+        Right collection -> do
+            owner <- newOwner randomBytes collection
+            case owner of
+                Nothing -> pure (Left CreateFault)
+                Just (root, bearer) -> fmap (bearer <$) (createCollectionWith directory collection root)
+
+-- | Draw a new root grant and its bearer. Only a generator that returns a wrong number of bytes gives 'Nothing'.
+newOwner :: (Int -> IO ByteString) -> CollectionId -> IO (Maybe (StoredGrant, Bearer))
+newOwner randomBytes collection = do
     rootBytes <- randomUuidBytes randomBytes
     secret <- randomBytes 32
-    case prepareOwner collectionBytes rootBytes secret of
-        Left err -> pure (Left err)
-        Right (collection, root, bearer) -> fmap (bearer <$) (createCollectionWith directory collection root)
-
-prepareOwner :: ByteString -> ByteString -> ByteString -> Either CreateError (CollectionId, StoredGrant, Bearer)
-prepareOwner collectionBytes rootBytes secret = do
-    collection <- fault (fromCollectionBytes collectionBytes)
-    root <- fault (fromCapabilityBytes rootBytes)
-    bearer <- fault (newBearer collection secret)
-    pure (collection, ownerGrant collection root bearer, bearer)
-  where
-    fault :: Either e a -> Either CreateError a
-    fault = first (const CreateFault)
+    pure $ case (fromCapabilityBytes rootBytes, newBearer collection secret) of
+        (Right root, Right bearer) -> Just (ownerGrant collection root bearer, bearer)
+        _ -> Nothing
 
 -- | The root grant: every permission on the whole collection, no parent or expiration, depth zero, and no petname.
 ownerGrant :: CollectionId -> CapabilityId -> Bearer -> StoredGrant

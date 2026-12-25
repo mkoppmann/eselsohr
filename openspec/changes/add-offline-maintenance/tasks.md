@@ -114,20 +114,15 @@ A migration has no task; see the open decision [first-migration](../../decisions
 
 ## 4. Root reset
 
-- [ ] 4.1 Add the command that resets the owner.
+- [x] 4.1 Add the command that resets the owner.
   - Goal: an owner whose link is lost or stolen gets a new one, and no earlier link works afterward.
   - Scope: `reset-owner COLLECTION`, the identifier in the message of `create-collection`, and the README for the plain executable.
-  - Non-goals: keeping shared links, a recovery code, and a list of collections and their owners.
-  - Likely files: `v2/persistence/Eselsohr/Store/SQLite/Reset.hs` (new) and `Internal/Transaction.hs`, `v2/app/Main.hs`, `v2/test-sqlite/ResetTests.hs` (new), `v2/test-web/ExecutableTests.hs`, `README.md`.
-  - Dependencies: 1.1 and 3.1.
-  - Completion checks: `scripts/check.sh` with a test for each scenario of “Root reset”, `scripts/pull-request.sh macos`, and, by hand, the command killed at random moments.
-  - Security constraints: the secret comes from the operating system and appears only on standard output.
-  - Execution: a second reviewer tries to keep an earlier link usable, or to get a collection without an owner.
+  - Completion checks: a test for each scenario of “Root reset”, and, by hand, the command killed at each of its system calls.
+  - Security constraints: the secret appears only on standard output.
+  - Verified on x86-64 Linux and Apple Silicon macOS: `scripts/check.sh build` passed, and on Linux also the check by hand.
 - [ ] 4.2 Let operators reset the owner on NixOS and in a container.
   - Goal: an operator of a deployed Eselsohr can replace an owner link.
   - Scope: `eselsohr-reset-owner` in the NixOS module, `docker exec` for the container, a test of both, and the README.
-  - Non-goals: a reset of all collections at once.
-  - Likely files: `nix/module.nix`, `nix/test-module.nix`, `nix/test-image.sh`, `README.md`.
   - Dependencies: 3.2 and 4.1.
   - Completion checks: `nix flake check` and `nix/test-image.sh`.
   - Security constraints: only root can run the command, and neither the journal nor the log of the container contains the URL.

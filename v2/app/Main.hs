@@ -9,10 +9,11 @@ If there are none, it reports this and runs without fetching titles.
 @create-collection@ loads the same configuration, locks the same directory, creates a collection in it with the same generator, and prints its identifier and its owner URL once on standard output, formed as the public origin, @/b/@, and the owner bearer.
 @backup@ takes the identifier of a collection, loads the same configuration, locks the same directory, and writes the database of 'withBackup' to standard output, unless this is a terminal.
 @export@ takes the identifier of a collection too, loads the same configuration, locks the same directory, and writes the articles to standard output, as a file of 'renderBookmarkFile'.
-These four share the lock of "Eselsohr.Store.SQLite.Lock", so they can run at the same time.
+@reset-owner@ starts in the same way, revokes every link to the collection with 'resetOwner', and prints its new owner URL like @create-collection@.
+These five share the lock of "Eselsohr.Store.SQLite.Lock", so they can run at the same time.
 @restore@ loads the same configuration, holds this lock alone, reads a backup from standard input, unless this is a terminal, stores it with 'restoreCollection', and prints the identifier of its collection.
 With @--replace@ and an identifier, it may replace this collection, and restores no other one.
-A configuration error, a collections directory that is unusable, belongs to another user, or is locked by a command that it can’t share the lock with, or a listener that cannot be resolved or bound is reported on standard error with a failing exit status before any request is served, collection created or replaced, or backup or export written.
+A configuration error, a collections directory that is unusable, belongs to another user, or is locked by a command that it can’t share the lock with, or a listener that cannot be resolved or bound is reported on standard error with a failing exit status before any request is served, collection created, changed, or replaced, or backup or export written.
 If the owner URL cannot be printed, the command fails too and names the collection, because nobody can open it without this URL.
 A backup or an export that cannot be written completely is a failure as well, but what arrived of it remains where it was written.
 Paths are read as UTF-8 in every locale.
@@ -47,6 +48,7 @@ import Eselsohr.Store.SQLite.Create (CreateError (..), createCollection)
 import Eselsohr.Store.SQLite.Export (ExportError (..), allArticles)
 import Eselsohr.Store.SQLite.Lock (ExclusiveLock, LockError (..), holdExclusiveLock, holdSharedLock)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..), mkCollectionDirectory)
+import Eselsohr.Store.SQLite.Reset (ResetError (..), resetOwner)
 import Eselsohr.Store.SQLite.Restore (RestoreError (..), restoreCollection)
 import Eselsohr.Version (version)
 import Eselsohr.Web.Server qualified as Server
@@ -72,10 +74,11 @@ main = do
         ["create-collection"] -> withCollections createOwnerUrl
         ["backup", identifier] -> withIdentifier identifier backup
         ["export", identifier] -> withIdentifier identifier (withCollections . const . writeExport)
+        ["reset-owner", identifier] -> withIdentifier identifier (withCollections . resetOwnerUrl)
         ["restore"] -> restore Nothing
         ["restore", "--replace", identifier] -> withIdentifier identifier (restore . Just)
         _ -> do
-            hPutStrLn stderr "Usage: eselsohr-v2 serve | eselsohr-v2 create-collection | eselsohr-v2 backup COLLECTION | eselsohr-v2 export COLLECTION | eselsohr-v2 restore [--replace COLLECTION] | eselsohr-v2 --version"
+            hPutStrLn stderr "Usage: eselsohr-v2 serve | eselsohr-v2 create-collection | eselsohr-v2 backup COLLECTION | eselsohr-v2 export COLLECTION | eselsohr-v2 reset-owner COLLECTION | eselsohr-v2 restore [--replace COLLECTION] | eselsohr-v2 --version"
             exitFailure
 
 {- | Stop if standard output or standard error isn’t open for writing.
@@ -170,23 +173,33 @@ createOwnerUrl config directory = do
     created <- createCollection getEntropy directory
     case created of
         Left err -> failWith (creationFailure err)
-        Right bearer -> showOwnerUrl (configPublicOrigin config) bearer
+        Right bearer -> do
+            let collection = renderCollectionId (bearerCollection bearer)
+            showOwnerUrl
+                (configPublicOrigin config)
+                bearer
+                ("Created collection " <> collection <> ". Its owner URL grants full access to it and cannot be shown again:")
+                ("The owner URL could not be printed. Reset the owner of collection " <> collection <> " to get another URL.")
 
--- | Print the owner URL and flush it, because GHC ignores a failure to flush standard output at the end of the process.
-showOwnerUrl :: PublicOrigin -> Bearer -> IO ()
-showOwnerUrl origin bearer = do
-    printed <- try @IOException (Text.putStr (ownerMessage origin bearer) >> hFlush stdout)
+resetOwnerUrl :: CollectionId -> Config -> CollectionDirectory -> IO ()
+resetOwnerUrl collection config directory = do
+    reset <- resetOwner getEntropy patience directory collection
+    case reset of
+        Left err -> failWith (resetFailure err)
+        Right bearer ->
+            showOwnerUrl
+                (configPublicOrigin config)
+                bearer
+                ("All previous links to collection " <> renderCollectionId collection <> " have ended. Its new owner URL grants full access to it and cannot be shown again:")
+                ("The new owner URL could not be printed, and all previous links to collection " <> renderCollectionId collection <> " have ended. Run the command again to get another URL.")
+
+-- | Print the introduction and the owner URL, or stop with the last message. The flush is explicit, because GHC ignores its failure at the end of the process.
+showOwnerUrl :: PublicOrigin -> Bearer -> Text -> Text -> IO ()
+showOwnerUrl origin bearer introduction failure = do
+    printed <- try @IOException (Text.putStr (Text.unlines [introduction, "", bearerUrl origin (renderBearer bearer)]) >> hFlush stdout)
     case printed of
-        Left _ -> failWith ("The owner URL could not be printed. Nobody can open collection " <> renderCollectionId (bearerCollection bearer) <> " without it, so delete its file if the URL did not arrive.")
+        Left _ -> failWith failure
         Right () -> pure ()
-
-ownerMessage :: PublicOrigin -> Bearer -> Text
-ownerMessage origin bearer =
-    Text.unlines
-        [ "Created collection " <> renderCollectionId (bearerCollection bearer) <> ". Its owner URL grants full access to it and cannot be shown again:"
-        , ""
-        , bearerUrl origin (renderBearer bearer)
-        ]
 
 withIdentifier :: String -> (CollectionId -> IO ()) -> IO ()
 withIdentifier argument run = case parseCollectionId (Text.pack argument) of
@@ -254,26 +267,38 @@ creationFailure = \case
 
 backupFailure :: BackupError -> Text
 backupFailure = \case
-    NotOpened Missing -> "There is no collection with this identifier."
-    NotOpened Busy -> "Another program is using the collection. Try again later."
-    NotOpened UnsupportedSchema -> unsupportedVersion
-    NotOpened InvalidMetadata -> "The file of the collection is damaged or contains another collection."
-    NotOpened _ -> "The file of the collection cannot be opened or read."
+    NotOpened err -> openFailure err
     NotCopied -> "The collection could not be copied. The command needs write access to the collections directory, space for a temporary copy there, and enough memory for another copy."
     Refused UnsupportedJournal -> "Another program has changed the collection to use a write-ahead log, which Eselsohr does not support."
-    Refused UnsupportedVersion -> unsupportedVersion
+    Refused UnsupportedVersion -> openFailure UnsupportedSchema
     Refused ForeignSchema -> "The tables of the collection differ from those that this version of Eselsohr creates."
-    Refused NoOwner -> "The collection has no owner link, because its owner deleted it or because it is damaged."
+    Refused NoOwner -> ownerless
     Refused _ -> damaged
-  where
-    unsupportedVersion = "This version of Eselsohr does not support the schema version of the collection."
 
 exportFailure :: ExportError -> Text
 exportFailure = \case
     CopyFailed err -> backupFailure err
     MalformedArticle -> damaged
 
-damaged :: Text
+resetFailure :: ResetError -> Text
+resetFailure = \case
+    Unopened err -> unchanged (openFailure err)
+    NoOwnerGrant -> unchanged ownerless
+    NotStored -> unchanged "The new owner link could not be stored, because the command lacks space or write access, or because the collection is damaged."
+    Unconfirmed -> "Storing the new owner link ended with an error, and all previous links to the collection may have ended. Run the command again to get a new owner URL."
+  where
+    unchanged reason = "The links were not changed. " <> reason
+
+openFailure :: OpenError -> Text
+openFailure = \case
+    Missing -> "There is no collection with this identifier."
+    Busy -> "Another program is using the collection. Try again later."
+    UnsupportedSchema -> "This version of Eselsohr does not support the schema version of the collection."
+    InvalidMetadata -> "The file of the collection is damaged or contains another collection."
+    _ -> "The file of the collection cannot be opened or read."
+
+ownerless, damaged :: Text
+ownerless = "The collection has no owner link, because its owner deleted it or because it is damaged."
 damaged = "The collection is damaged."
 
 restoreFailure :: RestoreError -> Text

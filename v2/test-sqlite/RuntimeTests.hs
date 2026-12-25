@@ -108,6 +108,7 @@ operationRows =
     , (StoreBusy, Fault Busy, OperationFailed (Fault Busy))
     , (StoreCorrupt, Fault Corrupt, OperationFailed (Fault Corrupt))
     , (StoreFault, Fault Unavailable, OperationFailed (Fault Unavailable))
+    , (StoreUnconfirmed, Fault Unavailable, OperationFailed (Fault Unavailable))
     , (StoreTransactionActive, Fault Unavailable, OperationFailed (Fault Unavailable))
     ]
 

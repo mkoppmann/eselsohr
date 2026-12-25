@@ -4,6 +4,7 @@ Description : Opening existing collection databases
 
 A t'CollectionDirectory' identifies an existing directory resolved by 'mkCollectionDirectory', whose path is 'directoryPath', and 'collectionPath' names the file of a collection inside it.
 'withExistingCollection' opens the file named by a collection identifier, configures its connection, and checks its stored identity and schema version before invoking the callback.
+'withPatience' does the same with another wait.
 'withLockedCollection' does the same under one read lock, which it keeps until the callback has ended.
 'storedIdentity' reads this identity from a database whose collection isn’t known yet.
 'recoverCollection' checks nothing of this, and only makes sure that SQLite needs no journal of the file anymore and that no other connection uses it.
@@ -11,7 +12,7 @@ Opening does not create or initialize missing databases; a missing collection fi
 
 'withExistingFile' provides the same connection setup and cleanup for a literal absolute path, without the collection identity check.
 Its connections have no busy timeout, because SQLite would sleep in a foreign call, which occupies an operating system thread and can’t be cancelled.
-'whileBlocked' waits in Haskell instead; opening and the transactions use it for 'requestWait' before they report a collection as busy.
+'whileBlocked' waits in Haskell instead; opening and the transactions use it before they report a collection as busy.
 Callbacks must finish their statements and leave connection closure to the opening function.
 The type t'Connection' is exported without its constructor, for the signatures of callers that don’t depend on @sqlite-simple@.
 -}
@@ -23,6 +24,7 @@ module Eselsohr.Store.SQLite.Open
     , directoryPath
     , collectionPath
     , withExistingCollection
+    , withPatience
     , withLockedCollection
     , recoverCollection
     , Connection
@@ -83,8 +85,12 @@ collectionPath :: CollectionDirectory -> CollectionId -> FilePath
 collectionPath directory collection = directoryPath directory </> Text.unpack (renderCollectionId collection) <> ".sqlite"
 
 withExistingCollection :: CollectionDirectory -> CollectionId -> (Connection -> IO a) -> IO (Either OpenError a)
-withExistingCollection directory collection = withCheckedFile (collectionPath directory collection) $ \connection ->
-    whileBlocked requestWait (== Left Busy) (checkCollection connection collection)
+withExistingCollection = withPatience requestWait
+
+-- | Open a collection, and wait this long for a connection that keeps it from being read.
+withPatience :: Wait -> CollectionDirectory -> CollectionId -> (Connection -> IO a) -> IO (Either OpenError a)
+withPatience wait directory collection = withCheckedFile (collectionPath directory collection) $ \connection ->
+    whileBlocked wait (== Left Busy) (checkCollection connection collection)
 
 {- | Open a collection for a callback that only reads, and keep the read lock of the checks until it has ended.
 This doesn’t wait for the lock, so the caller can repeat it without holding one in between.
