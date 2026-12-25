@@ -6,7 +6,7 @@ Description : Command entry point
 @serve@ loads the configuration from the environment, locks the collections directory, and runs the web server with the system clock and the random generator of the operating system until the process ends.
 The server fetches titles through the network of the operating system, and trusts the authorities whose certificates the system has at the start, or the variables @SSL_CERT_FILE@ and @SSL_CERT_DIR@ name.
 If there are none, it reports this and runs without fetching titles.
-@create-collection@ loads the same configuration, locks the same directory, creates a collection in it with the same generator, and prints its owner URL once on standard output, formed as the public origin, @/b/@, and the owner bearer.
+@create-collection@ loads the same configuration, locks the same directory, creates a collection in it with the same generator, and prints its identifier and its owner URL once on standard output, formed as the public origin, @/b/@, and the owner bearer.
 @backup@ takes the identifier of a collection, loads the same configuration, locks the same directory, and writes the database of 'withBackup' to standard output, unless this is a terminal.
 @export@ takes the identifier of a collection too, loads the same configuration, locks the same directory, and writes the articles to standard output, as a file of 'renderBookmarkFile'.
 These four share the lock of "Eselsohr.Store.SQLite.Lock", so they can run at the same time.
@@ -183,7 +183,7 @@ showOwnerUrl origin bearer = do
 ownerMessage :: PublicOrigin -> Bearer -> Text
 ownerMessage origin bearer =
     Text.unlines
-        [ "Created a collection. Its owner URL grants full access to it and cannot be shown again:"
+        [ "Created collection " <> renderCollectionId (bearerCollection bearer) <> ". Its owner URL grants full access to it and cannot be shown again:"
         , ""
         , bearerUrl origin (renderBearer bearer)
         ]

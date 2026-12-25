@@ -670,9 +670,11 @@ createOwner directory = do
     finished <- run [dataDirectory directory, publicOrigin] ["create-collection"]
     (finishedStatus finished, finishedErrors finished) @?= (ExitSuccess, "")
     case Char8.lines (finishedOutput finished) of
-        ["Created a collection. Its owner URL grants full access to it and cannot be shown again:", "", url]
-            | Just bearer <- ByteString.stripPrefix "https://example.org/b/" url ->
-                either (assertFailure . show) pure (parseBearer (Text.pack (Char8.unpack bearer)))
+        [introduction, "", url]
+            | Just bearer <- ByteString.stripPrefix "https://example.org/b/" url -> do
+                owner <- either (assertFailure . show) pure (parseBearer (Text.pack (Char8.unpack bearer)))
+                introduction @?= "Created collection " <> Char8.pack (identifierOf owner) <> ". Its owner URL grants full access to it and cannot be shown again:"
+                pure owner
         _ -> assertFailure (show finished)
 
 -- | The identifier of the collection that a bearer belongs to, as the commands take it.
