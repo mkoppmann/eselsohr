@@ -169,24 +169,27 @@ pkgs.testers.runNixOSTest {
         assert f"add --replace {collection}" in message, message
         assert collection in machine.succeed(f"eselsohr-restore --replace {collection} </root/backup.sqlite")
         assert machine.succeed(f"stat --format='%U %a' {file}") == "eselsohr 600\n"
+        # The directory of the backups doesn’t exist yet.
+        machine.fail(f"ls {backups}")
+        assert machine.succeed("eselsohr-cleanup") == "There are no files of deleted collections.\n"
         machine.succeed("systemctl start eselsohr.service")
         assert "Migratory birds" in request(owner)
         machine.succeed("journalctl --sync", "journalctl --boot --output=export >/root/journal")
         machine.succeed("grep --text 'Restore an Eselsohr collection' /root/journal")
         machine.fail(f"grep --text -e 'Migratory birds' -e {secret} /root/journal")
 
-    with subtest("Other users can’t read the collections, back one up, export one, restore one, create one, or reset its owner"):
+    with subtest("Other users can’t read the collections, back one up, export one, restore one, create one, reset its owner, or clean up"):
         machine.succeed("runuser -u alice -- true")
         machine.fail("runuser -u alice -- ls /var/lib/eselsohr")
         machine.fail(f"runuser -u alice -- ls {collections}")
         machine.fail(f"runuser -u alice -- cat {file}")
-        for command in [f"eselsohr-backup {collection}", f"eselsohr-export {collection}", "eselsohr-restore", "eselsohr-create-collection", f"eselsohr-reset-owner {collection}"]:
+        for command in [f"eselsohr-backup {collection}", f"eselsohr-export {collection}", "eselsohr-restore", "eselsohr-create-collection", f"eselsohr-reset-owner {collection}", "eselsohr-cleanup"]:
             message = machine.fail(f"runuser -u alice -- {command} 2>&1")
             assert "Failed to start transient service unit" in message, message
         assert machine.succeed(f"ls {collections}/*.sqlite").strip() == file
 
     with subtest("The timer catches up on the daily backup, which only root and the user of the service can read"):
-        owner_url("eselsohr-create-collection")
+        doomed = owner_url("eselsohr-create-collection")
         machine.succeed(
             "systemctl stop eselsohr-backup.timer",
             "touch --date='2 days ago' /var/lib/systemd/timers/stamp-eselsohr-backup.timer",
@@ -231,6 +234,19 @@ pkgs.testers.runNixOSTest {
         machine.succeed(f"runuser -u proxy -- ls {socket}")
         machine.fail(f"runuser -u proxy -- rm {socket}")
         machine.fail("runuser -u proxy -- ls /var/lib/eselsohr")
+
+    with subtest("Root removes the file of a deleted collection once the service and the backups are gone"):
+        [deleted] = [name for name in machine.succeed(f"cd {collections} && ls *.sqlite").split() if collection not in name]
+        deleted = deleted.removesuffix(".sqlite")
+        request(f"{doomed}/delete-collection --data confirm=yes")
+        message = machine.fail("eselsohr-cleanup 2>&1")
+        assert "Eselsohr or one of its commands is using the collections." in message, message
+        machine.succeed("systemctl stop eselsohr.service")
+        assert f"Kept the file of the deleted collection {deleted}" in machine.succeed("eselsohr-cleanup")
+        machine.succeed(f"rm {backups}/{deleted}.*")
+        assert f"Removed the file of the deleted collection {deleted}" in machine.succeed("eselsohr-cleanup")
+        assert machine.succeed(f"ls {collections}/*.sqlite").strip() == file
+        machine.succeed("sleep 1", "systemctl start eselsohr-backup.service eselsohr.service")
 
     with subtest("Root can’t leave files in the directory of the service"):
         machine.succeed("install --directory --owner=eselsohr /srv/moved /srv/moved/collections")
@@ -294,7 +310,7 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds("journalctl --unit=eselsohr.service | grep ESELSOHR_PUBLIC_ORIGIN")
         machine.wait_until_fails("systemctl is-active eselsohr.service")
 
-    with subtest("The service and the commands can only write to the data directory and connect to no other service, and only the daily backup can open the backups"):
+    with subtest("The service and the commands can only write to the data directory and connect to no other service, only the daily backup can write to the backups, and only the cleanup can read them too"):
         machine.succeed("/run/booted-system/specialisation/probe/bin/switch-to-configuration test")
         machine.wait_until_fails("systemctl is-active eselsohr.service")
         files = machine.succeed(f"ls {collections}/*").split()
@@ -318,6 +334,8 @@ pkgs.testers.runNixOSTest {
             machine.succeed("eselsohr-restore"),
         ]:
             assert sorted(output.split()) == expected, output
+        output = machine.succeed("eselsohr-cleanup")
+        assert sorted(output.split()) == sorted([*expected, "readable"]), output
         machine.succeed("systemctl start eselsohr-backup.service")
         output = journal_of("eselsohr-backup.service")
         assert sorted(output.split()) == sorted([*expected, "readable", backups, *machine.succeed(f"ls {backups}/*").split()]), output

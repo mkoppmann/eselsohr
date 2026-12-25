@@ -147,7 +147,7 @@ A migration has no task, because it waits for the second schema version.
   - Completion checks: a test for each scenario of the two requirements, and, by hand, the command killed at each of its system calls; `scripts/pull-request.sh macos`.
   - Security constraints: the function takes the exclusive lock, and no file is removed before its recovery and all checks.
   - Verified on x86-64 Linux, and the tests also on macOS.
-- [ ] 5.2 Let operators clean up on NixOS and with the container.
+- [x] 5.2 Let operators clean up on NixOS and with the container.
   - Goal: the operator of a deployed Eselsohr removes these files with documented commands.
   - Scope: `eselsohr-cleanup` in the NixOS module, which can only read the stored backups, a second container, a test of both, and the README.
   - Dependencies: 5.1.
