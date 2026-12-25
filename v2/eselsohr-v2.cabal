@@ -233,6 +233,7 @@ test-suite eselsohr-v2-web-test
         ConfigTests
         ExecutableTests
         FlowTests
+        Markup
         PageTests
         RawHttp
         RouteTests

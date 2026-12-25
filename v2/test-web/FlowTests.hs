@@ -17,6 +17,7 @@ import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Store.Runtime (CollectionHost)
 import Eselsohr.Web.Server (application)
+import Markup
 import Network.HTTP.Types (decodePath, renderSimpleQuery)
 import Network.Wai (Request, defaultRequest, pathInfo, queryString)
 import Test.Tasty (TestTree, testGroup)
@@ -50,7 +51,7 @@ flowTests =
             receipt <- open host ("/b/" <> contributor) >>= submit host "Add" [("url", "https://example.com/new"), ("title", "New")]
             (links receipt, map formButton (forms receipt)) @?= ([], ["Add"])
             notice <- open host ("/b/" <> holder) >>= submit host "Delete" []
-            assertBool "no deletion notice" ("The article was deleted." `Text.isInfixOf` notice)
+            assertBool "no deletion notice" (any (("The article was deleted." `Text.isInfixOf`) . content) notice)
             remaining <- open host ("/b/" <> ownerToken owner)
             links remaining @?= [("https://example.com/new", "New")]
         ]
@@ -60,14 +61,14 @@ flowTests =
 ------------------------------------------------------------------------
 
 -- | The page at a path of the application.
-open :: CollectionHost -> Text -> IO Text
+open :: CollectionHost -> Text -> IO [Node]
 open host path = do
     page <- runApplication (application ignoreMessages host) (requestFor path defaultRequest)
     exchangeStatus page @?= 200
-    pure (decodeUtf8 (exchangeBody page))
+    pure (parsePage (exchangeBody page))
 
 -- | Fill in the only form of the page with this button, submit it, and open the page that the redirect names.
-submit :: CollectionHost -> Text -> [(ByteString, Text)] -> Text -> IO Text
+submit :: CollectionHost -> Text -> [(ByteString, Text)] -> [Node] -> IO [Node]
 submit host button typed page = do
     form <- case filter ((== button) . formButton) (forms page) of
         [form] -> pure form
@@ -75,7 +76,7 @@ submit host button typed page = do
     formMethod form @?= "post"
     assertBool "the form lacks a field" (all ((`elem` map fst (formFields form)) . fst) typed)
 
-    let fields = [(name, encodeUtf8 (fromMaybe value (lookup name typed))) | (name, value) <- formFields form]
+    let fields = [(name, encodeUtf8 (fromMaybe shown (lookup name typed))) | (name, shown) <- formFields form]
     request <- requestFor (formAction form) <$> formRequest "" "" (renderSimpleQuery False fields)
     response <- runApplication (application ignoreMessages host) request
     exchangeStatus response @?= 303
@@ -97,27 +98,16 @@ data Form = Form
     , formButton :: Text
     }
 
-forms :: Text -> [Form]
-forms page = [Form (attribute "method" form) (attribute "action" form) (map field (elements "input" form)) (Text.concat (map content (elements "button" form))) | form <- elements "form" page]
-  where
-    field input = (encodeUtf8 (attribute "name" input), attribute "value" input)
+forms :: [Node] -> [Form]
+forms page =
+    [ Form (value "method" form) (value "action" form) [(encodeUtf8 name, value "value" input) | input <- elements ["input"] [form], Just name <- [attribute "name" input]] (Text.concat (map content (elements ["button"] [form])))
+    | form <- elements ["form"] page
+    ]
 
 -- | The address and the text of each link.
-links :: Text -> [(Text, Text)]
-links page = [(attribute "href" link, content link) | link <- elements "a" page]
+links :: [Node] -> [(Text, Text)]
+links page = [(value "href" link, content link) | link <- elements ["a"] page]
 
--- | The text from each start tag of this name to the end tag, or to the end of the page for an element without one.
-elements :: Text -> Text -> [Text]
-elements name = map (fst . Text.breakOn ("</" <> name <> ">")) . drop 1 . Text.splitOn ("<" <> name <> " ")
-
--- | The value of an attribute in the start tag of an element, or empty text if it is missing.
-attribute :: Text -> Text -> Text
-attribute name element = unescape . Text.takeWhile (/= '"') . Text.drop (Text.length start) . snd . Text.breakOn start $ " " <> Text.takeWhile (/= '>') element
-  where
-    start = " " <> name <> "=\""
-
-content :: Text -> Text
-content = unescape . Text.drop 1 . Text.dropWhile (/= '>')
-
-unescape :: Text -> Text
-unescape text = foldl' (\result (entity, character) -> Text.replace entity character result) text [("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&amp;", "&")]
+-- | The value of an attribute, or empty text if it is missing.
+value :: Text -> Node -> Text
+value name = fromMaybe "" . attribute name
