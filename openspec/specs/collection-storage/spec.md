@@ -80,7 +80,8 @@ Rows SHALL only decode to values that validation accepts, without normalizing th
 They have no text representation, and errors contain no stored values.
 A revision is stored beside its article as a nonnegative signed 64-bit number that starts at zero.
 Decoding a grant accepts expired ones, so that they can be managed, and establishes neither its ancestry nor possession of its bearer.
-A grant may have a petname, which is stored as given and not validated.
+A grant may have a petname, which is the name of its link.
+Decoding a grant doesn’t validate it, because only listing links reads the stored name, and validates it then.
 
 #### Scenario: A noncanonical stored title
 - **WHEN** a stored title has surrounding whitespace

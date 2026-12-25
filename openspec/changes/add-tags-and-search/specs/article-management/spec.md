@@ -119,9 +119,9 @@ The choice is part of the address, so a bookmark can open all articles; it only 
 
 ### Requirement: Folded forms
 The forms that change the title and tags of a listed article or delete it SHALL be folded until the holder opens them, and so SHALL the add form on a page whose collection has articles that the holder may read, also if none of them is within the limits of the list.
-Every other form SHALL be visible at once, such as the form that changes the read state.
+Every other form on the holder’s page SHALL be visible at once, such as the form that changes the read state.
 A fold MUST already be open when it contains a message about a rejected submission.
-A deletion form SHALL ask the holder for a confirmation before the browser submits it.
+The form that deletes an article SHALL ask the holder for a confirmation before the browser submits it.
 The server does not check this confirmation, because it protects against a mistake and not against a client.
 
 #### Scenario: Edit an article
