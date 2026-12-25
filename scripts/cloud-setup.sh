@@ -45,7 +45,7 @@ ghc() {
     local target=/opt/ghc-$GHC_VERSION
     unpack "https://downloads.haskell.org/~ghc/$GHC_VERSION/ghc-$GHC_VERSION-x86_64-ubuntu20_04-linux.tar.xz" \
         "$GHC_SHA256" "$target" --strip-components=1 \
-        --exclude='*/doc' --exclude='*_p.a' --exclude='*.p_hi' --exclude='*_p.so' --exclude='*.p_dyn_hi' || return 1
+        --exclude='*/doc' --exclude='*_p.a' --exclude='*.p_hi' --exclude='*_p-ghc*.so' --exclude='*.p_dyn_hi' || return 1
     (
         cd "$target" &&
             ./configure --disable-ld-override &&
@@ -70,7 +70,7 @@ wait "$tools" || note "tools failed, see /tmp/cloud-setup-tools.log"
 left=$((budget - SECONDS))
 if command -v cabal >/dev/null && [ "$left" -gt 30 ]; then
     timeout "$left" cabal build --project-file=cabal-v2.project --enable-tests --only-dependencies \
-        --semaphore all >/tmp/cloud-setup-dependencies.log 2>&1 ||
+        all >/tmp/cloud-setup-dependencies.log 2>&1 ||
         note "dependencies incomplete, the first build finishes them"
 fi
 note "finished"

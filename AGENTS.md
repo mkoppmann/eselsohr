@@ -160,12 +160,12 @@ The [security-boundaries spec](openspec/specs/security-boundaries/spec.md) state
 ## Commands and current status
 
 The legacy package is `eselsohr`; its executable is `eselsohr-exe`.
-Its root `cabal build` and `cabal test` commands are not a passing baseline; GHC 9.10.3 does not satisfy its `base` bound.
+Its root `cabal build` and `cabal test` commands are not a passing baseline; GHC 9.12.5 does not satisfy its `base` bound.
 
 The independent `v2/` package is `eselsohr-v2`.
 Its library, executable, and tests use GHC2024.
 The shared Cabal `language` stanza enables OverloadedStrings for all v2 components; keep extensions used only by particular modules in their source pragmas.
-These commands pass on x86-64 Linux and Apple Silicon macOS with GHC 9.10.3 and Cabal 3.16.1.0:
+These commands pass on x86-64 Linux and Apple Silicon macOS with GHC 9.12.5 and Cabal 3.16.1.0:
 
 ```sh
 cabal build --project-file=cabal-v2.project all
@@ -181,7 +181,7 @@ The contributor workflow should support Linux and macOS without requiring Nix or
 M1, the local checks of M2, and M3 to M5 are implemented: validated values, article transitions, grant validation, operation policy, a private SQLite adapter with protected article reads and title changes, and Bluefin capabilities, each bound to one presented bearer, to describe its grant and to read and write articles.
 `add-native-ci` comes next, because the work moved to cloud sessions, followed by the rest of `adopt-bluefin-capabilities`, which precedes new features, the rest of `add-manual-bookmark-web` (M6), and `add-page-design`.
 D1–D5 are approved.
-The [reach of the module rules](openspec/decisions/module-authority.md), the [GHC version](openspec/decisions/ghc-version.md), and [automatic merges](openspec/decisions/auto-merge.md) are open decisions with an assumption.
+The [reach of the module rules](openspec/decisions/module-authority.md) and [automatic merges](openspec/decisions/auto-merge.md) are open decisions with an assumption.
 
 For documentation-only changes, run `openspec validate --all --strict`, inspect new files and relative links, run `git status --short` and `git diff --check`, and check untracked files explicitly.
 `git diff` does not show their contents.

@@ -9,8 +9,10 @@ These are outlined slices; before `/opsx:apply`, expand the next slice into boun
 - [x] 1.3 Cache dependencies with keys for the operating system, architecture, compiler, Cabal version, and the committed pins; verified by a cold and a warm run.
   The cold [run 51674977467](https://github.com/mkoppmann/eselsohr/actions/runs/51674977467) took 7.3 minutes, of which the dependencies took 267 seconds and the installation of GHC and Cabal about 2 minutes.
   The warm [run 51676118766](https://github.com/mkoppmann/eselsohr/actions/runs/51676118766) took 3.3 minutes, of which the dependencies took 2 seconds, and it still built and tested the current source.
-  A run after a change of the pins has not been observed yet.
+  [Run 51703558792](https://github.com/mkoppmann/eselsohr/actions/runs/51703558792) found no cache after a change of the pins, built the dependencies anew, and saved them under the new key.
 - [x] 1.4 Fail a run whose test suite selects no tests; verified by `SuiteTests`, and by all three suites and `scripts/check.sh build` failing with a pattern that matches nothing.
+- [x] 1.5 Move to a GHC that contains the fix of GHC issue 26324, as described under [Compiler version](design.md#compiler-version); verified on x86-64 Linux by `scripts/check.sh`, by a freeze diff that only changes packages shipped with GHC, and by HLS 2.15.0.0 typechecking all 58 sources, and on Apple Silicon macOS by [run 51710452784](https://github.com/mkoppmann/eselsohr/actions/runs/51710452784).
+  On macOS, HLS compiles too, but it was only tried before the test entry point became a library, and typechecked 55 of the 58 sources in [run 51704915269](https://github.com/mkoppmann/eselsohr/actions/runs/51704915269).
 
 ## 2. Scoped legacy jobs
 
@@ -38,7 +40,7 @@ These are outlined slices; before `/opsx:apply`, expand the next slice into boun
 
 - [x] 4.1 Check a fresh cloud session: `ghc`, `cabal`, `fourmolu`, `hlint`, and `openspec` have the versions in `scripts/versions.env`, and `scripts/check.sh` passes.
   The setup ran out of time after 57 of 84 dependencies, and the first build needed another 185 seconds for the rest; afterward, Quality took 16 seconds, Specs less than one, Build 22, and Test 15.
-- [x] 4.2 Run GHC from its unpacked archive, since its installation takes more than a minute, update the package index meanwhile, and compile the dependencies with Cabal’s semaphore, since the environment is only cached if its setup ends within about five minutes; verified by running `scripts/cloud-setup.sh` without an installed toolchain or Cabal state, which ended after 230 seconds with all 84 dependencies, and by `scripts/check.sh build` passing afterward in 38 seconds.
+- [x] 4.2 Run GHC from its unpacked archive, since its installation takes more than a minute, and update the package index meanwhile, since the environment is only cached if its setup ends within about five minutes; verified by running `scripts/cloud-setup.sh` without an installed toolchain or Cabal state, which ended after 246 seconds with all 84 dependencies, and by `scripts/check.sh` passing afterward.
 
 ## 5. Review
 
