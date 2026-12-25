@@ -45,7 +45,7 @@ import Eselsohr.Web.View (parseView)
 import Markup
 import Network.HTTP.Types (Query, parseQuery, renderSimpleQuery)
 import Network.Wai (defaultRequest, pathInfo, queryString)
-import Network.Wai.Handler.Warp (testWithApplicationSettings)
+import Network.Wai.Handler.Warp (defaultSettings, testWithApplicationSettings)
 import RawHttp (RawResponse (..), exchange, header, request)
 import System.Directory (listDirectory)
 import Test.Tasty (TestTree, testGroup)
@@ -72,7 +72,7 @@ bearerPageTests =
             _ <- addArticle owner articleA "Listed article" "https://example.com/listed" (day 1)
             let path = "/b/" <> encodeUtf8 (ownerToken owner)
 
-            testWithApplicationSettings (serverSettings ignoreMessages) (pure (application ignoreMessages host)) $ \port -> do
+            testWithApplicationSettings (serverSettings ignoreMessages defaultSettings) (pure (application ignoreMessages host)) $ \port -> do
                 page <- exchange (fromIntegral port) (request "GET" path [] "")
                 head' <- exchange (fromIntegral port) (request "HEAD" path [] "")
                 rawStatus page @?= 200

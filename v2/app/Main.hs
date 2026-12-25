@@ -3,7 +3,8 @@ Module      : Main
 Description : Command entry point
 
 @--version@ prints the package name and version.
-@serve@ loads the configuration from the environment, locks the collections directory, and runs the web server with the system clock and the random generator of the operating system until the process ends.
+@serve@ loads the configuration from the environment, locks the collections directory, and runs the web server with the system clock and the random generator of the operating system.
+SIGTERM or SIGINT stops it with a successful exit status after at most nine seconds, in which running requests can end.
 The server fetches titles through the network of the operating system, and trusts the authorities whose certificates the system has at the start, or the variables @SSL_CERT_FILE@ and @SSL_CERT_DIR@ name.
 If there are none, it reports this and runs without fetching titles.
 If it can’t resolve the host of the public origin for a fetch, it reports this once.
@@ -26,8 +27,9 @@ Other arguments produce a usage message on standard error and a failing exit sta
 module Main (main) where
 
 import Bluefin.IO (effIO, runEff)
+import Control.Concurrent (forkIO, newEmptyMVar, readMVar, threadDelay, tryPutMVar)
 import Control.Exception (IOException, try)
-import Control.Monad (void, when)
+import Control.Monad (forM_, void, when)
 import Crypto.Random.Entropy (getEntropy)
 import Data.Bits ((.&.))
 import Data.ByteString.Lazy qualified as Lazy
@@ -60,11 +62,13 @@ import GHC.IO.Encoding (setFileSystemEncoding)
 import Numeric.Natural (Natural)
 import System.Directory (doesDirectoryExist, setCurrentDirectory)
 import System.Environment (getArgs, getEnvironment)
-import System.Exit (exitFailure)
+import System.Exit (ExitCode (..), exitFailure)
 import System.IO (hClose, hFlush, hIsTerminalDevice, hPutStrLn, mkTextEncoding, stderr, stdin, stdout)
 import System.IO.Error (isFullError, isResourceVanishedError)
 import System.Posix.Files (fileMode, fileTypeModes, getFdStatus)
 import System.Posix.IO (fdWrite, stdError, stdInput, stdOutput)
+import System.Posix.Process (exitImmediately)
+import System.Posix.Signals (Handler (..), installHandler, sigINT, sigTERM)
 import System.X509 (getSystemCertificateStore)
 
 main :: IO ()
@@ -75,7 +79,7 @@ main = do
     args <- getArgs
     case args of
         ["--version"] -> putStrLn ("eselsohr-v2 " ++ version)
-        ["serve"] -> withSharedLock serve
+        ["serve"] -> awaitingStop >>= withSharedLock . serve
         ["create-collection"] -> withCollections createOwnerUrl
         ["backup", identifier] -> withIdentifier identifier backup
         ["backup-all", directory] | not ("-" `isPrefixOf` directory) -> withCollections (const (backupAll 30 directory))
@@ -157,11 +161,22 @@ withConfig run = do
         Left err -> failWith (renderConfigError err)
         Right config -> run config
 
-serve :: Config -> (CollectionDirectory, IO Bool) -> IO ()
-serve config (directory, inPlace) = do
+{- | Make SIGTERM and SIGINT end the returned wait instead of the process, and ignore the later ones.
+Linux doesn’t even deliver SIGTERM to the first process of a container, unless this process handles it.
+The process ends nine seconds later in any case, for example if nobody reads its messages or the disk is slow.
+-}
+awaitingStop :: IO (IO ())
+awaitingStop = do
+    stopped <- newEmptyMVar
+    forM_ [sigTERM, sigINT] $ \signal -> installHandler signal (Catch (void (tryPutMVar stopped ()))) Nothing
+    _ <- forkIO (readMVar stopped >> threadDelay 9000000 >> exitImmediately ExitSuccess)
+    pure (readMVar stopped)
+
+serve :: IO () -> Config -> (CollectionDirectory, IO Bool) -> IO ()
+serve awaitStop config (directory, inPlace) = do
     served <- try @IOException $ do
         connector <- openWeb
-        Server.serve config collections (fmap (\found io -> publicWeb io found own) connector) (Server.writeMessage stderr)
+        Server.serve config collections (fmap (\found io -> publicWeb io found own) connector) (Server.writeMessage stderr) awaitStop
     case served of
         Left err -> failWith ("The server stopped: " <> Text.pack (show err))
         Right () -> pure ()

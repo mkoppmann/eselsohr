@@ -24,7 +24,7 @@ One pull request each, whose checks and reviews follow `AGENTS.md`.
 
 ## 2. Operation
 
-- [ ] 2.1 Stop gracefully.
+- [x] 2.1 Stop gracefully.
   - Goal: a restart cuts off no request that would have ended, and leaves no transaction open.
   - Scope: handlers for SIGTERM and SIGINT, the time limits, and the status 0; the spec `nix-packaging`, by which the container ends at once.
   - Checks: tests for each scenario, and for a blocked collection; the status of the service and the container, also with SIGTERM; macOS.

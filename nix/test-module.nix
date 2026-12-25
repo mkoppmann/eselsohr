@@ -224,8 +224,14 @@ pkgs.testers.runNixOSTest {
         assert "Reset the owner of an Eselsohr collection" in journal
         assert renewed.split(".")[-1] not in journal
 
+    with subtest("The service ends successfully"):
+        machine.succeed("systemctl stop eselsohr.service")
+        result = machine.succeed("systemctl show --property=ExecMainCode,ExecMainStatus eselsohr.service")
+        # The code 1 means that the process ended by itself.
+        assert sorted(result.split()) == ["ExecMainCode=1", "ExecMainStatus=0"], result
+
     with subtest("Collections can be created and restored before the first start"):
-        machine.succeed("systemctl stop eselsohr.service", "rm -r /var/lib/eselsohr")
+        machine.succeed("rm -r /var/lib/eselsohr")
         machine.succeed("eselsohr-restore </root/backup.sqlite")
         machine.succeed("rm -r /var/lib/eselsohr")
         first = owner_url("eselsohr-create-collection")

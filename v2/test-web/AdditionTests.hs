@@ -30,7 +30,7 @@ import Eselsohr.Web.Server (serverSettings)
 import Eselsohr.WebUrl (WebUrl, renderWebUrl)
 import Network.HTTP.Types (renderSimpleQuery)
 import Network.Wai (Application, Request (..), RequestBodyLength (..))
-import Network.Wai.Handler.Warp (testWithApplicationSettings)
+import Network.Wai.Handler.Warp (defaultSettings, testWithApplicationSettings)
 import RawHttp (RawResponse (..), exchange, exchangeBytes, request)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, testCase, (@?=))
@@ -184,7 +184,7 @@ formTests =
             let body = "url=https%3A%2F%2Fexample.com%2Fnew&title=New"
                 form size = request "POST" ("/b/" <> encodeUtf8 (ownerToken owner) <> "/add") ["Content-Length: " <> Char8.pack (show size)] body
 
-            testWithApplicationSettings (serverSettings ignoreMessages) (pure (application ignoreMessages host)) $ \port -> do
+            testWithApplicationSettings (serverSettings ignoreMessages defaultSettings) (pure (application ignoreMessages host)) $ \port -> do
                 cutOff <- exchangeBytes (fromIntegral port) (form (ByteString.length body + 1))
                 cutOff @?= ""
                 page <- ownerPage host owner

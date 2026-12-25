@@ -12,7 +12,7 @@ It returns an t'ExclusiveLock', which nothing else can make, so a function that 
 'holdSharedLock' returns an action that tells whether the path of the directory still leads to the locked file, for a server that runs while the directory can be removed, replaced, or unmounted.
 
 Both hold the lock until the process ends and offer no earlier release.
-When a signal stops the server, it doesn’t wait for its last requests, which can still use a collection until then.
+When a signal stops the server, a request that it can’t cancel in time can still use a collection until then.
 
 Neither function waits: if another command prevents the lock, the result is 'LockHeld'.
 A directory that belongs to another user is a 'ForeignDirectory' before anything is created there, because this user couldn’t open the new files.

@@ -172,6 +172,8 @@ These variables configure the server and all commands:
 
 Any other variable that starts with `ESELSOHR_` is an error, because it is probably misspelled.
 
+SIGTERM or SIGINT stops the server, which lets running requests end and takes up to nine seconds for this.
+
 Every user of the machine can connect to a port, but only the user and the group of a Unix socket can connect to it.
 Put the socket into its own directory, which belongs to the user and the group of the server and has the mode `750`, and add the user of the reverse proxy to this group.
 

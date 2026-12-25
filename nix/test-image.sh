@@ -90,15 +90,15 @@ log=$(docker logs "$name" 2>&1 | tr -d '\0')
 [[ $log != *"${owner##*.}"* ]] || die "The log contains the owner URL."
 [[ $log != *'Migratory birds'* ]] || die "The log contains the backup or the export."
 
-echo "The container stops without being killed"
-docker stop --timeout 5 "$name" >/dev/null
-code=$(docker inspect --format '{{.State.ExitCode}}' "$name")
-[ "$code" != 137 ] || die "Docker had to kill it."
-
-echo "Another container opens the collection"
-docker rm "$name" >/dev/null
-start
-[[ $(request "$owner") == *'Freshwater fish'* ]] || die "The article is missing."
+echo "The container ends successfully, and another one opens the collection"
+for signal in INT TERM; do
+    if [ "$signal" = INT ]; then docker stop --timeout 5 "$name"; else docker kill --signal "$signal" "$name"; fi >/dev/null
+    code=$(timeout 10 docker wait "$name") || die "It doesn’t end after SIG$signal."
+    [ "$code" = 0 ] || die "It ends with the status $code after SIG$signal."
+    docker rm "$name" >/dev/null
+    start
+    [[ $(request "$owner") == *'Freshwater fish'* ]] || die "The article is missing."
+done
 
 echo "The running container replaces the owner link, and the new one doesn’t reach the log"
 renewed=$(docker exec "$name" eselsohr-v2 reset-owner "$collection" | grep "^$origin")

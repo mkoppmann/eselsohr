@@ -16,9 +16,9 @@ The tests of links send the requests of 'servedRequests', which cover every serv
 module ServerTests (serverTests) where
 
 import Bluefin.IO (effIO, runEff)
-import Control.Concurrent (forkFinally, forkIO, forkIOWithUnmask, getNumCapabilities, killThread, modifyMVar, newEmptyMVar, newMVar, putMVar, takeMVar, tryPutMVar)
+import Control.Concurrent (forkFinally, forkIO, forkIOWithUnmask, getNumCapabilities, killThread, modifyMVar, newEmptyMVar, newMVar, putMVar, readMVar, takeMVar, threadDelay, tryPutMVar)
 import Control.Exception (ErrorCall (..), SomeException, bracket, finally, throwIO, try)
-import Control.Monad (forM, forM_, join, replicateM, void, (>=>))
+import Control.Monad (forM, forM_, forever, join, replicateM, void, (>=>))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
@@ -35,10 +35,10 @@ import Eselsohr.Id (renderCollectionId)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Web.Answer (bodyLimit, readDeclaredBody)
 import Eselsohr.Web.Server hiding (application)
-import Network.Socket (Family (..), SocketType (..), close, defaultProtocol, socketPair, socketToHandle)
+import Network.Socket (Family (..), PortNumber, SocketType (..), close, defaultProtocol, socketPair, socketToHandle)
 import Network.Socket.ByteString (recv)
 import Network.Wai (Application, Request, RequestBodyLength (..), defaultRequest, pathInfo, requestBodyLength, requestMethod)
-import Network.Wai.Handler.Warp (openFreePort, setFork, testWithApplicationSettings, withApplicationSettings)
+import Network.Wai.Handler.Warp (defaultSettings, openFreePort, setFork, testWithApplicationSettings, withApplicationSettings)
 import RawHttp
 import System.Directory (listDirectory)
 import System.IO (Handle, IOMode (..), hClose, stderr)
@@ -120,7 +120,7 @@ connectionTests =
     testGroup
         "Two requests on one connection, of which only the first is answered"
         [ testCase name . withCollections $ \_ host ->
-            testWithApplicationSettings (serverSettings ignoreMessages) (pure (application ignoreMessages host)) $ \port -> do
+            testWithApplicationSettings (serverSettings ignoreMessages defaultSettings) (pure (application ignoreMessages host)) $ \port -> do
                 replies <- exchangeAll (fromIntegral port) (first <> request "GET" "/deleted" [] "")
                 replies @?= [status]
         | (name, first, status) <-
@@ -357,22 +357,54 @@ headerTests =
 
 serveTests :: TestTree
 serveTests =
-    testCase "serve announces its public origin, writes nothing else, and passes on the handler that finds titles" . withStored $ \host owner -> do
-        (port, reserved) <- openFreePort
-        close reserved
-        origin <- either (assertFailure . show) pure (parsePublicOrigin "https://example.org")
-        started <- newEmptyMVar
-        let config = Config "unused" (PortListener "127.0.0.1" port) origin 5000
-            logMessage message = writeMessage stderr message >> void (tryPutMVar started ())
-            accepted = [served | served <- servedRequests, servedStatus served < 400]
+    testGroup
+        "Serving until a stop"
+        [ testCase "serve announces its public origin, writes nothing else, and passes on the handler that finds titles" . withStored $ \host owner -> do
+            let accepted = [served | served <- servedRequests, servedStatus served < 400]
 
-        (replies, written) <- capturingStandardError . bracket (forkIOWithUnmask (\unmask -> unmask (serve config host (Just (\_ -> PublicWeb (\_ -> pure Nothing))) logMessage))) killThread $ \_ -> do
-            timeout 5000000 (takeMVar started) >>= maybe (assertFailure "the server did not start within five seconds") pure
-            forM accepted $ exchange (fromIntegral port) . servedRequest "evil.example" foreignOrigin (ownerToken owner)
+            ((port, replies), written) <- capturingStandardError . serving host $ \port stop -> do
+                replies <- forM accepted $ exchange port . servedRequest "evil.example" foreignOrigin (ownerToken owner)
+                (port, replies) <$ stop
 
-        map rawStatus replies @?= map servedStatus accepted
-        mapM_ ((`assertContains` "Title (optional)") . rawBody) (take 1 replies)
-        written @?= "Eselsohr listens on 127.0.0.1:" <> Char8.pack (show port) <> " for https://example.org.\n"
+            map rawStatus replies @?= map servedStatus accepted
+            mapM_ ((`assertContains` "Title (optional)") . rawBody) (take 1 replies)
+            written @?= "Eselsohr listens on 127.0.0.1:" <> Char8.pack (show port) <> " for https://example.org.\n"
+        , testCase "serve ends after the transactions of cancelled requests are rolled back" . withStored $ \host owner -> do
+            reached <- newEmptyMVar
+            let waiting = putMVar reached () >> forever (threadDelay 1000000)
+                body = "url=https%3A%2F%2Fexample.com%2Fnew&title=New"
+
+            -- The transaction waits at its clock, and its end takes longer than that of the server would without waiting for it.
+            reply <- newEmptyMVar
+            (_, written) <- capturingStandardError . serving host{hostClock = waiting `finally` threadDelay 500000} $ \port stop -> do
+                _ <- forkFinally (exchangeLate port (bearerPath (ownerToken owner) <> "/add") (ByteString.length body) (pure body)) (putMVar reply)
+                takeMVar reached
+                stop
+
+            holdExclusive owner (pure ())
+            takeMVar reply >>= either throwIO (@?= Nothing)
+            length (Char8.lines written) @?= 1
+        ]
+
+-- | Serve a host with operator messages on standard error, use its port and an action that stops it, and return once it has ended.
+serving :: CollectionHost -> (PortNumber -> IO () -> IO a) -> IO a
+serving host use = do
+    (port, reserved) <- openFreePort
+    close reserved
+    origin <- either (assertFailure . show) pure (parsePublicOrigin "https://example.org")
+    started <- newEmptyMVar
+    stopped <- newEmptyMVar
+    ended <- newEmptyMVar
+    let config = Config "unused" (PortListener "127.0.0.1" port) origin 5000
+        logMessage message = writeMessage stderr message >> void (tryPutMVar started ())
+        server = serve config host (Just (\_ -> PublicWeb (\_ -> pure Nothing))) logMessage (readMVar stopped)
+        within seconds failure action = timeout (seconds * 1000000) action >>= maybe (assertFailure failure) pure
+
+    bracket (forkIOWithUnmask (\unmask -> try @SomeException (unmask server) >>= putMVar ended)) killThread $ \_ -> do
+        within 5 "the server did not start within five seconds" (takeMVar started)
+        result <- use (fromIntegral port) (putMVar stopped ())
+        within 10 "the server did not end within ten seconds" (takeMVar ended) >>= either throwIO pure
+        pure result
 
 -- | Headers in which a proxy or a client can name another origin.
 foreignOrigin :: [ByteString]
@@ -466,7 +498,7 @@ withServer action = withCollections $ \_ host -> serveHost host action
 
 serveHost :: CollectionHost -> ((ByteString -> IO RawResponse) -> IO a) -> IO a
 serveHost host action =
-    testWithApplicationSettings (serverSettings ignoreMessages) (pure (application ignoreMessages host)) $ \port ->
+    testWithApplicationSettings (serverSettings ignoreMessages defaultSettings) (pure (application ignoreMessages host)) $ \port ->
         action (exchange (fromIntegral port))
 
 {- | Serve one connection with the operator messages on standard error, as in production, and return the reply, if there is one, and all that reaches standard error.
@@ -479,7 +511,7 @@ serveLogged host sent = capturingStandardError $ do
     let settings =
             setFork
                 (\connection -> void $ forkIOWithUnmask (\unmask -> try (connection unmask) >>= putMVar ended))
-                (serverSettings (writeMessage stderr))
+                (serverSettings (writeMessage stderr) defaultSettings)
 
     withApplicationSettings settings (pure (application (writeMessage stderr) host)) $ \port -> do
         reply <- exchangeMaybe (fromIntegral port) sent

@@ -133,9 +133,8 @@ The public origin has no default, because a wrong one would only be noticed in t
 Collections are created with `docker exec`, which uses the settings and the volume of the running container.
 A second container for this command would write the owner URL to its log, and with some log drivers from there to the journal.
 
-Linux doesn’t deliver SIGTERM to the first process of a container unless this process handles it, and the runtime of GHC only handles SIGINT.
-The image therefore names SIGINT as its stop signal; otherwise, Docker would wait ten seconds and then kill Eselsohr.
-The container then ends with the status 255, as if it had failed, until `add-native-deployment` adds a graceful shutdown.
+Linux doesn’t deliver SIGTERM to the first process of a container unless this process handles it.
+The server handles it, but the other commands only handle SIGINT through the runtime of GHC, so the image names SIGINT as its stop signal; otherwise, Docker would wait ten seconds and then kill them.
 
 The user of the image can only write to its volume, to the shared memory and message queues of the container, and to the files of its own process in `/proc`, also without `--read-only`.
 Restrictions that only the command can set are part of the documentation: a read-only root file system, in case an image contains a writable file by mistake, and a limit of zero for core dumps, which would contain bearers.

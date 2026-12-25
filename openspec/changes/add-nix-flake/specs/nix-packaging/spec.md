@@ -135,7 +135,7 @@ The image SHALL contain the certificates of the authorities that nixpkgs trusts,
 
 #### Scenario: Stop the container
 - **WHEN** an operator stops the container
-- **THEN** Eselsohr ends at once, without being killed
+- **THEN** Eselsohr lets running requests end, and ends with a successful status without being killed
 
 #### Scenario: Replace the container
 - **WHEN** the container is removed and another one starts with the same volume
