@@ -1,42 +1,40 @@
 {- |
 Module      : Eselsohr.Store.Runtime
-Description : Store bindings and translation of SQLite results
+Description : Store capabilities of presented bearers and translation of SQLite results
 
-A t'Binding' holds the t'CollectionHost' that the executable constructed and one parsed bearer.
-The bearer names the collection, so a binding cannot pair a bearer with another collection's file.
-Only the runtime and tests construct bindings; the public library cannot depend on this private library, so application code cannot.
+'withHost' runs a computation with the t'Collections' of a t'CollectionHost', which the executable constructs.
+With these, 'present' turns the text of a bearer into the capabilities of its grant, or into 'Nothing' if the text is not a well-formed bearer.
+It opens no file and authorizes nothing, so its result doesn’t reveal whether the collection exists.
 
-'resolveDirectory' resolves the collections directory once, and 'bindPresented' turns the bearer text that a request presents into a binding.
-Text that is not a well-formed bearer yields 'Nothing' before any file is opened.
-The web server receives the opaque host and needs only 'bindPresented', so it never sees the bearer type, the bearer parser, or a function that opens files.
+> runEff $ \io -> withHost io host $ \collections ->
+>     forM (present collections "v2.Ej5FZ-ibQtOkVkJmFBdAAA.AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8") $ \presented ->
+>         listArticles (presentedReader presented) AllArticles
 
-> bindPresented host "v2.Ej5FZ-ibQtOkVkJmFBdAAA.AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+t'Presented' holds the capabilities of "Eselsohr.Store" for one bearer, and 'presentedCollection' names its collection for operator messages.
+The bearer names the collection, so its capabilities reach no other collection’s file.
+The web component depends on this library, but not on the storage adapter, so it never sees the bearer type, the bearer parser, or a connection.
+'resolveDirectory' resolves the collections directory once for the host.
 
-'withGrantReader', 'withArticleReader', and 'withArticleWriter' each run a computation with one capability of "Eselsohr.Store" for a binding, and 'bindingCollection' names the bound collection for operator messages without revealing the bearer.
 Each operation opens the collection the bearer names, runs one protected operation with the clock of the host, and closes the connection before returning, so no connection outlives an operation.
-A binding holds the bearer but no checked authority: every operation reloads the bearer's grants in a fresh transaction, so revocation and expiry apply to the next call.
+A capability holds the bearer but no checked authority: every operation reloads the bearer’s grants in a fresh transaction, so revocation and expiry apply to the next call.
 The capabilities catch no exceptions; unexpected exceptions and cancellation propagate after the opening and transaction brackets roll back and close the connection.
-
-> runEff $ \io -> withArticleReader io binding (`listArticles` AllArticles)
+An addition draws the article’s identifier with 'randomArticleId'.
 
 'describeResult', 'readResult', 'addResult', and 'editResult' translate the result of opening a collection and running a protected operation into the application-facing results of "Eselsohr.Store".
 A missing collection file and a denied bearer both become a denial, so an unknown collection cannot be told apart from an unknown secret by its result.
 Every other opening or storage failure becomes a t'StoreFault', never a denial; results a read or an addition cannot produce are faults as well.
-The writer of 'withArticleWriter' draws article identifiers with 'randomArticleId'.
 -}
 module Eselsohr.Store.Runtime
-    ( -- * Bindings
-      Binding (..)
-    , CollectionHost
+    ( -- * Serving collections
+      CollectionHost
     , CollectionDirectory
     , resolveDirectory
-    , bindPresented
-    , bindingCollection
+    , Collections
+    , withHost
 
-      -- * Binding capabilities
-    , withGrantReader
-    , withArticleReader
-    , withArticleWriter
+      -- * Presenting bearers
+    , Presented (..)
+    , present
 
       -- * Result translation
     , describeResult
@@ -65,67 +63,72 @@ import Eselsohr.Store.SQLite.Open qualified as Open
 import Eselsohr.WebUrl (WebUrl)
 
 ------------------------------------------------------------------------
--- Bindings
+-- Serving collections
 ------------------------------------------------------------------------
-
-data Binding = Binding
-    { bindingHost :: CollectionHost
-    , bindingBearer :: Bearer
-    }
 
 -- | Resolve an existing collections directory, or 'Nothing' when it cannot be used.
 resolveDirectory :: FilePath -> IO (Maybe CollectionDirectory)
 resolveDirectory = fmap (either (const Nothing) Just) . mkCollectionDirectory
 
--- | The collection the bound bearer names; its identifier is not a credential.
-bindingCollection :: Binding -> CollectionId
-bindingCollection = bearerCollection . bindingBearer
+-- | The authority to present bearers to the collections of a host.
+newtype Collections e = Collections (Text -> Maybe (Presented e))
 
--- | Bind presented bearer text to a host, or 'Nothing' for text that is not a well-formed bearer.
-bindPresented :: CollectionHost -> Text -> Maybe Binding
-bindPresented host presented = case parseBearer presented of
-    Left _ -> Nothing
-    Right bearer -> Just (Binding host bearer)
+-- | Run a computation with the collections of a host, whose capabilities end with it.
+withHost :: (e1 <: es) => IOE e1 -> CollectionHost -> (forall e. Collections e -> Eff (e :& es) a) -> Eff es a
+withHost io host use = useImplIn use $ Collections (fmap (bound io host) . parsed)
+  where
+    parsed = either (const Nothing) Just . parseBearer
 
 ------------------------------------------------------------------------
--- Binding capabilities
+-- Presenting bearers
 ------------------------------------------------------------------------
 
-withGrantReader :: (e1 <: es) => IOE e1 -> Binding -> (forall e. GrantReader e -> Eff (e :& es) a) -> Eff es a
-withGrantReader io binding use = useImplIn use $ GrantReader (effIO io (describeBound binding))
+-- | The capabilities of one bearer, and the collection it names, whose identifier is not a credential.
+data Presented e = Presented
+    { presentedCollection :: CollectionId
+    , presentedGrant :: GrantReader e
+    , presentedReader :: ArticleReader e
+    , presentedWriter :: ArticleWriter e
+    }
 
-withArticleReader :: (e1 <: es) => IOE e1 -> Binding -> (forall e. ArticleReader e -> Eff (e :& es) a) -> Eff es a
-withArticleReader io binding use = useImplIn use $ ArticleReader (effIO io . readSelection binding)
+-- | The capabilities of the presented text, or 'Nothing' if it is not a well-formed bearer.
+present :: Collections e -> Text -> Maybe (Presented e)
+present (Collections presentText) = presentText
 
-withArticleWriter :: (e1 <: es) => IOE e1 -> Binding -> (forall e. ArticleWriter e -> Eff (e :& es) a) -> Eff es a
-withArticleWriter io binding use =
-    useImplIn use $
-        ArticleWriter
-            { addArticleImpl = \url title -> effIO io (addStored binding url title)
-            , changeTitleImpl = \identifier title expected -> effIO io (changeStoredTitle binding identifier title expected)
-            }
+bound :: (e <: es) => IOE e -> CollectionHost -> Bearer -> Presented es
+bound io host bearer =
+    Presented
+        { presentedCollection = bearerCollection bearer
+        , presentedGrant = GrantReader (effIO io (describeBound host bearer))
+        , presentedReader = ArticleReader (effIO io . readSelection host bearer)
+        , presentedWriter =
+            ArticleWriter
+                { addArticleImpl = \url title -> effIO io (addStored host bearer url title)
+                , changeTitleImpl = \identifier title expected -> effIO io (changeStoredTitle host bearer identifier title expected)
+                }
+        }
 
-describeBound :: Binding -> IO (Either ReadFailure GrantView)
-describeBound (Binding (CollectionHost directory clock) bearer) = do
+describeBound :: CollectionHost -> Bearer -> IO (Either ReadFailure GrantView)
+describeBound (CollectionHost directory clock) bearer = do
     result <- withExistingCollection directory (bearerCollection bearer) $ \connection ->
         Grants.describeGrant connection bearer clock
     pure (describeResult result)
 
-readSelection :: Binding -> ArticleSelection -> IO (Either ReadFailure [Revised Article])
-readSelection (Binding (CollectionHost directory clock) bearer) selection = do
+readSelection :: CollectionHost -> Bearer -> ArticleSelection -> IO (Either ReadFailure [Revised Article])
+readSelection (CollectionHost directory clock) bearer selection = do
     let collection = bearerCollection bearer
     result <- withExistingCollection directory collection $ \connection ->
         SQLite.readArticles connection bearer clock (selectionScope collection selection)
     pure (readResult result)
 
-addStored :: Binding -> WebUrl -> Title -> IO (Either EditFailure ())
-addStored (Binding (CollectionHost directory clock) bearer) url title = do
+addStored :: CollectionHost -> Bearer -> WebUrl -> Title -> IO (Either EditFailure ())
+addStored (CollectionHost directory clock) bearer url title = do
     result <- withExistingCollection directory (bearerCollection bearer) $ \connection ->
         SQLite.addArticle connection bearer clock SQLite.randomArticleId url title
     pure (addResult result)
 
-changeStoredTitle :: Binding -> ArticleId -> Title -> Revision -> IO (Either EditFailure (Revised Article))
-changeStoredTitle (Binding (CollectionHost directory clock) bearer) identifier title (Revision expected) = do
+changeStoredTitle :: CollectionHost -> Bearer -> ArticleId -> Title -> Revision -> IO (Either EditFailure (Revised Article))
+changeStoredTitle (CollectionHost directory clock) bearer identifier title (Revision expected) = do
     result <- withExistingCollection directory (bearerCollection bearer) $ \connection ->
         SQLite.changeTitle connection bearer clock identifier title expected
     pure (editResult result)

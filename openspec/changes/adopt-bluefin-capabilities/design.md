@@ -3,22 +3,22 @@
 ## Context
 
 Before this change, application functions used the Store through three effects of `effectful`, whose runners took a `Binding` of one bearer, the collections directory, and the host clock.
-`Eselsohr.Web.Server` handles each request in `IO`, constructs the binding, and calls `runEff` for the Store.
+`Eselsohr.Web.Server` handled each request in `IO`, constructed the binding, and called `runEff` for the Store.
 The archived `add-scoped-store-effects` chose `effectful` for teaching and kept records and function arguments as the simplicity benchmark.
 It also put the clock into the binding, which stays.
 
-The current modules take authority that their callers don’t see:
+Some modules also took authority that their callers didn’t see:
 
 | Where | Authority |
 | --- | --- |
-| `bindPresented` in `Eselsohr.Store.Runtime` | picks `getCurrentTime` |
-| `resolveDirectory` in the same module | opens any directory path, and the web library can import it |
-| `randomArticleId` and `createCollection` in the storage adapter | call `getRandomBytes` |
-| `loadConfig` in `Eselsohr.Config` | receives the environment lookup, but calls `doesDirectoryExist` itself |
-| Request handling in `Eselsohr.Web.Server` | runs in `IO` |
-| Exports of `Eselsohr.Store.Runtime` | show the fields of `Binding` and the result translations to the web library, although only tests use them |
+| `bindPresented` in `Eselsohr.Store.Runtime` | picked `getCurrentTime` |
+| `resolveDirectory` in the same module | opened any directory path, and the web library could import it |
+| `randomArticleId` and `createCollection` in the storage adapter | called `getRandomBytes` |
+| `loadConfig` in `Eselsohr.Config` | received the environment lookup, but called `doesDirectoryExist` itself |
+| Request handling in `Eselsohr.Web.Server` | ran in `IO` |
+| Exports of `Eselsohr.Store.Runtime` | showed the fields of `Binding` and the result translations to the web library, although only tests used them |
 
-No module holds top-level mutable state or uses `unsafePerformIO`.
+No module held top-level mutable state or used `unsafePerformIO`.
 
 ## Goals / Non-Goals
 
@@ -67,7 +67,7 @@ Apple Silicon macOS and HLS were not tried.
    The page handler receives the two readers and not the writer.
 5. A module exports what its callers need.
    A capability’s constructor may be public, since a new capability can only contain what its creator already holds, which is also how a narrower one is built.
-   `CollectionDirectory`, `Binding`, bearers, and sealed requests stay opaque, because later code relies on their origin.
+   `CollectionDirectory`, `CollectionHost`, bearers, and sealed requests stay opaque, because later code relies on their origin.
 6. No top-level mutable state, `unsafePerformIO`, `unsafeCoerce`, or `oneWayCoercibleTrustMe`.
 
 The rules cover the libraries and the executable.
@@ -128,7 +128,7 @@ The runtime builds it for one request:
 
 ```haskell
 withHost :: (e1 <: es) => IOE e1 -> CollectionHost -> (forall e. Collections e -> Eff (e :& es) a) -> Eff es a
-withHost io host use = useImplIn use $ Collections (fmap (bound (mapHandle io) host) . parsed)
+withHost io host use = useImplIn use $ Collections (fmap (bound io host) . parsed)
 
 data CollectionHost = CollectionHost
     { hostDirectory :: CollectionDirectory

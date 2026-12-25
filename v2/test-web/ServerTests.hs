@@ -11,6 +11,7 @@ Client and server run in the same process, whose single capability is checked he
 -}
 module ServerTests (serverTests) where
 
+import Bluefin.IO (effIO, runEff)
 import Control.Concurrent (forkFinally, forkIOWithUnmask, getNumCapabilities, modifyMVar, newEmptyMVar, newMVar, putMVar, takeMVar)
 import Control.Exception (ErrorCall (..), finally, throwIO)
 import Control.Monad (forM, forM_, join, void, (>=>))
@@ -27,9 +28,10 @@ import Data.Time (UTCTime (..), fromGregorian)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Config (Listener (..))
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
+import Eselsohr.Web.Answer (bodyLimit, readDeclaredBody)
 import Eselsohr.Web.Server
 import Network.Socket (PortNumber)
-import Network.Wai (Application, Request, RequestBodyLength (..), defaultRequest, pathInfo, requestBodyLength, requestMethod, setRequestBodyChunks)
+import Network.Wai (Application, Request, RequestBodyLength (..), defaultRequest, pathInfo, requestBodyLength, requestMethod)
 import Network.Wai.Handler.Warp (setFork, testWithApplicationSettings, withApplicationSettings)
 import RawHttp
 import System.Directory (listDirectory)
@@ -104,7 +106,7 @@ limitTests =
         let next = atomicModifyIORef' remaining $ \case
                 chunk : rest -> (rest, chunk)
                 [] -> ([], "")
-        readDeclaredBody declared (setRequestBodyChunks next defaultRequest)
+        runEff $ \io -> readDeclaredBody declared (effIO io next)
 
 boundaryTests :: TestTree
 boundaryTests =
