@@ -27,12 +27,10 @@ module Eselsohr.Web.Server
 
       -- * Response headers
     , securityHeaders
-    , withSecurityHeaders
 
       -- * Running the server
     , serve
     , serverSettings
-    , exceptionResponse
     , writeMessage
     ) where
 

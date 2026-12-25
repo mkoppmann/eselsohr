@@ -6,8 +6,8 @@ Description : Protected article reads, additions, and edits
 Each operation loads current grants, samples the clock once, and checks permissions inside its transaction.
 The caller supplies the clock: the runtime passes the host clock, and tests pass fixed or controlled ones.
 
-The checks produce t'ReadRequest', t'AddRequest', t'TitleChangeRequest', and t'ReadStateChangeRequest' values whose private constructors retain the exact checked inputs.
-Their transaction parameter prevents a request from being used in a different transaction.
+Each check produces a request that only this module can construct and that retains the exact checked inputs.
+Its transaction parameter prevents a request from being used in a different transaction.
 
 'addArticle' also takes a generator of article identifiers, which it samples once inside its transaction; the runtime passes 'randomArticleId' with the random generator of the host, and tests pass fixed identifiers.
 It requires AddArticles on the whole collection and inserts a new unread article at revision zero, created at the instant of its authorization truncated to the whole microseconds that storage keeps.
@@ -22,30 +22,22 @@ module Eselsohr.Store.SQLite.Articles
 
       -- * Reading articles
     , readArticles
-    , ReadTx
-    , ReadRequest
     , runReadTransaction
     , checkRead
     , selectArticles
 
       -- * Adding articles
     , addArticle
-    , AddRequest
-    , checkAdd
-    , writeArticle
     , randomArticleId
 
       -- * Changing titles
     , changeTitle
-    , WriteTx
-    , TitleChangeRequest
     , runWriteTransaction
     , checkTitleChange
     , writeTitle
 
       -- * Changing read states
     , changeReadState
-    , ReadStateChangeRequest
     , checkReadStateChange
     , writeReadState
     ) where

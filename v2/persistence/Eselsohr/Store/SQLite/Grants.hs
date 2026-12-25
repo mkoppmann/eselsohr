@@ -5,16 +5,10 @@ Description : Protected description of the presented grant
 'describeGrant' tells the holder of a presented bearer what its grant permits.
 It runs in a deferred read transaction, loads the bearer's grant and ancestry, samples the clock once, and requires only a valid chain, so expired, revoked, and unknown bearers are denied like any other operation.
 
-'checkDescription' produces a t'DescriptionRequest' that holds the acting grant it authorized, and 'readDescription' turns that request into a t'GrantView' of permissions, scope, and expiration.
-The view omits the grant's identifier, parent, depth, and petname, because the petname is the issuer's note about the holder and the ancestry describes other grants.
-The request's transaction parameter prevents its use in another transaction.
+The result is a t'GrantView' of permissions, scope, and expiration.
+It omits the grant's identifier, parent, depth, and petname, because the petname is the issuer's note about the holder and the ancestry describes other grants.
 -}
-module Eselsohr.Store.SQLite.Grants
-    ( describeGrant
-    , DescriptionRequest
-    , checkDescription
-    , readDescription
-    ) where
+module Eselsohr.Store.SQLite.Grants (describeGrant) where
 
 import Data.Time (UTCTime)
 import Database.SQLite.Simple (Connection)
@@ -26,6 +20,8 @@ import Eselsohr.Store.SQLite.Internal.Authority (authorizeActor)
 import Eselsohr.Store.SQLite.Internal.Transaction
 
 type role DescriptionRequest nominal
+
+-- | The acting grant that the check authorized, for use in the same transaction only.
 newtype DescriptionRequest tx = DescriptionRequest GrantSnapshot
 
 describeGrant :: Connection -> Bearer -> IO UTCTime -> IO (Either StoreError GrantView)
