@@ -6,16 +6,21 @@ Only one pull request at a time may change the pins, since each change also writ
 
 ## 1. Package
 
-- [ ] 1.1 Build Eselsohr with a new flake.
+- [x] 1.1 Build Eselsohr with a new flake.
   - Goal: `nix run` and `nix build` use the same dependencies as Cabal; everything else builds on this package.
-  - Scope: `flake.nix` with the package, the checks, and the formatter for three platforms; the package set, the generated expressions, and their check in `nix/`; `scripts/update-nix.sh`, which writes these expressions; the removal of `default.nix`, `shell.nix`, `bin/`, and what refers to them in `.vscode/`, `scripts/check.sh`, and the specs; the section about Nix in the README, which no longer names `nix develop`; when an agent runs the script and updates `flake.lock` in `AGENTS.md`.
+  - Scope: `flake.nix` with the package, the checks, and the formatter for three platforms; the package set, the generated expressions, and their check in `nix/`; `scripts/update-nix.sh`, which writes these expressions; the removal of `default.nix`, `shell.nix`, `bin/`, and what refers to them in `.vscode/`, `scripts/check.sh`, and the specs; the paths of the flake in `rewrite.yml`, so that a later change of them doesn’t start the legacy build; the section about Nix in the README, which no longer names `nix develop`; when an agent runs the script and updates `flake.lock` in `AGENTS.md`.
   - Non-goals: the workflow, the shell, the module, a binary cache.
   - Dependencies: none.
-  - Completion checks: `nix flake check` on x86-64 Linux; the packages for the other platforms evaluate there without a build; the check fails for a changed version, a changed flag, an unknown setting, and a changed manifest, each tried by hand; no dependency has a patch, a jailbreak, or a source outside of Hackage; `scripts/check.sh`.
+  - Completion checks: `nix flake check` on x86-64 Linux; the packages for the other platforms evaluate there without a build; the check fails for a changed version, a changed flag, an unknown setting, another index state, a dependency without a pin, and a changed manifest, each tried by hand; no dependency has a patch, a jailbreak, or a source outside of Hackage; `scripts/check.sh`.
   - Security constraints: every download has a checksum in the repository; `crypton` is built without `support_rdrand`, which a test confirms only on a processor with RDRAND.
+  - Verified on x86-64 Linux: `nix flake check` passed, with the three suites in the sandbox of Nix.
+    The packages for ARM Linux and macOS evaluate without a build.
+    The check named the cause for a changed version, also of a package that comes with GHC, a changed or missing flag, a missing pin, a pin without an expression, another index state in one of the files, an unknown setting or a second local package in `cabal-v2.project`, a changed manifest, and a new dependency without a pin.
+    Apart from GHC and what comes with it, Eselsohr is built from exactly the pinned packages, whose sources come from Hackage without a patch or jailbreak; only `hsc2hs` is the one of GHC.
+  - Unverified: a build on ARM Linux and macOS, which 1.2 does.
 - [ ] 1.2 Run this build in a workflow.
   - Goal: someone notices when the flake and the rest of the repository no longer fit together, without a slower `gate`.
-  - Scope: `nix.yml` on three platforms with a pinned installer and a cache of the dependencies; the versions and checksums of the installer in `scripts/versions.env`; its result in `scripts/pull-request.sh list`; the paths in `rewrite.yml` that don’t start the legacy build; failed runs and the wait in a pull request in `AGENTS.md`.
+  - Scope: `nix.yml` on three platforms with a pinned installer and a cache of the dependencies; the versions and checksums of the installer in `scripts/versions.env`; its result in `scripts/pull-request.sh list`; failed runs and the wait in a pull request in `AGENTS.md`.
   - Non-goals: a binary cache for users, Nix in `gate`.
   - Dependencies: 1.1.
   - Completion checks: the first run on ARM Linux and macOS passes, which nobody has built before; two runs, of which the second builds no dependency, with their durations here and in the open decision `nix-gate`; a pull request that changes only Haskell code doesn’t start it.

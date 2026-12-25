@@ -1,54 +1,44 @@
 {
-  description = "Eselsohr’s description";
-  inputs = {
-    flake-utils.url = "github:numtide/flake-utils";
-    flake-compat = {
-      url = "github:edolstra/flake-compat";
-      flake = false;
-    };
-  };
-  outputs = inputs@{ self, nixpkgs, flake-utils, ... }:
-    flake-utils.lib.eachSystem [ "x86_64-linux" "x86_64-darwin" ] (system:
-      let
-        overlays = [ ];
-        pkgs =
-          import nixpkgs { inherit system overlays; config.allowBroken = true; };
-        jailbreakUnbreak = pkg:
-          pkgs.haskell.lib.doJailbreak (pkgs.haskell.lib.dontCheck (pkgs.haskell.lib.unmarkBroken pkg));
-        hp = pkgs.haskell.packages.ghc98.override {
-          overrides = hself: hsuper: {
-            base32 = jailbreakUnbreak hsuper.base32;
-          };
-        };
-        project = returnShellEnv:
-          pkgs.haskell.lib.doJailbreak
-            (hp.developPackage {
-              inherit returnShellEnv;
-              name = "eselsohr";
-              root = ./.;
-              withHoogle = true;
-              overrides = self: super: with pkgs.haskell.lib; {
-                # Use callCabal2nix to override Haskell dependencies here
-                # cf. https://tek.brick.do/K3VXJd8mEKO7
-              };
-              modifier = drv:
-                pkgs.haskell.lib.addBuildTools drv (with hp;
-                [
-                  # Specify your build/dev dependencies here.
-                  cabal-fmt
-                  cabal-install
-                  ghcid
-                  haskell-language-server
-                  pkgs.nixpkgs-fmt
-                  pkgs.zlib
-                ]);
-            });
-      in
-      {
-        # Used by `nix build` & `nix run` (prod exe)
-        defaultPackage = project false;
+  description = "Eselsohr, a bookmark manager without user accounts";
 
-        # Used by `nix develop` (dev shell)
-        devShell = project true;
+  # The channel has the same content as the branch on GitHub, but can be reached without its API.
+  inputs.nixpkgs.url = "https://channels.nixos.org/nixos-unstable/nixexprs.tar.xz";
+
+  outputs =
+    { self, nixpkgs }:
+    let
+      inherit (nixpkgs) lib;
+
+      eachSystem =
+        f:
+        lib.genAttrs [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ] (
+          system: f nixpkgs.legacyPackages.${system}
+        );
+    in
+    {
+      packages = eachSystem (
+        pkgs:
+        let
+          inherit (pkgs.haskell.lib) justStaticExecutables overrideCabal;
+          haskellPackages = import ./nix/haskell-packages.nix { inherit pkgs; };
+        in
+        {
+          default = overrideCabal (justStaticExecutables haskellPackages.eselsohr-v2) {
+            # Warp knows where it is installed, and on macOS, the linker keeps this path although nothing uses it.
+            # The package would then need Warp and GHC.
+            postInstall = ''
+              remove-references-to -t ${haskellPackages.warp} $out/bin/eselsohr-v2
+            '';
+          };
+        }
+      );
+
+      # Building the package also runs the tests of Eselsohr.
+      checks = eachSystem (pkgs: {
+        package = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+        generated = import ./nix/check-generated.nix { inherit pkgs; };
       });
+
+      formatter = eachSystem (pkgs: pkgs.nixfmt-tree);
+    };
 }

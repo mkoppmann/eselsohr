@@ -47,7 +47,8 @@ As long as this is a release candidate, the test suites are the evidence that it
 ### Generated expressions in the repository
 
 cabal2nix writes the expression of Eselsohr to `nix/eselsohr-v2.nix`, and those of the dependencies with their checksums to `nix/hackage.nix`.
-A script updates both within seconds after a change of the manifest, the pins, or GHC, and a check fails if they don’t match.
+A script updates both within seconds after a change of the manifest, the pins, or GHC.
+A check fails if they don’t fit the manifest, the versions, the flags, or the index state; it doesn’t notice other edits by hand, because it would need the package index for that.
 It asks cabal2nix for x86-64 Linux on every platform, since the result depends on it.
 
 nixpkgs could also generate them while it evaluates the flake, without any files in the repository.
