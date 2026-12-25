@@ -7,7 +7,6 @@ It is a pure function: the page shows only what the grant permits, and every lin
 Its heading names the grant's scope, a collection or an article.
 
 A grant with ReadArticles sees its articles, each with its title as a heading that links to its URL, its read state, the host of the URL, and the day it was added; titles and URLs are escaped text.
-Nobody records the language or the direction of a title, so every element that shows one declares both as unknown.
 A title also has a block of its own, because the effect of characters that reverse the direction ends only with a block; one title could otherwise reverse the text after it.
 
 If this grant covers the whole collection, the page shows the t'Listing' that was read for it, which is one page of the unread or of all articles, with links to both lists and to the neighboring pages.
@@ -68,8 +67,6 @@ module Eselsohr.Web.Page
     , shareable
     , listAddress
     , returnAddress
-    , describedBy
-    , invalidValue
     ) where
 
 import Control.Monad (unless, when, zipWithM_)
@@ -88,7 +85,7 @@ import Eselsohr.Link (LinkScope (..))
 import Eselsohr.Listing (Filter (..), Listing (..), Sizes (..), View (..), listingPages, withNeighbors)
 import Eselsohr.Store (DescribedGrant (..), GrantView (..), Revised (..), Revision (..))
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), LinkProblem (..), RejectedEdit (..), TitleInput (..), TitleProblem (..), emptyAddInput, rejectedArticle)
-import Eselsohr.Web.Html (document)
+import Eselsohr.Web.Html (ariaLabel, describedBy, document, invalidValue, pageLinks, pageTitle, unknownLanguage)
 import Eselsohr.Web.View (renderView, viewFields)
 import Eselsohr.Web.Wording (Subject (..), effective, expiration, subjectOf)
 import Eselsohr.WebUrl (renderWebUrl, urlHost)
@@ -281,10 +278,7 @@ collectionList presented rejected view listing = do
     if null (listingArticles listing) && sizeAll sizes > 0
         then p_ "No unread articles."
         else articleList presented rejected view [(places listed neighbor, listed) | (listed, neighbor) <- withNeighbors listing]
-    when (listingPages listing > 1) . nav_ [class_ "pages", ariaLabel "Pages"] $ do
-        when (page > 1) (pageLink "prev" "Newer" (page - 1))
-        span_ (toHtml (pageOf listing))
-        when (page < listingPages listing) (pageLink "next" "Older" (page + 1))
+    pageLinks "Newer" "Older" (listAddress presented . View chosen) page (listingPages listing)
   where
     shown@(View chosen page) = listingView listing
     sizes = listingSizes listing
@@ -299,18 +293,14 @@ collectionList presented rejected view listing = do
     placeOf = articlePlace shown . articleId . revisedValue
     listLink list name size =
         a_ (href_ (listAddress presented (View list 1)) : [makeAttribute "aria-current" "true" | list == chosen]) (name <> " (" <> toHtml (Text.show size) <> ")")
-    pageLink relation name number = a_ [href_ (listAddress presented (View chosen number)), rel_ relation] name
 
 -- | The name of the selected list, and the page if it has more than one.
 listTitle :: Listing article -> Text
-listTitle listing = name <> (if listingPages listing > 1 then ", " <> Text.toLower (pageOf listing) else "")
+listTitle listing = pageTitle name (viewPage (listingView listing)) (listingPages listing)
   where
     name = case viewFilter (listingView listing) of
         OnlyUnread -> "Unread articles"
         Everything -> "All articles"
-
-pageOf :: Listing article -> Text
-pageOf listing = "Page " <> Text.show (viewPage (listingView listing)) <> " of " <> Text.show (listingPages listing)
 
 -- | The path and query of a view on the page of a bearer.
 listAddress :: Text -> View -> Text
@@ -328,7 +318,7 @@ articlePlace view identifier = renderView view <> "#" <> renderArticleId identif
 
 -- | The title of an article in a message, as a link to its place in a list.
 articleLink :: Text -> View -> Article -> Html ()
-articleLink presented view article = p_ $ a_ [lang_ "", dir_ "auto", href_ ("/b/" <> presented <> articlePlace view (articleId article))] (toHtml (renderTitle (articleTitle article)))
+articleLink presented view article = p_ $ a_ (unknownLanguage <> [href_ ("/b/" <> presented <> articlePlace view (articleId article))]) (toHtml (renderTitle (articleTitle article)))
 
 -- | The message about a read state that was not saved, with a link to the article unless the page has no list.
 staleState :: Text -> Maybe View -> Article -> Html ()
@@ -368,7 +358,7 @@ Its own title gets the given identifier, which is short because many controls re
 -}
 articleItem :: Text -> Places -> Maybe (TitleInput, TitleProblem) -> GrantView -> Text -> Revised Article -> Html ()
 articleItem presented places rejected view heading listed@(Revised article _) = li_ ([id_ (renderArticleId identifier) | isTarget places] <> [class_ "unread" | articleState article == Unread]) $ do
-    h2_ $ a_ [id_ heading, lang_ "", dir_ "auto", href_ (renderWebUrl (articleUrl article)), rel_ "noreferrer noopener"] (toHtml (renderTitle (articleTitle article)))
+    h2_ $ a_ (id_ heading : unknownLanguage <> [href_ (renderWebUrl (articleUrl article)), rel_ "noreferrer noopener"]) (toHtml (renderTitle (articleTitle article)))
     p_ [class_ "quiet"] $ do
         toHtml (stateText (articleState article) <> ", " <> urlHost (articleUrl article) <> ", added ")
         time_ (toHtml (formatTime defaultTimeLocale "%Y-%m-%d" (articleCreatedAt article)))
@@ -466,14 +456,4 @@ textField problem message context label attributes = do
 
 -- | The attributes of a field for a title.
 titleField :: Text -> [Attribute]
-titleField title = [type_ "text", name_ "title", lang_ "", dir_ "auto", maxlength_ "4096", value_ title]
-
-describedBy :: [Text] -> [Attribute]
-describedBy identifiers = [makeAttribute "aria-describedby" (Text.unwords identifiers) | not (null identifiers)]
-
-ariaLabel :: Text -> Attribute
-ariaLabel = makeAttribute "aria-label"
-
--- | Marks a field whose value would be rejected again.
-invalidValue :: Attribute
-invalidValue = makeAttribute "aria-invalid" "true"
+titleField title = [type_ "text", name_ "title"] <> unknownLanguage <> [maxlength_ "4096", value_ title]
