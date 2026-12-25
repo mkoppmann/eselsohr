@@ -14,6 +14,11 @@ The server renders all of them except the title into the form, so a body in whic
 A t'RejectedEdit' is an edit that was not applied, so that the page can show the reason, and the title form a submitted title again.
 
 'decodeDeleteForm' reads only the @article@ field, because a deletion applies to any revision.
+
+'decodeLinkForm' reads a request for a link: one @permission@ field for each of its permissions, @scope@, which is @collection@ or the identifier of an article, and @days@, its lifetime.
+Without exactly one valid scope and lifetime the body is undecodable, because a default, or the first of two values, could give the link more than the holder chose.
+The same holds for an unknown permission, while a request without permissions is a valid choice.
+A t'LinkProblem' is the reason why a permitted request created no link.
 -}
 module Eselsohr.Web.Form
     ( -- * Adding articles
@@ -34,18 +39,25 @@ module Eselsohr.Web.Form
 
       -- * Deleting articles
     , decodeDeleteForm
+
+      -- * Issuing links
+    , decodeLinkForm
+    , LinkProblem (..)
     ) where
 
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
 import Data.Either (isLeft)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8')
 import Data.Text.Read (decimal)
 import Eselsohr.Article (ArticleState (..), Title, mkTitle)
+import Eselsohr.Capability (Permission (..))
 import Eselsohr.Id (ArticleId, parseArticleId)
+import Eselsohr.Link (Lifetime, LinkRequest (..), LinkScope (..), mkLifetime)
 import Eselsohr.Store (Revision (..))
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)
 import Network.HTTP.Types (SimpleQuery, urlDecode)
@@ -124,14 +136,7 @@ rejectedArticle = \case
     StaleState article -> article
 
 revisionField :: ByteString -> Maybe Revision
-revisionField body = textField "revision" body >>= parseRevision
-
--- The length limit bounds the parsing and admits every stored revision; the Store checks the range.
-parseRevision :: Text -> Maybe Revision
-parseRevision text
-    | Text.compareLength text 19 == GT = Nothing
-    | Right (number, "") <- decimal text = Just (Revision number)
-    | otherwise = Nothing
+revisionField body = Revision <$> (textField "revision" body >>= parseNumber)
 
 ------------------------------------------------------------------------
 -- Deleting articles
@@ -142,11 +147,55 @@ decodeDeleteForm :: ByteString -> Maybe ArticleId
 decodeDeleteForm = articleField
 
 ------------------------------------------------------------------------
+-- Issuing links
+------------------------------------------------------------------------
+
+-- | The permissions, the scope, and the lifetime of a link, or 'Nothing' when one of them is malformed or one of the last two is repeated.
+decodeLinkForm :: ByteString -> Maybe LinkRequest
+decodeLinkForm body = LinkRequest . Set.fromList <$> traverse parsePermission (values "permission") <*> (single "scope" >>= parseScope) <*> (single "days" >>= parseLifetime)
+  where
+    values name = [value | (found, value) <- formFields body, found == name]
+    single name = case values name of
+        [value] -> either (const Nothing) Just (decodeUtf8' value)
+        _ -> Nothing
+
+parsePermission :: ByteString -> Maybe Permission
+parsePermission = \case
+    "read" -> Just ReadArticles
+    "add" -> Just AddArticles
+    "title" -> Just ChangeTitles
+    "state" -> Just ChangeReadState
+    "delete" -> Just DeleteArticles
+    "delegate" -> Just Delegate
+    "inspect" -> Just InspectLinks
+    "revoke" -> Just RevokeLinks
+    _ -> Nothing
+
+parseScope :: Text -> Maybe LinkScope
+parseScope = \case
+    "collection" -> Just LinkToCollection
+    identifier -> either (const Nothing) (Just . LinkToArticle) (parseArticleId identifier)
+
+parseLifetime :: Text -> Maybe Lifetime
+parseLifetime text = parseNumber text >>= either (const Nothing) Just . mkLifetime
+
+-- | The article of the new link is gone, or the collection has as many links as the holder may fill it up to.
+data LinkProblem = LinkArticleGone | NoPlaceForLink
+    deriving stock (Eq, Show)
+
+------------------------------------------------------------------------
 -- Fields
 ------------------------------------------------------------------------
 
 articleField :: ByteString -> Maybe ArticleId
 articleField body = textField "article" body >>= either (const Nothing) Just . parseArticleId
+
+-- | A number in decimal digits; the limit of its length bounds the parsing and admits every stored revision.
+parseNumber :: Text -> Maybe Integer
+parseNumber text
+    | Text.compareLength text 19 == GT = Nothing
+    | Right (number, "") <- decimal text = Just number
+    | otherwise = Nothing
 
 -- | The first field of the name in a form body, empty when it is missing, or 'Nothing' when it is not UTF-8 text.
 textField :: ByteString -> ByteString -> Maybe Text

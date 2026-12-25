@@ -111,7 +111,9 @@ library web
         Eselsohr.Web.Server
         Eselsohr.Web.Style
         Eselsohr.Web.View
-    other-modules:    Eselsohr.Web.Handler
+    other-modules:
+        Eselsohr.Web.Handler
+        Eselsohr.Web.LinkPage
     hs-source-dirs:   web
     ghc-options:      -Wall
     build-depends:
@@ -244,6 +246,7 @@ test-suite eselsohr-v2-web-test
         ConfigTests
         ExecutableTests
         FlowTests
+        LinkPageTests
         Markup
         PageTests
         RawHttp

@@ -18,7 +18,6 @@ import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Eselsohr.Article (ArticleState (..), setReadState)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Store.Runtime (CollectionHost)
-import Eselsohr.Web.Server (application)
 import Markup
 import Network.HTTP.Types (decodePath, renderSimpleQuery)
 import Network.Wai (Request, defaultRequest, pathInfo, queryString)

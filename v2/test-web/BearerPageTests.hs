@@ -38,7 +38,7 @@ import Eselsohr.Config (Listener (..))
 import Eselsohr.Id (ArticleId, parseArticleId, renderArticleId, renderCollectionId)
 import Eselsohr.Listing (View (..))
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
-import Eselsohr.Web.Server (application, securityHeaders, serverSettings)
+import Eselsohr.Web.Server (securityHeaders, serverSettings)
 import Eselsohr.Web.View (parseView)
 import Markup
 import Network.HTTP.Types (Query, parseQuery, renderSimpleQuery)

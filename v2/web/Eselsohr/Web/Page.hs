@@ -27,6 +27,7 @@ A grant that may delete a listed article, as 'mayDeleteArticle' decides, sees a 
 Its checkbox makes the browser ask for a confirmation, which the server never receives.
 Without ReadArticles, a grant limited to one article sees this form on a page without the title or URL, while one for the whole collection can’t name an article and sees no form.
 A grant that permits none of this sees a page without articles or forms.
+No form issues links yet; 'mayIssueLinks' decides who may send such a request.
 
 The title and deletion forms of a listed article are folded, and so is the add form if the holder may read the articles of the collection and there are some.
 Every control in the list refers to the title of its article, because its own text is the same for each of them.
@@ -40,8 +41,9 @@ A rejected title is shown at the form of its article, and a rejected read state 
 If the page doesn’t contain the article, a notice says that it no longer exists, because a listing for a rejected edit is the page of its article.
 After a stale title edit the form carries the stored revision, so submitting it again replaces the title that the page now shows, and the field doesn’t count as invalid.
 After an invalid title it keeps the submitted revision, so an article that changed in the meantime still conflicts.
+The reason why a request for a link created none stands at the top of the page.
 
-An expiring grant also shows its deadline.
+An expiring grant also shows its deadline, as 'renderDeadline' writes it.
 -}
 module Eselsohr.Web.Page
     ( Readable (..)
@@ -52,6 +54,9 @@ module Eselsohr.Web.Page
     , mayChangeTitle
     , mayChangeReadState
     , mayDeleteArticle
+    , mayIssueLinks
+    , listAddress
+    , renderDeadline
     ) where
 
 import Control.Monad (unless, when, zipWithM_)
@@ -68,7 +73,7 @@ import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId, renderArticleId)
 import Eselsohr.Listing (Filter (..), Listing (..), Sizes (..), View (..), listingPages, withNeighbors)
 import Eselsohr.Store (GrantView (..), Revised (..), Revision (..))
-import Eselsohr.Web.Form (AddInput (..), AddProblem (..), RejectedEdit (..), TitleInput (..), TitleProblem (..), emptyAddInput, rejectedArticle)
+import Eselsohr.Web.Form (AddInput (..), AddProblem (..), LinkProblem (..), RejectedEdit (..), TitleInput (..), TitleProblem (..), emptyAddInput, rejectedArticle)
 import Eselsohr.Web.Html (document)
 import Eselsohr.Web.View (renderView)
 import Eselsohr.WebUrl (renderWebUrl, urlHost)
@@ -87,16 +92,18 @@ data PageExtras = PageExtras
     { extrasSubmitted :: Bool
     , extrasInput :: AddInput
     , extrasRejected :: Maybe RejectedEdit
+    , extrasLink :: Maybe LinkProblem
     }
 
 -- | A page without a notice or submitted values.
 plainPage :: PageExtras
-plainPage = PageExtras False emptyAddInput Nothing
+plainPage = PageExtras False emptyAddInput Nothing Nothing
 
 renderBearerPage :: Text -> PageExtras -> GrantView -> Readable -> LazyByteString
 renderBearerPage presented extras view readable = renderBS . document title heading $ do
     when (extrasSubmitted extras) $ p_ [class_ "notice"] "Your article was submitted."
     when missing $ p_ [class_ "error"] "The article you edited no longer exists."
+    mapM_ (p_ [class_ "error"] . linkProblemText) (extrasLink extras)
     mapM_ (staleState presented (listingView <$> listing)) stale
     mapM_ expiration (viewExpiresAt view)
     when mayAdd (addForm presented (extrasInput extras) listing)
@@ -117,7 +124,7 @@ renderBearerPage presented extras view readable = renderBS . document title head
         ReadableArticle article -> toList article
     stale = [article | Just (StaleState identifier) <- [extrasRejected extras], Revised article _ <- articles, articleId article == identifier]
     missing = any (\rejected -> not (any (concerns rejected) articles)) (extrasRejected extras)
-    unsaved = isJust (extrasRejected extras) || not (null (inputProblems (extrasInput extras)))
+    unsaved = isJust (extrasRejected extras) || isJust (extrasLink extras) || not (null (inputProblems (extrasInput extras)))
     heading = if wholeCollection (viewScope view) then "Collection" else "Article"
     title = (if unsaved then "Not saved: " else "") <> maybe heading listTitle listing
 
@@ -137,6 +144,10 @@ mayChangeReadState = mayEdit ChangeReadState
 mayDeleteArticle :: GrantView -> ArticleId -> Bool
 mayDeleteArticle = permitsOn [DeleteArticles]
 
+-- | Whether the grant may issue links, which needs Delegate, although a grant at the last depth can’t use it.
+mayIssueLinks :: GrantView -> Bool
+mayIssueLinks view = Delegate `Set.member` viewPermissions view
+
 mayEdit :: Permission -> GrantView -> ArticleId -> Bool
 mayEdit permission = permitsOn [ReadArticles, permission]
 
@@ -154,7 +165,15 @@ wholeCollection = \case
     OneArticle _ _ -> False
 
 expiration :: UTCTime -> Html ()
-expiration deadline = p_ [class_ "quiet"] ("This link expires on " <> toHtml (formatTime defaultTimeLocale "%Y-%m-%d at %H:%M UTC" deadline) <> ".")
+expiration deadline = p_ [class_ "quiet"] ("This link expires on " <> toHtml (renderDeadline deadline) <> ".")
+
+renderDeadline :: UTCTime -> Text
+renderDeadline = Text.pack . formatTime defaultTimeLocale "%Y-%m-%d at %H:%M UTC"
+
+linkProblemText :: LinkProblem -> Html ()
+linkProblemText = \case
+    LinkArticleGone -> "The article for the new link no longer exists, so no link was created."
+    NoPlaceForLink -> "This collection has no place for another link, so none was created."
 
 ------------------------------------------------------------------------
 -- Adding articles
@@ -233,6 +252,7 @@ listTitle listing = name <> (if listingPages listing > 1 then ", " <> Text.toLow
 pageOf :: Listing article -> Text
 pageOf listing = "Page " <> Text.show (viewPage (listingView listing)) <> " of " <> Text.show (listingPages listing)
 
+-- | The path and query of a view on the page of a bearer.
 listAddress :: Text -> View -> Text
 listAddress presented view = "/b/" <> presented <> renderView view
 

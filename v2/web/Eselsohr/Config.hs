@@ -43,6 +43,7 @@ module Eselsohr.Config
     , PublicOrigin
     , parsePublicOrigin
     , renderPublicOrigin
+    , bearerUrl
 
       -- * Collection quota
     , parseQuota
@@ -165,6 +166,10 @@ parsePublicOrigin input = do
 
 renderPublicOrigin :: PublicOrigin -> Text
 renderPublicOrigin (PublicOrigin origin) = origin
+
+-- | The URL that gives its holder what the bearer permits.
+bearerUrl :: PublicOrigin -> Text -> Text
+bearerUrl (PublicOrigin origin) bearer = origin <> "/b/" <> bearer
 
 ------------------------------------------------------------------------
 -- Collection quota

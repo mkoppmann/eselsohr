@@ -24,7 +24,7 @@ import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (parseArticleId, parseCollectionId, renderArticleId)
 import Eselsohr.Listing (Filter (..), View (..))
 import Eselsohr.Store (GrantView (..), Revised (..), Revision (..))
-import Eselsohr.Web.Form (AddInput (..), AddProblem (..), RejectedEdit (..), TitleInput (..), TitleProblem (..))
+import Eselsohr.Web.Form (AddInput (..), AddProblem (..), LinkProblem (..), RejectedEdit (..), TitleInput (..), TitleProblem (..))
 import Eselsohr.Web.Page (PageExtras (..), Readable (..), plainPage, renderBearerPage)
 import Eselsohr.WebUrl (parseWebUrl, renderWebUrl)
 import ListingModel (listingOf)
@@ -225,6 +225,7 @@ submissions =
     , ("stale title", edit TitleStale, [second], [("title", False, "This article")])
     , ("stale state", plainPage{extrasRejected = Just (StaleState (articleId second'))}, [], [])
     , ("missing article", plainPage{extrasRejected = Just (StaleState (valid (parseArticleId "123e4567-e89b-42d3-a456-426614174009")))}, [], [])
+    , ("no link", plainPage{extrasLink = Just NoPlaceForLink}, [], [])
     ]
   where
     addition problems = plainPage{extrasInput = AddInput "https://submitted.example/" "Submitted" problems}

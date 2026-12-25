@@ -1,6 +1,6 @@
 // Screenshots of the pages of eselsohr-v2 with invented articles, for pull requests.
 // It also fails if a page with extreme articles doesn’t fit a narrow phone, also with text of twice the size, if a link or control is covered or too small for a finger,
-// if the message about a stored URL doesn’t lead to its article, if a submission loses the place in the list or hides its message, if a deletion needs no confirmation,
+// if the message about a stored URL doesn’t lead to its article, if a submission loses the place in the list or hides its message, if a deletion needs no confirmation, if a new link doesn’t open its article,
 // or if Chromium reports a problem, such as a style that the policy forbids.
 // Usage: node scripts/screenshots.js DIRECTORY
 // Needs Playwright with Chromium, which the cloud environment provides, and a build of the executable.
@@ -83,6 +83,9 @@ const states = {
     await page.getByRole('button', { name: 'Add', exact: true }).click()
     await page.getByText('This collection is full').waitFor()
   },
+  'new-link-': async (page) => {
+    await requestLink(page)
+  },
   // The last states, because each of their screenshots marks another article as read.
   'stale-state-': async (page, owner) => {
     const other = await open(page.context().browser())
@@ -114,6 +117,27 @@ async function addAgain(page, [url, title]) {
   await page.getByRole('button', { name: 'Add', exact: true }).click()
   await page.getByText('already contains').waitFor()
   return page.locator('#url-problem').getByRole('link', { name: title, exact: true })
+}
+
+// Request a link that reads the first listed article for a week. No page has a form for this yet, so the function adds one.
+async function requestLink(page) {
+  const target = page.getByRole('listitem').first()
+  const title = await target.getByRole('heading').textContent()
+  const fields = { permission: 'read', scope: await target.getAttribute('id'), days: '7' }
+  await page.evaluate((fields) => {
+    const form = document.createElement('form')
+    form.method = 'post'
+    form.action = `${location.pathname}/link`
+    for (const [name, value] of Object.entries(fields)) {
+      const input = document.createElement('input')
+      Object.assign(input, { type: 'hidden', name, value })
+      form.append(input)
+    }
+    document.body.append(form)
+    form.submit()
+  }, fields)
+  await page.getByRole('heading', { name: 'New link' }).waitFor()
+  return title
 }
 
 // The page-design spec sets the width of the narrowest phone and the size of the smallest control.
@@ -213,6 +237,23 @@ async function checkPlace(browser, owner) {
   await page.close()
 }
 
+// The shown link has to fit the page and to open the article that it was requested for.
+async function checkLink(browser, owner) {
+  const page = await open(browser, { viewport: { width: 320, height: 640 } })
+  await page.goto(owner)
+  const title = await requestLink(page)
+  await checkLayout(page)
+  await enlargeText(page)
+  await checkLayout(page)
+  const shown = page.getByRole('link', { name: new URL(owner).origin })
+  const address = await shown.textContent()
+  await shown.click()
+  await page.waitForURL(address)
+  assert.equal(await page.getByRole('listitem').getByRole('heading').textContent(), title)
+  assert.equal(await page.getByRole('button').count(), 0, 'a link that only reads offers a button')
+  await page.close()
+}
+
 const problems = []
 
 // Chromium also reports the status of a rejected submission, which the states cause on purpose.
@@ -253,7 +294,7 @@ async function main(target) {
 
     fs.mkdirSync(target, { recursive: true })
     browser = await chromium.launch()
-    await Promise.all([checkExtremes(browser, extreme), checkPages(browser, owner), checkPlace(browser, owner)])
+    await Promise.all([checkExtremes(browser, extreme), checkPages(browser, owner), checkPlace(browser, owner), checkLink(browser, owner)])
     const reader = await open(browser)
     await reader.goto(owner)
     await reader.getByRole('button', { name: 'Mark as read', exact: true }).nth(1).click()

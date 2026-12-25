@@ -8,11 +8,13 @@ It receives only the capabilities to describe the grant and to read articles, so
 
 'submitArticle' validates a submitted URL and title and adds them, 'submitTitle' validates a submitted title and changes it at the submitted revision, and 'submitState' changes the read state in the same way.
 'submitDeletion' deletes an article, and its outcome has no place for the contents of one.
-Each first checks with 'mayAddArticles', 'mayChangeTitle', 'mayChangeReadState', or 'mayDeleteArticle' that the bound grant permits the submission, so a grant that doesn’t is denied for every input and never starts a write transaction.
+'submitLink' issues a link, and only its outcome contains the new bearer.
+Each first checks with 'mayAddArticles', 'mayChangeTitle', 'mayChangeReadState', 'mayDeleteArticle', or 'mayIssueLinks' that the bound grant permits the submission, so a grant that doesn’t is denied for every input and never starts a write transaction.
 This check grants nothing, because the protected operation authorizes the submission again.
 When the input is invalid, the collection is full or already contains the submitted URL, or the edited article changed or no longer exists, the first three call 'showPage', so that the holder can correct the submission on the current page.
 The t'Focus' of this page is the edited article, so the holder sees it wherever it is now, or the submitted URL, whose article the message names.
 The Store names an already stored URL only to a grant with ReadArticles, so the outcome of an addition through any other grant is the same for a new and a stored URL.
+'submitLink' shows the page too, without a focus, if the article of the new link no longer exists or the collection has no place for the link, while a request beyond the bound grant is a denial.
 The outcome of a deletion is the same for a stored and a missing article.
 
 A t'Failure' of a Store call ends each of them and is passed on, so a revocation between two calls is a denial too.
@@ -27,6 +29,8 @@ module Eselsohr.Web.Handler
     , submitTitle
     , submitState
     , submitDeletion
+    , LinkOutcome (..)
+    , submitLink
     ) where
 
 import Bluefin.Eff (Eff, type (<:))
@@ -35,10 +39,11 @@ import Data.Text (Text)
 import Eselsohr.Article (Article, mkTitle)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId)
+import Eselsohr.Link (LinkRequest)
 import Eselsohr.Listing (Focus (..), View)
 import Eselsohr.Store
-import Eselsohr.Web.Form (AddInput (..), AddProblem (..), RejectedEdit (..), StateInput (..), TitleInput (..), TitleProblem (..), rejectedArticle, validateAdd)
-import Eselsohr.Web.Page (Readable (..), mayAddArticles, mayChangeReadState, mayChangeTitle, mayDeleteArticle)
+import Eselsohr.Web.Form (AddInput (..), AddProblem (..), LinkProblem (..), RejectedEdit (..), StateInput (..), TitleInput (..), TitleProblem (..), rejectedArticle, validateAdd)
+import Eselsohr.Web.Page (Readable (..), mayAddArticles, mayChangeReadState, mayChangeTitle, mayDeleteArticle, mayIssueLinks)
 
 -- | What the bound grant permits, and what it lets its holder read.
 data PageContent = PageContent GrantView Readable
@@ -124,3 +129,21 @@ submitDeletion :: (e1 <: es, e2 <: es) => GrantReader e1 -> ArticleWriter e2 -> 
 submitDeletion grants writer identifier =
     whenPermitted grants (`mayDeleteArticle` identifier) $ \grant ->
         fmap (const (viewScope grant)) <$> deleteArticle writer identifier
+
+-- | The result of a request for a link.
+data LinkOutcome
+    = LinkIssued IssuedLink
+    | -- | No link was issued; the page belongs to a holder who may issue links.
+      LinkRejected LinkProblem PageContent
+
+submitLink :: (e1 <: es, e2 <: es, e3 <: es) => GrantReader e1 -> ArticleReader e2 -> LinkIssuer e3 -> View -> LinkRequest -> Eff es (Either Failure LinkOutcome)
+submitLink grants reader issuer view request =
+    whenPermitted grants mayIssueLinks $ \_ -> do
+        result <- issueLink issuer request
+        case result of
+            Left failure -> pure (Left failure)
+            Right (Issued link) -> pure (Right (LinkIssued link))
+            Right ArticleMissing -> reject LinkArticleGone
+            Right LinkLimitReached -> reject NoPlaceForLink
+  where
+    reject problem = fmap (LinkRejected problem) <$> showPage grants reader view Nothing

@@ -50,7 +50,7 @@ stylesheet =
     }
     h1 { margin: 0; font-size: 1.5rem; line-height: 1.25; }
     h2 { margin: 1.5rem 0 .5rem; font-size: 1.125rem; line-height: 1.375; }
-    p, .error { margin: .5rem 0; }
+    p, .error, .notice { margin: .5rem 0; }
     a { color: var(--link); }
     :focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
     header, .quiet { color: var(--quiet); font-size: .875rem; }
@@ -66,7 +66,7 @@ stylesheet =
     li { margin-bottom: .75rem; padding: .5rem .75rem .375rem; border: 1px dotted var(--line); scroll-margin-top: 1rem; }
     li:target { border: 1px solid var(--link); }
     li h2, li .quiet { margin: 0; }
-    li a, .error a { display: block; padding: .125rem 0; }
+    li a, .error a, .notice a { display: block; padding: .125rem 0; }
     li a { font-weight: normal; text-decoration: none; }
     li a:hover { text-decoration: underline; }
     .unread {

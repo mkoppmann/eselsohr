@@ -33,7 +33,7 @@ import Eselsohr.Config (Config (..), Listener (..), parsePublicOrigin)
 import Eselsohr.Id (renderCollectionId)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Web.Answer (bodyLimit, readDeclaredBody)
-import Eselsohr.Web.Server
+import Eselsohr.Web.Server hiding (application)
 import Network.Socket (Family (..), SocketType (..), close, defaultProtocol, socketPair, socketToHandle)
 import Network.Socket.ByteString (recv)
 import Network.Wai (Application, Request, RequestBodyLength (..), defaultRequest, pathInfo, requestBodyLength, requestMethod)
@@ -272,7 +272,7 @@ secrecyTests =
             forM_ [("GET", "/"), ("GET", "/unknown"), ("PUT", "/add"), ("POST", ""), ("DELETE", ""), ("POST", "/unknown")] $ \(method, path) ->
                 assertSecret host (ownerToken owner) (requestTo "evil.example" method (bearerPath (ownerToken owner) <> path) ("Content-Length: 0" : foreignOrigin) "") (Just 404) ""
         , testCase "no served action is missing here" . withStored $ \host owner -> do
-            replies <- forM ["/add", "/title", "/state", "/delete"] $ \path ->
+            replies <- forM ["/add", "/title", "/state", "/link", "/delete"] $ \path ->
                 (path,) <$> serveLogged host (request "POST" (bearerPath (ownerToken owner) <> path) ["Content-Length: 0"] "")
             [path | (path, (reply, _)) <- replies, fmap rawStatus reply /= Just 404] @?= servedActions
         , testCase "a rejected body" . withStored $ \host owner ->
@@ -292,12 +292,12 @@ secrecyTests =
             allFail host (ownerToken owner) 500 (named owner "is unavailable")
         , testCase "a corrupt article, for each request that reads it" . withStored $ \host owner -> do
             damage owner "UPDATE article SET title = ' Stored '"
-            forM_ [served | served <- servedRequests, servedStatus served /= 400, (servedPath served, servedStatus served) `notElem` [("/add", 303), ("/delete", 303)]] $ \served ->
+            forM_ [served | served <- servedRequests, servedStatus served /= 400, (servedPath served, servedStatus served) `notElem` [("/add", 303), ("/delete", 303), ("/link", 200)]] $ \served ->
                 fails host (ownerToken owner) served 500 (named owner "has corrupt data")
         , testCase "a collection that can be read but not written" . withStored $ \host owner -> do
-            forM_ ["INSERT", "UPDATE", "DELETE"] $ \event ->
-                damage owner ("CREATE TRIGGER reject_" <> event <> " BEFORE " <> event <> " ON article BEGIN SELECT RAISE(ABORT, 'rejected'); END")
-            forM_ [served | served <- servedRequests, servedStatus served == 303] $ \served ->
+            forM_ ((,) <$> ["article", "capability"] <*> ["INSERT", "UPDATE", "DELETE"]) $ \(table, event) ->
+                damage owner ("CREATE TRIGGER reject_" <> table <> event <> " BEFORE " <> event <> " ON " <> table <> " BEGIN SELECT RAISE(ABORT, 'rejected'); END")
+            forM_ [served | served <- servedRequests, servedMethod served == "POST", servedStatus served < 400] $ \served ->
                 fails host (ownerToken owner) served 500 (named owner "is unavailable")
         , testCase "an unexpected exception whose text contains the link" . withStored $ \host owner -> do
             let exception = ErrorCall ("failed for " <> Char8.unpack (bearerPath (ownerToken owner)))
@@ -336,12 +336,12 @@ headerTests =
             ]
         ]
   where
-    -- The reply to the owner or to an unknown bearer and the page of a reader afterward, without the bearers and the date.
+    -- The reply to the owner or to an unknown bearer and the page of a reader afterward, without the bearers, the collection identifier in the bearer of a new link, and the date.
     outcome host headers known served = withStored $ \collections owner -> do
         bearer <- if known then pure (ownerToken owner) else unknownBearer owner
-        reader <- addGrant owner 1 (Set.singleton ReadArticles) (WholeCollection (collectionIdentifier owner)) later
+        reader <- addGrant owner 2 (Set.singleton ReadArticles) (WholeCollection (collectionIdentifier owner)) later
         let readerPage = exchangeBody <$> runApplication (application ignoreMessages collections) (pageRequest reader)
-            hide = encodeUtf8 . Text.replace reader "READER" . Text.replace (ownerToken owner) "OWNER" . decodeUtf8
+            hide = encodeUtf8 . Text.replace (Text.dropWhileEnd (/= '.') reader) "COLLECTION." . Text.replace reader "READER" . Text.replace (ownerToken owner) "OWNER" . decodeUtf8
             comparable reply = reply{rawHeaders = [hide <$> field | field <- rawHeaders reply, fst field /= "Date"], rawBody = hide (rawBody reply)}
 
         before <- readerPage
@@ -405,6 +405,8 @@ servedRequests =
     , Served "POST" "/state" ("article=" <> encodeUtf8 otherStoredArticle <> "&revision=0&state=read") 303
     , Served "POST" "/state" ("article=" <> encodeUtf8 otherStoredArticle <> "&revision=1&state=read") 409
     , Served "POST" "/state" ("article=" <> encodeUtf8 otherStoredArticle <> "&revision=9223372036854775808&state=read") 400
+    , Served "POST" "/link" ("permission=read&scope=" <> encodeUtf8 storedArticle <> "&days=7") 200
+    , Served "POST" "/link" "permission=read&scope=123e4567-e89b-42d3-a456-426614174009&days=7" 409
     , Served "POST" "/delete" ("article=" <> encodeUtf8 otherStoredArticle) 303
     ]
 
@@ -417,7 +419,7 @@ servedRequest host headers bearer served =
 bearerPath :: Text -> ByteString
 bearerPath bearer = "/b/" <> encodeUtf8 bearer
 
--- | A collection with two articles, on a host with a fixed clock and a fixed identifier for one more article.
+-- | A collection with two articles, on a host with a fixed clock and fixed identifiers and secrets for one more article and one more link.
 withStored :: (CollectionHost -> Collection -> IO a) -> IO a
 withStored use = withCollections $ \_ host -> do
     owner <- newCollection host
