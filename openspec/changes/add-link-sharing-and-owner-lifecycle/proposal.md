@@ -11,7 +11,7 @@ This change covers milestone M7: make delegated access and its limits observable
 
 - Limit how many articles a collection holds, with a quota that the operator can change, before links let others add to it.
 - Issue bounded child links in a write transaction, limit their number, and show each new URL once.
-- Let the owner issue links for their own devices, which default to 90 days, and links to share, which default to seven.
+- Let the owner issue links for their own devices, which default to 90 days, and links to share, which default to seven, each with an optional name.
 - Issue add-only links for contributors, who submit articles through the add-only receipt from `add-manual-bookmark-web`.
 - Show the permissions, scope, and deadline of descendant links, and revoke selected subtrees.
 - Show the time left beside each deadline.
@@ -29,7 +29,7 @@ This change covers milestone M7: make delegated access and its limits observable
 - `article-management`: a quota of articles per collection.
 - `runtime-configuration`: a variable for this quota.
 - `application-store` and `protected-article-operations`: an addition reports a full collection, and an operation that returns a deadline also returns the time of its transaction. The delta for this time follows with its task.
-- `application-store` and `protected-article-operations`: issuing a link is a protected operation with a capability of its own.
+- `application-store` and `protected-article-operations`: issuing a link is a protected operation with a capability of its own, and the description of a grant names what a link below it can permit.
 - `web-interface`: a request that issues a link is answered with the new link instead of a redirect.
 - `module-authority`: the executable chooses the quota like the rest of the host.
 
