@@ -247,7 +247,7 @@ articleLink presented view article = p_ $ a_ [lang_ "", dir_ "auto", href_ ("/b/
 -- | The message about a read state that was not saved, with a link to the article unless the page has no list.
 staleState :: Text -> Maybe View -> Article -> Html ()
 staleState presented shown article = div_ [class_ "error"] $ do
-    "This article changed after you opened the page, so your last change was not saved. It is now marked as " <> toHtml (Text.toLower (stateText (articleState article))) <> "."
+    "The article below changed after you opened the page, so your last change was not saved. It is now marked as " <> toHtml (Text.toLower (stateText (articleState article))) <> "."
     mapM_ (\view -> articleLink presented view article) shown
 
 {- | Whether the element of an article is the target of its fragment, and what follows the path in the action of each of its forms.

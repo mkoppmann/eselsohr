@@ -110,7 +110,7 @@ structureTests =
                     else (map snd messages, length targets) @?= ([[Just (renderArticleId edited)]], length (elements ["li"] page))
                 [content message | message <- elements ["p"] page, "no longer exists" `Text.isInfixOf` content message] @?= []
         , testCase "the message about a rejected read state is the first element after the heading, and has a link only on a page with lists" $
-            forM_ [(whole, first', "This article ch", ["/b/token#" <> renderArticleId (articleId first')]), (one, first', "This article ch", []), (whole, second', "The article you", [])] $ \(scope, edited, start, links) -> do
+            forM_ [(whole, first', "The article bel", ["/b/token#" <> renderArticleId (articleId first')]), (one, first', "The article bel", []), (whole, second', "The article you", [])] $ \(scope, edited, start, links) -> do
                 let page = render [ReadArticles, AddArticles, ChangeReadState] scope plainPage{extrasRejected = Just (StaleState (articleId edited))} firstPage [first']
                     found = take 1 (drop 1 (dropWhile (`notElem` elements ["h1"] page) (allElements page)))
                 [(attribute "class" message, Text.take 15 (content message)) | message <- found] @?= [(Just "error", start)]
