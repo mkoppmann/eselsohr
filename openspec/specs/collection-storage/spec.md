@@ -103,11 +103,17 @@ Timestamps SHALL be stored exactly in Unix microseconds, and a time that can’t
 
 ### Requirement: Bundled SQLite engine
 The application SHALL link the SQLite engine that is bundled with its dependencies, at least version 3.45.0, so that deployment needs no SQLite library of the system.
+It MUST be built without full-text search and the `dbstat` table, and with URI filenames turned off, since Eselsohr uses none of them.
+The text of every SQL statement is fixed in the source, and values only reach SQLite as parameters.
 SQLite fixes arrive only through an update of the dependency and a rebuild.
 
 #### Scenario: Inspect the linked libraries
 - **WHEN** `ldd` on Linux or `otool -L` on macOS inspects the SQLite test executable
 - **THEN** it lists no SQLite shared library
+
+#### Scenario: Read the compile options
+- **WHEN** the SQLite tests read the compile options of the linked engine
+- **THEN** they name no extension and no URI filenames
 
 ### Requirement: One article per stored URL
 The schema SHALL allow at most one article per stored URL, which is always the canonical rendering.

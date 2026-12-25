@@ -1,8 +1,9 @@
 packages: v2/eselsohr-v2.cabal
 index-state: 2026-12-23T23:49:41Z
 
+-- Eselsohr uses none of these parts of SQLite, and many of its published weaknesses are in full-text search.
 package direct-sqlite
-    flags: -systemlib
+    flags: -systemlib -fulltextsearch -dbstat -urifilenames
 
 package cryptohash-sha256
     flags: +use-cbits

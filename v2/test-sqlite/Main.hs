@@ -2,7 +2,7 @@
 Module      : Main
 Description : SQLite adapter test suite entry point and opening tests
 
-The SQLite suite reports the engine version and compile options, verifies the expected bundled engine, and runs all adapter and Store runtime test groups.
+The SQLite suite reports the engine version and compile options, verifies the expected bundled engine without optional parts, and runs all adapter and Store runtime test groups.
 This module also contains the collection opening, metadata validation, and connection lifetime tests, including callback failures and cancellation.
 -}
 module Main (main) where
@@ -52,6 +52,8 @@ main = do
             putStrLn ("SQLite version and source: " <> show version)
             putStrLn ("SQLite compile options: " <> show options)
             map fst version @?= ["3.45.0"]
+            -- A build that ignores the flags of cabal-v2.project contains full-text search and other unused parts.
+            [option | Only option <- options, any (`Text.isPrefixOf` option) ["ENABLE_", "USE_URI"]] @?= []
         report @?= Right ()
 
     suiteMain . localOption (mkTimeout 5000000) $ testGroup "SQLite" [openingTests, metadataTests, lifetimeTests, schemaTests, codecTests, bearerTests, createTests, grantTests, readTests, addTests, titleTests, stateTests, deletionTests, runtimeTests]
