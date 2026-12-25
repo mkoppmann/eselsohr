@@ -59,11 +59,16 @@ It MUST refuse a file that stores another identity.
 
 ### Requirement: Other schema versions are refused
 Maintenance commands SHALL refuse collection files and backups with another schema version than the current one and MUST leave the stored files unchanged.
+Only a restore that the operator asks to replace a collection also replaces a stored file with another version, because this is the way back to an earlier version of Eselsohr.
 No command migrates a file.
 
 #### Scenario: File from a newer version
-- **WHEN** the operator runs a maintenance command on a file whose schema version is newer than the application supports
+- **WHEN** the operator runs a maintenance command other than a restore on a file whose schema version is newer than the application supports
 - **THEN** the command refuses and leaves the file unchanged
+
+#### Scenario: Return to an earlier version
+- **WHEN** the stored file has a newer schema version, and the operator asks an earlier version of Eselsohr to replace the collection with a backup from before the change
+- **THEN** the collection is the backup
 
 ### Requirement: Consistent backups
 A backup SHALL write a complete copy of one collection to standard output, including grant hashes and grant metadata, in the state between two transactions.
@@ -122,9 +127,11 @@ Operator guidance SHALL show how to back up all collections such that a new back
 
 ### Requirement: Restore in one step
 A restore SHALL read a backup from standard input, check a copy of it, and only then replace the collection in one step.
+It MUST refuse to read from a terminal or a closed input, and names the restored collection after a success.
 After an error or an interruption at any point, the collection is either as it was before, or no file if there was none, or the complete backup; after a success, it is the backup.
 It SHALL first let SQLite recover an interrupted transaction of the stored collection, because SQLite would otherwise apply the leftover journal to the restored file.
-It then removes every journal that remains, also one without its collection, and MUST stop before that if another program uses the stored collection or it can’t be read for another reason than damage.
+It then removes every journal that remains, also one without its collection, and MUST stop before that if another program has locked the stored collection, or if it can’t be read for another reason than damage, or can’t be written.
+A program that has the file open without a lock of SQLite isn’t noticed.
 A stored collection that is damaged can be replaced too, although the attempt to recover it may change it.
 After a power loss, this holds only as far as the file system keeps the order of synchronized changes.
 
@@ -144,10 +151,14 @@ After a power loss, this holds only as far as the file system keeps the order of
 - **WHEN** the operator restores a backup that is incomplete or fails the integrity check
 - **THEN** the command fails, and the stored collection is unchanged
 
+#### Scenario: Collection in use by another program
+- **WHEN** another program reads the stored collection in a transaction while the operator restores a backup of it
+- **THEN** the command fails with a message that the collection is in use, and the stored collection is unchanged
+
 ### Requirement: Restore only the known schema
 After the schema version, a restore SHALL compare the text encoding and the schema objects of the backup, with their SQL, with those of a new collection, before it reads a table or checks the integrity.
 It MUST refuse a backup that differs, since SQLite would run a foreign view, trigger, or virtual table with the queries of the application.
-It MUST also refuse a backup without exactly one owner grant, because the restored collection would count as deleted or damaged.
+It MUST also refuse a backup without exactly one owner grant, because the restored collection would count as deleted or damaged, and one in which a link isn’t one level deeper than the one it comes from, because its owner might be unable to delete it.
 Once somebody depends on stored collections, the schema of a version MUST stay the same, so that a later build with this version accepts their backups.
 Until then, the schema of version 1 may change, and a restore refuses the backups from before the change.
 
@@ -163,6 +174,7 @@ Until then, the schema of version 1 may change, and a restore refuses the backup
 A restore SHALL also accept a data directory without a file for the collection of the backup, and create this file, readable and writable by its owner alone.
 The identity in the backup determines the collection.
 If this collection already has a file, the restore MUST refuse and name the collection, unless the operator explicitly asks to replace the collection with this identifier.
+With this request, it MUST refuse the backup of any other collection, and a missing file is no error.
 The restored links keep their secrets, permissions, and deadlines, and work with the public origin of the new server.
 Operator guidance SHALL state that the old copy keeps accepting these links until the operator deletes it, also after they are revoked on the new server.
 

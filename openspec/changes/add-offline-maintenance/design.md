@@ -125,6 +125,7 @@ Backup and restore check a copy in the same way, so that every complete backup c
 4. The identity is valid.
 5. The integrity check and the foreign-key check pass, and the entries of each index with repeated keys are in order.
 6. Exactly one owner grant is stored.
+7. Each other grant is one level deeper than the one it comes from.
 
 SQLite reads the missing end of a last page as zeros, and some files without their last bytes passed the other checks with a changed article.
 A collection that someone converted to a write-ahead log passes them too, but the application refuses to write to it.
@@ -140,8 +141,9 @@ SQLite sorts texts by their stored bytes, so a file in UTF-16 would return the t
 The integrity check compares neighboring entries only in tables and in unique indexes.
 In other indexes, it can accept an entry in a wrong place, where the queries of the application don’t find it, so that a forged backup could hide a link from the owner’s list and from a revocation.
 Rebuilding the indexes instead would change the file that was checked.
-The last check keeps a restore from replacing a collection with a deleted one.
+The check of the owner grant keeps a restore from replacing a collection with a deleted one.
 It only counts the owner grant and doesn’t decode it, because a root reset repairs a collection whose owner grant is malformed.
+The last check keeps out links below each other and long chains of links, because SQLite limits how many levels it deletes together, and the owner couldn’t delete a collection with more.
 
 The schema to compare with comes from a new collection in memory.
 Nobody depends on stored collections yet, so this schema may still change without a new version and without a migration, also after the first backup.
@@ -156,15 +158,29 @@ As long as version 1 may change, it is enough to delete this file, because the t
 
 1. Remove the copy that an interrupted restore left behind, with any journal or write-ahead log of it.
 2. Write the input to `restore.tmp` in the collections directory, readable and writable by its owner alone, check it, and synchronize it.
-3. If the collection has a file, let SQLite lock it exclusively, which recovers an interrupted transaction, and close it. Stop if this fails for any other reason than a damaged file, such as another program that uses it.
+3. If the collection has a file, let SQLite lock it exclusively, which recovers an interrupted transaction, and close it. Stop if this fails for any other reason than a damaged file, such as another program that uses it, or if the file contains another collection.
 4. Remove a journal or a write-ahead log that is still there, and synchronize the directory.
 5. Rename the copy to the name of the collection, and synchronize the directory again.
+
+The stored collection stays untouched until the whole backup was read and checked, so an input that ends early changes nothing.
+After a failure, the command removes its copy.
 
 SQLite would apply a leftover journal or write-ahead log to the restored file, and both damaged it when this was tried.
 Removing the journal without the recovery would damage an intact collection if the restore stopped before the rename.
 After the recovery, a journal can only remain if SQLite doesn’t need it, for example because a write was interrupted before it changed the collection.
 The directory is synchronized before the rename too, because a power loss could otherwise keep the renamed file and bring the journal back.
+
 A stored collection that is damaged beyond recovery can be replaced as well, but the attempt to recover it may change it.
+Only SQLite’s own verdict counts as damage: the file is malformed or no database.
+A missing permission or an error of the disk says nothing about the contents, so the restore stops, and the operator can move the file away with its journal.
+It also stops at a file that it can’t write, because SQLite opens such a file only for reading, and then doesn’t notice another program that uses it.
+
+The restore replaces a stored file with another schema version, because this is the way back to an earlier version of Eselsohr, which can’t read the file.
+A stored file with the identity of another collection is kept, since it could be the only one of that collection, and the operator didn’t name it.
+
+Another program with the file open is only noticed while SQLite holds a lock for it.
+This is the case during a transaction, and with a write-ahead log all the time, but only for a connection with `locking_mode = EXCLUSIVE`; without it, a trial got the lock beside a reader.
+The restore doesn’t wait for the other program, since nothing should use the collections while the application is stopped.
 
 Overwriting the stored file through the backup API was rejected, although SQLite’s own journal would then cover an interruption, because it can’t replace a file that SQLite doesn’t recognize, and a restore is needed most for such a file.
 
@@ -172,6 +188,11 @@ The restore takes the identity from the backup and has no name of a file that co
 Everyone with a link to a collection knows its identity, so a forged backup could name the collection of someone else on the same server.
 The restore therefore replaces a stored collection only with `--replace COLLECTION`, whose identifier has to be the one in the backup, and otherwise names the collection and stops.
 An option without the identifier would only show that the operator expects to replace some collection.
+The option also permits a collection without a file, because the result is the one that the operator asked for.
+
+The command refuses a terminal as its input, and a closed standard input too.
+GHC’s runtime then takes the free descriptor for its timer, and the restore would wait there for a backup forever while it holds the lock.
+After a success, it prints the identifier of the collection, which matters most on a new server.
 
 A backup also moves a collection to another server, where the restore creates the file.
 Its bearers stay valid there, because their digests depend on the collection and the secret and not on the public origin, so holders only replace the origin in their links.
@@ -187,12 +208,13 @@ A power loss is covered only as far as the file system keeps the order that sync
 | Command | State of the collection | Other files |
 | --- | --- | --- |
 | Backup | unchanged | an incomplete output, which no restore accepts, and at most an empty file in the collections directory |
-| Restore, before the rename | the recovered previous state, or no file if there was none | `restore.tmp`, until the next restore or cleanup |
-| Restore, after the rename | the complete backup, also if the command could not report it | none |
+| Restore, before the rename | the recovered previous state, or no file if there was none | `restore.tmp` after a signal, until the next restore or cleanup |
+| Restore, after the rename | the complete backup, also if the command reports that it could not synchronize the directory | none |
 | Root reset | the previous owner URL works, or only the new one, never both; the new one may be stored although the command reports an error | none |
 | Cleanup | every file is either removed or complete | none |
 
-This was tried for the restore by ending the process after each step, over a collection with a journal of an interrupted write.
+The tests stop a restore after each step, over intact, interrupted, and damaged collections.
+By hand, it was also ended at each of its system calls, and each of those that read, write, or change files failed once.
 The reset is the exception that needs a careful message: if the file system fails at the end of the commit, SQLite reports an error for a stored change.
 The command then says that the previous URL may have ended and that another reset issues a new one.
 
@@ -272,7 +294,7 @@ A central database becomes reasonable if global search, a quota across collectio
 
 ### Tests
 
-Maintenance tests use real temporary databases and end a restore after each of its steps.
+Maintenance tests use real temporary databases and stop a restore after each of its steps.
 The lock is tested between processes, because the application and a command never share one.
 Within one process, GHC itself refuses to open the lock file twice if one of the two handles could write, so a test there could pass without a working lock.
 
