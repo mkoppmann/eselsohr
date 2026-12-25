@@ -58,8 +58,8 @@ stylesheet =
     .notice, .error { padding: .5rem .75rem; border: 1px solid; border-left-width: .375rem; }
     .error { color: var(--error); }
 
-    nav, .share { display: flex; flex-wrap: wrap; gap: 0 1.5rem; margin-bottom: .75rem; }
-    nav a, .share a { min-width: 2.75rem; padding: .625rem 0; }
+    nav, .actions { display: flex; flex-wrap: wrap; gap: 0 1.5rem; margin-bottom: .75rem; }
+    nav a, .actions a { min-width: 2.75rem; padding: .625rem 0; }
     [aria-current] { padding-bottom: .4375rem; border-bottom: .1875rem solid; color: inherit; font-weight: bold; text-decoration: none; }
     .pages span { margin: 0 auto; padding: .625rem 0; }
 
@@ -105,7 +105,7 @@ stylesheet =
     .main { background: var(--link); color: var(--back); }
     .state, li > button { float: left; margin-right: 1.5rem; }
     .state:last-child, li > button:last-child { float: none; margin: 0; }
-    .state button, .share button, li > button { padding: .5rem 0; border: 0; text-align: inherit; text-decoration: underline; }
+    .state button, .actions button, li > button { padding: .5rem 0; border: 0; text-align: inherit; text-decoration: underline; }
     .title + .delete { padding-top: .75rem; border-top: 1px dotted var(--line); }
     .delete button { color: var(--error); }
     time { white-space: nowrap; }

@@ -4,7 +4,7 @@ Description : Answering a request with the capabilities of its bearer
 
 'answer' answers one request of the routes of "Eselsohr.Web.Route".
 It receives the public origin, the collections of a host, a stream for operator messages, and the action that reads the next chunk of the request body, and performs no other IO.
-It serves the deletion notice, the page of each bearer, the page with the forms for links, the list of issued links, and the submissions of the add, title, read-state, deletion, and revocation forms and of requests for links.
+It serves the notices after a deletion, the page of each bearer, the page with the forms for links, the list of issued links, the page that deletes the collection, and the submissions of all their forms.
 Bearer routes pass the presented text to 'present', which rejects text that is not a well-formed bearer before any file is opened.
 
 A bearer page comes from 'showPage' of "Eselsohr.Web.Handler", which receives only the two readers of the presented bearer and so can’t write, and is rendered with "Eselsohr.Web.Page".
@@ -14,6 +14,7 @@ A redirect to the page of the bearer is rendered from the presented bearer and t
 
 The page with the forms for links comes from 'showShared' in the same way and is rendered with "Eselsohr.Web.SharePage".
 The list of links comes from 'showLinks' and is rendered with "Eselsohr.Web.LinksPage"; the page number in its query counts the pages of this list.
+The page that deletes the collection comes from 'showDeletion' and is rendered with "Eselsohr.Web.DeletionPage".
 
 Submissions are read and decoded with "Eselsohr.Web.Form" before any Store call; an undecodable body gives 400.
 
@@ -33,6 +34,9 @@ A request for a link runs 'submitLink' and is the only mutation without a redire
 The response is the page of "Eselsohr.Web.LinkPage", whose URL consists of the public origin and the new bearer, or 409 with the submitted view and a message if the article is gone or the collection has no place for the link.
 
 A revocation runs 'submitRevocation' and redirects with 303 to the submitted page of the list of links, the same for a revoked and a missing one.
+
+A deletion of the collection runs 'submitCollectionDeletion' and redirects with 303 to the notice at @/deleted/collection@, because the bearer no longer works.
+Without a confirmation the owner receives 422 and the same page with a message.
 
 A denial gives the invalid-link page; a busy collection gives 503 with @Retry-After: 1@; corrupt or unavailable storage gives the error page with 500 and an operator message naming the fault and the collection identifier, never the bearer.
 HEAD requests route like GET, and Warp sends their headers without a body.
@@ -67,8 +71,9 @@ import Eselsohr.Id (CollectionId, renderCollectionId)
 import Eselsohr.Listing (Filter, View (..))
 import Eselsohr.Store (Failure (..), GrantView (..), IssuedLink (..), StoreFault (..))
 import Eselsohr.Store.Runtime (Collections, Presented (..), present)
-import Eselsohr.Web.Form (AddInput (..), AddProblem (..), RejectedEdit (..), TitleProblem (..), decodeAddForm, decodeDeleteForm, decodeLinkForm, decodeRevokeForm, decodeStateForm, decodeTitleForm)
-import Eselsohr.Web.Handler (ChangeOutcome (..), LinkOutcome (..), LinksContent (..), PageContent (..), SharedContent (..), SubmitOutcome (..), showLinks, showPage, showShared, submitArticle, submitDeletion, submitLink, submitRevocation, submitState, submitTitle)
+import Eselsohr.Web.DeletionPage (renderDeletionPage)
+import Eselsohr.Web.Form (AddInput (..), AddProblem (..), RejectedEdit (..), TitleProblem (..), decodeAddForm, decodeConfirmation, decodeDeleteForm, decodeLinkForm, decodeRevokeForm, decodeStateForm, decodeTitleForm)
+import Eselsohr.Web.Handler (ChangeOutcome (..), DeletionContent (..), DeletionOutcome (..), LinkOutcome (..), LinksContent (..), PageContent (..), SharedContent (..), SubmitOutcome (..), showDeletion, showLinks, showPage, showShared, submitArticle, submitCollectionDeletion, submitDeletion, submitLink, submitRevocation, submitState, submitTitle)
 import Eselsohr.Web.Html (Page (..), renderPage)
 import Eselsohr.Web.LinkPage (renderLinkPage)
 import Eselsohr.Web.LinksPage (linksAddress, renderLinksPage)
@@ -89,13 +94,16 @@ answer origin collections messages nextChunk request
     | tooLarge size = pure (pageResponse status413 BodyTooLargePage)
     | otherwise = case route (requestMethod request) (pathInfo request) of
         Just DeletionNotice -> pure (pageResponse status200 DeletionNoticePage)
+        Just CollectionDeletionNotice -> pure (pageResponse status200 CollectionDeletionNoticePage)
         Just (BearerPage bearer) -> withPresented bearer $ \(Presented collection grants reader _ _ _ _ _) ->
             showPage grants reader view Nothing >>= respondWith messages collection (contentResponse status200 bearer plainPage{extrasSubmitted = added})
         Just (SharePage bearer) -> withPresented bearer $ \(Presented collection grants reader _ _ _ _ _) ->
             showShared grants reader view (parseShared (queryString request)) >>= respondWith messages collection (sharedResult bearer view)
         Just (LinksPage bearer) -> withPresented bearer $ \(Presented collection grants reader _ _ inspector _ _) ->
             showLinks grants reader inspector view >>= respondWith messages collection (linksResult bearer (viewPage view))
-        Just (BearerAction bearer action) -> withPresented bearer $ \(Presented collection grants reader writer issuer _ revoker _) -> do
+        Just (DeletionPage bearer) -> withPresented bearer $ \(Presented collection grants reader _ _ _ _ _) ->
+            showDeletion grants reader view >>= respondWith messages collection (deletionResult bearer)
+        Just (BearerAction bearer action) -> withPresented bearer $ \(Presented collection grants reader writer issuer _ revoker deleter) -> do
             let submission :: (ByteString -> Maybe form) -> (form -> Eff es (Either Failure outcome)) -> (outcome -> Response) -> Eff es Response
                 submission decode submit result = withForm size nextChunk decode (submit >=> respondWith messages collection result)
             case action of
@@ -105,6 +113,7 @@ answer origin collections messages nextChunk request
                 DeleteArticle -> submission decodeDeleteForm (submitDeletion grants writer) (deleteResult bearer view)
                 IssueLink -> submission decodeLinkForm (submitLink grants reader issuer view) (linkResult origin bearer view)
                 RevokeLink -> submission decodeRevokeForm (submitRevocation grants revoker) (\() -> redirect (linksAddress bearer (viewPage view)))
+                DeleteCollection -> submission decodeConfirmation (submitCollectionDeletion grants reader deleter view) (collectionDeletionResult bearer)
         Nothing -> pure invalidLink
   where
     size = requestBodyLength request
@@ -217,6 +226,21 @@ linksResult :: Text -> Int -> LinksContent -> Response
 linksResult bearer page = \case
     LinksContent grant links -> htmlResponse status200 (renderLinksPage bearer page grant links)
     NoLinksToShow content -> contentResponse status200 bearer plainPage content
+
+-- | The page that deletes the collection, or the page of a holder who may not.
+deletionResult :: Text -> DeletionContent -> Response
+deletionResult = deletionResponse status200 False
+
+-- | The redirect to the notice, or the same page again with a message.
+collectionDeletionResult :: Text -> DeletionOutcome -> Response
+collectionDeletionResult bearer = \case
+    CollectionDeleted -> redirect "/deleted/collection"
+    DeletionUnconfirmed content -> deletionResponse status422 True bearer content
+
+deletionResponse :: Status -> Bool -> Text -> DeletionContent -> Response
+deletionResponse status unconfirmed bearer = \case
+    DeletionContent count -> htmlResponse status (renderDeletionPage bearer unconfirmed count)
+    NothingToDelete content -> contentResponse status bearer plainPage content
 
 invalidLink :: Response
 invalidLink = pageResponse status404 InvalidLinkPage

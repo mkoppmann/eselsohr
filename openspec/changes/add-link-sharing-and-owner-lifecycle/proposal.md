@@ -31,8 +31,8 @@ This change covers milestone M7: make delegated access and its limits observable
 - `application-store` and `protected-article-operations`: an addition reports a full collection, and an operation that returns a deadline also returns the time of its transaction. The delta for this time follows with its task.
 - `application-store` and `protected-article-operations`: issuing a link, listing links, revoking one, and deleting the collection are protected operations with capabilities of their own, and the description of a grant names what a link below it can permit.
 - `operation-policy`: whether a grant can inspect links at all, and whether it can revoke them, are decisions of their own.
-- `web-interface`: a request that issues a link is answered with the new link instead of a redirect, and the forms for links and the list of issued links have pages of their own.
-- `page-design`: a title that another person chose can’t cover other entries of a list.
+- `web-interface`: a request that issues a link is answered with the new link instead of a redirect, and the forms for links, the list of issued links, and the form that deletes the collection have pages of their own.
+- `page-design`: a title that another person chose can’t cover other entries of a list, and the title of a page after a rejected deletion of the collection says that nothing was deleted.
 - `module-authority`: the executable chooses the quota like the rest of the host.
 
 ## Non-goals

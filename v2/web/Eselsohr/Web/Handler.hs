@@ -9,12 +9,14 @@ It receives only the capabilities to describe the grant and to read articles, so
 'showShared' gathers what the page with the forms for links needs, with the title of the article that these links are about if the grant may read it.
 It never chooses the collection for an article that is gone or for a malformed identifier, and it shows the page of the bearer to a holder who can’t share anything.
 'showLinks' gathers the list of the links below the bound grant, and shows the page of the bearer to a holder who may not see them.
+'showDeletion' gathers the number of articles for the page on which the owner deletes the collection, and shows the page of the bearer to every other holder.
 
 'submitArticle' validates a submitted URL and title and adds them, 'submitTitle' validates a submitted title and changes it at the submitted revision, and 'submitState' changes the read state in the same way.
 'submitDeletion' deletes an article, and its outcome has no place for the contents of one.
 'submitLink' issues a link, and only its outcome contains the new bearer.
 'submitRevocation' revokes a link, and its outcome is the same for a revoked and a missing one.
-Each first checks with 'mayAddArticles', 'mayChangeTitle', 'mayChangeReadState', 'mayDeleteArticle', 'mayIssueLinks', or 'mayRevokeLinks' that the bound grant permits the submission, so a grant that doesn’t is denied for every input and never starts a write transaction.
+'submitCollectionDeletion' deletes the collection if the owner confirmed it, and otherwise calls 'showDeletion'.
+Each first checks with 'mayAddArticles', 'mayChangeTitle', 'mayChangeReadState', 'mayDeleteArticle', 'mayIssueLinks', 'mayRevokeLinks', or 'mayDeleteCollection' that the bound grant permits the submission, so a grant that doesn’t is denied for every input and never starts a write transaction.
 This check grants nothing, because the protected operation authorizes the submission again.
 When the input is invalid, the collection is full or already contains the submitted URL, or the edited article changed or no longer exists, the first three call 'showPage', so that the holder can correct the submission on the current page.
 The t'Focus' of this page is the edited article, so the holder sees it wherever it is now, or the submitted URL, whose article the message names.
@@ -41,6 +43,10 @@ module Eselsohr.Web.Handler
     , LinksContent (..)
     , showLinks
     , submitRevocation
+    , DeletionContent (..)
+    , showDeletion
+    , DeletionOutcome (..)
+    , submitCollectionDeletion
     ) where
 
 import Bluefin.Eff (Eff, type (<:))
@@ -51,10 +57,10 @@ import Eselsohr.Article (Article (..), mkTitle)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId, CapabilityId)
 import Eselsohr.Link (LinkName, LinkRequest (..), LinkScope (..))
-import Eselsohr.Listing (Focus (..), View)
+import Eselsohr.Listing (Focus (..), Listing (..), Sizes (..), View)
 import Eselsohr.Store
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), LinkProblem (..), RejectedEdit (..), StateInput (..), TitleInput (..), TitleProblem (..), rejectedArticle, validateAdd)
-import Eselsohr.Web.Page (Readable (..), mayAddArticles, mayChangeReadState, mayChangeTitle, mayDeleteArticle, mayInspectLinks, mayIssueLinks, mayRevokeLinks, mayShare, ownScope)
+import Eselsohr.Web.Page (Readable (..), mayAddArticles, mayChangeReadState, mayChangeTitle, mayDeleteArticle, mayDeleteCollection, mayInspectLinks, mayIssueLinks, mayRevokeLinks, mayShare, ownScope)
 import Eselsohr.Web.SharePage (Shared (..))
 
 -- | What the bound grant permits, and what it lets its holder read.
@@ -204,3 +210,28 @@ showLinks grants reader inspector view = do
 
 submitRevocation :: (e1 <: es, e2 <: es) => GrantReader e1 -> LinkRevoker e2 -> CapabilityId -> Eff es (Either Failure ())
 submitRevocation grants revoker identifier = whenPermitted grants mayRevokeLinks (\_ -> revokeLink revoker identifier)
+
+-- | The number of articles in the collection of an owner, or the page of any other holder.
+data DeletionContent
+    = DeletionContent Int
+    | NothingToDelete PageContent
+
+showDeletion :: (e1 <: es, e2 <: es) => GrantReader e1 -> ArticleReader e2 -> View -> Eff es (Either Failure DeletionContent)
+showDeletion grants reader view = fmap content <$> showPage grants reader view Nothing
+  where
+    content = \case
+        PageContent (DescribedGrant _ grant) (ReadableCollection listing) | mayDeleteCollection grant -> DeletionContent (sizeAll (listingSizes listing))
+        page -> NothingToDelete page
+
+-- | The result of a request to delete the collection.
+data DeletionOutcome
+    = CollectionDeleted
+    | -- | The owner didn’t confirm the deletion.
+      DeletionUnconfirmed DeletionContent
+
+submitCollectionDeletion :: (e1 <: es, e2 <: es, e3 <: es) => GrantReader e1 -> ArticleReader e2 -> CollectionDeleter e3 -> View -> Bool -> Eff es (Either Failure DeletionOutcome)
+submitCollectionDeletion grants reader deleter view confirmed =
+    whenPermitted grants mayDeleteCollection $ \_ ->
+        if confirmed
+            then fmap (const CollectionDeleted) <$> deleteCollection deleter
+            else fmap DeletionUnconfirmed <$> showDeletion grants reader view

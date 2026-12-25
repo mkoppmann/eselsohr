@@ -1,6 +1,6 @@
 // Screenshots of the pages of eselsohr-v2 with invented articles, for pull requests.
 // It also fails if a page with extreme articles doesn’t fit a narrow phone, also with text of twice the size, if an article covers another one, if a link or control is covered or too small for a finger,
-// if the message about a stored URL doesn’t lead to its article, if a submission loses the place in its list or hides its message, if a deletion or a revocation needs no confirmation, if the form for a link accepts a lifetime beyond the limits, if a new link doesn’t open its article, if a link that only adds shows one,
+// if the message about a stored URL doesn’t lead to its article, if a submission loses the place in its list or hides its message, if a deletion or a revocation needs no confirmation, if the form for a link accepts a lifetime beyond the limits, if a new link doesn’t open its article, if a link that only adds shows one, if a deleted collection still opens,
 // or if Chromium reports a problem, such as a style that the policy forbids.
 // Usage: node scripts/screenshots.js DIRECTORY
 // Needs Playwright with Chromium, which the cloud environment provides, and a build of the executable.
@@ -57,7 +57,7 @@ const states = {
   'pages-': async (page) => {
     await page.getByRole('link', { name: `All (${common.length})` }).click()
     await page.getByRole('link', { name: 'Older' }).click()
-    await page.getByRole('link', { name: 'Newer' }).scrollIntoViewIfNeeded()
+    await page.getByRole('link', { name: 'Delete this collection' }).scrollIntoViewIfNeeded()
   },
   'edit-': async (page) => {
     await article(page, 5).getByText('Edit').click()
@@ -92,6 +92,12 @@ const states = {
   'revoke-': async (page) => {
     await page.getByRole('link', { name: 'Created links' }).click()
     await issued(page, 'Phone').getByText('Revoke', { exact: true }).first().click()
+  },
+  'delete-collection-': async (page) => {
+    await openDeletion(page)
+  },
+  'deleted-collection-': async (page, owner) => {
+    await page.goto(new URL('/deleted/collection', owner).href)
   },
   'share-': async (page) => {
     await page.getByRole('button', { name: 'Share this collection' }).click()
@@ -160,6 +166,23 @@ async function shareFirst(page) {
   await page.getByRole('heading', { name: 'Share this article' }).waitFor()
   assert.equal(await page.locator('strong').textContent(), title)
   return title
+}
+
+async function openDeletion(page) {
+  await page.getByRole('link', { name: 'Delete this collection' }).click()
+  await page.getByRole('heading', { name: 'Delete this collection' }).waitFor()
+}
+
+// Press the button of a form with a required checkbox, which a browser only submits once it is checked.
+async function submitUnconfirmed(page, button, confirmation) {
+  const requests = []
+  const record = (request) => requests.push(request.method())
+  page.on('request', record)
+  await button.click()
+  await page.waitForTimeout(500)
+  page.off('request', record)
+  assert.deepEqual(requests, [], 'the browser submitted a deletion without a confirmation')
+  assert.ok(await confirmation.evaluate((element) => element === document.activeElement), 'the browser asked for no confirmation')
 }
 
 async function createLink(page, button = 'Create link') {
@@ -299,12 +322,7 @@ async function checkExtremes(browser, owner) {
 
   const shortest = page.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'i', exact: true }) })
   const confirmation = shortest.getByLabel('Delete this article permanently')
-  const requests = []
-  page.on('request', (request) => requests.push(request.method()))
-  await shortest.getByRole('button', { name: 'Delete' }).click()
-  await page.waitForTimeout(500)
-  assert.deepEqual(requests, [], 'the browser submitted a deletion without a confirmation')
-  assert.ok(await confirmation.evaluate((element) => element === document.activeElement), 'the browser asked for no confirmation')
+  await submitUnconfirmed(page, shortest.getByRole('button', { name: 'Delete' }), confirmation)
   await confirmation.check()
   await shortest.getByRole('button', { name: 'Delete' }).click()
   await shortest.waitFor({ state: 'detached' })
@@ -385,12 +403,35 @@ async function checkLink(browser, owner) {
   await page.close()
 }
 
+// Delete a collection with the keyboard, and look at each page on the way.
+async function checkDeletion(browser, owner) {
+  const page = await open(browser, { viewport: { width: 320, height: 640 } })
+  await page.goto(owner)
+  await openDeletion(page)
+  await checkLayout(page)
+  const confirmation = page.getByLabel('Delete the collection')
+  await submitUnconfirmed(page, page.getByRole('button', { name: 'Delete collection' }), confirmation)
+  await enlargeText(page)
+  await checkLayout(page)
+  await confirmation.evaluate((element) => element.removeAttribute('required'))
+  await page.getByRole('button', { name: 'Delete collection' }).click()
+  await page.getByText('Nothing was deleted').waitFor()
+  await checkLayout(page)
+  await confirmation.focus()
+  for (const key of ['Space', 'Tab', 'Enter']) await page.keyboard.press(key)
+  await page.getByRole('heading', { name: 'Collection deleted' }).waitFor()
+  assert.equal(new URL(page.url()).pathname, '/deleted/collection')
+  await checkLayout(page)
+  assert.equal((await fetch(owner)).status, 404, 'the link to a deleted collection still opens')
+  await page.close()
+}
+
 const problems = []
 
 // Chromium also reports the status of a rejected submission, which the states cause on purpose.
 async function open(browser, options) {
   const page = await browser.newPage({ ...options, javaScriptEnabled: false })
-  page.on('console', (message) => message.text().includes('status of 409') || problems.push(message.text()))
+  page.on('console', (message) => /status of (409|422)/.test(message.text()) || problems.push(message.text()))
   return page
 }
 
@@ -410,13 +451,13 @@ async function main(target) {
   let browser
   try {
     fs.mkdirSync(path.join(data, 'collections'))
-    const [owner, extreme, full] = [1, 2, 3].map(() => execFileSync(executable, ['create-collection'], { env, encoding: 'utf8', timeout: 60000 }).match(/http:\S+/)[0])
+    const [owner, extreme, full, unwanted] = [1, 2, 3, 4].map(() => execFileSync(executable, ['create-collection'], { env, encoding: 'utf8', timeout: 60000 }).match(/http:\S+/)[0])
     server = spawn(executable, ['serve'], { env, stdio: ['ignore', 'ignore', 'pipe'] })
     await new Promise((resolve, reject) => {
       server.stderr.once('data', resolve)
       server.once('exit', () => reject(new Error('The server did not start.')))
     })
-    for (const [collection, added] of [[owner, common], [extreme, extremes], [full, [...common, last]]]) {
+    for (const [collection, added] of [[owner, common], [extreme, extremes], [full, [...common, last]], [unwanted, articles]]) {
       for (const [url, title] of added) {
         const response = await fetch(`${collection}/add`, { method: 'POST', body: new URLSearchParams({ url, title }), redirect: 'manual' })
         if (response.status !== 303) throw new Error(`Adding an article gave ${response.status}.`)
@@ -428,7 +469,7 @@ async function main(target) {
     await checkShare(browser, extreme)
     await checkLinks(browser, extreme)
     await addLinks(owner)
-    await Promise.all([checkExtremes(browser, extreme), checkPages(browser, owner), checkPlace(browser, owner), checkLink(browser, owner)])
+    await Promise.all([checkExtremes(browser, extreme), checkPages(browser, owner), checkPlace(browser, owner), checkLink(browser, owner), checkDeletion(browser, unwanted)])
     const reader = await open(browser)
     await reader.goto(owner)
     await reader.getByRole('button', { name: 'Mark as read', exact: true }).nth(1).click()

@@ -16,6 +16,24 @@ This authority MUST NOT be delegable: no child link, even with every permission,
 - **WHEN** a holder of a child link with all eight permissions requests deletion
 - **THEN** the request is denied and the collection is unchanged
 
+### Requirement: Page that deletes the collection
+The page of the owner SHALL link to a page with the deletion form, which says how many articles the collection contains, that they are deleted permanently, that every link to the collection stops working, and that backups can still contain it.
+The server MUST require the confirmation in this form, because not every browser does.
+Without it, a submission deletes nothing and receives 422 with the same page and a message at the confirmation, and a repeated or unknown one receives the response of an undecodable form.
+Any other holder receives its own page at this address, which has no link to it.
+
+#### Scenario: Missing confirmation
+- **WHEN** the owner submits the form without the confirmation
+- **THEN** the collection is unchanged, and the page says that nothing was deleted and why
+
+#### Scenario: Holder with every permission
+- **WHEN** a holder of a child link with all eight permissions opens the address of the deletion form
+- **THEN** it receives its own page, which has no link to this address
+
+#### Scenario: Collection without a name
+- **WHEN** an owner of several collections opens the deletion form of one
+- **THEN** the number of its articles helps to recognize it
+
 ### Requirement: Deletion removes articles and grants together
 Deletion SHALL remove every article and every grant of the collection in one transaction, with the write settings of the other protected operations, and keep its identity and schema version.
 An intact collection that stores neither grants nor articles counts as deleted, and every other operation MUST keep one root grant.
@@ -30,6 +48,7 @@ An intact collection that stores neither grants nor articles counts as deleted, 
 
 ### Requirement: Deleted collections stop authorizing requests
 Once deletion commits, every bearer for the collection, including the owner’s, MUST be denied like an unknown one.
+The invalid-link response names a deletion among the possible reasons, with the same text for everyone.
 
 #### Scenario: Request after deletion
 - **WHEN** any link of a deleted collection is presented after deletion commits
