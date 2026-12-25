@@ -25,6 +25,7 @@ All other code, including the handling of a request, MUST receive narrower capab
 ### Requirement: Host authority from the executable
 The executable SHALL choose the clock, the random generator, the environment lookup, the directory paths, and the destination of operator messages, and pass them to the code that uses them.
 A library module MUST NOT choose any of them itself, even where it may use unrestricted IO.
+An adapter may still measure a duration, such as its wait for a lock, because this reads no date.
 Whoever supplies the clock and the random generator is trusted, because expiration and the secrecy of new bearers depend on them.
 
 #### Scenario: Fixed clock and generator
@@ -41,7 +42,7 @@ After routing, the code that answers a GET or HEAD request MUST NOT receive a ca
 
 ### Requirement: Narrow exports
 A module SHALL export only what other modules or tests use.
-Opened directories, bound bearers, and checked requests MUST be opaque to application and web code, because their origin matters.
+Opened directories, hosts, bearers, and checked requests MUST be opaque to application and web code, because their origin matters.
 The constructor that combines the host’s directory, clock, and random generator belongs in a separate module, which application and web code MUST NOT import.
 
 #### Scenario: Web code wants another directory
@@ -57,7 +58,7 @@ Modules MUST NOT share mutable state through top-level variables, hide effects i
 
 ### Requirement: Limits of the module rules
 The rules SHALL be described as limiting mistakes of cooperating code, not as containing a compromised process.
-Types and component dependencies enforce a part of them, and the lint check covers the modules and functions that its configuration names.
+Types and component dependencies enforce a part of them, GHC rejects orphan instances, foreign imports, and top-level functions without a complete signature, and the lint check covers the modules and functions that its configuration names.
 Other ambient authority of a dependency is only found by review.
 
 #### Scenario: An unlisted function
