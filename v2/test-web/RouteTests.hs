@@ -36,7 +36,8 @@ tableTests =
             route "POST" ["b", "token", "title"] @?= Just (BearerAction "token" ChangeTitle)
             route "POST" ["b", "token", "state"] @?= Just (BearerAction "token" ChangeReadState)
             route "POST" ["b", "token", "delete"] @?= Just (BearerAction "token" DeleteArticle)
-        , testCase "only POST submits to an action, and GET and HEAD show the page" . forM_ ["add", "title", "state", "delete"] $ \verb -> do
+            route "POST" ["b", "token", "link"] @?= Just (BearerAction "token" IssueLink)
+        , testCase "only POST submits to an action, and GET and HEAD show the page" . forM_ ["add", "title", "state", "delete", "link"] $ \verb -> do
             mapM_ (\method -> route method ["b", "token", verb] @?= Just (BearerPage "token")) ["GET", "HEAD"]
             mapM_ (\method -> route method ["b", "token", verb] @?= Nothing) ["PUT", "DELETE", "PATCH", "post", "get"]
         , testCase "deletion notice" $ do
@@ -48,7 +49,7 @@ tableTests =
                 (\segments -> route "GET" segments @?= Nothing)
                 [[], [""], ["b"], ["b", "token", ""], ["b", "token", "add", ""], ["deleted", ""], ["B", "token"], ["b", "token", "page"]]
         , testCase "a trailing slash on an action" $
-            mapM_ (\verb -> route "POST" ["b", "token", verb, ""] @?= Nothing) ["add", "title", "state", "delete"]
+            mapM_ (\verb -> route "POST" ["b", "token", verb, ""] @?= Nothing) ["add", "title", "state", "delete", "link"]
         , testProperty "matches exactly the documented table" $
             checkCoverage . forAll requests $ \(method, segments) ->
                 cover 5 (fst (documented method segments)) "matching" $
@@ -64,7 +65,7 @@ tableTests =
 documented :: Method -> [Text] -> (Bool, Maybe Text)
 documented method = \case
     ["b", bearer] | method `elem` ["GET", "HEAD"] -> (True, Just bearer)
-    ["b", bearer, verb] | method `elem` ["GET", "HEAD", "POST"] && verb `elem` ["add", "title", "state", "delete"] -> (True, Just bearer)
+    ["b", bearer, verb] | method `elem` ["GET", "HEAD", "POST"] && verb `elem` ["add", "title", "state", "delete", "link"] -> (True, Just bearer)
     ["deleted"] | method `elem` ["GET", "HEAD"] -> (True, Nothing)
     _ -> (False, Nothing)
 
@@ -81,9 +82,9 @@ requests = (,) <$> method <*> frequency [(3, shaped), (1, noise)]
             , sequence [prefix, segment, verb, segment]
             ]
     prefix = elements ["b", "b", "B", "deleted"]
-    verb = elements ["add", "title", "state", "delete", "Add", "page", ""]
+    verb = elements ["add", "title", "state", "delete", "link", "Add", "page", ""]
     noise = choose (0, 4) >>= flip vectorOf segment
-    segment = elements ["b", "add", "title", "state", "delete", "deleted", "", "token", "v2.a.b", "b/"]
+    segment = elements ["b", "add", "title", "state", "delete", "link", "deleted", "", "token", "v2.a.b", "b/"]
 
 pageTests :: TestTree
 pageTests =

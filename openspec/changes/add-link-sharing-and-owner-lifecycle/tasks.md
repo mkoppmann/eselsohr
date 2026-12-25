@@ -49,15 +49,16 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
   - Security constraints: the caller chooses neither the parent, the depth, the identifier, the deadline, nor the secret; whatever it requests, the policy decides about exactly the grant that is stored.
   - Execution: no change to the manifests except for the new modules, and none to the schema.
   - Verified on x86-64 Linux: `scripts/check.sh` passed.
-- [ ] 2.3 Show a new link once.
+- [x] 2.3 Show a new link once.
   - Goal: a request with a bearer and the chosen values issues a link and shows its URL in the response, and nowhere else.
   - Scope: the POST route `/b/<bearer>/link` with a repeated field for the permissions, one for the scope, which contains either `collection` or the identifier of an article, and one for the days; the page with the URL, formed from the public origin, and its deadline; 409 with the holder’s page and a message for a missing article and for a reached limit; the delta for `web-interface`; the new page in `scripts/screenshots.js`.
   - Non-goals: the forms that send this request, which slice 3 adds together with their defaults.
   - Likely files: `v2/web/Eselsohr/Web/`, `v2/app/Main.hs`, `v2/test-web/`, `scripts/screenshots.js`.
   - Dependencies: 2.2.
-  - Completion checks: `scripts/check.sh` with HTTP tests that the new link opens the page of its grant, that no other response and no operator message contains it, that each request beyond the presenting link gives the invalid-link response and stores nothing, that a missing or malformed scope or lifetime and an unknown permission give 400 instead of a default, while no permission at all is a valid choice, and that a foreign Host header doesn’t change the URL; screenshots of the page.
+  - Completion checks: `scripts/check.sh` with HTTP tests that the new link opens the page of its grant, that no other response and no operator message contains it, that each request beyond the presenting link gives the invalid-link response and stores nothing, that a missing, repeated, or malformed scope or lifetime and an unknown permission give 400 instead of a default, while no permission at all is a valid choice, and that a foreign Host header doesn’t change the URL; screenshots of the page.
   - Security constraints: a missing scope or lifetime never counts as the whole collection or the longest lifetime.
-  - Execution: no change to the manifests or the schema.
+  - Execution: no change to the manifests except for the new modules, and none to the schema.
+  - Verified on x86-64 Linux: `scripts/check.sh` passed, and `scripts/screenshots.js` issued a link in Chromium, followed it, and saw the article that it reads.
 
 ## 3. Links for own devices and links to share
 
@@ -71,7 +72,7 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
 ## 5. Descendant metadata and revocation
 
 - [ ] 5.1 Add descendant link inspection for holders with InspectLinks, with the permissions, scope, deadline, and time left of each link and the link below which it was issued, including expired descendants and the owner’s root metadata; verified by tests that lists contain no bearer URLs and no ancestor, sibling, or self grants for delegated holders, that they name each of the eight permissions and both scopes, and that the title of an article appears only for a holder who may read it.
-- [ ] 5.2 Add transactional subtree revocation for holders with RevokeLinks; verified by SQLite tests with barriers showing that operations authorized after revocation commits fail while earlier ones may finish, that parents never change, and that the root cannot be revoked, and by HTTP tests of denied revocation attempts.
+- [ ] 5.2 Add transactional subtree revocation for holders with RevokeLinks, and let the message about the limit of links tell that revoking others makes room; verified by SQLite tests with barriers showing that operations authorized after revocation commits fail while earlier ones may finish, that parents never change, and that the root cannot be revoked, and by HTTP tests of denied revocation attempts.
 
 ## 6. Root-only collection deletion
 

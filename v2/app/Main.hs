@@ -19,7 +19,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
 import Data.Time (getCurrentTime)
-import Eselsohr.Config (Config (..), PublicOrigin, collectionsDirectory, loadConfig, renderConfigError, renderPublicOrigin)
+import Eselsohr.Config (Config (..), PublicOrigin, bearerUrl, collectionsDirectory, loadConfig, renderConfigError)
 import Eselsohr.Id (renderCollectionId)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, renderBearer)
@@ -108,7 +108,7 @@ ownerMessage origin bearer =
     Text.unlines
         [ "Created a collection. Its owner URL grants full access to it and cannot be shown again:"
         , ""
-        , renderPublicOrigin origin <> "/b/" <> renderBearer bearer
+        , bearerUrl origin (renderBearer bearer)
         ]
 
 creationFailure :: CreateError -> Text

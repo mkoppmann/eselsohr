@@ -19,10 +19,11 @@ import Eselsohr.Article (ArticleState (..), mkTitle, newArticle, setReadState)
 import Eselsohr.Authorization (Operation (..), decide)
 import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Permissions, Scope (..), validateChain)
 import Eselsohr.Id (ArticleId, CollectionId, parseArticleId, parseCapabilityId, parseCollectionId)
+import Eselsohr.Link (LinkRequest (..), LinkScope (..), mkLifetime)
 import Eselsohr.Listing (Filter (..), View (..))
 import Eselsohr.Store (GrantView (..), Revised (..), Revision (..))
-import Eselsohr.Web.Form (AddInput (..), AddProblem (..), RejectedEdit (..), StateInput (..), TitleInput (..), TitleProblem (..), decodeAddForm, decodeDeleteForm, decodeStateForm, decodeTitleForm, validateAdd)
-import Eselsohr.Web.Page (PageExtras (..), mayAddArticles, mayChangeReadState, mayChangeTitle, mayDeleteArticle, plainPage)
+import Eselsohr.Web.Form (AddInput (..), AddProblem (..), RejectedEdit (..), StateInput (..), TitleInput (..), TitleProblem (..), decodeAddForm, decodeDeleteForm, decodeLinkForm, decodeStateForm, decodeTitleForm, validateAdd)
+import Eselsohr.Web.Page (PageExtras (..), mayAddArticles, mayChangeReadState, mayChangeTitle, mayDeleteArticle, mayIssueLinks, plainPage)
 import Eselsohr.WebUrl (parseWebUrl)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
@@ -100,8 +101,8 @@ pageTests =
         , testCase "the checks for the forms agree with the operation policy for all permissions and scopes" $
             forM_ ((,) <$> map Set.fromList (subsequences [minBound .. maxBound]) <*> [whole, oneArticle]) $ \(permissions, scope) -> do
                 let view = GrantView permissions scope Nothing
-                    offered = mayAddArticles view : [may view target | target <- [article, otherArticle], may <- [mayChangeTitle, mayChangeReadState, mayDeleteArticle]]
-                    operations = AddArticle collection : [operation collection target | target <- [article, otherArticle], operation <- [RenameArticle, ChangeArticleReadState, DeleteArticle]]
+                    offered = mayAddArticles view : mayIssueLinks view : [may view target | target <- [article, otherArticle], may <- [mayChangeTitle, mayChangeReadState, mayDeleteArticle]]
+                    operations = AddArticle collection : IssueChild (linkBelow permissions scope) : [operation collection target | target <- [article, otherArticle], operation <- [RenameArticle, ChangeArticleReadState, DeleteArticle]]
                 (permissions, scope, offered) @?= (permissions, scope, map (permittedBy permissions scope) operations)
         , testCase "ReadArticles and DeleteArticles show a deletion form without a revision for each article" $ do
             let html = render (GrantView (Set.fromList [ReadArticles, DeleteArticles]) whole Nothing) [listed]
@@ -160,6 +161,15 @@ pageTests =
             decodeStateForm "article=123e4567-e89b-42d3-a456-426614174002&revision=7" @?= Nothing
             decodeStateForm "article=123e4567-e89b-42d3-a456-426614174002&revision=-1&state=read" @?= Nothing
             decodeStateForm "revision=7&state=read" @?= Nothing
+        , testCase "link form decoding reads every permission, both scopes, and the days" $ do
+            let request days permissions scope = LinkRequest (Set.fromList permissions) scope <$> either (const Nothing) Just (mkLifetime days)
+            decodeLinkForm "permission=read&permission=add&permission=title&permission=state&permission=delete&permission=delegate&permission=inspect&permission=revoke&scope=collection&days=36500"
+                @?= request 36500 [minBound .. maxBound] LinkToCollection
+            forM_ (zip ["read", "add", "title", "state", "delete", "delegate", "inspect", "revoke"] [minBound .. maxBound]) $ \(name, permission) ->
+                decodeLinkForm ("days=1&scope=123e4567-e89b-42d3-a456-426614174002&permission=" <> name) @?= request 1 [permission] (LinkToArticle article)
+            decodeLinkForm "scope=collection&days=7&_method=GET&permissions=read" @?= request 7 [] LinkToCollection
+            decodeLinkForm "permission=read&permission=read&scope=collection&days=7" @?= request 7 [ReadArticles] LinkToCollection
+            mapM_ (\body -> decodeLinkForm body @?= Nothing) ["", "scope=collection", "days=7", "scope=collection&scope=collection&days=7", "scope=collection&days=7&days=7", "scope=collection&days=0", "scope=&days=7", "scope=collection&days=%2B7", "scope=%FF&days=7", "permission=%FF&scope=collection&days=7", "permission=Read&scope=collection&days=7"]
         , testCase "title form decoding rejects malformed articles and revisions but keeps any title" $ do
             let decode fields = decodeTitleForm ("article=123e4567-e89b-42d3-a456-426614174002&" <> fields)
                 expected number = Just . TitleInput article (Revision number)
@@ -185,9 +195,17 @@ pageTests =
 permittedBy :: Permissions -> Scope -> Operation -> Bool
 permittedBy permissions scope operation = isRight (decide (day 0) chain operation)
   where
+    child = delegated permissions scope
     chain = valid (validateChain (day 0) collection (grantId child) [child, root])
     root = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174004")) Nothing (WholeCollection collection) (Set.fromList [minBound .. maxBound]) Nothing 0
-    child = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174005")) (Just (grantId root)) scope permissions (Just (day 1)) 1
+
+-- | A child of the owner grant.
+delegated :: Permissions -> Scope -> GrantSnapshot
+delegated permissions scope = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174005")) (Just (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174004"))) scope permissions (Just (day 1)) 1
+
+-- | A link below this child that permits nothing.
+linkBelow :: Permissions -> Scope -> GrantSnapshot
+linkBelow permissions scope = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174006")) (Just (grantId (delegated permissions scope))) scope Set.empty (Just (day 1)) 2
 
 collection :: CollectionId
 collection = valid (parseCollectionId "123e4567-e89b-42d3-a456-426614174000")

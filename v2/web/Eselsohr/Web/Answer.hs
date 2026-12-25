@@ -3,8 +3,8 @@ Module      : Eselsohr.Web.Answer
 Description : Answering a request with the capabilities of its bearer
 
 'answer' answers one request of the routes of "Eselsohr.Web.Route".
-It receives the collections of a host, a stream for operator messages, and the action that reads the next chunk of the request body, and performs no other IO.
-It serves the deletion notice, the page of each bearer, and the submissions of the add, title, read-state, and deletion forms.
+It receives the public origin, the collections of a host, a stream for operator messages, and the action that reads the next chunk of the request body, and performs no other IO.
+It serves the deletion notice, the page of each bearer, and the submissions of the add, title, read-state, and deletion forms and of requests for links.
 Bearer routes pass the presented text to 'present', which rejects text that is not a well-formed bearer before any file is opened.
 
 A bearer page comes from 'showPage' of "Eselsohr.Web.Handler", which receives only the two readers of the presented bearer and so can’t write, and is rendered with "Eselsohr.Web.Page".
@@ -25,6 +25,9 @@ A decodable submission that the grant doesn’t permit receives the invalid-link
 
 A deletion runs 'submitDeletion' and redirects with 303 to the submitted view, the same for a stored and a missing article.
 If the scope of the grant is the article, the deletion also removed the grant, so it redirects to the deletion notice at @/deleted@ instead.
+
+A request for a link runs 'submitLink' and is the only mutation without a redirect, which would need the new bearer in its address or in storage.
+The response is the page of "Eselsohr.Web.LinkPage", whose URL consists of the public origin and the new bearer, or 409 with the submitted view and a message if the article is gone or the collection has no place for the link.
 
 A denial gives the invalid-link page; a busy collection gives 503 with @Retry-After: 1@; corrupt or unavailable storage gives the error page with 500 and an operator message naming the fault and the collection identifier, never the bearer.
 HEAD requests route like GET, and Warp sends their headers without a body.
@@ -54,16 +57,18 @@ import Data.Text (Text)
 import Data.Text.Encoding (encodeUtf8)
 import Data.Word (Word64)
 import Eselsohr.Capability (Scope (..))
+import Eselsohr.Config (PublicOrigin, bearerUrl)
 import Eselsohr.Id (CollectionId, renderCollectionId)
 import Eselsohr.Listing (Filter, View (..))
-import Eselsohr.Store (Failure (..), StoreFault (..))
+import Eselsohr.Store (Failure (..), GrantView (..), IssuedLink (..), StoreFault (..))
 import Eselsohr.Store.Runtime (Collections, Presented (..), present)
-import Eselsohr.Web.Form (AddInput (..), AddProblem (..), RejectedEdit (..), TitleProblem (..), decodeAddForm, decodeDeleteForm, decodeStateForm, decodeTitleForm)
-import Eselsohr.Web.Handler (ChangeOutcome (..), PageContent (..), SubmitOutcome (..), showPage, submitArticle, submitDeletion, submitState, submitTitle)
+import Eselsohr.Web.Form (AddInput (..), AddProblem (..), RejectedEdit (..), TitleProblem (..), decodeAddForm, decodeDeleteForm, decodeLinkForm, decodeStateForm, decodeTitleForm)
+import Eselsohr.Web.Handler (ChangeOutcome (..), LinkOutcome (..), PageContent (..), SubmitOutcome (..), showPage, submitArticle, submitDeletion, submitLink, submitState, submitTitle)
 import Eselsohr.Web.Html (Page (..), renderPage)
-import Eselsohr.Web.Page (PageExtras (..), plainPage, renderBearerPage)
+import Eselsohr.Web.LinkPage (renderLinkPage)
+import Eselsohr.Web.Page (PageExtras (..), listAddress, plainPage, renderBearerPage)
 import Eselsohr.Web.Route (Action (..), Route (..), route)
-import Eselsohr.Web.View (parseView, renderAdded, renderView)
+import Eselsohr.Web.View (parseView, renderAdded)
 import Network.HTTP.Types
 import Network.Wai (Request, RequestBodyLength (..), Response, mapResponseHeaders, pathInfo, queryString, requestBodyLength, requestMethod, responseLBS)
 
@@ -72,14 +77,14 @@ import Network.Wai (Request, RequestBodyLength (..), Response, mapResponseHeader
 ------------------------------------------------------------------------
 
 -- | Answer a request, whose body is read only with the given action.
-answer :: forall e1 e2 es. (e1 <: es, e2 <: es) => Collections e1 -> Yield Text e2 -> Eff es ByteString -> Request -> Eff es Response
-answer collections messages nextChunk request
+answer :: forall e1 e2 es. (e1 <: es, e2 <: es) => PublicOrigin -> Collections e1 -> Yield Text e2 -> Eff es ByteString -> Request -> Eff es Response
+answer origin collections messages nextChunk request
     | tooLarge size = pure (pageResponse status413 BodyTooLargePage)
     | otherwise = case route (requestMethod request) (pathInfo request) of
         Just DeletionNotice -> pure (pageResponse status200 DeletionNoticePage)
         Just (BearerPage bearer) -> withPresented bearer $ \(Presented collection grants reader _ _) ->
             showPage grants reader view Nothing >>= respondWith messages collection (contentResponse status200 bearer plainPage{extrasSubmitted = added})
-        Just (BearerAction bearer action) -> withPresented bearer $ \(Presented collection grants reader writer _) -> do
+        Just (BearerAction bearer action) -> withPresented bearer $ \(Presented collection grants reader writer issuer) -> do
             let submission :: (ByteString -> Maybe form) -> (form -> Eff es (Either Failure outcome)) -> (outcome -> Response) -> Eff es Response
                 submission decode submit result = withForm size nextChunk decode (submit >=> respondWith messages collection result)
             case action of
@@ -87,6 +92,7 @@ answer collections messages nextChunk request
                 ChangeTitle -> submission decodeTitleForm (submitTitle grants reader writer view) (changeResult bearer view)
                 ChangeReadState -> submission decodeStateForm (submitState grants reader writer view) (changeResult bearer view)
                 DeleteArticle -> submission decodeDeleteForm (submitDeletion grants writer) (deleteResult bearer view)
+                IssueLink -> submission decodeLinkForm (submitLink grants reader issuer view) (linkResult origin bearer view)
         Nothing -> pure invalidLink
   where
     size = requestBodyLength request
@@ -163,7 +169,7 @@ submitResult bearer list = \case
 -- | The redirect to the submitted view, or the response to an edit that was not applied.
 changeResult :: Text -> View -> ChangeOutcome -> Response
 changeResult bearer view = \case
-    Changed -> redirect ("/b/" <> bearer <> renderView view)
+    Changed -> redirect (listAddress bearer view)
     ChangeRejected rejected content -> contentResponse (rejectedStatus rejected) bearer plainPage{extrasRejected = Just rejected} content
     ChangeMalformed -> badRequest
   where
@@ -175,8 +181,14 @@ changeResult bearer view = \case
 -- | The redirect to the submitted view, or to the deletion notice if the grant ended with its article.
 deleteResult :: Text -> View -> Scope -> Response
 deleteResult bearer view = \case
-    WholeCollection _ -> redirect ("/b/" <> bearer <> renderView view)
+    WholeCollection _ -> redirect (listAddress bearer view)
     OneArticle _ _ -> redirect "/deleted"
+
+-- | The page with the new link, or the submitted view with the reason why there is none.
+linkResult :: PublicOrigin -> Text -> View -> LinkOutcome -> Response
+linkResult origin bearer view = \case
+    LinkIssued (IssuedLink issued granted) -> htmlResponse status200 (renderLinkPage (listAddress bearer view) (bearerUrl origin issued) (viewExpiresAt granted))
+    LinkRejected problem content -> contentResponse status409 bearer plainPage{extrasLink = Just problem} content
 
 invalidLink :: Response
 invalidLink = pageResponse status404 InvalidLinkPage

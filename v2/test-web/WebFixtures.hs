@@ -6,8 +6,9 @@ Description : Real collections, in-process requests, and assertions for web test
 'addGrant', 'addArticle', 'addArticles', 'removeGrant', 'corruptArticle', 'exhaustRevision', and 'damage' change a collection directly through SQLite, outside the protected operations, to set up delegated grants, articles, revocations, malformed rows, articles at the last revision, and collections that no request can use.
 'numberedArticle' makes articles for long lists.
 'holdExclusive', 'holdWriteLock', and 'holdAfterFirstTransaction' lock a collection for an action, and 'clockWithSamples' is a clock that jumps between the transactions of one request.
+'addLinks' fills a collection with links, and 'storedGrants' lists what each of its grants permits.
 
-'runApplication' calls a WAI application in process and collects its status, headers, and body, so tests can exercise the whole application, including its middleware, without a listener.
+'application' is the one of the server with the public origin @https:\/\/eselsohr.example@, and 'runApplication' calls a WAI application in process and collects its status, headers, and body, so tests can exercise the whole application, including its middleware, without a listener.
 'capturingMessages' supplies a sink for operator messages, while 'capturingStandardError' returns whatever the process writes there, also past this sink.
 
 'renderedPage' renders a page without a Store, from the articles in the scope of its grant.
@@ -19,6 +20,8 @@ module WebFixtures
     , withCollections
     , newCollection
     , addGrant
+    , addLinks
+    , storedGrants
     , unknownBearer
     , addArticle
     , addArticles
@@ -38,6 +41,7 @@ module WebFixtures
 
       -- * Requests
     , Exchange (..)
+    , application
     , runApplication
     , pageRequest
     , formRequest
@@ -66,7 +70,7 @@ import Data.ByteString.Builder (toLazyByteString)
 import Data.ByteString.Char8 qualified as Char8
 import Data.ByteString.Lazy qualified as LazyByteString
 import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
-import Data.List (find)
+import Data.List (find, sort)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -76,6 +80,7 @@ import Database.SQLite.Simple (Connection, Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Article (Article (..), mkTitle, newArticle)
 import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Permissions, Scope (..))
+import Eselsohr.Config (parsePublicOrigin)
 import Eselsohr.Id (ArticleId, CollectionId, parseArticleId)
 import Eselsohr.Listing (Focus (..), View)
 import Eselsohr.Store (GrantView (..), Revised (..))
@@ -86,7 +91,7 @@ import Eselsohr.Store.SQLite.Create (createCollection)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, collectionPath, mkCollectionDirectory, withExistingCollection)
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), rejectedArticle)
 import Eselsohr.Web.Page (PageExtras (..), Readable (..), renderBearerPage)
-import Eselsohr.Web.Server (application)
+import Eselsohr.Web.Server qualified as Server
 import Eselsohr.WebUrl (parseWebUrl)
 import GHC.IO.Handle (hDuplicate, hDuplicateTo)
 import ListingModel (listingOf)
@@ -135,6 +140,18 @@ addGrant collection seed permissions scope deadline = do
         SQL.execute connection "INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname) VALUES (?, ?, ?, ?, ?, ?, ?)" row
         SQL.executeMany connection "INSERT INTO capability_permission (capability_id, permission) VALUES (?, ?)" rows
     pure (renderBearer bearer)
+
+-- | Add this many links without permissions below the root grant, in one transaction.
+addLinks :: Collection -> Int -> IO ()
+addLinks collection count = withDatabase collection $ \connection -> SQL.execute connection statement (Only count)
+  where
+    statement = "WITH RECURSIVE number(value) AS (SELECT 1 UNION ALL SELECT value + 1 FROM number WHERE value < ?) INSERT INTO capability (id, token_hash, parent_id, expires_at, depth) SELECT randomblob(16), randomblob(32), (SELECT id FROM capability WHERE parent_id IS NULL), 0, 1 FROM number"
+
+-- | The stored names of the permissions of each grant, in an order that doesn’t depend on the identifiers.
+storedGrants :: Collection -> IO [[Text]]
+storedGrants collection = withDatabase collection $ \connection -> do
+    identifiers <- SQL.query_ connection "SELECT id FROM capability" :: IO [Only ByteString]
+    sort <$> mapM (fmap (map fromOnly) . SQL.query connection "SELECT permission FROM capability_permission WHERE capability_id = ? ORDER BY permission") identifiers
 
 -- | A well-formed bearer of the collection whose secret belongs to no grant.
 unknownBearer :: Collection -> IO Text
@@ -219,7 +236,7 @@ holdTransaction begin collection action =
         SQL.execute_ holder "ROLLBACK"
         pure result
 
-withDatabase :: Collection -> (Connection -> IO ()) -> IO ()
+withDatabase :: Collection -> (Connection -> IO a) -> IO a
 withDatabase collection use =
     withExistingCollection (collectionDirectory collection) (collectionIdentifier collection) use >>= requireRight
 
@@ -260,6 +277,10 @@ data Exchange = Exchange
     , exchangeHeaders :: ResponseHeaders
     , exchangeBody :: ByteString
     }
+
+-- | The application with the public origin of the tests.
+application :: (Text -> IO ()) -> CollectionHost -> Application
+application = Server.application (valid (parsePublicOrigin "https://eselsohr.example"))
 
 runApplication :: Application -> Request -> IO Exchange
 runApplication app request = do

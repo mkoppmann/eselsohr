@@ -2,7 +2,7 @@
 Module      : Eselsohr.Web.Server
 Description : The bridge to Warp, response headers, and Warp settings
 
-'application' answers each request with 'answer' for the collections of a host and an operator-message sink.
+'application' answers each request with 'answer' for a public origin, the collections of a host, and an operator-message sink.
 This is the only place where a request meets unrestricted IO: each request starts a computation of its own, which receives the collections, a stream for operator messages, and the action that reads its body, and so shares no capability or state with another request.
 
 Every response carries 'securityHeaders'.
@@ -47,7 +47,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Typeable (typeOf)
-import Eselsohr.Config (Config (..), Listener (..), renderPublicOrigin)
+import Eselsohr.Config (Config (..), Listener (..), PublicOrigin, renderPublicOrigin)
 import Eselsohr.Store.Runtime (CollectionHost, withHost)
 import Eselsohr.Web.Answer (answer, pageResponse)
 import Eselsohr.Web.Html (Page (..))
@@ -61,12 +61,12 @@ import System.IO (Handle)
 -- Application
 ------------------------------------------------------------------------
 
-application :: (Text -> IO ()) -> CollectionHost -> Application
-application logMessage host = withSecurityHeaders $ \request respond -> do
+application :: PublicOrigin -> (Text -> IO ()) -> CollectionHost -> Application
+application origin logMessage host = withSecurityHeaders $ \request respond -> do
     response <- runEff $ \io ->
         withHost io host $ \collections ->
             forEach
-                (\messages -> answer collections messages (effIO io (getRequestBodyChunk request)) request)
+                (\messages -> answer origin collections messages (effIO io (getRequestBodyChunk request)) request)
                 (effIO io . logMessage)
     respond response
 
@@ -98,7 +98,7 @@ addSecurityHeaders = mapResponseHeaders $ \headers ->
 
 -- | Serve until the process ends; failing to resolve or bind the listener throws an 'IOError'.
 serve :: Config -> CollectionHost -> (Text -> IO ()) -> IO ()
-serve config host logMessage = runSettings (setBeforeMainLoop (logMessage started) settings) (application logMessage host)
+serve config host logMessage = runSettings (setBeforeMainLoop (logMessage started) settings) (application (configPublicOrigin config) logMessage host)
   where
     listener = configListener config
     settings = serverSettings listener logMessage

@@ -10,10 +10,11 @@ Description : The route table of the web interface
 > POST /b/<bearer>/title     BearerAction ChangeTitle
 > POST /b/<bearer>/state     BearerAction ChangeReadState
 > POST /b/<bearer>/delete    BearerAction DeleteArticle
+> POST /b/<bearer>/link      BearerAction IssueLink
 > GET  /deleted              DeletionNotice
 
 HEAD matches wherever GET does.
-A browser keeps the target of a form as the address of the response to a rejected submission, so a GET request for this address shows the page of the bearer and submits nothing.
+A browser keeps the target of a form as the address of a response that is no redirect, such as that to a rejected submission, so a GET request for this address shows the page of the bearer and submits nothing.
 Each path has exactly one form, so a trailing slash, which WAI decodes as a final empty segment, or an extra segment matches nothing.
 The bearer segment stays raw text; callers parse it before opening any collection, and a request that matches nothing receives the invalid-link page.
 -}
@@ -33,7 +34,7 @@ data Route
     deriving stock (Eq, Show)
 
 -- | A mutation submitted to a bearer through an explicit POST route.
-data Action = AddArticle | ChangeTitle | ChangeReadState | DeleteArticle
+data Action = AddArticle | ChangeTitle | ChangeReadState | DeleteArticle | IssueLink
     deriving stock (Eq, Show)
 
 route :: Method -> [Text] -> Maybe Route
@@ -53,4 +54,5 @@ action = \case
     "title" -> Just ChangeTitle
     "state" -> Just ChangeReadState
     "delete" -> Just DeleteArticle
+    "link" -> Just IssueLink
     _ -> Nothing
