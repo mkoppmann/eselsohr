@@ -26,6 +26,11 @@ const articles = [
   ['https://magazine.example.org/2026/rooftop-gardens', 'How rooftop gardens cool a city'],
 ]
 
+// One place more than the owner needs, because a full collection doesn’t report a stored URL. The last article fills this place in a collection of its own.
+const common = [...letters, ...articles]
+const quota = common.length + 1
+const last = ['https://example.com/clocks', 'The town that set its clocks by a cannon']
+
 // The longest title and URL, whose host is as long as a name can be, and the shortest title.
 const longHost = `https://${[63, 63, 63, 61].map((length) => 'w'.repeat(length)).join('.')}/`
 const extremes = [
@@ -41,7 +46,7 @@ const views = {
   'desktop-light': desktop,
 }
 
-// What the owner does on the page before a screenshot, by the prefix of its name.
+// What the owner does on the page before a screenshot, by the prefix of its name; `full-` shows a full collection instead.
 const states = {
   '': async () => {},
   'all-': async (page) => {
@@ -69,6 +74,14 @@ const states = {
     await other.close()
     await article(page, 5).getByRole('button', { name: 'Change title' }).click()
     await page.getByText('This article changed').waitFor()
+  },
+  'full-': async (page, _, full) => {
+    await page.goto(full)
+    await page.getByText('Add an article').click()
+    await page.getByLabel('URL').fill('https://parks.example.org/benches')
+    await page.getByLabel('Title').first().fill('Who decides where a park bench goes')
+    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await page.getByText('This collection is full').waitFor()
   },
 }
 
@@ -164,6 +177,7 @@ async function main(target) {
     ESELSOHR_DATA_DIR: data,
     ESELSOHR_LISTEN: `127.0.0.1:${port}`,
     ESELSOHR_PUBLIC_ORIGIN: `http://127.0.0.1:${port}`,
+    ESELSOHR_COLLECTION_QUOTA: `${quota}`,
   }
   const project = path.join(__dirname, '..', 'cabal-v2.project')
   const executable = execFileSync('cabal', ['list-bin', '-v0', `--project-file=${project}`, 'exe:eselsohr-v2'], { encoding: 'utf8' }).trim()
@@ -171,15 +185,17 @@ async function main(target) {
   let browser
   try {
     fs.mkdirSync(path.join(data, 'collections'))
-    const [owner, extreme] = [1, 2].map(() => execFileSync(executable, ['create-collection'], { env, encoding: 'utf8', timeout: 60000 }).match(/http:\S+/)[0])
+    const [owner, extreme, full] = [1, 2, 3].map(() => execFileSync(executable, ['create-collection'], { env, encoding: 'utf8', timeout: 60000 }).match(/http:\S+/)[0])
     server = spawn(executable, ['serve'], { env, stdio: ['ignore', 'ignore', 'pipe'] })
     await new Promise((resolve, reject) => {
       server.stderr.once('data', resolve)
       server.once('exit', () => reject(new Error('The server did not start.')))
     })
-    for (const [collection, url, title] of [...[...letters, ...articles].map((added) => [owner, ...added]), ...extremes.map((added) => [extreme, ...added])]) {
-      const response = await fetch(`${collection}/add`, { method: 'POST', body: new URLSearchParams({ url, title }), redirect: 'manual' })
-      if (response.status !== 303) throw new Error(`Adding an article gave ${response.status}.`)
+    for (const [collection, added] of [[owner, common], [extreme, extremes], [full, [...common, last]]]) {
+      for (const [url, title] of added) {
+        const response = await fetch(`${collection}/add`, { method: 'POST', body: new URLSearchParams({ url, title }), redirect: 'manual' })
+        if (response.status !== 303) throw new Error(`Adding an article gave ${response.status}.`)
+      }
     }
 
     fs.mkdirSync(target, { recursive: true })
@@ -194,7 +210,7 @@ async function main(target) {
       for (const [name, options] of Object.entries(views)) {
         const page = await open(browser, options)
         await page.goto(owner)
-        await prepare(page, owner)
+        await prepare(page, owner, full)
         await page.screenshot({ path: path.join(target, `${prefix}${name}.png`) })
         await page.close()
       }

@@ -2,7 +2,7 @@
 Module      : ConfigTests
 Description : Tests for parsing configuration values
 
-The tests supply variable values through a lookup function and check required values, the listener default, listener and public origin formats, the loopback rule for plain HTTP, and the operator messages for each error.
+The tests supply variable values through a lookup function and check required values, the defaults of the listener and the quota, the formats of the listener, the public origin, and the quota, the loopback rule for plain HTTP, and the operator messages for each error.
 Loading tests check that the data and collections directories must exist, mostly with a function that names the existing ones.
 With @doesDirectoryExist@, which the executable passes, regular files in a temporary directory count as missing.
 -}
@@ -19,18 +19,18 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, testCase, (@?=))
 
 configTests :: TestTree
-configTests = testGroup "Configuration" [variableTests, listenerTests, originTests, loadingTests, messageTests]
+configTests = testGroup "Configuration" [variableTests, listenerTests, originTests, quotaTests, loadingTests, messageTests]
 
 variableTests :: TestTree
 variableTests =
     testGroup
         "Variables"
         [ testCase "all values set" $
-            fmap summary (parseConfig (values [dataDir, listen "[::1]:8080", origin "https://example.org"]))
-                @?= Right ("/srv/eselsohr", Listener "::1" 8080, "https://example.org")
-        , testCase "an unset listener uses the default" $
+            fmap summary (parseConfig (values [dataDir, listen "[::1]:8080", origin "https://example.org", quota "20000"]))
+                @?= Right ("/srv/eselsohr", Listener "::1" 8080, "https://example.org", 20000)
+        , testCase "an unset listener and an unset quota use the defaults" $
             fmap summary (parseConfig (values [dataDir, origin "http://localhost:6979"]))
-                @?= Right ("/srv/eselsohr", Listener "127.0.0.1" 6979, "http://localhost:6979")
+                @?= Right ("/srv/eselsohr", Listener "127.0.0.1" 6979, "http://localhost:6979", 5000)
         , testCase "a missing data directory" $
             parseConfig (values [origin "https://example.org"]) @?= Left (MissingValue DataDirectoryVariable)
         , testCase "a missing public origin" $
@@ -41,14 +41,18 @@ variableTests =
         , testCase "an empty listener does not fall back to the default" $
             parseConfig (values [dataDir, listen "", origin "https://example.org"])
                 @?= Left (MalformedValue ListenVariable)
+        , testCase "an empty quota does not fall back to the default" $
+            parseConfig (values [dataDir, origin "https://example.org", quota ""])
+                @?= Left (MalformedValue QuotaVariable)
         , testCase "an empty public origin" $
             parseConfig (values [dataDir, origin ""]) @?= Left (MalformedValue PublicOriginVariable)
         ]
   where
-    summary config = (configDataDirectory config, configListener config, renderPublicOrigin (configPublicOrigin config))
+    summary config = (configDataDirectory config, configListener config, renderPublicOrigin (configPublicOrigin config), configQuota config)
     dataDir = ("ESELSOHR_DATA_DIR", "/srv/eselsohr")
     listen value = ("ESELSOHR_LISTEN", value)
     origin value = ("ESELSOHR_PUBLIC_ORIGIN", value)
+    quota value = ("ESELSOHR_COLLECTION_QUOTA", value)
 
 listenerTests :: TestTree
 listenerTests =
@@ -77,6 +81,7 @@ listenerTests =
                 , "[zz::1]:6979"
                 , "127.0.0.1:0"
                 , "127.0.0.1:65536"
+                , "127.0.0.1:18446744073709551696"
                 , "127.0.0.1:06979"
                 , "127.0.0.1:+80"
                 , "127.0.0.1: 80"
@@ -122,6 +127,7 @@ originTests =
                 , "https://bücher.example"
                 , "https://example.org:0"
                 , "https://example.org:65536"
+                , "https://example.org:18446744073709551696"
                 , "https://example.org:"
                 , "ftp://example.org"
                 , "https://"
@@ -131,12 +137,31 @@ originTests =
                 ]
         ]
 
+quotaTests :: TestTree
+quotaTests =
+    testGroup
+        "Collection quota"
+        [ testCase "accepted quotas have any size" $
+            map parseQuota ["1", "10", "5000", "18446744073709551617"] @?= map Right [1, 10, 5000, 2 ^ (64 :: Int) + 1]
+        , testCase "rejected quotas" $
+            mapM_
+                (\input -> (input, parseQuota input) @?= (input, Left (MalformedValue QuotaVariable)))
+                ["", "0", "00", "05000", "-1", "+5000", "5,000", "5.000", "5_000", "5 000", " 5000", "5000 ", "5000\n", "5e3", "0x10", "٥", "many"]
+        ]
+
 loadingTests :: TestTree
 loadingTests =
     testGroup
         "Loading"
         [ testCase "existing data and collections directories" $
             fmap collectionsDirectory (load ["/srv/eselsohr", "/srv/eselsohr/collections"]) @?= Right "/srv/eselsohr/collections"
+        , testCase "every variable is read" $ do
+            let chosen = [("ESELSOHR_LISTEN", "localhost:1"), ("ESELSOHR_COLLECTION_QUOTA", "7")] <> required "/srv/eselsohr"
+                loaded = runPureEff (loadConfig (pure . values chosen) (const (pure True)))
+            loaded @?= parseConfig (values chosen)
+            fmap configQuota loaded @?= Right 7
+        , testCase "a quota that isn’t set is loaded as the default" $
+            fmap configQuota (load ["/srv/eselsohr", "/srv/eselsohr/collections"]) @?= Right 5000
         , testCase "a missing data directory" $
             load [] @?= Left MissingDataDirectory
         , testCase "a missing collections directory" $
@@ -166,6 +191,7 @@ messageTests =
             , (MalformedValue DataDirectoryVariable, DataDirectoryVariable)
             , (MalformedValue ListenVariable, ListenVariable)
             , (MalformedValue PublicOriginVariable, PublicOriginVariable)
+            , (MalformedValue QuotaVariable, QuotaVariable)
             , (InsecurePublicOrigin, PublicOriginVariable)
             , (MissingDataDirectory, DataDirectoryVariable)
             , (MissingCollectionsDirectory, DataDirectoryVariable)

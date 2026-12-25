@@ -361,7 +361,7 @@ serveTests =
         close reserved
         origin <- either (assertFailure . show) pure (parsePublicOrigin "https://example.org")
         started <- newEmptyMVar
-        let config = Config "unused" (Listener "127.0.0.1" port) origin
+        let config = Config "unused" (Listener "127.0.0.1" port) origin 5000
             logMessage message = writeMessage stderr message >> void (tryPutMVar started ())
             accepted = [served | served <- servedRequests, servedStatus served < 400]
 

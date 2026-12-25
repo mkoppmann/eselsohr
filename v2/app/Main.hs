@@ -4,7 +4,6 @@ Description : Command entry point
 
 @--version@ prints the package name and version.
 @serve@ loads the configuration from the environment, opens the collections directory, and runs the web server with the system clock and the random generator of the operating system until the process ends.
-No collection gets more than 5,000 articles through it.
 @create-collection@ loads the same configuration, creates a collection in the collections directory with the same generator, and prints its owner URL once on standard output, formed as the public origin, @/b/@, and the owner bearer.
 A configuration error, an unusable collections directory, or a listener that cannot be resolved or bound is reported on standard error with a failing exit status before any request is served or file created.
 If the owner URL cannot be printed, the command fails too and names the collection, because nobody can open it without this URL.
@@ -28,7 +27,6 @@ import Eselsohr.Store.SQLite.Create (CreateError (..), createCollection)
 import Eselsohr.Store.SQLite.Open (mkCollectionDirectory)
 import Eselsohr.Version (version)
 import Eselsohr.Web.Server qualified as Server
-import Numeric.Natural (Natural)
 import System.Directory (doesDirectoryExist)
 import System.Environment (getArgs, lookupEnv)
 import System.Exit (exitFailure)
@@ -81,14 +79,10 @@ serve config = do
     case opened of
         Left _ -> failWith "The collections directory cannot be opened."
         Right directory -> do
-            served <- try @IOException (Server.serve config (CollectionHost directory getCurrentTime getRandomBytes collectionQuota) (Server.writeMessage stderr))
+            served <- try @IOException (Server.serve config (CollectionHost directory getCurrentTime getRandomBytes (configQuota config)) (Server.writeMessage stderr))
             case served of
                 Left err -> failWith ("The server stopped: " <> Text.pack (show err))
                 Right () -> pure ()
-
--- | How many articles each collection can hold.
-collectionQuota :: Natural
-collectionQuota = 5000
 
 createOwnerUrl :: Config -> IO ()
 createOwnerUrl config = do

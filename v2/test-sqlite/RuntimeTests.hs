@@ -137,6 +137,23 @@ operationTests =
                 stored = storedArticle articleFixture
             add 1 >>= (@?= Right CollectionFull)
             add 2 >>= (@?= Right AlreadyStored)
+        , testCase "a lowered quota keeps every article available until enough are deleted" . withCollections $ \_ root -> do
+            let owner = holderOf root goldenToken
+                limited = Holder (CollectionHost root (pure instant) fixedBytes 1) goldenToken
+            second <- requireRight (parseArticleId "f0f1f2f3-f4f5-46f7-b8f9-fafbfcfdfeff")
+            url <- requireRight (parseWebUrl "https://example.com/second")
+            title <- requireRight (mkTitle "Second")
+            addWith owner url title >>= (@?= Right Accepted)
+
+            addWith limited url title >>= (@?= Right CollectionFull)
+            readWith limited AllArticles >>= (@?= Right 2) . fmap length
+            changeWith limited articleIdentifier title (Revision 0) >>= assertRevision 1
+            markWith limited articleIdentifier Read (Revision 1) >>= assertRevision 2
+
+            deleteWith limited articleIdentifier >>= (@?= Right ())
+            addWith limited url title >>= (@?= Right CollectionFull)
+            deleteWith limited second >>= (@?= Right ())
+            addWith limited url title >>= (@?= Right Accepted)
         , testCase "a deletion reaches only the collection of its bearer and can be repeated" . withCollections $ \directory root -> do
             createCollection (collectionFile directory otherCollection) otherCollection (ownerGrant otherCollection otherDigest) [articleFixture]
             let owner = holderOf root goldenToken
@@ -376,6 +393,9 @@ markWith holder identifier state expected = withPresented holder $ \presented ->
 
 deleteWith :: Holder -> ArticleId -> IO (Either Failure ())
 deleteWith holder identifier = withPresented holder $ \presented -> deleteArticle (presentedWriter presented) identifier
+
+assertRevision :: Integer -> Either EditFailure (Revised Article) -> Assertion
+assertRevision expected result = fmap revision result @?= Right (Revision expected)
 
 holderOf :: CollectionDirectory -> Text.Text -> Holder
 holderOf root = Holder (CollectionHost root (pure instant) fixedBytes 5000)

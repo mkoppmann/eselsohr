@@ -2,12 +2,12 @@
 Module      : ExecutableTests
 Description : Tests that start the built executable
 
-Only the executable chooses the clock, the random generator, the streams, the exit status, and the check of the directories, so these tests run it as an operator does, with arguments, temporary data directories, and an environment with only the variables of the test.
+Only the executable chooses the clock, the random generator, the streams, the exit status, and the check of the directories, and passes the configured quota to the Store, so these tests run it as an operator does, with arguments, temporary data directories, and an environment with only the variables of the test.
 Cabal builds it for this suite and puts it into the search path, so the suite has to be started through Cabal.
 
 'commandTests' check what a run prints without a command that can start, and that it leaves the data directory as it was.
 'creationTests' do the same for @create-collection@, also when it fails or nobody can read its output.
-'serveTests' add articles to a created collection through the running server.
+'serveTests' add articles to a created collection through the running server, also up to a configured quota.
 Every run ends after 'limit' at the latest.
 -}
 module ExecutableTests (executableTests) where
@@ -78,6 +78,7 @@ commandTests =
                     , ([dataDirectory usable], "ESELSOHR_PUBLIC_ORIGIN is not set.\n")
                     , ([dataDirectory usable, ("ESELSOHR_PUBLIC_ORIGIN", "https://example.org/")], "ESELSOHR_PUBLIC_ORIGIN must be a lowercase origin such as https://example.org, without a trailing slash, path, query, fragment, or user information.\n")
                     , ([dataDirectory usable, publicOrigin, ("ESELSOHR_LISTEN", "127.0.0.1")], "ESELSOHR_LISTEN must be host:port, such as 127.0.0.1:6979 or [::1]:6979.\n")
+                    , ([dataDirectory usable, publicOrigin, quota "0"], "ESELSOHR_COLLECTION_QUOTA must be a positive whole number of articles such as 5000, without a sign, leading zeros, or separators.\n")
                     ]
             forM_ rows $ \(environment, message) -> forM_ ["serve", "create-collection"] $ \command ->
                 run environment [command] >>= (@?= Finished (ExitFailure 1) "" message)
@@ -157,10 +158,9 @@ serveTests =
             port <- freePort
             before <- getCurrentTime
 
-            (page, finished) <- serving directory port $ do
+            (page, finished) <- serving [] directory port $ do
                 forM_ ["first", "second"] $ \name -> do
-                    let body = "url=https%3A%2F%2Fexample.com%2F" <> name <> "&title=" <> name
-                    added <- exchange port (request "POST" (path owner <> "/add") ["Content-Length: " <> Char8.pack (show (ByteString.length body))] body)
+                    added <- add port owner name
                     (rawStatus added, header "Location" added) @?= (303, [path owner <> "?added"])
                 exchange port (request "GET" (path owner) [] "")
             after <- getCurrentTime
@@ -173,6 +173,11 @@ serveTests =
                 SQL.query_ connection "SELECT created_at FROM article ORDER BY url"
             let times = [before] <> map (fromTimestamp . SQL.fromOnly) stored <> [after]
             assertBool (show times) (length times == 4 && and (zipWith (<) times (drop 1 times)))
+        , testCase "the server adds articles up to the configured quota" . withData $ \directory -> do
+            owner <- createOwner directory
+            port <- freePort
+            (statuses, _) <- serving [quota "2"] directory port $ mapM (fmap rawStatus . add port owner) ["first", "second", "third"]
+            statuses @?= [303, 303, 409]
         , testCase "an occupied address stops the server" . withData $ \directory ->
             bracket openFreePort (close . snd) $ \(port, _) -> do
                 finished <- run [dataDirectory directory, publicOrigin, listener (fromIntegral port)] ["serve"]
@@ -182,11 +187,14 @@ serveTests =
         ]
   where
     path owner = "/b/" <> encodeUtf8 (renderBearer owner)
+    add port owner name = do
+        let body = "url=https%3A%2F%2Fexample.com%2F" <> name <> "&title=" <> name
+        exchange port (request "POST" (path owner <> "/add") ["Content-Length: " <> Char8.pack (show (ByteString.length body))] body)
 
--- | Use the running server, and return what it wrote to standard output and standard error after its start message.
-serving :: FilePath -> PortNumber -> IO a -> IO (a, (ByteString, ByteString))
-serving directory port use = do
-    command <- executable [dataDirectory directory, publicOrigin, listener port] ["serve"]
+-- | Start the server with these additional variables, use it, and return what it wrote to standard output and standard error after its start message.
+serving :: [(String, String)] -> FilePath -> PortNumber -> IO a -> IO (a, (ByteString, ByteString))
+serving variables directory port use = do
+    command <- executable ([dataDirectory directory, publicOrigin, listener port] <> variables) ["serve"]
     within "the server did not end in time" . withCreateProcess command $ \_ output errors process -> case (output, errors) of
         (Just output', Just errors') -> do
             started <- within "the server did not start in time" (Char8.hGetLine errors')
@@ -270,6 +278,9 @@ dataDirectory = ("ESELSOHR_DATA_DIR",)
 
 publicOrigin :: (String, String)
 publicOrigin = ("ESELSOHR_PUBLIC_ORIGIN", "https://example.org")
+
+quota :: String -> (String, String)
+quota = ("ESELSOHR_COLLECTION_QUOTA",)
 
 listener :: PortNumber -> (String, String)
 listener port = ("ESELSOHR_LISTEN", "127.0.0.1:" <> show port)
