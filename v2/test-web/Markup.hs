@@ -6,7 +6,8 @@ Description : Reading rendered pages as trees of elements
 It decodes the character references that Lucid writes, so a test compares the text that a holder sees or submits.
 
 'elements' finds the elements of a page by name, 'elementsIn' also returns the ancestors of each, from the innermost to the outermost, and 'withAncestors' does so for every element.
-'described' follows the references of an element to the ones that describe it.
+'described' follows the references of an element to the ones that describe it, and 'disconnected' names what a page leaves without such a connection.
+'externalLinks' finds the links that leave the page of a bearer.
 -}
 module Markup
     ( Node (..)
@@ -15,15 +16,17 @@ module Markup
     , elementsIn
     , withAncestors
     , allElements
-    , references
     , described
+    , disconnected
+    , externalLinks
     , isShown
     , attribute
     , content
     ) where
 
 import Data.ByteString (ByteString)
-import Data.Maybe (fromMaybe)
+import Data.List (nub, (\\))
+import Data.Maybe (fromMaybe, mapMaybe, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8)
@@ -63,6 +66,19 @@ references = maybe [] Text.words . attribute "aria-describedby"
 -- | The elements of the page that describe this one.
 described :: [Node] -> Node -> [Node]
 described page node = [element | reference <- references node, element <- allElements page, attribute "id" element == Just reference]
+
+-- | Every identifier that several elements have, every description and form that an element refers to but that isn’t there, and every shown field without the text of a label.
+disconnected :: [Node] -> [(Text, Text)]
+disconnected page =
+    [("repeated", identifier) | identifier <- identifiers \\ nub identifiers]
+        <> [("missing", reference) | element <- allElements page, reference <- maybeToList (attribute "form" element) <> references element, reference `notElem` identifiers]
+        <> [("unlabeled", Text.show field) | (field, around) <- elementsIn ["input"] page, isShown field, null [() | label@(Element "label" _ _) <- around, not (Text.null (Text.strip (content label)))]]
+  where
+    identifiers = mapMaybe (attribute "id") (allElements page)
+
+-- | The complete addresses that a page links to, each with its relation, which tells browsers what the opened page learns.
+externalLinks :: [Node] -> [(Text, Maybe Text)]
+externalLinks page = [(address, attribute "rel" link) | link <- elements ["a"] page, Just address <- [attribute "href" link], "://" `Text.isInfixOf` address]
 
 -- | Whether a holder sees the field or button.
 isShown :: Node -> Bool

@@ -127,6 +127,9 @@ renderedTests =
                 deadline = "It expired on 2025-12-31 at 00:00 UTC."
             [[map content (described page control) | control <- filter isShown (elements ["summary", "input", "button"] [item])] | item <- listed page]
                 @?= [replicate 3 ["Link 1"], replicate 3 ["Link without a name", deadline]]
+        , testCase "every identifier is unique, every reference has a target, and every field has a label" $
+            forM_ [renderedFor owner, rendered] $ \page ->
+                disconnected (page 1 [Node (link 1) [Node (link 2){linkName = Nothing} []], Node (link 3) []]) @?= []
         , testCase "only a holder with RevokeLinks sees forms, and what a revocation can’t take back" $ do
             let warning page = [text | text <- map content (elements ["p"] page), "Nothing can take back what someone has already read or copied." `Text.isSuffixOf` text]
             length (warning (renderedFor owner 1 (branches 2))) @?= 1

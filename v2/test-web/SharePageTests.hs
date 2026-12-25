@@ -96,11 +96,7 @@ sharePageTests =
             addresses (SharedArticle article (Just title)) reader{viewScope = one} @?= (["/b/token/link?all&page=2&article=" <> place], ["/b/token?all&page=2"])
             addresses (SharedArticle article Nothing) reader{viewPermissions = Set.fromList [DeleteArticles, Delegate], viewIssuable = Set.singleton DeleteArticles} @?= (["/b/token/link?all&page=2&article=" <> place], ["/b/token?all&page=2"])
             addresses SharedNothing reader @?= ([], ["/b/token?all&page=2"])
-        , testCase "every identifier is unique, every reference has a target, and every field has a label" . overEveryPage $ \_ page -> do
-            let identifiers = mapMaybe (attribute "id") (allElements page)
-            identifiers @?= nub identifiers
-            [reference | reference <- concatMap references (allElements page), reference `notElem` identifiers] @?= []
-            [field | (field, around) <- elementsIn ["input"] page, isShown field, null [() | label@(Element "label" _ _) <- around, not (Text.null (Text.strip (content label)))]] @?= []
+        , testCase "every identifier is unique, every reference has a target, and every field has a label" . overEveryPage $ \_ page -> disconnected page @?= []
         , testCase "the title of the article stays text, of unknown language and direction, and in a block of its own" $ do
             let page = render (viewAt 1 (Set.fromList [ReadArticles, Delegate]) whole Nothing) (SharedArticle article (Just title))
             [(attribute "lang" block, attribute "dir" block, content block) | (Element "strong" _ _, block@(Element "p" _ _) : _) <- withAncestors page] @?= [(Just "", Just "auto", "<b>First</b> &amp; \x2069\x202e")]

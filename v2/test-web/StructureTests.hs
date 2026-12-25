@@ -14,7 +14,7 @@ module StructureTests (structureTests) where
 
 import Control.Monad (forM_)
 import Data.ByteString.Lazy qualified as LazyByteString
-import Data.List (nub, subsequences)
+import Data.List (subsequences)
 import Data.Maybe (isJust, isNothing, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -133,16 +133,14 @@ structureTests =
             forM_ [([ReadArticles, DeleteArticles], [first']), ([DeleteArticles], [])] $ \(permissions, articles) -> do
                 let fields = filter isShown (elements ["input"] (render permissions one plainPage firstPage articles))
                 [(attribute "type" field, attribute "required" field, attribute "name" field) | field <- fields] @?= [(Just "checkbox", Just "", Nothing)]
-        , testCase "every identifier is unique, and every reference has a target" . overEveryPage $ \_ page -> do
-            let identifiers = mapMaybe (attribute "id") (allElements page)
-            identifiers @?= nub identifiers
-            [reference | reference <- concatMap references (allElements page), reference `notElem` identifiers] @?= []
-        , testCase "every field has a label, and every control in the list refers to the title of its article" . overEveryPage $ \articles page -> do
-            [field | (field, around) <- elementsIn ["input"] page, isShown field, null [() | label@(Element "label" _ _) <- around, not (Text.null (Text.strip (content label)))]] @?= []
+        , testCase "every identifier is unique, every reference has a target, and every field has a label" . overEveryPage $ \_ page -> disconnected page @?= []
+        , testCase "every control in the list refers to the title of its article" . overEveryPage $ \articles page -> do
             let items = elements ["li"] page
             [map content (elements ["h2"] [item]) | item <- items] @?= [[titleOf article] | article <- articles]
             forM_ (zip articles items) $ \(article, item) ->
                 [control | control <- elements ["input", "button", "summary"] [item], isShown control, titleOf article `notElem` map content (described page control)] @?= []
+        , testCase "the page of an article learns neither the address nor the window that opened it" . overEveryPage $ \articles page ->
+            externalLinks page @?= [(renderWebUrl (articleUrl article), Just "noreferrer noopener") | article <- articles]
         , testCase "a title stays text, of unknown language and direction, and in a block of its own" . overEveryPage $ \articles page -> do
             let showing = [found | found@(element, _) <- withAncestors page, any ((`elem` ownText element) . titleOf) articles]
             assertBool "a title is missing" (length showing >= length articles)
