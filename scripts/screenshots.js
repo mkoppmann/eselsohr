@@ -1,6 +1,6 @@
 // Screenshots of the pages of eselsohr-v2 with invented articles, for pull requests.
 // It also fails if a page with extreme articles doesn’t fit a narrow phone, if a link or control is covered or too small for a finger,
-// if the message about a stored URL doesn’t lead to its article, if a deletion needs no confirmation,
+// if the message about a stored URL doesn’t lead to its article, if a submission loses the place in the list or hides its message, if a deletion needs no confirmation,
 // or if Chromium reports a problem, such as a style that the policy forbids.
 // Usage: node scripts/screenshots.js DIRECTORY
 // Needs Playwright with Chromium, which the cloud environment provides, and a build of the executable.
@@ -83,10 +83,27 @@ const states = {
     await page.getByRole('button', { name: 'Add', exact: true }).click()
     await page.getByText('This collection is full').waitFor()
   },
+  // The last states, because each of their screenshots marks another article as read.
+  'stale-state-': async (page, owner) => {
+    const other = await open(page.context().browser())
+    await other.goto(owner)
+    for (const reader of [other, page]) await reader.getByRole('button', { name: 'Mark as read', exact: true }).nth(20).click()
+    await other.close()
+    const { y } = await page.getByText('your last change was not saved').boundingBox()
+    assert.ok(y >= 0 && y < 200, `the message about a read state is at ${y} pixels`)
+  },
+  'next-': async (page) => {
+    await page.getByRole('button', { name: 'Mark as read', exact: true }).nth(20).click()
+    await page.locator('li:target').waitFor()
+  },
 }
 
 function article(page, index) {
-  return page.getByRole('listitem').filter({ has: page.getByRole('link', { name: articles[index][1], exact: true }) })
+  return listed(page, articles[index][1])
+}
+
+function listed(page, title) {
+  return page.getByRole('listitem').filter({ has: page.getByRole('link', { name: title, exact: true }) })
 }
 
 // Submit the URL of a stored article, and return the link to this article in the message.
@@ -160,6 +177,27 @@ async function checkPages(browser, owner) {
   await page.close()
 }
 
+// Mark three articles in a row as read, the last two with the keyboard, which continues at the next article each time.
+async function checkPlace(browser, owner) {
+  const page = await open(browser, { viewport: { width: 320, height: 640 } })
+  await page.goto(owner)
+  await listed(page, letters[30][1]).getByRole('button', { name: 'Mark as read' }).click()
+  for (const index of [29, 28, 27]) {
+    const [, title] = letters[index]
+    const next = page.locator('li:target')
+    await next.getByRole('heading', { name: title, exact: true }).waitFor()
+    const { y } = await next.boundingBox()
+    assert.ok(y >= 0 && y < 320, `after a submission, the next article is at ${y} pixels`)
+    await page.keyboard.press('Tab')
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), title)
+    if (index === 27) break
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
+  }
+  await page.getByText('Unread (59)').waitFor()
+  await page.close()
+}
+
 const problems = []
 
 // Chromium also reports the status of a rejected submission, which the states cause on purpose.
@@ -200,11 +238,11 @@ async function main(target) {
 
     fs.mkdirSync(target, { recursive: true })
     browser = await chromium.launch()
-    await Promise.all([checkExtremes(browser, extreme), checkPages(browser, owner)])
+    await Promise.all([checkExtremes(browser, extreme), checkPages(browser, owner), checkPlace(browser, owner)])
     const reader = await open(browser)
     await reader.goto(owner)
     await reader.getByRole('button', { name: 'Mark as read', exact: true }).nth(1).click()
-    await reader.getByText('Unread (61)').waitFor()
+    await reader.getByText('Unread (58)').waitFor()
     await reader.close()
     for (const [prefix, prepare] of Object.entries(states)) {
       for (const [name, options] of Object.entries(views)) {

@@ -45,7 +45,7 @@ No task changes the Store, the runtime, the storage adapter, or the schema.
   - Verified on x86-64 Linux: `scripts/check.sh` and `scripts/screenshots.js` passed.
     The script now also follows the link to a stored article on the second page at a width of 320 pixels, and Chromium scrolls to this article.
   - Unverified: Safari, Firefox, and screen readers.
-- [ ] 2.2 Return to the same place after a submission.
+- [x] 2.2 Return to the same place after a submission.
   - Goal: a holder can work through a list without searching for its place again.
   - Scope: the filter and page number in every form action, and the fragments of `design.md`; the redirects that contain them; a rejected submission that shows the submitted list; the message about a rejected read state at the top of the page; the limit of 100 KB in the test of the size.
   - Non-goals: positions other than the page number.
@@ -53,6 +53,10 @@ No task changes the Store, the runtime, the storage adapter, or the schema.
   - Dependencies: 2.1.
   - Completion checks: `scripts/check.sh` with HTTP tests that submit each form from the second page of the unread list, with a crafted query and `goto`, with a rejected title whose article has left the unread list, and with the deletion of the last article of the last page; Chromium marks two articles as read in a row and stays at its place in the list, and shows the message about a rejected read state without scrolling.
   - Security constraints: the location of a redirect is rendered from the parsed view and the presented bearer; a property over generated queries checks that nothing else reaches it.
+  - Verified on x86-64 Linux: `scripts/check.sh` and `scripts/screenshots.js` passed.
+    The script now also marks three articles in a row as read, the last two with the keyboard, and Chromium continues at the next article each time.
+    It also submits an outdated read state from the middle of the list, and Chromium shows the message at the top.
+  - Unverified: Safari, Firefox, and screen readers.
 
 ## 3. Review
 
