@@ -50,14 +50,13 @@ import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer (renderBearer)
 import Eselsohr.Store.SQLite.Codec (StoredArticle (..), StoredGrant (..), fromTimestamp, toCapabilityBytes)
 import Eselsohr.Store.SQLite.Create qualified as Create
-import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError, mkCollectionDirectory, withExistingFile)
+import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError, withExistingFile)
 import Eselsohr.Store.SQLite.Open qualified as Open
 import Eselsohr.Store.SQLite.Schema (initializeSchema)
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)
 import SqliteFixtures
 import System.Directory (listDirectory, renameFile)
 import System.FilePath ((</>))
-import System.IO.Temp (withSystemTempDirectory)
 import System.Posix.Files (createSymbolicLink)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, testCase, (@?=))
@@ -263,8 +262,7 @@ operationTests =
             deleteWith other articleIdentifier >>= (@?= Left Denied)
             deleteCollectionWith other >>= (@?= Left Denied)
             listDirectory directory >>= (@?= before)
-        , testCase "a symlinked collection file is a fault, not a denial" . withSystemTempDirectory "eselsohr-runtime" $ \directory -> do
-            root <- requireRight =<< mkCollectionDirectory directory
+        , testCase "a symlinked collection file is a fault, not a denial" . withDirectory $ \directory root -> do
             let target = directory </> "target.sqlite"
             createCollection target collection (ownerGrant collection goldenDigest) [articleFixture]
             createSymbolicLink target (collectionFile directory collection)
@@ -365,12 +363,10 @@ presentedTests :: TestTree
 presentedTests =
     testGroup
         "Presented bearers"
-        [ testCase "a created owner bearer reads its collection" . withSystemTempDirectory "eselsohr-bind" $ \path -> do
-            directory <- requireRight =<< mkCollectionDirectory path
+        [ testCase "a created owner bearer reads its collection" . withDirectory $ \_ directory -> do
             owner <- requireRight =<< Create.createCollection getEntropy directory
             listWith (holderOf directory (renderBearer owner)) >>= assertSame (Right [])
-        , testCase "malformed and oversized text yields no capabilities" . withSystemTempDirectory "eselsohr-bind" $ \path -> do
-            directory <- requireRight =<< mkCollectionDirectory path
+        , testCase "malformed and oversized text yields no capabilities" . withDirectory $ \path directory -> do
             forM_ ["", "v2.", Text.dropEnd 1 goldenToken, goldenToken <> "A", Text.replicate 1000000 "A"] $ \text -> do
                 rejected <- runEff $ \io ->
                     withHost io (CollectionHost directory (pure instant) fixedBytes 5000) $ \collections -> pure (isNothing (present collections text))
@@ -517,8 +513,7 @@ holderOf root = Holder (CollectionHost root (pure instant) fixedBytes 5000)
 
 -- | A collections directory containing collection A with its owner grant and one article.
 withCollections :: (FilePath -> CollectionDirectory -> IO a) -> IO a
-withCollections use = withSystemTempDirectory "eselsohr-runtime" $ \directory -> do
-    root <- requireRight =<< mkCollectionDirectory directory
+withCollections use = withDirectory $ \directory root -> do
     createCollection (collectionFile directory collection) collection (ownerGrant collection goldenDigest) [articleFixture]
     use directory root
 
@@ -530,9 +525,6 @@ createCollection path owner grant articles = do
         insertGrant connection owner grant
         mapM_ (insertArticle connection) articles
     requireRight created
-
-collectionFile :: FilePath -> CollectionId -> FilePath
-collectionFile directory owner = directory </> Text.unpack (renderCollectionId owner) <> ".sqlite"
 
 ownerGrant :: CollectionId -> ByteString.ByteString -> StoredGrant
 ownerGrant owner digest = rootFixture{storedGrant = (storedGrant rootFixture){grantScope = WholeCollection owner}, storedTokenHash = digest}

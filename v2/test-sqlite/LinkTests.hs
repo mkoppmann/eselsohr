@@ -27,7 +27,6 @@ import Data.Time (UTCTime, addUTCTime, nominalDay)
 import Database.SQLite.Simple (Connection (..), Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite3.Direct qualified as Direct
-import Eselsohr.Article (Article (..))
 import Eselsohr.Capability
 import Eselsohr.Id (ArticleId, CapabilityId, parseArticleId, parseCapabilityId)
 import Eselsohr.Link
@@ -38,8 +37,7 @@ import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Grants (describeGrant)
 import Eselsohr.Store.SQLite.Links
 import Eselsohr.Store.SQLite.Open (withExistingFile)
-import Eselsohr.Store.SQLite.Schema (initializeSchema)
-import Eselsohr.WebUrl (parseWebUrl)
+import LinkTree (everyPermission, instant, named, otherIdentifier, storedGrants, withGrants)
 import SqliteFixtures
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, testCase, (@?=))
@@ -331,10 +329,7 @@ failureTests =
 ------------------------------------------------------------------------
 
 withLinkDatabase :: (FilePath -> Connection -> Bearer -> IO a) -> IO a
-withLinkDatabase use = withEmptyDatabase $ \path _ connection -> do
-    requireRight =<< initializeSchema connection collection
-    insertGrant connection collection rootFixture{storedTokenHash = goldenDigest}
-    mapM_ (insertArticle connection) [articleFixture, otherArticle]
+withLinkDatabase use = withGrants [rootFixture{storedTokenHash = goldenDigest}] $ \path connection ->
     requireRight (parseBearer goldenToken) >>= use path connection
 
 -- | Install a child of the root for 'zeroToken'.
@@ -349,17 +344,11 @@ issue connection bearer request = do
     seed <- length <$> storedGrants connection
     issueLink connection bearer (pure instant) linkLimits (fmap (ByteString.map (+ fromIntegral seed)) . fixedBytes) request
 
-named :: Text -> LinkName
-named = either (error . show) id . mkLinkName
-
 days :: Integer -> Lifetime
-days = either (error . show) id . mkLifetime
+days = valid . mkLifetime
 
 daysAfter :: Integer -> UTCTime -> UTCTime
 daysAfter count = addUTCTime (fromInteger count * nominalDay)
-
-everyPermission :: Permissions
-everyPermission = Set.fromList [minBound .. maxBound]
 
 -- | A generator whose results differ from each other.
 countingBytes :: IO (Int -> IO ByteString)
@@ -372,27 +361,10 @@ encodedSecret :: Text -> ByteString
 encodedSecret = encodeUtf8 . Text.takeWhileEnd (/= '.')
 
 expiredIdentifier :: CapabilityId
-expiredIdentifier = either (error . show) id (parseCapabilityId "123e4567-e89b-42d3-a456-426614174009")
+expiredIdentifier = valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174009")
 
-otherIdentifier, missingIdentifier :: ArticleId
-otherIdentifier = either (error . show) id (parseArticleId "123e4567-e89b-42d3-a456-426614174010")
-missingIdentifier = either (error . show) id (parseArticleId "123e4567-e89b-42d3-a456-426614174099")
-
-otherArticle :: StoredArticle
-otherArticle = articleFixture{storedArticle = (storedArticle articleFixture){articleId = otherIdentifier, articleUrl = either (error . show) id (parseWebUrl "https://example.com/other")}}
-
-instant :: UTCTime
-instant = fromTimestamp 1800000000000000
-
--- | Every stored grant with its permissions, by depth.
-storedGrants :: Connection -> IO [StoredGrant]
-storedGrants connection = do
-    rows <- SQL.query_ connection "SELECT id, token_hash, parent_id, scope_article_id, expires_at, depth, petname FROM capability ORDER BY depth, id"
-    mapM withPermissions rows
-  where
-    withPermissions row = do
-        permissions <- SQL.query connection "SELECT capability_id, permission FROM capability_permission WHERE capability_id = ?" (Only (rowGrantId row))
-        requireRight (fromGrantRows collection row permissions)
+missingIdentifier :: ArticleId
+missingIdentifier = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174099")
 
 assertOnlyRoot :: Connection -> Assertion
 assertOnlyRoot connection = do

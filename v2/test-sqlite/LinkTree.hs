@@ -4,7 +4,7 @@ Description : A stored tree of links and operations that compete for it
 
 'grantTree' has every kind of scope and permission, names, and expired links, and 'withTree' and 'withTreeFile' store it with two articles.
 Its grants have numbers from 1, the owner’s, to 7, from which 'identifierOf' and 'bearerOf' compute the identifiers and the bearers, also those of links that 'grantBelow' adds.
-'storedGrants' reads all grants back.
+'withGrants' stores other grants with the same articles, and 'storedGrants' reads all grants back.
 
 'writesOf' are operations that change the collection with one of these bearers, and 'interleaved' lets one operation wait for another one on a second connection.
 -}
@@ -16,6 +16,7 @@ module LinkTree
     , identifierOf
     , bearerOf
     , everyPermission
+    , named
     , otherArticle
     , otherIdentifier
     , instant
@@ -47,7 +48,7 @@ import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Article (Article (..), mkTitle)
 import Eselsohr.Capability
 import Eselsohr.Id (ArticleId, CapabilityId, parseArticleId, parseCapabilityId)
-import Eselsohr.Link (LinkRequest (..), LinkScope (..))
+import Eselsohr.Link (LinkName, LinkRequest (..), LinkScope (..), mkLinkName)
 import Eselsohr.Store.SQLite.Articles (StoreError (..), changeTitle)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerHash, newBearer)
 import Eselsohr.Store.SQLite.Codec
@@ -87,19 +88,22 @@ atDepth depth stored = stored{storedGrant = (storedGrant stored){grantDepth = de
 
 -- | The identifiers of the numbers 1 to 9, in an order that differs from the one of the numbers.
 identifierOf :: Int -> CapabilityId
-identifierOf number = either (error . show) id (parseCapabilityId ("123e4567-e89b-42d3-a456-" <> Text.justifyRight 12 '0' (Text.show (number * 7 `mod` 10))))
+identifierOf number = valid (parseCapabilityId ("123e4567-e89b-42d3-a456-" <> Text.justifyRight 12 '0' (Text.show (number * 7 `mod` 10))))
 
 bearerOf :: Int -> Bearer
-bearerOf number = either (error . show) id (newBearer collection (ByteString.replicate 32 (fromIntegral number)))
+bearerOf number = valid (newBearer collection (ByteString.replicate 32 (fromIntegral number)))
 
 everyPermission :: Permissions
 everyPermission = Set.fromList [minBound .. maxBound]
 
+named :: Text -> LinkName
+named = valid . mkLinkName
+
 otherArticle :: StoredArticle
-otherArticle = articleFixture{storedArticle = (storedArticle articleFixture){articleId = otherIdentifier, articleTitle = either (error . show) id (mkTitle "Other article"), articleUrl = either (error . show) id (parseWebUrl "https://example.com/other")}}
+otherArticle = articleFixture{storedArticle = (storedArticle articleFixture){articleId = otherIdentifier, articleTitle = valid (mkTitle "Other article"), articleUrl = valid (parseWebUrl "https://example.com/other")}}
 
 otherIdentifier :: ArticleId
-otherIdentifier = either (error . show) id (parseArticleId "123e4567-e89b-42d3-a456-426614174010")
+otherIdentifier = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174010")
 
 instant :: UTCTime
 instant = fromTimestamp 1800000000000000

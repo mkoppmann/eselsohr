@@ -30,14 +30,13 @@ import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, newBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromTimestamp)
 import Eselsohr.Store.SQLite.Create
-import Eselsohr.Store.SQLite.Open (CollectionDirectory, collectionPath, mkCollectionDirectory, withExistingCollection)
+import Eselsohr.Store.SQLite.Open (CollectionDirectory, collectionPath, withExistingCollection)
 import SqliteFixtures
 import System.Directory (doesPathExist, listDirectory)
 import System.FilePath ((</>))
-import System.IO.Temp (withSystemTempDirectory)
 import System.Posix.Files (createSymbolicLink, fileMode, getFileStatus)
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (Assertion, assertBool, testCase, (@?=))
+import Test.Tasty.HUnit (assertBool, testCase, (@?=))
 
 createTests :: TestTree
 createTests =
@@ -117,17 +116,12 @@ createTests =
         , (validRoot collection){storedGrant = (storedGrant (validRoot collection)){grantExpiresAt = Just (fromTimestamp 0)}}
         ]
 
-withDirectory :: (FilePath -> CollectionDirectory -> Assertion) -> Assertion
-withDirectory use = withSystemTempDirectory "eselsohr-create" $ \directory -> do
-    root <- requireRight =<< mkCollectionDirectory directory
-    use directory root
-
 -- | An owner grant for a collection with a fixed identifier and secret.
 validRoot :: CollectionId -> StoredGrant
 validRoot owner = ownerGrant owner rootIdentifier (fixedBearer owner)
 
 fixedBearer :: CollectionId -> Bearer
-fixedBearer owner = either (error . show) id (newBearer owner (ByteString.replicate 32 9))
+fixedBearer owner = valid (newBearer owner (ByteString.replicate 32 9))
 
 -- | Every stored grant's fields other than its identifier, and the number of permission rows.
 grantRows :: SQL.Connection -> IO ([[SQLData]], [Only Int])

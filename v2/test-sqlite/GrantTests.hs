@@ -22,7 +22,6 @@ import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer (Bearer, newBearer, parseBearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Grants (describeGrant)
-import Eselsohr.Store.SQLite.Schema (initializeSchema)
 import SqliteFixtures
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
@@ -79,8 +78,7 @@ instant = fromTimestamp 1000000
 deadline = fromTimestamp 2000000
 
 withGrantDatabase :: (Connection -> IO a) -> IO a
-withGrantDatabase use = withEmptyDatabase $ \_ _ connection -> do
-    requireRight =<< initializeSchema connection collection
+withGrantDatabase use = withDatabase $ \connection -> do
     insertGrant connection collection rootFixture{storedTokenHash = goldenDigest}
     insertArticle connection articleFixture
     use connection

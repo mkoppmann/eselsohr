@@ -2,8 +2,8 @@
 Module      : SqliteFixtures
 Description : Shared database fixtures and SQLite test assertions
 
-'withEmptyDatabase' supplies an existing empty file and a configured connection; 'withDatabase' also installs the initial collection schema.
-Both helpers keep temporary files and connections within the test callback's lifetime.
+'withDirectory' supplies an empty collections directory, 'withEmptyDatabase' an empty file inside it and a configured connection, and 'withDatabase' also installs the initial collection schema.
+They keep temporary files and connections within the test callback's lifetime.
 
 A t'Holder' is a bearer text and the host it is presented to, and 'withPresented' runs an application function with the capabilities that the host yields for it, as the web server does.
 
@@ -23,8 +23,12 @@ module SqliteFixtures
     , childFixture
     , readRequest
     , fixedBytes
+    , valid
+    , replaceByte
 
       -- * Database setup
+    , collectionFile
+    , withDirectory
     , withEmptyDatabase
     , withEmptyDatabaseFor
     , withDatabase
@@ -46,6 +50,7 @@ module SqliteFixtures
     , assertAutocommit
     , CallbackFailure (..)
     , failingOnSecondUse
+    , unexpectedCallback
 
       -- * Blocked operations
     , blockedUntil
@@ -63,6 +68,7 @@ import Data.IORef (atomicModifyIORef', newIORef)
 import Data.Set qualified as Set
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
+import Data.Word (Word8)
 import Database.SQLite.Simple (Connection (..), SQLData)
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite3 qualified as SQLite
@@ -88,23 +94,23 @@ import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, (@?=))
 ------------------------------------------------------------------------
 
 collection, otherCollection :: CollectionId
-collection = value (parseCollectionId "123e4567-e89b-42d3-a456-426614174000")
-otherCollection = value (parseCollectionId "123e4567-e89b-42d3-a456-426614174001")
+collection = valid (parseCollectionId "123e4567-e89b-42d3-a456-426614174000")
+otherCollection = valid (parseCollectionId "123e4567-e89b-42d3-a456-426614174001")
 
 collectionBytes :: ByteString.ByteString
 collectionBytes = ByteString.pack [0x12, 0x3e, 0x45, 0x67, 0xe8, 0x9b, 0x42, 0xd3, 0xa4, 0x56, 0x42, 0x66, 0x14, 0x17, 0x40, 0x00]
 
 articleIdentifier :: ArticleId
-articleIdentifier = value (parseArticleId "123e4567-e89b-42d3-a456-426614174002")
+articleIdentifier = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174002")
 
 rootIdentifier, childIdentifier :: CapabilityId
-rootIdentifier = value (parseCapabilityId "123e4567-e89b-42d3-a456-426614174003")
-childIdentifier = value (parseCapabilityId "123e4567-e89b-42d3-a456-426614174004")
+rootIdentifier = valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174003")
+childIdentifier = valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174004")
 
 articleFixture :: StoredArticle
-articleFixture = StoredArticle (retag (value (parseTags "haskell, functional programming")) article) 0
+articleFixture = StoredArticle (retag (valid (parseTags "haskell, functional programming")) article) 0
   where
-    article = newArticle articleIdentifier (value (mkTitle "A title")) (value (parseWebUrl "https://example.com/")) (fromTimestamp 1234567)
+    article = newArticle articleIdentifier (valid (mkTitle "A title")) (valid (parseWebUrl "https://example.com/")) (fromTimestamp 1234567)
 
 rootFixture, childFixture :: StoredGrant
 rootFixture = StoredGrant (GrantSnapshot rootIdentifier Nothing (WholeCollection collection) (Set.fromList [minBound .. maxBound]) Nothing 0) (ByteString.replicate 32 1) Nothing
@@ -112,23 +118,39 @@ childFixture = StoredGrant (GrantSnapshot childIdentifier (Just rootIdentifier) 
 
 -- | A link that reads the collection for seven days.
 readRequest :: LinkRequest
-readRequest = LinkRequest (Set.singleton ReadArticles) LinkToCollection (value (mkLifetime 7)) Nothing
+readRequest = LinkRequest (Set.singleton ReadArticles) LinkToCollection (valid (mkLifetime 7)) Nothing
 
 -- | A generator that returns the same bytes each time.
 fixedBytes :: Int -> IO ByteString.ByteString
 fixedBytes count = pure . ByteString.pack $ take count [0x20 ..]
 
+-- | A value of a fixture, which a test can’t do without.
+valid :: (Show e) => Either e a -> a
+valid = either (error . show) id
+
+replaceByte :: Int -> Word8 -> ByteString.ByteString -> ByteString.ByteString
+replaceByte index byte input = ByteString.take index input <> ByteString.singleton byte <> ByteString.drop (index + 1) input
+
 ------------------------------------------------------------------------
 -- Database setup
 ------------------------------------------------------------------------
+
+-- | The path of a collection, which the tests write on their own instead of asking the Store.
+collectionFile :: FilePath -> CollectionId -> FilePath
+collectionFile directory owner = directory </> Text.unpack (renderCollectionId owner) <> ".sqlite"
+
+-- | Supply an empty temporary directory, first with the path under which it was created.
+withDirectory :: (FilePath -> CollectionDirectory -> IO a) -> IO a
+withDirectory use = withSystemTempDirectory "eselsohr-sqlite" $ \directory -> do
+    root <- requireRight =<< mkCollectionDirectory directory
+    use directory root
 
 withEmptyDatabase :: (FilePath -> CollectionDirectory -> Connection -> IO a) -> IO a
 withEmptyDatabase = withEmptyDatabaseFor collection
 
 withEmptyDatabaseFor :: CollectionId -> (FilePath -> CollectionDirectory -> Connection -> IO a) -> IO a
-withEmptyDatabaseFor owner use = withSystemTempDirectory "eselsohr-schema" $ \directory -> do
-    root <- requireRight =<< mkCollectionDirectory directory
-    let path = directory </> Text.unpack (renderCollectionId owner) <> ".sqlite"
+withEmptyDatabaseFor owner use = withDirectory $ \directory root -> do
+    let path = collectionFile directory owner
     ByteString.writeFile path ByteString.empty
 
     requireRight =<< withExistingFile path (use path root)
@@ -202,6 +224,10 @@ assertAutocommit connection = Direct.getAutoCommit (connectionHandle connection)
 data CallbackFailure = CallbackFailure deriving stock (Eq, Show)
 instance Exception CallbackFailure
 
+-- | A callback for an operation that should fail before it.
+unexpectedCallback :: Connection -> IO ()
+unexpectedCallback _ = assertFailure "callback ran"
+
 -- | A clock with a fixed time that also runs the action when it is used for the second time.
 failingOnSecondUse :: UTCTime -> IO () -> IO (IO UTCTime)
 failingOnSecondUse instant action = do
@@ -241,6 +267,3 @@ awaitBlocked connection = await go
         blocked <- either ((== SQLite.ErrorBusy) . SQL.sqlError) (const False) <$> try probe
         unless blocked (threadDelay 1000 >> go)
     probe = SQL.query_ connection "PRAGMA main.schema_version" :: IO [[SQLData]]
-
-value :: (Show e) => Either e a -> a
-value = either (error . show) id

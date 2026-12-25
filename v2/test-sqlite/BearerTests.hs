@@ -28,7 +28,6 @@ import Data.ByteString.Base64.URL qualified as Base64
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8)
-import Data.Word (Word8)
 import Database.SQLite.Simple (Connection (..), Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite3.Direct qualified as Direct
@@ -297,9 +296,6 @@ encodeToken identifier secret = "v2." <> encode identifier <> "." <> encode secr
 
 replaceCharacter :: Int -> Char -> Text -> Text
 replaceCharacter index char input = Text.take index input <> Text.singleton char <> Text.drop (index + 1) input
-
-replaceByte :: Int -> Word8 -> ByteString -> ByteString
-replaceByte index byte input = ByteString.take index input <> ByteString.singleton byte <> ByteString.drop (index + 1) input
 
 goldenToken, otherToken, zeroToken, ffToken :: Text
 goldenToken = "v2.Ej5FZ-ibQtOkVkJmFBdAAA.AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
