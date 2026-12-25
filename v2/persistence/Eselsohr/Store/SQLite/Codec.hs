@@ -25,6 +25,8 @@ module Eselsohr.Store.SQLite.Codec
     , fromArticleRow
     , toGrantRows
     , fromGrantRows
+    , fromTitleText
+    , fromLinkNameText
 
       -- * Identifier encoding
     , toCollectionBytes
@@ -62,6 +64,7 @@ import Database.SQLite.Simple.Ok (ManyErrors (..))
 import Eselsohr.Article
 import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Scope (..), maxDelegationDepth, validateGrantStructure)
 import Eselsohr.Id
+import Eselsohr.Link (LinkName, mkLinkName, renderLinkName)
 import Eselsohr.WebUrl (parseWebUrl, renderWebUrl)
 
 ------------------------------------------------------------------------
@@ -142,15 +145,28 @@ toArticleRow StoredArticle{storedArticle = Article{..}, ..} = do
 fromArticleRow :: ArticleRow -> Either CodecError StoredArticle
 fromArticleRow ArticleRow{..} = do
     identifier <- fromUuidBytes parseArticleId rowArticleId
-    title <- first (const InvalidValue) $ mkTitle rowTitle
+    title <- fromTitleText rowTitle
     url <- first (const InvalidValue) $ parseWebUrl rowUrl
-    unless (renderTitle title == rowTitle && renderWebUrl url == rowUrl && rowRevision >= 0) (Left InvalidValue)
+    unless (renderWebUrl url == rowUrl && rowRevision >= 0) (Left InvalidValue)
     state <- case rowState of
         "unread" -> Right Unread
         "read" -> Right Read
         _ -> Left InvalidValue
 
     pure (StoredArticle (Article identifier title url state (fromTimestamp rowCreatedAt)) (toInteger rowRevision))
+
+-- | A stored title in the form that 'mkTitle' gives it.
+fromTitleText :: Text -> Either CodecError Title
+fromTitleText = normalized mkTitle renderTitle
+
+-- | The petname of a grant as the name of a link, in the form that 'mkLinkName' gives it.
+fromLinkNameText :: Text -> Either CodecError LinkName
+fromLinkNameText = normalized mkLinkName renderLinkName
+
+normalized :: (Text -> Either e a) -> (a -> Text) -> Text -> Either CodecError a
+normalized make render stored = case make stored of
+    Right value | render value == stored -> Right value
+    _ -> Left InvalidValue
 
 toGrantRows :: CollectionId -> StoredGrant -> Either CodecError (GrantRow, [PermissionRow])
 toGrantRows collection StoredGrant{storedGrant = grant@GrantSnapshot{..}, ..} = do

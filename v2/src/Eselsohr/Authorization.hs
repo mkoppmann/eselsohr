@@ -8,19 +8,25 @@ An t'Operation' identifies a requested action and its target.
 Describing the acting grant to its holder requires only the revalidated chain and no permission.
 Issuing a child requires validation of the extended grant chain.
 Link inspection and revocation require the target's ancestry to agree with the acting grant and its ancestors, and permit management of structurally valid expired descendants.
+'InspectDescendants' asks whether the acting grant can inspect links at all, which a caller has to know before it looks for them.
+'inspectBelow' takes all links that a caller found below the acting grant and lets 'decide' inspect each of them.
 All decisions use the grants and time supplied by the caller.
 -}
 module Eselsohr.Authorization
     ( Operation (..)
     , PolicyError (..)
     , decide
+    , inspectBelow
     ) where
 
 import Control.Monad (void)
 import Data.Bifunctor (first)
+import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Time (UTCTime)
+import Data.Tree (Tree (..))
 import Eselsohr.Capability
 import Eselsohr.Id (ArticleId, CapabilityId, CollectionId)
 
@@ -33,6 +39,7 @@ data Operation
     | ChangeArticleReadState CollectionId ArticleId
     | DeleteArticle CollectionId ArticleId
     | IssueChild GrantSnapshot
+    | InspectDescendants
     | InspectLink CapabilityId [GrantSnapshot]
     | RevokeLink CapabilityId [GrantSnapshot]
     | DeleteCollection CollectionId
@@ -60,6 +67,7 @@ decide instant chain operation = do
         IssueChild child -> do
             allow (has Delegate)
             void . first ChildChainRejected $ validateChain instant collection (grantId child) (child : grants)
+        InspectDescendants -> allow (InspectLinks `Set.member` effectivePermissions actor)
         InspectLink target path -> manage InspectLinks True target path
         RevokeLink target path -> manage RevokeLinks False target path
         DeleteCollection target -> allow (owner && target == collection)
@@ -77,6 +85,28 @@ decide instant chain operation = do
         checked <- first TargetChainRejected $ validateGrantStructure collection target path
         let (descendants, shared) = break ((== grantId actor) . grantId) (NonEmpty.toList checked)
         allow (shared == grants && (not (null descendants) || (inspectRoot && owner)))
+
+{- | Arrange links as trees, each with those issued below it, if the acting grant may inspect every one of them.
+Links with the same parent keep their order, and one that is not below the acting grant denies the whole result, so none is left out silently.
+-}
+inspectBelow :: forall link. ValidChain -> (link -> GrantSnapshot) -> [link] -> Either PolicyError [Tree link]
+inspectBelow chain snapshot links = do
+    decideNow InspectDescendants
+    trees <- treesBelow (chainGrants chain)
+    allow (sum (map length trees) == length links)
+    pure trees
+  where
+    decideNow = decide (chainCheckedAt chain) chain
+    children = Map.fromListWith (<>) [(grantParentId (snapshot link), [link]) | link <- reverse links]
+
+    treesBelow :: NonEmpty GrantSnapshot -> Either PolicyError [Tree link]
+    treesBelow path = traverse (tree path) (Map.findWithDefault [] (Just (grantId (NonEmpty.head path))) children)
+
+    -- The decision about a link comes before its children, because it also rejects cycles and paths that are too long.
+    tree path link = do
+        let extended = NonEmpty.cons (snapshot link) path
+        decideNow (InspectLink (grantId (snapshot link)) (NonEmpty.toList extended))
+        Node link <$> treesBelow extended
 
 allow :: Bool -> Either PolicyError ()
 allow True = Right ()

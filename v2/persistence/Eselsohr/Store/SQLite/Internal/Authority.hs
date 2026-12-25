@@ -7,6 +7,7 @@ It checks that the chain ends at the sole stored root, then samples the transact
 'authorizeActor' performs the same checks and also returns the acting grant, so an operation can describe the grant it has just authorized.
 'authorizeAt' returns the acting grant together with the sampled time, so an operation can record the instant at which it was authorized without sampling the clock again.
 'authorizeChild' authorizes the issuance of a child that depends on both, and returns this child.
+'authorizeChain' returns the whole checked chain, with which the policy can then decide about each link that an operation has loaded.
 
 The protected operations use these helpers before constructing their sealed requests.
 The connection, bearer, and clock come from the current transaction.
@@ -16,6 +17,7 @@ module Eselsohr.Store.SQLite.Internal.Authority
     , authorizeActor
     , authorizeAt
     , authorizeChild
+    , authorizeChain
     ) where
 
 import Control.Monad (unless, void)
@@ -42,9 +44,15 @@ authorizeActor = fmap fst . authorizeAt
 -- | Authorize the operation and return the acting grant and the one time sample of the check.
 authorizeAt :: Operation -> Tx mode tx (GrantSnapshot, UTCTime)
 authorizeAt operation = do
+    chain <- authorizeChain operation
+    pure (NonEmpty.head (chainGrants chain), chainCheckedAt chain)
+
+-- | Authorize the operation and return the checked chain.
+authorizeChain :: Operation -> Tx mode tx ValidChain
+authorizeChain operation = do
     chain <- loadAuthority
     permit chain operation
-    pure (NonEmpty.head (chainGrants chain), chainCheckedAt chain)
+    pure chain
 
 -- | Authorize the child that the caller proposes for the sampled time and the acting grant, and return exactly this child.
 authorizeChild :: (UTCTime -> GrantSnapshot -> GrantSnapshot) -> WriteTx tx GrantSnapshot

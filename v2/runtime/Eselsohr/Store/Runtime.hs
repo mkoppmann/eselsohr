@@ -45,6 +45,7 @@ import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.Runtime.Result (editResult, operationResult, revised)
 import Eselsohr.Store.SQLite.Articles qualified as SQLite
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, parseBearer)
+import Eselsohr.Store.SQLite.Descendants qualified as Descendants
 import Eselsohr.Store.SQLite.Grants qualified as Grants
 import Eselsohr.Store.SQLite.Links qualified as Links
 import Eselsohr.Store.SQLite.Open (withExistingCollection)
@@ -74,6 +75,7 @@ data Presented e = Presented
     , presentedReader :: ArticleReader e
     , presentedWriter :: ArticleWriter e
     , presentedIssuer :: LinkIssuer e
+    , presentedInspector :: LinkInspector e
     }
 
 -- | The capabilities of the presented text, or 'Nothing' if it is not a well-formed bearer.
@@ -98,6 +100,7 @@ bound io host bearer =
                 , deleteArticleImpl = effIO io . deleteStored host bearer
                 }
         , presentedIssuer = LinkIssuer (effIO io . issueStored host bearer)
+        , presentedInspector = LinkInspector (effIO io (inspectStored host bearer))
         }
 
 describeBound :: CollectionHost -> Bearer -> IO (Either Failure GrantView)
@@ -146,4 +149,10 @@ issueStored :: CollectionHost -> Bearer -> LinkRequest -> IO (Either Failure Iss
 issueStored host bearer request = do
     result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
         Links.issueLink connection bearer (hostClock host) Links.linkLimits (hostRandomBytes host) request
+    pure (operationResult result)
+
+inspectStored :: CollectionHost -> Bearer -> IO (Either Failure LinkList)
+inspectStored host bearer = do
+    result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
+        Descendants.listLinks connection bearer (hostClock host)
     pure (operationResult result)

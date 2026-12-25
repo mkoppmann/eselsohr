@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Named protected operations
-Describing the presented grant, reading an article, listing a page of articles, adding an article, changing a title, changing the read state, deleting an article, and issuing a link SHALL each run as a named operation in a transaction of its own, which authenticates the bearer, checks its authority, and executes the request.
+Describing the presented grant, reading an article, listing a page of articles, adding an article, changing a title, changing the read state, deleting an article, issuing a link, and listing links SHALL each run as a named operation in a transaction of its own, which authenticates the bearer, checks its authority, and executes the request.
 Every call MUST load the authority again, and there is no generic framework for authorized actions.
 
 #### Scenario: Repeated reads reload authority
@@ -51,3 +51,24 @@ It MUST NOT return the grant’s petname or depth, its ancestors, or any other g
 #### Scenario: Describe an expired grant
 - **WHEN** the deadline of the presented grant is at or before the time of the operation
 - **THEN** the operation is denied
+
+## ADDED Requirements
+
+### Requirement: Listing links
+A list of links SHALL require that the acting grant can inspect links, which is checked before any link is loaded.
+It selects only links below the acting grant, and the operation policy MUST decide about each of them with its whole path, so that a mistake in the selection fails the list instead of revealing another grant.
+It selects the title of an article only if the acting grant may read this article.
+A malformed link, or one that exceeds its parent, fails every list that would contain it, and no other.
+Apart from their types and text encoding, the loaded values are validated after the transaction has ended, so that this delays no other connection.
+
+#### Scenario: Grant without InspectLinks
+- **WHEN** a grant without InspectLinks lists links while a link below it is malformed
+- **THEN** the operation is denied and doesn’t report corruption
+
+#### Scenario: Expired links
+- **WHEN** a link below the acting grant and the links below it have expired
+- **THEN** the list contains all of them
+
+#### Scenario: Link that exceeds its parent
+- **WHEN** storage contains a link with a permission that its parent lacks
+- **THEN** a list of the links above it reports corruption
