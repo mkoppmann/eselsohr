@@ -5,8 +5,9 @@ Description : Presented bearer, capability, and result translation tests
 'runtimeTests' checks every row of the translation from opening errors and protected-operation results to the application-facing read and edit results.
 Missing collections and denied bearers must become denials, and every other storage failure a fault.
 
-Operation tests present bearers for real collection files in a temporary directory to hosts with controlled clocks.
+Operation tests present bearers for real collection files in a temporary directory to hosts with controlled clocks and random generators.
 They check that each operation acts only on the bearer's collection, reloads authority on every call, samples the clock inside its transaction, and opens the collection anew each time.
+An addition also draws its identifier there, and the tests compare its time and identifier with those that the host supplies.
 They also describe the presented grant and name its collection.
 Presented-bearer tests check that 'present' accepts a created owner bearer and rejects malformed and oversized text.
 'retitleArticle' is shaped like an application function: it receives only a reader and a writer, and the tests run it with the ones that the production code makes for a presented bearer.
@@ -21,6 +22,7 @@ import Bluefin.IO (runEff)
 import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (AsyncException (..), bracket, bracket_, fromException, throwIO, try)
 import Control.Monad (forM_)
+import Crypto.Random (getRandomBytes)
 import Data.Bifunctor (first)
 import Data.ByteString qualified as ByteString
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef, writeIORef)
@@ -31,7 +33,7 @@ import Data.Time (UTCTime)
 import Database.SQLite.Simple (Connection, Only (..), SQLError (..))
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite3 qualified as SQLite
-import Eselsohr.Article (Article (..), ArticleState (..), Title, mkTitle, rename, setReadState)
+import Eselsohr.Article (Article (..), ArticleState (..), Title, mkTitle, newArticle, rename, setReadState)
 import Eselsohr.Capability
 import Eselsohr.Id
 import Eselsohr.Store
@@ -44,7 +46,7 @@ import Eselsohr.Store.SQLite.Create qualified as Create
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError, mkCollectionDirectory, withExistingFile)
 import Eselsohr.Store.SQLite.Open qualified as Open
 import Eselsohr.Store.SQLite.Schema (initializeSchema)
-import Eselsohr.WebUrl (WebUrl, parseWebUrl)
+import Eselsohr.WebUrl (parseWebUrl)
 import SqliteFixtures
 import System.Directory (listDirectory, renameFile)
 import System.FilePath ((</>))
@@ -141,13 +143,14 @@ operationTests =
             changeWith owner articleIdentifier newTitle (Revision 0) >>= assertSame (Right (revised (retitled newTitle 1 articleFixture)))
             readWith owner AllArticles >>= assertSame (Right [revised (retitled newTitle 1 articleFixture)])
             readWith other (SingleArticle articleIdentifier) >>= assertSame (Right [revised (retitled otherTitle 0 articleFixture)])
-        , testCase "an addition is listed afterwards" . withCollections $ \_ root -> do
+        , testCase "an addition has the time and the identifier that the host supplies" . withCollections $ \_ root -> do
             let owner = holderOf root goldenToken
+            generated <- requireRight (parseArticleId "f0f1f2f3-f4f5-46f7-b8f9-fafbfcfdfeff")
             url <- requireRight (parseWebUrl "https://example.com/added")
             title <- requireRight (mkTitle "Added")
+
             withPresented owner (\presented -> addArticle (presentedWriter presented) url title) >>= (@?= Right ())
-            listed <- requireRight =<< readWith owner AllArticles
-            map (articleUrl . revisedValue) listed `assertContainsUrl` url
+            readWith owner (SingleArticle generated) >>= assertSame (Right [Revised (newArticle generated title url instant) (Revision 0)])
         , testCase "the presented grant is described and its collection named" . withCollections $ \_ root -> do
             let owner = holderOf root goldenToken
             withPresented owner (describeGrant . presentedGrant) >>= (@?= Right ownerView)
@@ -194,7 +197,7 @@ operationTests =
         , testCase "expiry between calls through an advancing clock denies the later call" . withCollections $ \directory root -> do
             addDelegatedReader (collectionFile directory collection)
             now <- newIORef instant
-            let reader = Holder (CollectionHost root (readIORef now)) zeroToken
+            let reader = Holder (CollectionHost root (readIORef now) fixedBytes) zeroToken
 
             readWith reader AllArticles >>= assertSame (Right [revised articleFixture])
             writeIORef now afterDeadline
@@ -223,19 +226,22 @@ operationTests =
             createCollection replacement collection (ownerGrant collection goldenDigest) [retitled replacementTitle 3 articleFixture]
             renameFile replacement (collectionFile directory collection)
             readWith owner AllArticles >>= assertSame (Right [revised (retitled replacementTitle 3 articleFixture)])
-        , testCase "the clock of the host is sampled inside each transaction" . withCollections $ \directory root -> do
+        , testCase "the clock and the generator of the host are sampled inside each transaction" . withCollections $ \directory root -> do
             let path = collectionFile directory collection
             newTitle <- requireRight (mkTitle "Sampled")
+            url <- requireRight (parseWebUrl "https://example.com/sampled")
 
             samples <- newIORef []
             SQL.withConnection path $ \probe -> do
-                let owner = Holder (CollectionHost root (sampleInsideTransaction probe samples)) goldenToken
+                let sample = sampleLock probe samples
+                    owner = Holder (CollectionHost root (instant <$ sample) (\count -> sample >> fixedBytes count)) goldenToken
                 readWith owner AllArticles >>= assertSame (Right [revised articleFixture])
                 changeWith owner articleIdentifier newTitle (Revision 0) >>= assertSame (Right (revised (retitled newTitle 1 articleFixture)))
+                withPresented owner (\presented -> addArticle (presentedWriter presented) url newTitle) >>= (@?= Right ())
 
             observed <- readIORef samples
-            length observed @?= 2
-            assertBool "a clock sample occurred outside a transaction" (and observed)
+            length observed @?= 4
+            assertBool "a sample occurred outside a transaction" (and observed)
         ]
 
 ------------------------------------------------------------------------
@@ -248,13 +254,13 @@ presentedTests =
         "Presented bearers"
         [ testCase "a created owner bearer reads its collection" . withSystemTempDirectory "eselsohr-bind" $ \path -> do
             directory <- requireRight =<< mkCollectionDirectory path
-            owner <- requireRight =<< Create.createCollection directory
+            owner <- requireRight =<< Create.createCollection getRandomBytes directory
             readWith (holderOf directory (renderBearer owner)) AllArticles >>= assertSame (Right [])
         , testCase "malformed and oversized text yields no capabilities" . withSystemTempDirectory "eselsohr-bind" $ \path -> do
             directory <- requireRight =<< mkCollectionDirectory path
             forM_ ["", "v2.", Text.dropEnd 1 goldenToken, goldenToken <> "A", Text.replicate 1000000 "A"] $ \text -> do
                 rejected <- runEff $ \io ->
-                    withHost io (CollectionHost directory (pure instant)) $ \collections -> pure (isNothing (present collections text))
+                    withHost io (CollectionHost directory (pure instant) fixedBytes) $ \collections -> pure (isNothing (present collections text))
                 assertBool (show (Text.take 80 text)) rejected
             listDirectory path >>= (@?= [])
         ]
@@ -314,7 +320,7 @@ cleanupTests =
         "Cleanup"
         [ testCase "an exception from the clock propagates after rollback" . withCollections $ \directory root -> do
             newTitle <- requireRight (mkTitle "Never stored")
-            let failing = Holder (CollectionHost root (throwIO CallbackFailure)) goldenToken
+            let failing = Holder (CollectionHost root (throwIO CallbackFailure) fixedBytes) goldenToken
 
             result <- try @CallbackFailure (changeWith failing articleIdentifier newTitle (Revision 0))
             case result of
@@ -326,7 +332,7 @@ cleanupTests =
             entered <- newEmptyMVar
             blocked <- newEmptyMVar @()
             finished <- newEmptyMVar
-            let blocking = Holder (CollectionHost root (putMVar entered () >> takeMVar blocked >> pure instant)) goldenToken
+            let blocking = Holder (CollectionHost root (putMVar entered () >> takeMVar blocked >> pure instant) fixedBytes) goldenToken
                 action = changeWith blocking articleIdentifier newTitle (Revision 0)
 
             bracket (forkFinally action (putMVar finished)) killThread $ \thread -> do
@@ -365,7 +371,11 @@ markWith holder identifier state expected = withPresented holder $ \presented ->
     changeReadState (presentedWriter presented) identifier state expected
 
 holderOf :: CollectionDirectory -> Text.Text -> Holder
-holderOf root = Holder (CollectionHost root (pure instant))
+holderOf root = Holder (CollectionHost root (pure instant) fixedBytes)
+
+-- | A generator that returns the bytes from 0xf0 to 0xff each time, which are enough for one identifier.
+fixedBytes :: Int -> IO ByteString.ByteString
+fixedBytes count = pure . ByteString.pack $ take count [0xf0 ..]
 
 -- | A collections directory containing collection A with its owner grant and one article.
 withCollections :: (FilePath -> CollectionDirectory -> IO a) -> IO a
@@ -403,20 +413,16 @@ revokeChild :: Connection -> IO ()
 revokeChild connection = SQL.execute connection "DELETE FROM capability WHERE id = ?" . Only =<< requireRight (toCapabilityBytes childIdentifier)
 
 -- | Record whether another connection is locked out, which holds while a transaction has read the collection.
-sampleInsideTransaction :: Connection -> IORef [Bool] -> IO UTCTime
-sampleInsideTransaction probe samples = do
+sampleLock :: Connection -> IORef [Bool] -> IO ()
+sampleLock probe samples = do
     attempt <- try @SQLError (SQL.execute_ probe "BEGIN EXCLUSIVE")
     locked <- case attempt of
         Left err -> pure (sqlError err == SQLite.ErrorBusy)
         Right () -> False <$ SQL.execute_ probe "ROLLBACK"
     modifyIORef' samples (locked :)
-    pure instant
 
 retitled :: Title -> Integer -> StoredArticle -> StoredArticle
 retitled title number stored = StoredArticle (rename title (storedArticle stored)) number
-
-assertContainsUrl :: [WebUrl] -> WebUrl -> Assertion
-assertContainsUrl urls url = assertBool "the added URL is not listed" (url `elem` urls)
 
 ownerView :: GrantView
 ownerView = GrantView (Set.fromList [minBound .. maxBound]) (WholeCollection collection) Nothing

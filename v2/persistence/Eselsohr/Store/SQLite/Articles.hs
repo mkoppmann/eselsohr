@@ -9,7 +9,7 @@ The caller supplies the clock: the runtime passes the host clock, and tests pass
 The checks produce t'ReadRequest', t'AddRequest', t'TitleChangeRequest', and t'ReadStateChangeRequest' values whose private constructors retain the exact checked inputs.
 Their transaction parameter prevents a request from being used in a different transaction.
 
-'addArticle' also takes a generator of article identifiers, which it samples once inside its transaction; the runtime passes 'randomArticleId', and tests pass fixed identifiers.
+'addArticle' also takes a generator of article identifiers, which it samples once inside its transaction; the runtime passes 'randomArticleId' with the random generator of the host, and tests pass fixed identifiers.
 It requires AddArticles on the whole collection and inserts a new unread article at revision zero, created at the instant of its authorization truncated to the whole microseconds that storage keeps.
 If the collection already stores the article's canonical URL, it inserts nothing and changes nothing, and it returns the same empty result either way, so the result cannot tell an add-only holder whether the URL was new.
 A generated identifier that already exists is a primary-key collision and fails the transaction.
@@ -52,6 +52,7 @@ module Eselsohr.Store.SQLite.Articles
 
 import Control.Monad (unless, when)
 import Data.Bifunctor (first)
+import Data.ByteString (ByteString)
 import Data.Int (Int64)
 import Data.Set qualified as Set
 import Data.Time (UTCTime (..), diffTimeToPicoseconds, picosecondsToDiffTime)
@@ -130,10 +131,10 @@ writeArticle generate (AddRequest url title instant) = do
 wholeMicroseconds :: UTCTime -> UTCTime
 wholeMicroseconds (UTCTime day time) = UTCTime day (picosecondsToDiffTime (diffTimeToPicoseconds time `div` 1000000 * 1000000))
 
--- | A fresh random UUIDv4 article identifier.
-randomArticleId :: IO ArticleId
-randomArticleId = do
-    bytes <- randomUuidBytes
+-- | A UUIDv4 article identifier from the bytes of a random generator.
+randomArticleId :: (Int -> IO ByteString) -> IO ArticleId
+randomArticleId randomBytes = do
+    bytes <- randomUuidBytes randomBytes
     either (const (fail "random bytes did not form a UUIDv4")) pure (fromArticleBytes bytes)
 
 ------------------------------------------------------------------------

@@ -17,7 +17,7 @@ The web component depends on this library, but not on the storage adapter, so it
 Each operation opens the collection the bearer names, runs one protected operation with the clock of the host, and closes the connection before returning, so no connection outlives an operation.
 A capability holds the bearer but no checked authority: every operation reloads the bearer’s grants in a fresh transaction, so revocation and expiry apply to the next call.
 The capabilities catch no exceptions; unexpected exceptions and cancellation propagate after the opening and transaction brackets roll back and close the connection.
-An addition draws the article’s identifier with 'randomArticleId'.
+An addition draws the article’s identifier from the random generator of the host.
 
 'describeResult', 'readResult', 'addResult', and 'editResult' translate the result of opening a collection and running a protected operation into the application-facing results of "Eselsohr.Store".
 A missing collection file and a denied bearer both become a denial, so an unknown collection cannot be told apart from an unknown secret by its result.
@@ -103,34 +103,34 @@ bound io host bearer =
         }
 
 describeBound :: CollectionHost -> Bearer -> IO (Either ReadFailure GrantView)
-describeBound (CollectionHost directory clock) bearer = do
-    result <- withExistingCollection directory (bearerCollection bearer) $ \connection ->
-        Grants.describeGrant connection bearer clock
+describeBound host bearer = do
+    result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
+        Grants.describeGrant connection bearer (hostClock host)
     pure (describeResult result)
 
 readSelection :: CollectionHost -> Bearer -> ArticleSelection -> IO (Either ReadFailure [Revised Article])
-readSelection (CollectionHost directory clock) bearer selection = do
+readSelection host bearer selection = do
     let collection = bearerCollection bearer
-    result <- withExistingCollection directory collection $ \connection ->
-        SQLite.readArticles connection bearer clock (selectionScope collection selection)
+    result <- withExistingCollection (hostDirectory host) collection $ \connection ->
+        SQLite.readArticles connection bearer (hostClock host) (selectionScope collection selection)
     pure (readResult result)
 
 addStored :: CollectionHost -> Bearer -> WebUrl -> Title -> IO (Either EditFailure ())
-addStored (CollectionHost directory clock) bearer url title = do
-    result <- withExistingCollection directory (bearerCollection bearer) $ \connection ->
-        SQLite.addArticle connection bearer clock SQLite.randomArticleId url title
+addStored host bearer url title = do
+    result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
+        SQLite.addArticle connection bearer (hostClock host) (SQLite.randomArticleId (hostRandomBytes host)) url title
     pure (addResult result)
 
 changeStoredTitle :: CollectionHost -> Bearer -> ArticleId -> Title -> Revision -> IO (Either EditFailure (Revised Article))
-changeStoredTitle (CollectionHost directory clock) bearer identifier title (Revision expected) = do
-    result <- withExistingCollection directory (bearerCollection bearer) $ \connection ->
-        SQLite.changeTitle connection bearer clock identifier title expected
+changeStoredTitle host bearer identifier title (Revision expected) = do
+    result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
+        SQLite.changeTitle connection bearer (hostClock host) identifier title expected
     pure (editResult result)
 
 changeStoredState :: CollectionHost -> Bearer -> ArticleId -> ArticleState -> Revision -> IO (Either EditFailure (Revised Article))
-changeStoredState (CollectionHost directory clock) bearer identifier state (Revision expected) = do
-    result <- withExistingCollection directory (bearerCollection bearer) $ \connection ->
-        SQLite.changeReadState connection bearer clock identifier state expected
+changeStoredState host bearer identifier state (Revision expected) = do
+    result <- withExistingCollection (hostDirectory host) (bearerCollection bearer) $ \connection ->
+        SQLite.changeReadState connection bearer (hostClock host) identifier state expected
     pure (editResult result)
 
 -- | The scope of a selection within the bound collection.
