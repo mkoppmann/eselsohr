@@ -2,6 +2,15 @@ name: macos
 
 on:
   workflow_dispatch:
+  # A branch only finds its own caches and those of rewrite, so rewrite needs new ones when their keys change.
+  push:
+    branches: [rewrite]
+    paths:
+      - cabal-v2.project
+      - cabal-v2.project.freeze
+      - scripts/versions.env
+      - .github/workflows/build.yml
+      - .github/workflows/macos.yml
   schedule:
     - cron: "23 2 * * *"
 

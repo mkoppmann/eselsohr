@@ -158,10 +158,15 @@ Not observed yet are a weekly scan of `rewrite`, legacy checks that pass on a pu
 - **THEN** it scans the image of the default branch without a change to it
 
 ### Requirement: Native macOS continuous verification
-A manual or scheduled workflow SHALL run Build, Test, and Version on an actual macOS runner with native GHCup tools and without Nix.
-It covers one version of macOS on Apple Silicon, and `gate` does not wait for it.
+A workflow SHALL run Build, Test, and Version on an actual macOS runner with native GHCup tools and without Nix, every night and whenever it is started manually.
+It MUST also run when a push to `rewrite` changes the pins, the tool versions, or the workflow, because a branch only finds its own caches and those of the default branch.
+The workflow covers one version of macOS on Apple Silicon, and `gate` does not wait for it.
 GitHub stops its schedule after 60 days without activity in the repository.
 
 #### Scenario: Run the macOS workflow
 - **WHEN** the macOS workflow is started manually or by its schedule
 - **THEN** Build, Test, and Version run natively on macOS and the run fails if any of them fails
+
+#### Scenario: Dependency pins change on `rewrite`
+- **WHEN** a push to `rewrite` changes `cabal-v2.project`, its freeze file, or `scripts/versions.env`
+- **THEN** the macOS workflow runs for `rewrite`, and later runs on other branches restore the caches it saved
