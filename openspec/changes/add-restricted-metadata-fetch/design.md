@@ -221,7 +221,8 @@ A ninth fetch fails at once instead of waiting for a place, since the holder wou
 
 Bytes don’t limit memory, because a website also chooses how its response is split and what its certificates contain, and the libraries can need many times the size of a tiny chunk or name.
 The handler therefore uses the limit of GHC for what a thread allocates.
-It counts memory that is free again too, so it has to be higher than what a fetch needs at any moment, but it covers whatever the libraries do.
+It counts memory that is free again too, so it has to be higher than what a fetch needs at any moment, but it covers whatever the libraries do in this thread.
+`tls` would receive in another one after a website has asked for a certificate, unless it can stop waiting for the socket, so the handler offers it this function too.
 A process of its own for each fetch could have an exact limit, but would need its own executable or arguments and a way to pass the certificates and the result.
 
 The status codes 301, 302, 303, 307, and 308 redirect if the response has a `Location` header.

@@ -19,6 +19,7 @@ import Data.Foldable (for_, traverse_)
 import Data.IORef (atomicModifyIORef', newIORef, readIORef)
 import Data.Maybe (fromMaybe, isNothing)
 import Data.Text (Text)
+import Data.Traversable (for)
 import Data.X509 (AltName (..))
 import Eselsohr.Article (renderTitle)
 import Eselsohr.Fetch (fetchTitle)
@@ -29,6 +30,7 @@ import Eselsohr.Fetch.Network
 import Eselsohr.Fetch.Visit (OwnHost, VisitRefusal (..), parseOwnHost)
 import Eselsohr.WebUrl (parseWebUrl)
 import GHC.Clock (getMonotonicTime)
+import GHC.Conc.Sync (ThreadStatus (..), listThreads, threadStatus)
 import Numeric (showHex)
 import System.Environment (lookupEnv)
 import System.Timeout (timeout)
@@ -204,6 +206,16 @@ httpTests =
                 answered (Left TooLarge) (bodyOf (html <> "\r\nTransfer-Encoding: chunked") (repeat (Char8.concat (replicate 1000 "1\r\nb\r\n"))))
                 encrypted' [] (bodyOf html (repeat "b"))
                 encrypted' (replicate 20000 (AltNameDNS "a")) page
+            , testCase "a fetch starts no thread, whose memory wouldn’t count, for a website that asks for a certificate" $ do
+                threads <- for [encrypted, encryptedAsking] $ \asking -> do
+                    asked <- newEmptyMVar
+                    let website' = asking (websiteCertificate [AltNameDNS "site.example"]) (const (pure ())) (\receive _ -> receive >> putMVar asked () >> lasting)
+                    withListener website' $ \port ->
+                        withAsync (fetch (internet names port) "https://site.example/") $ \_ -> do
+                            takeMVar asked
+                            states <- listThreads >>= traverse threadStatus
+                            pure (length (filter (`notElem` [ThreadFinished, ThreadDied]) states))
+                threads @?= replicate 2 (minimum threads)
             , testCase "the memory that its caller needs doesn’t count" $
                 withPages (const page) $ \port _ ->
                     replicateM_ 2 $ do

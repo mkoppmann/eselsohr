@@ -130,7 +130,7 @@ withConnection connector allowed visit use = do
                     connected <-
                         if encrypted
                             then startTls connector (peerName host address) left opened
-                            else Right <$> newConnection (counted left (recv opened) 8192) (sendAll opened)
+                            else Right <$> newConnection (counted left ByteString.length (recv opened 8192)) (sendAll opened)
                     either (pure . Left) (\connection -> Right <$> use connection (writeIORef left)) connected
   where
     host = urlHost (visitUrl visit)
@@ -223,13 +223,13 @@ openFirst access port (address :| others) = case nonEmpty others of
   where
     attempt = either (const Nothing) (Just . (address,)) <$> try @IOException (openConnection access address port)
 
--- | Receive a chunk of this size unless no bytes are left.
-counted :: IORef Int -> (Int -> IO ByteString) -> Int -> IO ByteString
-counted left receive size = do
+-- | Receive something with this number of bytes unless none are left.
+counted :: IORef Int -> (received -> Int) -> IO received -> IO received
+counted left size receive = do
     before <- readIORef left
     when (before <= 0) (throwIO (userError "too many bytes"))
-    chunk <- receive size
-    chunk <$ modifyIORef' left (subtract (ByteString.length chunk))
+    received <- receive
+    received <$ modifyIORef' left (subtract (size received))
 
 {- | A connection that receives and sends chunks with the given actions, and that 'withConnection' closes.
 
@@ -266,10 +266,23 @@ peerName host address
     name = fromMaybe host (Text.stripSuffix "." host)
     end = snd (Text.breakOnEnd "." name)
 
+-- | A socket that receives at most the number of bytes that are left.
+data Limited = Limited (IORef Int) Socket
+
+instance TLS.HasBackend Limited where
+    initializeBackend (Limited _ opened) = TLS.initializeBackend opened
+    getBackend (Limited left opened) = plain{TLS.backendRecv = counted left ByteString.length . TLS.backendRecv plain}
+      where
+        plain = TLS.getBackend opened
+
+    -- Without this, the library receives in a thread of its own if the website has asked for a certificate, and no limit of the fetch applies to its memory.
+    getBackendRecvWith (Limited left opened) = do
+        TLS.RecvWith receive <- TLS.getBackendRecvWith opened
+        pure (TLS.RecvWith (\size stop -> counted left (either (const 0) ByteString.length) (receive size stop)))
+
 startTls :: Connector -> PeerName -> IORef Int -> Socket -> IO (Either ConnectFailure Connection)
 startTls connector peer left opened = do
-    let plain = TLS.getBackend opened
-    context <- TLS.contextNew plain{TLS.backendRecv = counted left (TLS.backendRecv plain)} (tlsParameters connector peer)
+    context <- TLS.contextNew (Limited left opened) (tlsParameters connector peer)
     shaken <- tryJust connectionError (TLS.handshake context)
     case shaken of
         Left () -> pure (Left Untrusted)

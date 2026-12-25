@@ -2,7 +2,7 @@
 Module      : Websites
 Description : Invented websites on local ports
 
-'withListener' runs a function for each connection to a port on 127.0.0.1, one after the other, for which 'unencrypted' and 'encrypted' make one from a t'Conversation'.
+'withListener' runs a function for each connection to a port on 127.0.0.1, one after the other, for which 'unencrypted', 'encrypted', and 'encryptedAsking' make one from a t'Conversation'.
 'withWebsite' and 'withTlsWebsite' send a greeting to each connection, and 'withPages' and 'withTlsPages' answer requests and record them.
 'withTlsWebsite' also records the server names that its clients ask for.
 
@@ -22,6 +22,7 @@ module Websites
     , Conversation
     , unencrypted
     , encrypted
+    , encryptedAsking
     , withPages
     , withTlsPages
 
@@ -90,8 +91,19 @@ unencrypted talk connection = talk (recv connection 4096) (sendAll connection)
 
 -- | The function runs with the server name that the client asks for.
 encrypted :: TLS.Credential -> (Maybe String -> IO ()) -> Conversation -> Socket -> IO ()
-encrypted credential named talk connection = do
-    context <- TLS.contextNew connection parameters
+encrypted = encryptedWith id
+
+-- | Like 'encrypted', but ask the client for a certificate, and accept that it has none.
+encryptedAsking :: TLS.Credential -> (Maybe String -> IO ()) -> Conversation -> Socket -> IO ()
+encryptedAsking = encryptedWith $ \parameters ->
+    parameters
+        { TLS.serverWantClientCert = True
+        , TLS.serverHooks = (TLS.serverHooks parameters){TLS.onClientCertificate = const (pure TLS.CertificateUsageAccept)}
+        }
+
+encryptedWith :: (TLS.ServerParams -> TLS.ServerParams) -> TLS.Credential -> (Maybe String -> IO ()) -> Conversation -> Socket -> IO ()
+encryptedWith change credential named talk connection = do
+    context <- TLS.contextNew connection (change parameters)
     TLS.handshake context
     talk (TLS.recvData context) (TLS.sendData context . Lazy.fromStrict)
     TLS.bye context
