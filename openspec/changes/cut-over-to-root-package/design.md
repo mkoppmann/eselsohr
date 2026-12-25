@@ -56,4 +56,3 @@ The specs, documentation, and later deployment name the executable, so the move 
 ## Open Questions
 
 - The accepted executable and package names.
-- Whether the legacy Dockerfile is removed at cutover or replaced in `add-native-deployment`; its workarounds should go only after a small replacement is demonstrated.

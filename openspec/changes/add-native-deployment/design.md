@@ -65,12 +65,12 @@ Proxy access logs need the same redaction contract.
 ### Graceful shutdown
 
 Shutdown is bounded and lets asynchronous cancellation unwind bracketed resources, so open transactions roll back and connections close.
+It has to work with SIGTERM also for the first process of a container, for which Linux ignores this signal as long as the process doesn’t handle it.
+The image of `add-nix-flake` then no longer needs its own stop signal.
 
-### Optional container
+### Nix
 
-Optional container, release, and wider compatibility tasks follow the compiler, SQLite, and deployment choices they consume, and are expanded only when needed.
-An optional container packages the same executable; it does not define the canonical development path.
-The Nix flake and the NixOS module belong to [add-nix-flake](../add-nix-flake/design.md), whose module contains tested restrictions for the service.
+The Nix flake, the NixOS module, and the container image belong to [add-nix-flake](../add-nix-flake/design.md), whose module contains tested restrictions for the service.
 
 ### Optional release binaries
 

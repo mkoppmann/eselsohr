@@ -26,7 +26,7 @@ None.
 
 - Feature work or opportunistic dependency upgrades mixed into the cutover.
 - Changes to application behavior, security properties, or the dependency solution beyond removing legacy-only packages.
-- Native deployment and containers, which `add-native-deployment` covers, and new Nix outputs, which `add-nix-flake` covers.
+- Native deployment, which `add-native-deployment` covers, and new Nix outputs, which `add-nix-flake` covers.
 
 ## Dependencies and approval gates
 
@@ -38,5 +38,5 @@ The executable name remains open; verification uses `eselsohr`, subject to the a
 ## Impact
 
 - The `v2/` package, its project and freeze files, and `hie.yaml` move to root equivalents with the same pins.
-- Legacy `src/`, `app/`, `test/`, `eselsohr.cabal`, and legacy-only scripts and workflows are removed.
+- Legacy `src/`, `app/`, `test/`, `eselsohr.cabal`, the `Dockerfile`, which the image of `add-nix-flake` replaces, and legacy-only scripts and workflows are removed.
 - The verification vocabulary in `openspec/config.yaml`, the `development-workflow` requirements, `AGENTS.md`, and the README change to root commands.

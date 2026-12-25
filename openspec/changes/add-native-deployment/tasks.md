@@ -23,10 +23,9 @@ Use a planning pass where an operator choice remains.
 
 - [ ] 5.1 Document install, upgrade, and restore with the actual runtime libraries and CA-certificate requirements; verified by rehearsing each procedure on a test deployment and comparing the documented libraries with the executable's dynamic dependencies.
 
-## 6. Optional packaging
+## 6. Optional release binaries
 
-- [ ] 6.1 When needed, add a container that packages the same executable; verified by running the image with the native configuration.
-- [ ] 6.2 When needed, add a workflow that builds the executable on Linux for a version tag, compares the tag with the version, and keeps the binary as an artifact named after its commit, with read-only permissions and without restoring caches; verified by runs started by hand, which are never published, for a matching and for another version, and by `--version` and `serve` of the binary on a system without GHC.
+- [ ] 6.1 When needed, add a workflow that builds the executable on Linux for a version tag, compares the tag with the version, and keeps the binary as an artifact named after its commit, with read-only permissions and without restoring caches; verified by runs started by hand, which are never published, for a matching and for another version, and by `--version` and `serve` of the binary on a system without GHC.
 
 ## 7. Exit review
 

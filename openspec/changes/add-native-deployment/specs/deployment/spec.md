@@ -1,6 +1,6 @@
 ## Purpose
 
-Defines how Eselsohr runs in a deployment: one unprivileged process behind a TLS reverse proxy with private state, honest runtime requirements, and optional packaging that uses the same executable.
+Defines how Eselsohr runs in a deployment: one unprivileged process behind a TLS reverse proxy with private state, honest runtime requirements, and optional release binaries.
 
 ## ADDED Requirements
 
@@ -12,7 +12,8 @@ A deployment SHALL run the application as one process under a non-root user, and
 - **THEN** exactly one application process runs for the data directory, under an unprivileged user
 
 ### Requirement: Loopback listener behind a TLS proxy
-The application SHALL listen on a loopback address in a deployment, and a configured reverse proxy MUST terminate TLS for public clients.
+The application SHALL only be reachable on a loopback address of its host in a deployment, which applies to the published port of a container.
+A configured reverse proxy MUST terminate TLS for public clients.
 
 #### Scenario: Remote client connects
 - **WHEN** a remote client connects to the deployment
@@ -84,13 +85,6 @@ The documented install, upgrade, and restore procedures SHALL be rehearsed on a 
 #### Scenario: Restore rehearsal
 - **WHEN** the operator follows the documented restore procedure on a test deployment
 - **THEN** the restored collection serves requests, and the guidance states that restoring can bring back revoked authority
-
-### Requirement: Optional container
-An optional container image SHALL package the same executable as the native build and MUST NOT define the canonical development path.
-
-#### Scenario: Run the container
-- **WHEN** the operator runs the optional container image
-- **THEN** it runs the same executable with the same configuration mechanism as a native deployment
 
 ### Requirement: Optional release binaries
 Binaries that are offered with a release SHALL be built by CI from the tagged commit with the pinned dependencies and without restored caches, and report the version of the release.

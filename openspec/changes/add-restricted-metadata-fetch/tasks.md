@@ -86,4 +86,4 @@ Automatic fetching stays off until 6.2, so no earlier task gives the web compone
 ## 6. Exit review
 
 - [ ] 6.1 Review the real forbidden-destination, redirect, rebinding, size and decompression, timeout, and cancellation tests before enabling automatic fetching, compare the blocks of 1.1 with the current registries, and keep manual bookmarking if any fails; verified by Build, Test, Quality, HLS, Specs, and Diff checks.
-- [ ] 6.2 Enable automatic fetching: the executable passes the capability to the web component; then sync the specs, archive the change, and update the status in `AGENTS.md`.
+- [ ] 6.2 Enable automatic fetching: the executable passes the capability to the web component, and the container image of `add-nix-flake` contains the certificates of the trusted authorities, verified by a fetch from a container; then sync the specs, archive the change, and update the status in `AGENTS.md`.
