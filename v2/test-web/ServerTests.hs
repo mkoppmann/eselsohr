@@ -7,7 +7,7 @@ Each test serves temporary collections directories of its own.
 The tests check the security headers on page and error responses, HEAD without a body, the declared body length and its limit, and that presented text on bearer routes creates no file.
 The tests of parallel requests present several bearers at once, for separate collections and for the same one, and hold the requests at the clock until all of them are inside a transaction.
 One of them makes these requests fail and checks that each operator message is written at once, since parts could mix with those of another request.
-Client and server run in the same process, whose single capability is checked here because "Suite" relies on it.
+Client and server run in the same process, whose single capability is checked here, because it shows that "Main" runs one test at a time.
 
 The tests of links send the requests of 'servedRequests', which cover every served route.
 'secrecyTests' make them fail at each step from the bearer to the write, together with requests that match no route or that Warp rejects, and check that the secret reaches neither the reply nor standard error of the process.
