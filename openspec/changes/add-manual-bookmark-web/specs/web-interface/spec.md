@@ -162,7 +162,7 @@ The limit admits every submission whose title and URL are within their validatio
 ### Requirement: Complete form bodies
 A form SHALL be processed only when a body of the declared length arrived.
 A body of undeclared length MUST receive 411, and a body that is shorter than declared MUST change no stored state.
-Over HTTP/1.1, bytes beyond the declared length belong to the next request, so a form that declares too little is processed up to that length.
+Bytes beyond the declared length are ignored, so a form that declares too little is processed up to that length.
 Only `&` separates the fields of a form, so a raw semicolon belongs to its value.
 
 #### Scenario: Chunked form
@@ -176,6 +176,18 @@ Only `&` separates the fields of a form, so a raw semicolon belongs to its value
 #### Scenario: Semicolon in a value
 - **WHEN** a client submits a title that contains a semicolon without percent-encoding it
 - **THEN** the whole title is stored
+
+### Requirement: One request per connection
+The server SHALL close the connection after its first response and MUST NOT answer anything that follows on it.
+A reverse proxy could otherwise send the requests of several holders over one connection, and if it and the server disagreed on where a request ends, a part of one holder’s request would become the start of the next one.
+
+#### Scenario: Two requests on one connection
+- **WHEN** a proxy sends another request on the connection of a request, whatever its method, path, or body
+- **THEN** only the first request receives a response, and the server closes the connection
+
+#### Scenario: Two declared lengths
+- **WHEN** a request declares two different body lengths, or a body length together with chunked transfer encoding
+- **THEN** the response is 400
 
 ### Requirement: Bearer URLs kept out of logs and errors
 Bearer URLs and secrets MUST NOT appear in application logs, analytics, or exception messages, including on error paths.

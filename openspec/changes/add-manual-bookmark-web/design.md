@@ -247,6 +247,12 @@ The application compares the lengths itself, so this doesn’t depend on when Wa
 Browsers declare the length of every form, and the reverse proxy has to pass it on.
 A last form field as an end marker was rejected, because every form and every other client would have to send it.
 
+The server closes the connection after each response, because a reverse proxy may send the requests of several holders over one connection, and the first line of each contains a bearer.
+If the proxy and Warp disagreed on where a request ends, a part of one request would become the start of the next one, as with the known weakness [HSEC-2026-0013](https://osv.dev/vulnerability/HSEC-2026-0013) of Warp before 3.4.17.
+Relying on a fixed Warp alone was rejected, because it would take every proxy and every later version of Warp to parse alike.
+The cost is one local connection for each request, since the proxy keeps its connections to browsers open.
+Warp waits up to two seconds for the other side to close too, because closing while a rejected body still arrives resets the connection, and the proxy then sometimes answers 502 instead of passing on the response.
+
 HTTPS is mandatory for deployed bearer URLs, and localhost development is distinct.
 The application refuses a public origin with plain HTTP unless its host is loopback, and it trusts no forwarded header.
 TLS termination and HSTS belong to the reverse proxy contract of `add-native-deployment`.
