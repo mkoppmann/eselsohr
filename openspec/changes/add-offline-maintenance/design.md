@@ -157,7 +157,7 @@ An interrupted run leaves its incomplete file, which contains articles, and whic
 
 On NixOS, the option `services.eselsohr.backup.enable` starts the command every day as the user of the service, and stores the backups in `/var/lib/eselsohr-backup`.
 Only this unit can open the directory.
-It exists even without the option, because systemd can’t hide a directory from a service that was started before.
+The service and the other commands see nothing in `/var/lib` but the data directory, because systemd can’t hide a single directory that is created after their start.
 A run that takes longer than an hour is stopped and fails, since it would otherwise prevent all later ones.
 Whoever controls the service for weeks can still change what the later backups contain, so a copy on another machine remains necessary.
 In a container, a second one with the volume of the first and a directory for the backups does the same.

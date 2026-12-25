@@ -62,12 +62,12 @@ A migration has no task, because it waits for the second schema version.
   - Completion checks: a test for each scenario of the four requirements about `backup-all`; by hand, the command killed at each of its system calls; `scripts/pull-request.sh macos`.
   - Security constraints: the new files have mode 0600, and only names that the command gives are deleted.
   - Verified on x86-64 Linux and Apple Silicon macOS: `scripts/check.sh build` passed, and on Linux also the other checks and the one by hand.
-- [ ] 1.6 Run them daily on NixOS, and with the container.
-  - Goal: a deployed Eselsohr keeps its backups without anything that the operator has to copy.
-  - Scope: the options `services.eselsohr.backup.enable` and `days`, a unit with a timer and a limit for its duration, a directory that the running service can’t open, the commands for a second container, a test of both, and the README, where this replaces the script.
+- [x] 1.6 Run them daily on NixOS, and with the container.
+  - Goal: the operator of a deployed Eselsohr copies no script.
+  - Scope: the options `services.eselsohr.backup.enable` and `days`, a unit with a timer and a limit for its duration, a directory that the service can’t open, a second container, and the README, where this replaces the script.
   - Dependencies: 1.5.
   - Completion checks: `nix flake check` and `nix/test-image.sh`.
-  - Security constraints: the service can’t open the directory with the backups.
+  - Verified on x86-64 Linux: both, and by hand that the service can’t reach the backups through the process that writes them.
 
 ## 2. Restore
 

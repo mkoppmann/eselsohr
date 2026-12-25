@@ -14,12 +14,15 @@ die() {
 backup=$(mktemp)
 output=$(mktemp)
 pages=$(mktemp -d)
+backups=$(mktemp -d)
+# Only root could give it to the user of the image.
+chmod 777 "$backups"
 clean() {
     docker rm --force --volumes "$name" "$name-website" || true
     docker volume rm --force "$name" || true
     docker network rm --force "$name" || true
 } >/dev/null 2>&1
-trap 'clean; rm -r "$backup" "$output" "$pages"' EXIT
+trap 'clean; rm -rf "$backup" "$output" "$pages" "$backups"' EXIT
 
 start() {
     docker run --detach --name "$name" --read-only --ulimit core=0 \
@@ -35,10 +38,10 @@ request() { # PATH [ARGUMENT...]
     curl --silent --show-error --fail --max-time 10 "$address$1" "${@:2}"
 }
 
-# Runs a command in a second container with the volume of the first one, which can be stopped.
+# Runs a command in a second container with the volume of the first one, which can be stopped, and the directory for the backups.
 second() { # COMMAND [ARGUMENT...]
     timeout --signal KILL 20 docker run --rm --interactive --read-only --ulimit core=0 --network none --log-driver none \
-        --volumes-from "$name" --env ESELSOHR_PUBLIC_ORIGIN="$origin" eselsohr-v2 "$@"
+        --volumes-from "$name" --volume "$backups:/backups" --env ESELSOHR_PUBLIC_ORIGIN="$origin" eselsohr-v2 "$@"
 }
 
 docker load --input "$(nix build --no-link --print-out-paths .#image)"
@@ -69,6 +72,11 @@ for command in backup export; do
     [[ $message == *'There is no collection with this identifier.'* ]] || die "The $command says: $message"
     [ ! -s "$output" ] || die "The $command wrote something."
 done
+
+echo "A second container stores a backup of the collection beside the running one"
+message=$(second backup-all /backups 2>&1) || die "It says: $message"
+stored=$(ls "$backups")
+[[ $stored =~ ^$collection\.[0-9TZ-]+\.sqlite$ ]] || die "The directory contains: $stored"
 
 echo "A restore beside the running container changes nothing"
 request "$owner/add" --data-urlencode url=https://example.org/fish --data-urlencode title='Freshwater fish'

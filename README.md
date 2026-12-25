@@ -197,84 +197,55 @@ If they offer something that isn’t public, block the connections to them with 
 
 ### Backups
 
-The rewrite in `v2/` can back up a collection while it is in use.
-The backup is an SQLite database, which one of these commands writes to standard output:
+One command backs up all collections, also while Eselsohr runs, and deletes old backups.
+On NixOS, this option runs it every day as the service `eselsohr-backup`, which stores them in `/var/lib/eselsohr-backup`:
+
+```nix
+services.eselsohr.backup.enable = true;
+```
+
+With the container, prepare a directory with `install -d -m 700 -o 65532 -g 65532 /var/backups/eselsohr`, and let root run a second container every day, for example by a script in `/etc/cron.daily`:
+
+```shell
+docker run --rm --read-only --ulimit core=0 --network none --log-driver none \
+  --volumes-from eselsohr --volume /var/backups/eselsohr:/backups \
+  --env ESELSOHR_PUBLIC_ORIGIN=https://bookmarks.example.org eselsohr-v2 backup-all /backups
+```
+
+With the executable, prepare the directory with `install -d -m 700 -o eselsohr -g eselsohr /var/backups/eselsohr`, and run `eselsohr-v2 backup-all /var/backups/eselsohr` every day as the user and with the variables of the server.
+
+If such a directory is on another disk or a network drive, use one below the mount point, so that the command fails while it isn’t mounted, and a file system with permissions, so that other users can’t read the backups.
+
+Each backup is an SQLite database with a name like `COLLECTION.2026-12-25T20-14-01Z.sqlite`, where `COLLECTION` is the name of the collection and the rest its time in UTC.
+It is deleted once the next one is older than 30 days, so you can go back this far, and an existing collection always keeps its newest backup.
+The directory therefore needs about 30 times the space of the collections.
+The option `services.eselsohr.backup.days`, or `--days` in front of the directory, changes this number, but a lower one takes effect over several runs, because each deletes at most two backups of a collection.
+
+If a collection has no new backup, for example because it is damaged, the command keeps the old ones, names the collection, and ends with a failing status, which `systemctl status eselsohr-backup` shows on NixOS.
+Once the owner deletes a collection, its last backup is deleted 30 days later, but its file stays, because no command removes it yet.
+If you remove or move a collection yourself, do the same with its backups, or the command fails.
+If you end the daily backups, delete the stored ones yourself.
+
+These commands write a backup of a single collection to standard output:
 
 * on NixOS, as root: `eselsohr-backup COLLECTION`
 * with the container: `docker exec eselsohr eselsohr-v2 backup COLLECTION`
 * with the executable, as the user and with the variables of the server: `eselsohr-v2 backup COLLECTION`
 
-`COLLECTION` is the name of a file in the directory `collections`, without `.sqlite`.
-Don’t copy this file itself while Eselsohr runs, because a copy that is made during a write can be damaged.
+If you send it through a pipe, for example to encrypt it, use Bash with `set -o pipefail`, or a failed backup counts as a success.
+Don’t copy the files in the directory `collections` while Eselsohr runs, because a copy that is made during a write can be damaged.
+For a moment, each backup needs as much memory as the file of the collection, and as much space beside it, or beside the stored backups.
 
-On NixOS, root can back up all collections with this script:
-
-```shell
-#!/bin/sh
-set -eu
-collections=/var/lib/eselsohr/collections
-backup() { eselsohr-backup "$1"; }
-target=/var/backups/eselsohr
-
-umask 077
-mkdir -p "$target"
-rm -f "$target"/new.* # from an interrupted run
-failed=0
-for file in "$collections"/*.sqlite; do
-  # Eselsohr can write to this directory, so the names could contain anything.
-  collection=$(basename "$file" .sqlite | tr -cd '0-9a-f-')
-  new=$(mktemp "$target/new.XXXXXX")
-  if backup "$collection" > "$new"; then
-    sync "$new"
-    mv "$new" "$target/$collection.sqlite"
-  else
-    echo "There is no new backup of $collection." >&2
-    rm "$new"
-    failed=1
-  fi
-done
-exit "$failed"
-```
-
-With the container, run it as root too, because it looks for the files in the volume, and replace the lines of `collections` and `backup`:
-
-```shell
-collections=$(docker volume inspect --format '{{.Mountpoint}}' eselsohr)/collections
-backup() { docker exec eselsohr eselsohr-v2 backup "$1"; }
-```
-
-If the container uses the directory `/srv/eselsohr` instead of a volume, the files are in `/srv/eselsohr/collections`.
-
-A backup that fails leaves the previous one in place, and the script ends with a failing status.
-This happens with a damaged collection, and also with one that its owner deleted, whose file no command removes yet.
-
-With the executable, schedule this command every day, as the user and with the variables of the server, who has to own the existing directory:
-
-```shell
-eselsohr-v2 backup-all /var/backups/eselsohr
-```
-
-It gives each backup a new name with its time, and deletes it once the next one of this collection is older than 30 days, or than another number of days after the option `--days`.
-Only two old backups of each collection are deleted in a run, because the clock could be wrong, so a lower number takes effect over several runs.
-A collection that has no new backup keeps the old ones, and the command names it and ends with a failing status.
-Once the owner deletes a collection, its last backup goes 30 days later, but if you remove or move a collection yourself, you also have to delete its backups.
-If the directory is on another disk, use one below its mount point, so that the command fails while the disk is missing.
-
-If you send a backup through a pipe, for example to encrypt it, use Bash with `set -o pipefail`, or the script takes a failed one for a success.
-For a moment, each backup needs as much memory, and as much space in the data directory, as the file of the collection.
-
-Whoever can read a backup can read all articles in it, so only root has access to those of the script.
-It doesn’t contain the links to the collection, only their hashes, names, and permissions.
-The script keeps the latest backup of each collection, and a backup program can save this directory to go back further.
-Deleted articles, deleted collections, and revoked links stay in earlier backups and come back when one is restored.
-With the script, delete every backup after 30 days, also the last one of a deleted or moved collection.
+Whoever can read a backup can read all articles in it, but it contains only the hashes, names, and permissions of the links.
+Save the directory with the backups to another machine, in case this one is lost or somebody takes it over.
+Deleted articles, deleted collections, and revoked links stay in earlier backups and come back when one is restored, so delete these copies and single backups after 30 days too.
 
 ### Restoring a backup
 
 A restore checks a backup and then puts it in the place of the collection.
 Eselsohr has to be stopped for this, which pauses all collections, and so has everything else that uses the directory `collections`, because a program that still has the previous file open could damage the new one.
 
-On NixOS, run these commands as root, where `PREVIOUS` is a new file for a backup of the present collection:
+On NixOS, run these commands as root, where `BACKUP` is the file of the backup and `PREVIOUS` a new one for the present collection:
 
 ```shell
 umask 077
@@ -321,10 +292,10 @@ If the origin changes, replace it at the start of each link.
 
 1. Stop Eselsohr on the old server, and then back up the collection to a new file, like `PREVIOUS` above.
    A backup also succeeds while Eselsohr runs, but lacks what changes afterward.
-2. If the backup succeeded, move `COLLECTION.sqlite` and, if it exists, `COLLECTION.sqlite-journal` from the directory `collections` to one that only root can open.
+2. If the backup succeeded, move `COLLECTION.sqlite` and, if it exists, `COLLECTION.sqlite-journal` from the directory `collections` to one that only root can open, and also the daily backups of this collection.
    Then start Eselsohr again if the old server has other collections.
 3. Copy the backup to the new server, stop Eselsohr there, and restore the backup without `--replace COLLECTION`, so that it can’t replace anything.
-4. Once the owner can open the collection on the new server, delete the moved files, and after 30 days the backups on the old server.
+4. Once the owner can open the collection on the new server, delete the moved files, but the backups only after 30 days.
 
 Never let both servers have the collection, because each accepts all of its links, even those that are revoked on the other one.
 If the new server already has the collection, an earlier attempt succeeded, or its copy is older and has to be replaced.
