@@ -21,6 +21,8 @@ Without exactly one valid scope and lifetime the body is undecodable, because a 
 The same holds for an unknown permission and for an invalid or repeated name, while a request without permissions is a valid choice.
 'permissionName' and 'scopeName' are the values that a page writes into such a form.
 A t'LinkProblem' is the reason why a permitted request created no link.
+
+'decodeRevokeForm' reads exactly one @link@ field, which names the link to revoke.
 -}
 module Eselsohr.Web.Form
     ( -- * Adding articles
@@ -47,6 +49,9 @@ module Eselsohr.Web.Form
     , permissionName
     , scopeName
     , LinkProblem (..)
+
+      -- * Revoking links
+    , decodeRevokeForm
     ) where
 
 import Data.ByteString (ByteString)
@@ -61,7 +66,7 @@ import Data.Text.Encoding (decodeUtf8')
 import Data.Text.Read (decimal)
 import Eselsohr.Article (ArticleState (..), Title, mkTitle)
 import Eselsohr.Capability (Permission (..))
-import Eselsohr.Id (ArticleId, parseArticleId, renderArticleId)
+import Eselsohr.Id (ArticleId, CapabilityId, parseArticleId, parseCapabilityId, renderArticleId)
 import Eselsohr.Link (Lifetime, LinkName, LinkNameError (..), LinkRequest (..), LinkScope (..), mkLifetime, mkLinkName)
 import Eselsohr.Store (Revision (..))
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)
@@ -158,17 +163,11 @@ decodeDeleteForm = articleField
 -- | The permissions, the scope, the lifetime, and the name of a link, or 'Nothing' when one of them is malformed, one of the last three is repeated, or the scope or the lifetime is missing.
 decodeLinkForm :: ByteString -> Maybe LinkRequest
 decodeLinkForm body = do
-    permissions <- values "permission" >>= traverse parsePermission . concatMap (Text.splitOn " ")
-    scope <- single "scope" >>= parseScope
-    lifetime <- single "days" >>= parseLifetime
-    name <- values "name" >>= parseName
+    permissions <- textFields "permission" body >>= traverse parsePermission . concatMap (Text.splitOn " ")
+    scope <- singleField "scope" body >>= parseScope
+    lifetime <- singleField "days" body >>= parseLifetime
+    name <- textFields "name" body >>= parseName
     pure (LinkRequest (Set.fromList permissions) scope lifetime name)
-  where
-    values name = traverse (either (const Nothing) Just . decodeUtf8') [value | (found, value) <- formFields body, found == name]
-    single name =
-        values name >>= \case
-            [value] -> Just value
-            _ -> Nothing
 
 -- | The value that stands for a permission in a form.
 permissionName :: Permission -> Text
@@ -214,6 +213,14 @@ data LinkProblem = LinkArticleGone | NoPlaceForLink
     deriving stock (Eq, Show)
 
 ------------------------------------------------------------------------
+-- Revoking links
+------------------------------------------------------------------------
+
+-- | The link to revoke, or 'Nothing' when it is missing, repeated, or malformed.
+decodeRevokeForm :: ByteString -> Maybe CapabilityId
+decodeRevokeForm body = singleField "link" body >>= either (const Nothing) Just . parseCapabilityId
+
+------------------------------------------------------------------------
 -- Fields
 ------------------------------------------------------------------------
 
@@ -230,6 +237,17 @@ parseNumber text
 -- | The first field of the name in a form body, empty when it is missing, or 'Nothing' when it is not UTF-8 text.
 textField :: ByteString -> ByteString -> Maybe Text
 textField name = maybe (Just "") (either (const Nothing) Just . decodeUtf8') . lookup name . formFields
+
+-- | The value of the only field of the name in a form body, or 'Nothing' when there is none, several, or one that is not UTF-8 text.
+singleField :: ByteString -> ByteString -> Maybe Text
+singleField name body =
+    textFields name body >>= \case
+        [value] -> Just value
+        _ -> Nothing
+
+-- | All fields of the name in a form body, or 'Nothing' when one is not UTF-8 text.
+textFields :: ByteString -> ByteString -> Maybe [Text]
+textFields name body = traverse (either (const Nothing) Just . decodeUtf8') [value | (found, value) <- formFields body, found == name]
 
 {- | The decoded names and values of a form body; 'Network.HTTP.Types.parseSimpleQuery' would also split it at semicolons.
 Each lookup reads the body again, because the list of a body with many short fields takes far more memory than the body, and anyone can send one without a valid bearer.

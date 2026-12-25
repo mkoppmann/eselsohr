@@ -24,7 +24,7 @@ import Eselsohr.Link (LinkRequest (..), LinkScope (..), mkLifetime, renderLinkNa
 import Eselsohr.Listing (Filter (..), View (..))
 import Eselsohr.Store (Revised (..), Revision (..))
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), RejectedEdit (..), StateInput (..), TitleInput (..), TitleProblem (..), decodeAddForm, decodeDeleteForm, decodeLinkForm, decodeStateForm, decodeTitleForm, validateAdd)
-import Eselsohr.Web.Page (PageExtras (..), mayAddArticles, mayChangeReadState, mayChangeTitle, mayDeleteArticle, mayInspectLinks, mayIssueLinks, plainPage)
+import Eselsohr.Web.Page (PageExtras (..), mayAddArticles, mayChangeReadState, mayChangeTitle, mayDeleteArticle, mayInspectLinks, mayIssueLinks, mayRevokeLinks, plainPage)
 import Eselsohr.WebUrl (parseWebUrl)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
@@ -102,8 +102,8 @@ pageTests =
         , testCase "the checks for the forms agree with the operation policy for all permissions and scopes" $
             forM_ ((,) <$> map Set.fromList (subsequences [minBound .. maxBound]) <*> [whole, oneArticle]) $ \(permissions, scope) -> do
                 let view = viewOf permissions scope Nothing
-                    offered = [mayAddArticles view, mayIssueLinks view, mayInspectLinks view] <> [may view target | target <- [article, otherArticle], may <- [mayChangeTitle, mayChangeReadState, mayDeleteArticle]]
-                    operations = [AddArticle collection, IssueChild (linkBelow permissions scope), InspectDescendants] <> [operation collection target | target <- [article, otherArticle], operation <- [RenameArticle, ChangeArticleReadState, DeleteArticle]]
+                    offered = [mayAddArticles view, mayIssueLinks view, mayInspectLinks view, mayRevokeLinks view] <> [may view target | target <- [article, otherArticle], may <- [mayChangeTitle, mayChangeReadState, mayDeleteArticle]]
+                    operations = [AddArticle collection, IssueChild (linkBelow permissions scope), InspectDescendants, RevokeDescendants] <> [operation collection target | target <- [article, otherArticle], operation <- [RenameArticle, ChangeArticleReadState, DeleteArticle]]
                 (permissions, scope, offered) @?= (permissions, scope, map (permittedBy permissions scope) operations)
         , testCase "ReadArticles and DeleteArticles show a deletion form without a revision for each article" $ do
             let html = render (viewOf (Set.fromList [ReadArticles, DeleteArticles]) whole Nothing) [listed]

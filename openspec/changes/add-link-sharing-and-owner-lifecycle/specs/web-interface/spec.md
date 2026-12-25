@@ -7,7 +7,7 @@ If the scope or the lifetime is missing, repeated, or malformed, a permission is
 A request without permissions is valid, and its link permits nothing.
 The response to a successful request SHALL be the only one that contains the new URL.
 It also shows the scope, the deadline, and the name of the link, and in the words of the form what the link permits, so that the holder can check them before passing it on.
-If the article of the new link no longer exists, or the collection has no place for another link, the response is 409 with the holder’s page and a message with this reason.
+If the article of the new link no longer exists, or the collection has no place for another link, the response is 409 with the holder’s page and a message with this reason, which for the second one also says that revoking other links makes room.
 
 #### Scenario: New link
 - **WHEN** a holder requests a link within the limits of its own
@@ -84,6 +84,26 @@ It also says how many links depend on it, because these end no later.
 - **WHEN** a holder opens the third page of a list of 60 links
 - **THEN** it receives the second one with status 200
 
+### Requirement: Revocation form
+The page of issued links SHALL offer a holder with RevokeLinks a form at each entry, which says how many links end and asks for a confirmation in the browser.
+Links that another holder creates below the revoked one after the page was shown end too, although this number lacks them.
+After a revocation, the browser continues at the next link that remains, or at the previous one if there is none.
+The page MUST say that a revocation can’t take back what someone has already read or copied.
+A submission without exactly one well-formed identifier receives the response of an undecodable form, and one for any grant that is not below the presented one the invalid-link response.
+The response to a missing link is the same as to one that was revoked.
+
+#### Scenario: Link with others below it
+- **WHEN** a holder opens the form of a link with three links below it
+- **THEN** the form says that these three end as well
+
+#### Scenario: Second submission
+- **WHEN** a holder submits the same revocation again
+- **THEN** it receives the same redirect, and nothing changes
+
+#### Scenario: Holder without RevokeLinks
+- **WHEN** a holder without RevokeLinks submits a revocation
+- **THEN** it receives the invalid-link response, whether the link exists or not
+
 ## MODIFIED Requirements
 
 ### Requirement: One page per bearer
@@ -108,7 +128,7 @@ The pages MUST offer only the forms that the grant permits, and every link and f
 A bearer URL SHALL be the configured public origin followed by `/b/` and the bearer.
 Each page and form target MUST have exactly one path form; a trailing slash or extra segment receives the invalid-link response instead of a redirect.
 A percent-encoded character counts as the character it stands for.
-A GET request for the target of a form SHALL receive the page that contains this form if the grant permits it, and otherwise the holder’s page, because browsers keep this address if the response to the submission is no redirect.
+A GET request for the target of a form SHALL receive the page that stands at this address if the grant permits this page, and otherwise the holder’s page, because browsers keep this address if the response to the submission is no redirect.
 The only query parameters interpreted are the server-generated `added` notice flag, the choice `all` of the list of all articles, the page number `page`, and on the page with the forms for links the identifier `article` of the article to share.
 Other query parameters are ignored, and no query leads to an error.
 
@@ -133,6 +153,7 @@ After a mutation other than issuing a link, the interface SHALL redirect to a lo
 It MUST NOT accept a redirect target, such as `goto`, from the request, and nothing else from the request may reach the location besides the presented bearer.
 An addition that is not rejected redirects to the first page of the list with the `added` notice flag, and edits redirect to the list and page number.
 A deletion does so too, unless it removed the holder’s own grant, in which case it redirects to the public deletion notice.
+A revocation redirects to the submitted page of the list of issued links.
 A request that issues a link is answered with its URL instead, because a redirect would need the secret in its address or in storage.
 
 #### Scenario: Submitted redirect target

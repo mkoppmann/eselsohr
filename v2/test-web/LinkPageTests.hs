@@ -183,7 +183,7 @@ linkPageTests =
                     response <- askForLink host bearer collectionRequest
                     exchangeStatus response @?= 409
                     storedGrants owner >>= (@?= before)
-                    assertContains (exchangeBody response) "This collection has no place for another link, so none was created."
+                    assertContains (exchangeBody response) "This collection has no place for another link, so none was created. It accepts links again once enough others have been revoked. Expired links count too."
             addLinks owner 898
             refused holder
             askForLink host (ownerToken owner) collectionRequest >>= (@?= 200) . exchangeStatus

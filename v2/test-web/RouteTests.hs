@@ -37,12 +37,10 @@ tableTests =
             route "POST" ["b", "token", "state"] @?= Just (BearerAction "token" ChangeReadState)
             route "POST" ["b", "token", "delete"] @?= Just (BearerAction "token" DeleteArticle)
             route "POST" ["b", "token", "link"] @?= Just (BearerAction "token" IssueLink)
-        , testCase "only POST submits to an action, and GET and HEAD show a page" . forM_ [("add", BearerPage), ("title", BearerPage), ("state", BearerPage), ("delete", BearerPage), ("link", SharePage)] $ \(verb, page) -> do
+            route "POST" ["b", "token", "links"] @?= Just (BearerAction "token" RevokeLink)
+        , testCase "only POST submits to an action, and GET and HEAD show a page" . forM_ [("add", BearerPage), ("title", BearerPage), ("state", BearerPage), ("delete", BearerPage), ("link", SharePage), ("links", LinksPage)] $ \(verb, page) -> do
             mapM_ (\method -> route method ["b", "token", verb] @?= Just (page "token")) ["GET", "HEAD"]
             mapM_ (\method -> route method ["b", "token", verb] @?= Nothing) ["PUT", "DELETE", "PATCH", "post", "get"]
-        , testCase "list of links" $ do
-            mapM_ (\method -> route method ["b", "token", "links"] @?= Just (LinksPage "token")) ["GET", "HEAD"]
-            route "POST" ["b", "token", "links"] @?= Nothing
         , testCase "deletion notice" $ do
             route "GET" ["deleted"] @?= Just DeletionNotice
             route "HEAD" ["deleted"] @?= Just DeletionNotice
@@ -70,8 +68,7 @@ tableTests =
 documented :: Method -> [Text] -> (Bool, Maybe Text)
 documented method = \case
     ["b", bearer] | method `elem` ["GET", "HEAD"] -> (True, Just bearer)
-    ["b", bearer, verb] | method `elem` ["GET", "HEAD", "POST"] && verb `elem` ["add", "title", "state", "delete", "link"] -> (True, Just bearer)
-    ["b", bearer, "links"] | method `elem` ["GET", "HEAD"] -> (True, Just bearer)
+    ["b", bearer, verb] | method `elem` ["GET", "HEAD", "POST"] && verb `elem` ["add", "title", "state", "delete", "link", "links"] -> (True, Just bearer)
     ["deleted"] | method `elem` ["GET", "HEAD"] -> (True, Nothing)
     _ -> (False, Nothing)
 

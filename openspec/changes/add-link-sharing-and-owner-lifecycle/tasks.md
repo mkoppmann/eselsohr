@@ -150,15 +150,17 @@ Coordinate the Store and web interfaces on one feature branch; separate experime
   - Execution: no change to the schema.
   - Verified on x86-64 Linux: `scripts/check.sh` and `scripts/screenshots.js` passed; axe-core found no violation of WCAG level A or AA in Chromium, Firefox, and WebKitGTK; and Orca read the entries in Firefox.
   - Unverified: Safari and the screen readers of phones.
-- [ ] 5.4 Revoke links from the list.
+- [x] 5.4 Revoke links from the list.
   - Goal: a holder ends links without the help of the operator, and an owner whose collection has no place for another link can make room.
   - Scope: the POST route for a revocation at the address of the list, its form at each listed link for a holder with RevokeLinks, which says how many links end with it and what a revocation can’t take back, and the redirect to the list; the sentence in the message about the limit of links that revoking others makes room; the delta for `web-interface`; the end of the sentence in `design.md` that revocation is still missing.
   - Non-goals: the selection of several links at once.
   - Likely files: as for 5.3.
   - Dependencies: 5.2 and 5.3.
   - Completion checks: `scripts/check.sh` with HTTP tests of a revocation and of its repetition, of the bearers of the revoked links afterward, of a holder without RevokeLinks, of its own link, an ancestor, a sibling, and the owner link, of a missing, repeated, or malformed identifier, and of a holder with RevokeLinks but without InspectLinks; screenshots of the form.
-  - Security constraints: a denied revocation receives the invalid-link response for every input.
+  - Security constraints: a denied revocation receives the invalid-link response for every well-formed identifier.
   - Execution: no change to the manifests or the schema.
+  - Verified on x86-64 Linux: `scripts/check.sh` and `scripts/screenshots.js` passed, the latter with a revocation in Chromium; axe-core found no violation of WCAG level A or AA in Chromium, Firefox, and WebKitGTK; and with the keyboard and Orca in Firefox, the form asked for its confirmation and revoked the link.
+  - Unverified: Safari and the screen readers of phones.
 
 ## 6. Root-only collection deletion
 
