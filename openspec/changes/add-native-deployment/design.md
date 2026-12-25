@@ -70,7 +70,7 @@ Shutdown is bounded and lets asynchronous cancellation unwind bracketed resource
 
 Optional container, release, and wider compatibility tasks follow the compiler, SQLite, and deployment choices they consume, and are expanded only when needed.
 An optional container packages the same executable; it does not define the canonical development path.
-The Nix flake and the NixOS module belong to [add-nix-flake](../add-nix-flake/design.md), whose module tests the restrictions of the service first.
+The Nix flake and the NixOS module belong to [add-nix-flake](../add-nix-flake/design.md), whose module contains tested restrictions for the service.
 
 ### Optional release binaries
 

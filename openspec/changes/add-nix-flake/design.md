@@ -87,8 +87,10 @@ A second project file without pins would get around it for a few weeks and stay 
 
 ### NixOS module
 
-`services.eselsohr` has the options `enable`, `package`, `publicOrigin`, and `listen`, which correspond to the environment variables of the application.
-The data directory is always `/var/lib/eselsohr`, which systemd creates with its `collections` directory and access for the service user only.
+`services.eselsohr` has the options `enable` and `package`, and `publicOrigin`, `listen`, and `collectionQuota` for the environment variables of the application.
+The module passes on the origin and the listener as they are, so that only the application decides what is valid.
+The data directory is always `/var/lib/eselsohr`, which systemd creates with access for the service user only.
+The service itself creates the `collections` directory in it, because systemd acts as root and shouldn’t handle a path that a compromised service can replace.
 Two instances on one server, or another directory, are left to whoever needs them.
 
 Creating a collection needs the user, the directories, and the origin of the service, so the module installs the command `eselsohr-create-collection`, which root runs.
@@ -98,8 +100,17 @@ The output of this unit goes to the terminal and not to the journal, because it 
 The module opens no port in the firewall and configures no reverse proxy, because this depends on the server.
 What the proxy has to do is part of `add-native-deployment`.
 
-The restrictions of the service, such as a read-only system and no privileges, are tested in a virtual machine, and `add-native-deployment` can take them over for a plain unit.
-This test only runs on x86-64 Linux, since the ARM runners of GitHub offer no virtualization.
+The service starts from the restrictions of the [legacy unit](../../../contrib/systemd/eselsohr.service).
+Its user is fixed, because the data of a dynamic one would be in `/var/lib/private`, where a backup of `/var/lib/eselsohr` only finds a symbolic link.
+It can’t reach `/tmp` instead of having a private one, which would be a second place to write to; SQLite keeps its temporary data in memory.
+It also can’t reach the directories that `ProtectSystem=strict` leaves partly writable, such as `/dev/shm`, nor use io_uring, which would open the sockets of other services despite `RestrictAddressFamilies`.
+Core dumps are off, because they would contain bearers.
+The limit of open files is higher than usual, since each connection needs a descriptor.
+`add-native-deployment` can take these settings over for a plain unit.
+
+A test runs the module in a virtual machine.
+To check the restrictions, it replaces Eselsohr by a program that lists every place it may write to, once as the service and once through the command.
+It only runs on x86-64 Linux, since the ARM runners of GitHub offer no virtualization.
 
 ## Risks / Trade-offs
 

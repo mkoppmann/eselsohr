@@ -41,7 +41,7 @@ Only one pull request at a time may change the pins, since each change also writ
 
 ## 3. NixOS module
 
-- [ ] 3.1 Add the NixOS module and its test.
+- [x] 3.1 Add the NixOS module and its test.
   - Goal: a server gets Eselsohr with an import and two options.
   - Scope: `nixosModules.default` with the options of `design.md`, the service and its restrictions, the user, and the command `eselsohr-create-collection`; a NixOS test as a check of the flake on x86-64 Linux; access to the virtualization of the runner in `nix.yml`; an example in the README.
   - Non-goals: a reverse proxy, backups, several instances, and a bound for the shutdown, which `add-native-deployment` settles.
@@ -49,6 +49,9 @@ Only one pull request at a time may change the pins, since each change also writ
   - Completion checks: the test covers every scenario of the two requirements for NixOS and adds an article through HTTP; its duration in the workflow; `systemd-analyze security` as part of the review.
   - Security constraints: the owner URL reaches neither the journal, the arguments of a process, nor the Nix store; the listener stays on loopback unless the operator changes it.
   - Execution: a second reviewer tries to read or change the collections as another user, and to find the owner URL.
+  - Verified on x86-64 Linux: the test takes about half a minute on the runner of GitHub, and eight minutes without KVM.
+    A program with the user and restrictions of the service, and of the command, found nothing outside of the data directory that it could write to, except for the files of its own process in `/proc`, which the test leaves out.
+    `systemd-analyze security --offline=true` rates the exposure of the service with 1.3 of 10, mostly because it uses the network.
 
 ## 4. Review
 

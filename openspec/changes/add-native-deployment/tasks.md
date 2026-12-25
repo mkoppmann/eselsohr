@@ -9,7 +9,7 @@ Use a planning pass where an operator choice remains.
 
 ## 2. Service definition and filesystem permissions
 
-- [ ] 2.1 Add a systemd service definition with a non-root user, private state directory, restrictive umask, and tested privilege restrictions, for which it uses those of the NixOS module from `add-nix-flake` if this exists by then; verified by actual checks that the process can write only its state directory and that other users cannot read it.
+- [ ] 2.1 Add a systemd service definition with a non-root user, private state directory, restrictive umask, and tested privilege restrictions, which start from those of the NixOS module in `nix/module.nix`; verified by actual checks that the process can write only its state directory and that other users cannot read it.
 
 ## 3. Reverse-proxy TLS and log redaction
 

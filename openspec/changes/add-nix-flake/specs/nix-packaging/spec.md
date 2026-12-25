@@ -58,8 +58,9 @@ Contributing MUST NOT require this shell.
 - **THEN** Cabal compiles only Eselsohr itself, and the tests pass
 
 ### Requirement: NixOS module
-The flake SHALL offer a NixOS module that runs Eselsohr as a service under its own unprivileged user, with the public origin and the listener as options.
+The flake SHALL offer a NixOS module that runs Eselsohr as a service under its own unprivileged user, with the public origin, the listener, and the quota of a collection as options.
 The service MUST start with the system, keep its collections in one directory that only its user and root can access, and have no write access elsewhere.
+Its memory contains bearers, so a crash MUST NOT leave a copy of it on the disk.
 The module MUST NOT open a port in the firewall, and it does not configure a reverse proxy or TLS.
 It is only tested on x86-64 Linux.
 
@@ -78,6 +79,14 @@ It is only tested on x86-64 Linux.
 #### Scenario: Write outside of the data directory
 - **WHEN** a process with the user and the restrictions of the service writes outside of its data directory
 - **THEN** the write is denied
+
+#### Scenario: Link in the data directory
+- **WHEN** a process with the user of the service replaces a directory in the data directory by a link to a directory of root, and the service or the command starts
+- **THEN** the owner and the permissions of the directory of root stay as they are
+
+#### Scenario: Crash
+- **WHEN** the service crashes on a server that stores core dumps
+- **THEN** no core dump of it is stored
 
 #### Scenario: Restart
 - **WHEN** the server restarts
