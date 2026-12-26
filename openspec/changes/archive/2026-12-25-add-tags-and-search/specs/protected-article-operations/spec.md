@@ -90,7 +90,7 @@ The tag and the text only reach SQLite as parameters, and none of their characte
 - **THEN** the list contains this article
 
 #### Scenario: Text from the keyboard of a phone
-- **WHEN** a holder searches for `haskell ` with a space at the end
+- **WHEN** a holder searches for `haskell` with a space at the end
 - **THEN** the list contains the articles whose titles or URLs contain `haskell`
 
 #### Scenario: Search for a part of an address

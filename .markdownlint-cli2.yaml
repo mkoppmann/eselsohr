@@ -1,0 +1,28 @@
+# The rules of Markdownlint, which scripts/check.sh quality runs.
+globs:
+  - "**/*.md"
+gitignore: true
+ignores:
+  # openspec update writes these files.
+  - .agents
+  - .claude
+# A comment in a file can’t turn a rule off.
+noInlineConfig: true
+config:
+  # Every sentence is one line.
+  line-length: false
+  no-inline-html:
+    # Markdown can’t set the size of an image.
+    allowed_elements: [img, p]
+overrides:
+  # OpenSpec writes specs without blank lines below headings, not even before a list, repeats headings, and starts a delta with the kind of its changes.
+  - filter:
+      - openspec/**/specs/**/*.md
+    combine: merge
+    config:
+      blanks-around-headings:
+        lines_below: 0
+      blanks-around-lists: false
+      first-line-heading: false
+      no-duplicate-heading:
+        siblings_only: true

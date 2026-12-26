@@ -92,7 +92,7 @@ No third-party scripts; a single-page application is outside the present need.
 No code path runs unless a presented capability selects it.
 Each request passes through three steps:
 
-```
+```text
 request
    |
    v
@@ -132,7 +132,7 @@ The route vocabulary is public in the repository anyway, and knowing it gives no
 
 A bearer URL is `<public origin>/b/<bearer>`, and every page and form target follows from it:
 
-```
+```text
 GET  /b/<bearer>           page derived from the grant
 GET  /b/<bearer>/<action>  the same page, for the four actions below
 POST /b/<bearer>/add       url, title

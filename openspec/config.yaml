@@ -44,7 +44,7 @@ context: |
   Test: `cabal test all --test-show-details=direct`
   Version: `cabal run eselsohr -- --version`
   Offline: Build and Test with `--offline` after dependency caches are populated.
-  Quality: `rg --files -g '*.hs' -0 | xargs -0 fourmolu-0.20.1.0 --mode check`, `rg --files -g '*.hs' -0 | xargs -0 hlint-3.10`, and the second run of HLint in `scripts/check.sh` with the restrictions of `scripts/module-rules.yaml`; unversioned `fourmolu` and `hlint` are fine when their `--version` matches.
+  Quality: `rg --files -g '*.hs' -0 | xargs -0 fourmolu-0.20.1.0 --mode check`, `rg --files -g '*.hs' -0 | xargs -0 hlint-3.10`, `markdownlint-cli2`, and the second run of HLint in `scripts/check.sh` with the restrictions of `scripts/module-rules.yaml`; unversioned `fourmolu` and `hlint` are fine when their `--version` matches.
   HLS: `rg --files -g '*.hs' -0 | xargs -0 haskell-language-server-wrapper -j 2`, after `ghcup compile hls --source-dist 2.15.0.0 --ghc 9.12.5`, because no release of HLS contains a build for this GHC.
   Diff checks: `git status --short --untracked-files=all`, `git diff --check`, and inspection of every changed and untracked file; for staged work also `git diff --cached --check` and `git diff --cached --stat`.
   A focused test filter needs the name of its suite instead of `all`, since a suite fails if the filter selects none of its tests.

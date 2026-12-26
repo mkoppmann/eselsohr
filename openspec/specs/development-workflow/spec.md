@@ -61,6 +61,16 @@ A comment or pragma in a module MUST NOT turn these restrictions off.
 - **WHEN** a library module or the executable uses a restricted module or function outside of the modules named for it
 - **THEN** `scripts/check.sh quality` fails
 
+### Requirement: Linting of Markdown
+Every Markdown file except for those that OpenSpec generates SHALL pass markdownlint-cli2 0.25.0 with the rules in `.markdownlint-cli2.yaml`.
+These allow lines of any length, because every sentence is one line, and HTML only for images.
+Specs get further exceptions for the format of OpenSpec.
+A comment in a file MUST NOT turn a rule off.
+
+#### Scenario: Code without a language
+- **WHEN** a Markdown file contains a fenced code block without a language
+- **THEN** `scripts/check.sh quality` fails and names the line
+
 ### Requirement: Editor integration
 The root `hie.yaml` SHALL let HLS 2.15.0.0 typecheck every Haskell source.
 Its behavior inside an editor is not verified.
@@ -70,7 +80,7 @@ Its behavior inside an editor is not verified.
 - **THEN** HLS reports every file worked and zero failures
 
 ### Requirement: Native macOS verification
-The build, the tests, the version command, the offline build, formatting, linting, and HLS SHALL pass on Apple Silicon macOS with the Xcode Command Line Tools, GHCup, and no Nix.
+The build, the tests, the version command, the offline build, Fourmolu, HLint, and HLS SHALL pass on Apple Silicon macOS with the Xcode Command Line Tools, GHCup, and no Nix.
 The workflow for macOS runs only the build, the tests, and the version command.
 The other checks last passed there before the move to GHC 9.12.5.
 HLS then failed for three test sources, and the fix is only verified on Linux.
