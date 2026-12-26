@@ -36,7 +36,6 @@ Pinning makes builds repeatable, but it establishes no trust in the dependencies
 Every night, a workflow SHALL compare the versions of the freeze file, GHC, and Cabal with the advisories of the Haskell Security Response Team, and the SQLite source in `direct-sqlite` with those of Debian.
 It MUST fail if one of them is affected, unless `scripts/osv-scanner.toml` names this single advisory and says why it does not matter here.
 It also runs for a pull request that changes these versions.
-A run started by the schedule has not been observed yet.
 
 #### Scenario: A pinned version is affected
 - **WHEN** an advisory applies to a pinned version and `scripts/osv-scanner.toml` does not name it
