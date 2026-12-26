@@ -183,6 +183,7 @@ This is one more reason to run only one server for a data directory.
 The option `reverseProxy` of the NixOS module configures `"nginx"` or `"caddy"` for the host of the public origin, so an operator sets the domain once.
 It is a single option, because both proxies need the same ports, and it is off by default, because the proxy can be another one or run elsewhere.
 For other servers, `v2/contrib/` contains a tested configuration for each.
+The module takes its settings from these files, like the restrictions from the service file, so almost every setting is in one place together with its reason.
 
 The proxy joins the group of the socket.
 The module opens no port in the firewall, and with nginx, the operator has to accept the terms of the certificate authority, because a module shouldn’t do either silently.
@@ -201,19 +202,20 @@ Any proxy has to do the following:
 The defaults of both proxies write paths to a log in more places than the access log of the website:
 
 - nginx logs failed requests, and NixOS puts the redirect from HTTP into a server block of its own, which ignores the settings of the website.
+- nginx writes a failed allocation to the error log even at its lowest level, and gives the file `/dev/null` to its own user when it opens its logs again, so these messages go to a socket that can’t exist.
 - NixOS turns on an access log for each website of Caddy, and Caddy writes failed requests to its general log, even if the website discards its own.
 - At the levels WARN and INFO, this log also contains interrupted responses, and Caddy can’t leave out only those of one website.
 - A website of Caddy for `http://*.example.org` logs the redirects of a host without a website of its own for HTTP.
 
-The module therefore shortens the paths in the general log of Caddy from `/b/` on, with which every page begins, also for other websites.
+The module and the file therefore shorten the paths in the general log of Caddy from `/b/` on, with which every page begins, also for other websites.
 An operator who changes this log has to repeat these settings, and NixOS doesn’t build a configuration without them.
 
 Caddy offers its administration on a port, to which every user of the server can connect, for example to let Caddy log the paths.
-The module moves it to a socket that only Caddy and root can open, unless the operator sets another address.
+The module and the file move it to a socket that only Caddy and root can open, unless the operator sets another address.
 
 Three cases remain:
 
-- At the level DEBUG, Caddy can log the paths of all websites together.
+- At the level DEBUG, both proxies can log the paths of all websites together.
 - A website of Caddy with `handle_errors` for `*.example.org` also gets the failed requests of the other hosts, and can log them.
   With such a directive for Eselsohr, Caddy would log the failed requests of all websites only at the level DEBUG.
 - Both proxies can log a request that is malformed or doesn’t name the host of Eselsohr, for Caddy also one with a dot at its end.

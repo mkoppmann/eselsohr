@@ -14,22 +14,45 @@ let
   host = builtins.match "https://([a-z0-9]([a-z0-9.-]*[a-z0-9])?)" cfg.publicOrigin;
   isSocket = lib.hasPrefix "/" cfg.listen;
 
-  # nginx rejects the directives of modules that it doesn’t contain.
-  compressions = [
-    "gzip"
-  ]
-  ++ lib.intersectLists [ "brotli" "zstd" ] (lib.catAttrs "pname" nginx.package.modules);
+  # The files for other servers contain the settings of both proxies, with their reasons and with examples for the host and the socket.
+  adapt =
+    builtins.replaceStrings
+      [
+        "bookmarks.example.org"
+        "unix:/run/eselsohr/socket"
+        "unix//run/eselsohr/socket"
+      ]
+      [
+        (lib.head host)
+        "${lib.optionalString isSocket "unix:"}${cfg.listen}"
+        "${lib.optionalString isSocket "unix/"}${cfg.listen}"
+      ];
 
-  # The general log of Caddy contains failed requests, and also interrupted responses, which it doesn’t separate by website.
-  # Eselsohr also understands an encoded b.
-  withoutRequests = "exclude http.log.error.eselsohr http.log.access.eselsohr";
-  withShortPaths = "request>uri regexp /(b|%62)/.* /b/";
-  redactions = ''
-    ${withoutRequests}
-    format filter {
-      ${withShortPaths}
-    }
-  '';
+  # The content of a block, which ends with a brace that is indented like its beginning.
+  block =
+    file: indentation: name:
+    let
+      afterStart = lib.elemAt (lib.splitString "\n${indentation}${name} {\n" file) 1;
+    in
+    lib.head (lib.splitString "\n${indentation}}\n" afterStart);
+
+  nginxFile = builtins.readFile ../v2/contrib/nginx/eselsohr.conf;
+  caddyFile = builtins.readFile ../v2/contrib/caddy/Caddyfile;
+
+  # The settings before the next block, without the first paragraph, which only concerns other servers.
+  nginxSettings =
+    text: nextBlock:
+    lib.concatStringsSep "\n\n" (
+      lib.tail (lib.splitString "\n\n" (lib.head (lib.splitString "\n${nextBlock} {\n" text)))
+    );
+
+  # nginx rejects the directives of modules that it doesn’t contain.
+  compressions = lib.intersectLists [ "brotli" "zstd" ] (lib.catAttrs "pname" nginx.package.modules);
+
+  # Without two of these settings, the general log of Caddy contains links to Eselsohr.
+  redactions = block caddyFile "\t" "log";
+  isRedaction = line: builtins.match "(exclude|request>uri) .*" line != null;
+  redactingLines = lib.filter isRedaction (map lib.trim (lib.splitString "\n" redactions));
 in
 {
   options.services.eselsohr.reverseProxy = lib.mkOption {
@@ -66,11 +89,7 @@ in
       }
       {
         assertion =
-          cfg.reverseProxy == "caddy"
-          -> lib.all (line: lib.hasInfix line caddy.logFormat) [
-            withoutRequests
-            withShortPaths
-          ];
+          cfg.reverseProxy == "caddy" -> lib.all (line: lib.hasInfix line caddy.logFormat) redactingLines;
         message = ''
           services.eselsohr.reverseProxy needs these lines in services.caddy.logFormat, or Caddy logs links to Eselsohr:
           ${redactions}'';
@@ -79,57 +98,17 @@ in
 
     services.nginx = lib.mkIf (cfg.reverseProxy == "nginx") {
       enable = true;
-
-      # A client with IPv6 usually has a network of 64 bits, so its first eight bytes count.
-      # An address that begins with zero can stand for one of IPv4.
-      commonHttpConfig = ''
-        map $binary_remote_addr $eselsohr_client {
-          "~^(?s)(?!\x00)(?<eselsohr_network>.{8})" $eselsohr_network;
-          default $binary_remote_addr;
-        }
-        limit_req_zone $eselsohr_client zone=eselsohr_requests:10m rate=5r/s;
-        limit_conn_zone $eselsohr_client zone=eselsohr_connections:10m;
-      '';
+      commonHttpConfig = nginxSettings nginxFile "server";
 
       virtualHosts = lib.mkIf (host != null) {
         ${lib.head host} = {
           enableACME = lib.mkDefault true;
-          # forceSSL would redirect in a server block of its own, which ignores the settings below and logs the paths.
+          # forceSSL would redirect in a server block of its own, which ignores the settings of this one and logs the paths.
           addSSL = true;
-
-          locations."/" = {
-            proxyPass = "http://${lib.optionalString isSocket "unix:"}${cfg.listen}";
-            extraConfig = ''
-              if ($scheme = http) {
-                return 301 ${cfg.publicOrigin}$request_uri;
-              }
-            '';
-          };
-
-          extraConfig = ''
-            # Whoever knows a path has access to its page.
-            # Messages about failed requests contain it too.
-            access_log off;
-            error_log /dev/null emerg;
-
-            # The length of a compressed page could reveal parts of the bearer in it.
-            ${lib.concatMapStringsSep "\n" (name: "${name} off;") compressions}
-
-            add_header Strict-Transport-Security "max-age=31536000" always;
-
-            # Eselsohr speaks no HTTP/2, and ends connections that wait for a slow browser.
-            proxy_http_version 1.1;
-            proxy_request_buffering on;
-            proxy_buffering on;
-
-            # The limit of Eselsohr, which rejects a larger form before it arrives, so that nginx could answer with 502.
-            client_max_body_size 160k;
-
-            limit_req zone=eselsohr_requests burst=100 nodelay;
-            limit_req_status 429;
-            limit_conn eselsohr_connections 50;
-            limit_conn_status 429;
-          '';
+          extraConfig =
+            lib.concatMapStrings (name: "${name} off;\n") compressions
+            + nginxSettings (block nginxFile "" "server") "    location /";
+          locations."/".extraConfig = adapt (block nginxFile "    " "location /");
         };
       };
     };
@@ -141,37 +120,11 @@ in
       virtualHosts = lib.mkIf (host != null) {
         ${lib.head host} = {
           logFormat = null;
-          extraConfig = ''
-            # Whoever knows a path has access to its page.
-            # The general log leaves out what belongs to this one.
-            log eselsohr {
-              output discard
-            }
-            # Caddy would choose the log by the host as the client writes it, and could find another one.
-            log_name eselsohr
-
-            header Strict-Transport-Security max-age=31536000
-
-            # The limit of Eselsohr, which rejects a larger form before it arrives, so that Caddy could answer with 502.
-            request_body {
-              max_size 160KiB
-            }
-
-            # Eselsohr ends connections that wait for a slow browser, so Caddy has room for the largest form and page.
-            reverse_proxy ${lib.optionalString isSocket "unix/"}${cfg.listen} {
-              request_buffers 200KiB
-              response_buffers 8MiB
-            }
-          '';
+          extraConfig = adapt (block caddyFile "" "bookmarks.example.org");
         };
-
-        # Caddy would redirect by itself, but let a website for other hosts log the path.
         "http://${lib.head host}" = {
           logFormat = null;
-          extraConfig = ''
-            log_name eselsohr
-            redir ${cfg.publicOrigin}{uri} permanent
-          '';
+          extraConfig = adapt (block caddyFile "" "http://bookmarks.example.org");
         };
       };
     };

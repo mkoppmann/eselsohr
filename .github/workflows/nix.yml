@@ -16,7 +16,7 @@ on:
       - .github/workflows/nix.yml
       - scripts/test-systemd.sh
       # The NixOS module reads these files.
-      - v2/contrib/systemd/**
+      - v2/contrib/**
       # Only the tests in virtual machines and with a container run the fetching of titles with a real network.
       - v2/app/**
       - v2/fetch/**
@@ -37,7 +37,7 @@ on:
       - .github/workflows/nix.yml
       - scripts/test-systemd.sh
       # The NixOS module reads these files.
-      - v2/contrib/systemd/**
+      - v2/contrib/**
       # Only the tests in virtual machines and with a container run the fetching of titles with a real network.
       - v2/app/**
       - v2/fetch/**
@@ -94,7 +94,7 @@ jobs:
             --extra-conf "experimental-features = nix-command flakes" --extra-conf "trusted-users = root $USER"
           echo /nix/var/nix/profiles/default/bin >> "$GITHUB_PATH"
 
-      # Four tests start virtual machines, which would be emulated without this access.
+      # Six tests start virtual machines, which would be emulated without this access.
       - name: Let Nix use the virtualization of the runner
         if: matrix.system == 'x86_64-linux'
         run: sudo chmod 666 /dev/kvm
