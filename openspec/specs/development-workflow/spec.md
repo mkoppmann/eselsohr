@@ -5,17 +5,12 @@ How contributors build, test, and check Eselsohr 2 natively on Linux and macOS, 
 
 ## Requirements
 
-### Requirement: Independent replacement package
-The replacement SHALL build and test as the `eselsohr-v2` package of `cabal-v2.project` with GHC 9.12.5 and Cabal 3.16.1.0, and MUST NOT use code of the legacy package.
-The legacy `cabal build` and `cabal test` in the repository root fail and say nothing about the replacement.
+### Requirement: One Cabal package
+The repository SHALL contain a single Cabal package, `eselsohr-v2`, which builds and passes its tests through `cabal-v2.project` with GHC 9.12.5 and Cabal 3.16.1.0.
 
-#### Scenario: Build and test the replacement
+#### Scenario: Build and test the package
 - **WHEN** a contributor runs `cabal build --project-file=cabal-v2.project all` and `cabal test --project-file=cabal-v2.project all --test-show-details=direct` from the repository root
 - **THEN** both commands succeed
-
-#### Scenario: Solved plan excludes the legacy package
-- **WHEN** the package plan of the project is inspected
-- **THEN** it does not contain the legacy `eselsohr` package
 
 ### Requirement: Version command
 The `eselsohr-v2` executable SHALL print its version for `--version`, and reject missing or unsupported arguments with exit status 1 and usage on stderr.
@@ -67,7 +62,7 @@ A comment or pragma in a module MUST NOT turn these restrictions off.
 - **THEN** `scripts/check.sh quality` fails
 
 ### Requirement: Editor integration
-The root `hie.yaml` SHALL let HLS 2.15.0.0 typecheck every v2 source and no source outside `v2/`.
+The root `hie.yaml` SHALL let HLS 2.15.0.0 typecheck every Haskell source.
 Its behavior inside an editor is not verified.
 
 #### Scenario: Typecheck every replacement source
@@ -107,6 +102,14 @@ HLS is not part of these runs.
 - **WHEN** a test suite runs with a pattern that matches none of its tests, or without any tests
 - **THEN** it reports that no test is selected and fails
 
+### Requirement: Required check
+A pull request SHALL only be merged into the default branch once `gate` has passed for its last commit.
+`gate` MUST fail if the job for the build and the tests or the one for the formatting, the lints, and the specs fails, is cancelled, or is skipped.
+
+#### Scenario: A job is skipped
+- **WHEN** one of these jobs doesn’t run for a pull request
+- **THEN** `gate` fails, and GitHub refuses the merge
+
 ### Requirement: Least-privilege workflow permissions
 The replacement workflows SHALL use read-only default token permissions.
 Pull request jobs MUST NOT receive publication credentials.
@@ -136,31 +139,6 @@ No key covers the C compiler and libraries of the runner, and no run is known to
 - **WHEN** a run follows another with unchanged inputs on the same platform
 - **THEN** it restores GHC, Cabal, and the dependencies and still builds and tests the current source
 
-### Requirement: Scoped legacy jobs
-A change SHALL NOT rebuild the legacy application or its image if it only touches paths that are known not to affect them, such as `v2/` and `README.md`.
-Every other path, also an unknown one, MUST start the legacy checks and the scan of the image, and the required check `gate` MUST NOT stay pending forever or pass without them.
-Not observed yet are legacy checks that pass on a push to the default branch, a pull request from a fork, and one whose base changed.
-
-#### Scenario: Replacement-only change
-- **WHEN** a change touches only files in `v2/`
-- **THEN** the replacement workflow runs, and the legacy application and its image are not rebuilt
-
-#### Scenario: Shared configuration change
-- **WHEN** a change touches configuration shared by both packages, such as `fourmolu.yaml`
-- **THEN** the checks of every package that uses it run
-
-#### Scenario: A needed legacy check does not succeed
-- **WHEN** a change needs the legacy checks and one of them fails, is cancelled, or is skipped
-- **THEN** `gate` fails
-
-### Requirement: Scans of the legacy image
-The scanners SHALL check the `Dockerfile` and its image for every change that starts the legacy checks, and those of the default branch every week.
-They report their findings without failing a run, and scanner coverage MUST remain for whatever is deployed.
-
-#### Scenario: Weekly scan
-- **WHEN** the weekly schedule starts the code scanning workflow
-- **THEN** it scans the image of the default branch without a change to it
-
 ### Requirement: Native macOS continuous verification
 Every night, a workflow SHALL build and test the replacement and run its version command on an Apple Silicon runner with one version of macOS, with native GHCup tools and without Nix, and fail if one of these steps fails.
 It MUST also run when a push to the default branch changes the pins, the tool versions, or the workflow, because other branches only find their own caches and those of this one.
@@ -176,3 +154,10 @@ GitHub stops every schedule after 60 days without activity in the repository.
 #### Scenario: Nightly run after a long pause
 - **WHEN** GitHub has stopped the schedules
 - **THEN** a contributor can still start the comparison with the advisories and the workflow for macOS
+
+### Requirement: Version 1 stays available
+The README SHALL link to the last commit of version 1, `0ea57063ffea77251e83331b81a1fe87cf4294f0`, for readers who want to see the code base before LLMs touched it.
+
+#### Scenario: Look at version 1
+- **WHEN** a reader follows the link in the README
+- **THEN** GitHub shows the files of version 1, which the default branch no longer contains

@@ -16,4 +16,4 @@ One pull request each, in this order.
 
 ## 2. Exit review
 
-- [ ] 2.1 Compare the repository with the specs, archive the change, and check every relative link, also those of `image-scan`.
+- [x] 2.1 Compare the repository with the specs, archive the change, and check every relative link, also those of `image-scan`.

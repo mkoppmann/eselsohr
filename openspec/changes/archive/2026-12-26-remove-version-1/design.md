@@ -31,7 +31,7 @@ Once the first one removes the jobs for version 1, no later one builds it, and t
 
 The README links to the commit `0ea57063ffea77251e83331b81a1fe87cf4294f0`, the last one before the rewrite began and still the head of `main`.
 This commit stays in the history of the default branch, so the link works without `main` and without a tag, which only the author can set.
-A tag gives it a readable name later, as [cut-over-to-root-package](../cut-over-to-root-package/design.md#what-only-the-author-can-do) describes.
+A tag gives it a readable name later, as [cut-over-to-root-package](../../cut-over-to-root-package/design.md#what-only-the-author-can-do) describes.
 
 Archived designs cite files of version 1 as evidence, so their relative links become links to the same commit, or to a later one that matches the text.
 Those to workflows have to change before `rewrite.yml` gets the free name `ci.yml`, because they would then lead to the wrong file.
@@ -47,7 +47,7 @@ vulnix, which compares with the NVD, guesses products from the names of packages
 Both would need a review every few weeks, and most matches concern OpenSSL, to which the image refers although Eselsohr never calls it.
 The remedy is `nix flake update` in any case, which each health pass runs.
 
-This drops the requirement that a scanner covers whatever gets deployed, so [image-scan](../../decisions/image-scan.md) asks the author.
+This drops the requirement that a scanner covers whatever gets deployed, so [image-scan](../../../decisions/image-scan.md) asks the author.
 
 ## Risks / Trade-offs
 

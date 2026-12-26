@@ -12,4 +12,4 @@ The nightly comparison still covers the Haskell packages and SQLite.
 
 Changing it later costs a script and the first review.
 
-Relied on by: [remove-version-1](../changes/remove-version-1/design.md#no-scan-of-the-new-image), which removes the old scan and the requirement of a scanner.
+Relied on by: [remove-version-1](../changes/archive/2026-12-26-remove-version-1/design.md#no-scan-of-the-new-image), which removes the old scan and the requirement of a scanner.
