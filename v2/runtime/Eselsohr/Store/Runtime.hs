@@ -16,6 +16,7 @@ The web component depends on this library, but not on the storage adapter, so it
 
 Each operation waits for its turn with 'inTurn', opens the collection the bearer names, runs one protected operation with the clock of the host, and closes the connection before returning, so no connection outlives an operation.
 If the previous operations with the same bearer take too long, the collection counts as busy.
+It does so at once for the lookup of a grant if too many operations wait already, so a request has to start with this lookup.
 A capability holds the bearer but no checked authority: every operation reloads the bearer’s grants in a fresh transaction, so revocation and expiry apply to the next call.
 The capabilities catch no exceptions; unexpected exceptions and cancellation propagate after the brackets roll back an open transaction and close the connection, so a cancelled change can already be stored.
 An addition draws the article’s identifier from the random generator of the host, whose quota limits the articles of each collection.
@@ -44,7 +45,7 @@ import Eselsohr.Id (CollectionId)
 import Eselsohr.Store
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.Runtime.Result (editResult, operationResult, revised)
-import Eselsohr.Store.Runtime.Turns (inTurn)
+import Eselsohr.Store.Runtime.Turns (Step (..), inTurn)
 import Eselsohr.Store.SQLite.Articles (StoreError)
 import Eselsohr.Store.SQLite.Articles qualified as SQLite
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, parseBearer)
@@ -93,7 +94,7 @@ bound :: forall e es. (e <: es) => IOE e -> CollectionHost -> Bearer -> Presente
 bound io host bearer =
     Presented
         { presentedCollection = bearerCollection bearer
-        , presentedGrant = GrantReader $ operation $ \connection -> Grants.describeGrant connection bearer clock
+        , presentedGrant = GrantReader $ operationAs First $ \connection -> Grants.describeGrant connection bearer clock
         , presentedReader =
             ArticleReader
                 { readArticleImpl = \identifier ->
@@ -126,14 +127,17 @@ bound io host bearer =
     randomBytes = hostRandomBytes host
 
     operation :: (Connection -> IO (Either StoreError a)) -> Eff es (Either Failure a)
-    operation = fmap operationResult . opened
+    operation = operationAs Further
+
+    operationAs :: Step -> (Connection -> IO (Either StoreError a)) -> Eff es (Either Failure a)
+    operationAs step = fmap operationResult . opened step
 
     edit :: (Connection -> IO (Either StoreError StoredArticle)) -> Eff es (Either EditFailure (Revised Article))
-    edit = fmap (fmap revised . editResult) . opened
+    edit = fmap (fmap revised . editResult) . opened Further
 
-    opened :: (Connection -> IO a) -> Eff es (Either OpenError a)
-    opened use = effIO io $ do
-        ended <- inTurn (hostTurns host) bearer (withExistingCollection (hostDirectory host) (bearerCollection bearer) use)
+    opened :: Step -> (Connection -> IO a) -> Eff es (Either OpenError a)
+    opened step use = effIO io $ do
+        ended <- inTurn (hostTurns host) step bearer (withExistingCollection (hostDirectory host) (bearerCollection bearer) use)
         let result = fromMaybe (Left Open.Busy) ended
         case result of
             -- In a directory that was removed or replaced since the start, every collection would seem to be missing.

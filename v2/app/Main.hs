@@ -184,8 +184,9 @@ serve :: IO () -> Config -> (CollectionDirectory, IO Bool) -> IO ()
 serve awaitStop config (directory, inPlace) = do
     served <- try @IOException $ do
         connector <- openWeb
-        -- The slowest page takes about 0.2 seconds, so 5 are enough for many requests with the same link.
-        turns <- newTurns 5000000
+        -- Requests with one link then use up to about 50 of the 200 connections, and those with several links of a collection 100.
+        -- The slowest page takes about 0.2 seconds, so a wait of 5 is enough for many of them.
+        turns <- newTurns 100 5000000
         Server.serve lookupEnv config (collections turns) (fmap (\found io -> publicWeb io found own) connector) (Server.writeMessage stderr) awaitStop
     case served of
         Left err -> failWith ("The server stopped: " <> Text.pack (show err))

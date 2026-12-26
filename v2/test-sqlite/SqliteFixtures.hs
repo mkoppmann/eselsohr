@@ -8,7 +8,7 @@ They keep temporary files and connections within the test callback's lifetime.
 A t'Holder' is a bearer text and the host it is presented to, and 'withPresented' runs an application function with the capabilities that the host yields for it, as the web server does.
 
 Shared article and grant values, insertion helpers, result assertions, and bounded waits support the SQLite test groups.
-'blockedUntil', 'commitWhileWaiting', and 'awaitBlocked' test how operations wait for the locks of other connections, and 'failingOnSecondUse' interrupts a transaction after its first operation.
+'blockedUntil', 'commitWhileWaiting', and 'awaitBlocked' test how operations wait for the locks of other connections, 'awaitWaiting' how threads wait for each other, and 'failingOnSecondUse' interrupts a transaction after its first operation.
 -}
 module SqliteFixtures
     ( -- * Fixture values
@@ -57,11 +57,12 @@ module SqliteFixtures
     , blockedUntil
     , commitWhileWaiting
     , awaitBlocked
+    , awaitWaiting
     ) where
 
 import Bluefin.Eff (Eff, type (<:))
 import Bluefin.IO (effIO, runEff)
-import Control.Concurrent (forkFinally, isEmptyMVar, killThread, newEmptyMVar, putMVar, takeMVar, threadDelay)
+import Control.Concurrent (ThreadId, forkFinally, isEmptyMVar, killThread, newEmptyMVar, putMVar, takeMVar, threadDelay, yield)
 import Control.Exception (Exception, bracket, throwIO, try)
 import Control.Monad (forM_, unless, when)
 import Data.ByteString qualified as ByteString
@@ -86,6 +87,7 @@ import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Open
 import Eselsohr.Store.SQLite.Schema
 import Eselsohr.WebUrl (parseWebUrl)
+import GHC.Conc (BlockReason (..), ThreadStatus (..), threadStatus)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import System.Timeout (timeout)
@@ -193,7 +195,7 @@ data Holder = Holder CollectionHost Text.Text
 
 -- | A host for a directory in its place at a fixed time, with the generator 'fixedBytes'.
 hostAt :: UTCTime -> CollectionDirectory -> IO CollectionHost
-hostAt now directory = CollectionHost directory (pure True) (pure now) fixedBytes 5000 <$> newTurns 1000000
+hostAt now directory = CollectionHost directory (pure True) (pure now) fixedBytes 5000 <$> newTurns 100 1000000
 
 withPresented :: Holder -> (forall e es. (e <: es) => Presented e -> Eff es a) -> IO a
 withPresented (Holder host bearer) use = runEff $ \io ->
@@ -246,6 +248,12 @@ failingOnSecondUse instant action = do
 ------------------------------------------------------------------------
 -- Blocked operations
 ------------------------------------------------------------------------
+
+-- | Return once the thread waits for an 'MVar'.
+awaitWaiting :: ThreadId -> IO ()
+awaitWaiting thread = do
+    status <- threadStatus thread
+    unless (status == ThreadBlocked BlockedOnMVar) (yield >> awaitWaiting thread)
 
 -- | Start an action that another connection blocks, check that it waits, and return its result after the release.
 blockedUntil :: IO () -> IO a -> IO a
