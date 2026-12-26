@@ -47,7 +47,7 @@ vulnix, which compares with the NVD, guesses products from the names of packages
 Both would need a review every few weeks, and most matches concern OpenSSL, to which the image refers although Eselsohr never calls it.
 The remedy is `nix flake update` in any case, which each health pass runs.
 
-This drops the requirement that a scanner covers whatever gets deployed, so [image-scan](../../../decisions/image-scan.md) asks the author.
+The author agreed to drop the requirement that a scanner covers whatever gets deployed.
 
 ## Risks / Trade-offs
 
