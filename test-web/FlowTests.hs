@@ -78,7 +78,7 @@ flowTests =
             closeGrant owner sent
 
             opened <- open host ("/b/" <> sent) >>= submit host "Open the link" []
-            [content notice | notice <- elements ["p"] opened, attribute "class" notice == Just "notice"] @?= ["Keep the address of this page, for example as a bookmark. The one-time link that you opened no longer works."]
+            [content notice | notice <- elements ["p"] opened, attribute "class" notice == Just "notice"] @?= ["Keep the address of this page, for example as a bookmark. It works for everyone who has it, but the one-time link no longer does."]
             read' <- listed "Article 2" opened >>= submit host "Mark as read" []
             (map snd (links read'), filter ((== Just "notice") . attribute "class") (elements ["p"] read')) @?= (["Article 1"], [])
             shared <- send host "Share this collection" [] read' >>= send host "Create link" [] >>= newLink

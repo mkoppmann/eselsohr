@@ -2,7 +2,7 @@
 
 ### Requirement: Page of an unopened link
 Every GET request with the bearer of an unopened link to an address that exists for bearers SHALL receive the same page, except for the random value in its form.
-It says that the link can be opened only once, when it expires, and that the page then gets another address, which the recipient has to save, and advises to open it in the browser in which the recipient wants to use it.
+It says that only its button opens the link, and only once, and leads to another address, which has to be saved and expires with the link, and that a recipient in a chat application should first go to the browser for using it.
 It MUST NOT tell what the link permits, because applications show such pages to others as a preview.
 
 #### Scenario: Address of another page
@@ -28,7 +28,7 @@ For a busy collection or a fault, the response says to reload and resend the for
 - **THEN** nothing changes, and it receives the invalid-link response
 
 ### Requirement: Choice of a one-time link
-Each form for a link SHALL offer to make it a one-time link, without choosing this itself, and say that only one person can then open it, and that a preview doesn’t.
+Each form for a link SHALL offer to make it a one-time link, without choosing this itself, and say that it then only works for whoever opens it first, and that a preview doesn’t open it.
 A malformed or repeated choice MUST receive 400 and store nothing.
 
 #### Scenario: Form without a change

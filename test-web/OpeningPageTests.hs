@@ -40,9 +40,9 @@ renderedTests =
         [ testCase "it says what an opening does, and when the link expires" $ do
             map content (elements ["title", "h1"] page) @?= ["One-time link - Eselsohr", "One-time link"]
             map content (elements ["p"] page)
-                @?= [ "This link can be opened only once. The page then gets a new address, which you have to save, for example as a bookmark."
-                    , "Open it in the browser in which you want to use it, and not inside a chat app."
-                    , "The link expires in 3 days, on 2026-01-05 at 00:00 UTC, whether you open it or not."
+                @?= [ "Only the button below opens this link, and it works only once. It leads to a new address, which you have to save, for example as a bookmark."
+                    , "If you are in a chat app, first open this page in the browser in which you want to use the new address."
+                    , "This link expires in 3 days, on 2026-01-05 at 00:00 UTC, and so does the new address."
                     ]
         , testCase "its only form posts the value, and no link leads anywhere" $ do
             [(attribute "method" form, attribute "action" form, [(attribute "type" field, attribute "name" field, attribute "value" field) | field <- elements ["input"] [form]], map content (elements ["button"] [form])) | form <- elements ["form"] page]
@@ -100,9 +100,9 @@ submissionTests =
                 (exchangeStatus page, Text.replace opened bearer (decodeUtf8 (exchangeBody page))) @?= (200, decodeUtf8 (exchangeBody usual))
                 noticed <- answerOf host (pageRequest opened){queryString = [("opened", Nothing)]}
                 [content notice | notice <- elements ["p"] (parsePage (exchangeBody noticed)), attribute "class" notice == Just "notice"]
-                    @?= ["Keep the address of this page, for example as a bookmark. The one-time link that you opened no longer works."]
+                    @?= ["Keep the address of this page, for example as a bookmark. It works for everyone who has it, but the one-time link no longer does."]
                 previous <- answerOf host (pageRequest bearer)
-                assertContains (exchangeBody previous) "If you opened it before, use the address that you saved. If you never opened it, someone else may have, so tell the person who sent it to you."
+                assertContains (exchangeBody previous) "A one-time link stops working once someone opens it and gets a new address. If you have that address, use it. If not, tell the person who sent you the link."
                 forM_ (addressesOf bearer) $ answerOf host >=> assertInvalid host
         , testCase "a repeated submission leads to the same address, and one from another page to none" . withUnopened $ \host owner bearer -> do
             first' <- submit host bearer (opening 1)
