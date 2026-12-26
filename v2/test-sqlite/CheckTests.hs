@@ -178,10 +178,23 @@ contentTests =
         , refused "a damaged file without grants and articles" Damaged ["DELETE FROM capability_permission", "DELETE FROM capability", "DELETE FROM article_tag", "DELETE FROM article", "INSERT INTO article_tag VALUES (zeroblob(16), 'haskell')"]
         , refused "articles without a grant" NoOwner ["DELETE FROM capability_permission", "DELETE FROM capability"]
         , refused "grants without a root" NoOwner ["DELETE FROM capability_permission WHERE capability_id = (SELECT id FROM capability WHERE parent_id IS NULL)", "DELETE FROM capability WHERE parent_id IS NULL", "UPDATE capability SET parent_id = (SELECT id FROM capability AS other WHERE other.id <> capability.id)"]
+        , refused "grants without a root and without articles" NoOwner (withoutRoot <> ["DELETE FROM article"])
+        , -- The check adds both numbers, whose difference would be zero here.
+          refused "as many grants as articles, without a root" NoOwner (withoutRoot <> ["DELETE FROM article WHERE rowid NOT IN (SELECT rowid FROM article LIMIT (SELECT count(*) FROM capability))"])
         , refused "a link that says it is deeper than it is" MisplacedGrant ["UPDATE capability SET depth = 4 WHERE depth = 2 AND id NOT IN (SELECT parent_id FROM capability WHERE parent_id IS NOT NULL)"]
         , refused "a link that says it is as deep as the one it comes from" MisplacedGrant ["UPDATE capability SET depth = 1 WHERE depth = 2"]
         , refused "links below each other" MisplacedGrant ["UPDATE capability SET parent_id = CASE id WHEN (SELECT min(id) FROM capability WHERE parent_id IS NOT NULL) THEN (SELECT max(id) FROM capability WHERE parent_id IS NOT NULL) ELSE (SELECT min(id) FROM capability WHERE parent_id IS NOT NULL) END WHERE parent_id IS NOT NULL"]
         ]
+
+-- | Leave links that stay valid without any article.
+withoutRoot :: [SQL.Query]
+withoutRoot =
+    [ "UPDATE capability SET scope_article_id = NULL"
+    , "DELETE FROM capability_permission WHERE capability_id = (SELECT id FROM capability WHERE parent_id IS NULL)"
+    , "DELETE FROM capability WHERE parent_id IS NULL"
+    , "UPDATE capability SET parent_id = (SELECT id FROM capability AS other WHERE other.id <> capability.id)"
+    , "DELETE FROM article_tag"
+    ]
 
 ------------------------------------------------------------------------
 -- Order of an index

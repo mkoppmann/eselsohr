@@ -76,7 +76,7 @@ removalTests =
         , testCase "what interrupted backups and restores left goes, and no other file" . withCollections $ \root _ -> do
             lock <- alone root
             let directory = directoryPath root
-                others = ["backup.tmp", "backup-old.tmp", "backup1.tmp", "backup-1.tmp", "backup1-.tmp", "backup1-0-0.tmp", "backup1-old.tmp", "old-backup1-0.tmp", "backup1-0.tmp.old", "backup1-0", "restore.tmp.old", "restore.tmp-old", "copy.tmp"]
+                others = ["backup.tmp", "backup-old.tmp", "backup1.tmp", "backup-1.tmp", "backup1-.tmp", "backup1-0-0.tmp", "backup1-old.tmp", "backup1-0a.tmp", "old-backup1-0.tmp", "backup1-0.tmp.old", "backup1-0", "restore.tmp.old", "restore.tmp-old", "copy.tmp"]
             forM_ others $ \name -> ByteString.writeFile (directory </> name) ""
             ByteString.writeFile (directory </> "backup1-1.tmp") "kept"
             before <- contents directory
