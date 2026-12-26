@@ -4,7 +4,7 @@
 
 The replacement builds and tests on x86-64 Linux and Apple Silicon macOS with the pinned GHC and Cabal, and its formatting and linting checks pass on both platforms.
 HLS typechecks every source on Linux.
-The [replacement workflow](../../../../.github/workflows/rewrite.yml) runs all of them except HLS on Linux, for pull requests and pushes to `rewrite`.
+The [replacement workflow](https://github.com/mkoppmann/eselsohr/blob/ec42d3dd317cb7628d44ee882a0a8306a7b75b6d/.github/workflows/rewrite.yml) runs all of them except HLS on Linux, for pull requests and pushes to `rewrite`.
 They cover the current domain, policy, and SQLite work; SQLite integration uses the bundled engine and needs no separate system SQLite development package.
 On macOS, the local verification also passed from empty Cabal caches, and the SQLite test executable links no SQLite library.
 

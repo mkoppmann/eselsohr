@@ -1,6 +1,6 @@
 name: build
 
-# The steps shared by rewrite.yml and macos.yml, so that both platforms run the same checks.
+# The steps shared by ci.yml and macos.yml, so that both platforms run the same checks.
 on:
   workflow_call:
     inputs:
