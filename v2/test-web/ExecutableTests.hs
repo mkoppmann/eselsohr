@@ -1025,7 +1025,7 @@ cleanupTests =
 
             -- The backup is older than the deletion, which was 31 days ago.
             getCurrentTime >>= setModificationTime file . addUTCTime (-(31 * nominalDay))
-            cleanUp directory ["--backups", backups] >>= (@?= message "Kept" " until backup-all has deleted the last backup.")
+            cleanUp directory ["--backups", backups] >>= (@?= message "Kept" ", because there are still backups of it. Run the command again once backup-all has deleted them.")
             backUpAll
             doesFileExist backup >>= (@?= False)
             cleanUp directory ["--backups", backups] >>= (@?= message "Removed" ".")

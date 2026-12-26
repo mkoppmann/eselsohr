@@ -376,7 +376,7 @@ resetFailure = \case
 cleanedMessage :: CollectionId -> Cleaned -> Text
 cleanedMessage collection = \case
     Removed -> "Removed the file of the deleted collection " <> renderCollectionId collection <> "."
-    Kept -> "Kept the file of the deleted collection " <> renderCollectionId collection <> " until backup-all has deleted the last backup."
+    Kept -> "Kept the file of the deleted collection " <> renderCollectionId collection <> ", because there are still backups of it. Run the command again once backup-all has deleted them."
 
 cleanupFailure :: CollectionId -> CleanupProblem -> Text
 cleanupFailure collection = \case
