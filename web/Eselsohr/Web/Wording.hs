@@ -4,7 +4,7 @@ Description : The words for what a link permits and when it expires
 
 All pages use the same words, so that a holder recognizes on one what another one offered, and the words are for people who don’t know the names of the permissions.
 
-'permissionTexts' completes the sentence “Whoever has the link can”, because a link works for everyone who has it.
+'permissionTexts' completes the sentence “Whoever has the link can”, because a link works for everyone who has it, or for a one-time link “Whoever opens the link can”.
 Its texts say what surprises readers of other applications: a link to the collection also reaches the articles of the future, and the read state is the same for everyone.
 The three permissions about links share one text, because the last two only reach links that the holder of the link creates.
 Each text names what it is about, because any of them can be the first of a list.

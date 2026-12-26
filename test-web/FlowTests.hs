@@ -7,9 +7,9 @@ The flows know no route, query, or hidden field, so they fail if a page and the 
 -}
 module FlowTests (flowTests) where
 
-import Control.Monad (forM_)
+import Control.Monad (forM, forM_)
 import Data.ByteString (ByteString)
-import Data.List (find, sort)
+import Data.List (find, nub, sort)
 import Data.Maybe (fromMaybe, isJust, listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -256,6 +256,32 @@ flowTests =
             page <- open (at 29 host) shared
             map formButton (forms page) @?= ["Add", "Search", "Save"]
             assertInvalid (at 30 host) shared
+        , testCase "the owner creates one-time links for a reader, a device, and one article, each of which opens once, and sees this in the list" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            addArticles owner (map numberedArticle [1 .. 2])
+            start <- open (at 0 host) ("/b/" <> ownerToken owner)
+            sharing <- send (at 0 host) "Share this collection" [] start
+            let once = [("one-time", "yes")]
+                states page = [state | state <- map content (elements ["p"] page), "opened the link" `Text.isInfixOf` state]
+                list = follow (at 1 host) "Created links" start
+            article <- shareArticle (at 0 host) "Article 1" start >>= send (at 0 host) "Create link" once
+            reader <- send (at 0 host) "Create link" once sharing
+            device <- send (at 0 host) "Create link for a device" once sharing
+            sent <- mapM newLink [article, reader, device]
+            list >>= (@?= replicate 3 "Nobody has opened the link yet.") . states
+
+            opened <- forM sent $ \address -> do
+                page <- open (at 1 host) address
+                (links page, map formButton (forms page)) @?= ([], ["Open the link"])
+                shown <- submit (at 1 host) "Open the link" [] page
+                assertInvalid (at 1 host) address
+                pure (map snd (links shown), nub (map formButton (forms shown)), expiration shown)
+            opened
+                @?= [ (["Article 1"], [], ["This link expires in 6 days, on 2026-01-08 at 00:00 UTC."])
+                    , (["Article 2", "Article 1"], ["Search"], ["This link expires in 6 days, on 2026-01-08 at 00:00 UTC."])
+                    , (["Article 2", "Article 1"], ["Add", "Search", "Mark as read", "Save", "Delete"], ["This link expires in 89 days, on 2026-04-01 at 00:00 UTC."])
+                    ]
+            list >>= (@?= replicate 3 "Someone opened the link and got a new address") . map (Text.takeWhile (/= ',')) . states
         , testCase "a contributor and a friend add articles through links of which neither shows any" . withCollections $ \_ host -> do
             owner <- newCollection host
             addArticles owner [numberedArticle 1]

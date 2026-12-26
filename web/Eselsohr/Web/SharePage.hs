@@ -8,6 +8,7 @@ For an article that no longer exists, the page has a notice and no form, since a
 Reading is chosen at first, and the other permissions are not, so a note says what happens without a choice if reading isn’t offered.
 The owner gets a second form for a link to one of the owner’s devices, which expires later, so that the owner link itself can stay in a safe place.
 One form couldn’t change its lifetime with its purpose without a script.
+Both offer a one-time link, because the link for a device is often sent through a chat too.
 What a form sends in hidden fields, the scope and the permissions of a device, is stated in the text above them.
 
 The action of both forms has the query of this page, so opening the address again after a link was created leads back to the same forms.
@@ -75,15 +76,16 @@ page heading address content = renderBS . document heading heading $ do
 
 shareForm :: Text -> LinkScope -> DescribedGrant -> Html ()
 shareForm action scope (DescribedGrant instant view) = do
-    p_ "The link works for everyone who has it, also if it is forwarded, until it expires."
+    p_ "The link works for everyone who has it, also if it is forwarded, until it expires. A one-time link stops working once someone opens it."
     linkForm action scope $ do
         fieldset_ $ do
             legend_ "Whoever has the link can"
-            mapM_ (\(permissions, text) -> checkbox (if permissions == Set.singleton ReadArticles then reading else []) permissions text) (permissionTexts subject offered)
+            mapM_ (\(permissions, text) -> permissionField (if permissions == Set.singleton ReadArticles then reading else []) permissions text) (permissionTexts subject offered)
             unless (null notes) (p_ [class_ "quiet", id_ "without-reading"] (toHtml (Text.unwords notes)))
             unless (ReadArticles `Set.member` offered) (p_ [class_ "quiet"] "Without a choice, the link allows nothing.")
         daysField 7 ["own-deadline" | isJust deadline]
         mapM_ (\end -> p_ [class_ "quiet", id_ "own-deadline"] ("Your own link " <> toHtml (expiration instant end) <> ", and the new one no later.")) deadline
+        oneTimeField "one-time"
         nameField "Book club" ["name-readers"]
         p_ [class_ "quiet", id_ "name-readers"] (if isJust deadline then "Whoever opens the link doesn’t see its name, but those who gave you your own link may." else "Whoever opens the link doesn’t see its name.")
         button_ [class_ "main"] "Create link"
@@ -97,11 +99,12 @@ shareForm action scope (DescribedGrant instant view) = do
 deviceForm :: Text -> Html ()
 deviceForm action = do
     p_ "Use the new link on your phone or computer instead of the link with which you opened this page. That one allows everything and never expires, so keep it in a safe place."
-    p_ "Whoever has the new link can read all articles with their tags, and add, change, and delete articles, until it expires."
+    p_ "Whoever has the new link can read all articles with their tags, and add, change, and delete articles, until it expires. A one-time link stops working once someone opens it."
     linkForm action LinkToCollection $ do
         input_ [type_ "hidden", name_ "permission", value_ (permissionNames (Set.fromList [minBound .. maxBound] `Set.difference` aboutLinks))]
-        checkbox [] aboutLinks "Let the device create further links, which can’t do more than its own"
+        permissionField [] aboutLinks "Let the device create further links, which can’t do more than its own"
         daysField 90 []
+        oneTimeField "one-time-device"
         nameField "Phone" []
         button_ [class_ "main"] "Create link for a device"
 
@@ -114,9 +117,12 @@ linkForm action scope fields = form_ [method_ "post", action_ action] $ do
 -- Fields
 ------------------------------------------------------------------------
 
-checkbox :: [Attribute] -> Permissions -> Text -> Html ()
-checkbox attributes permissions text = label_ [class_ "choice"] $ do
-    input_ ([type_ "checkbox", name_ "permission", value_ (permissionNames permissions)] <> attributes)
+permissionField :: [Attribute] -> Permissions -> Text -> Html ()
+permissionField attributes permissions = checkbox ([name_ "permission", value_ (permissionNames permissions)] <> attributes)
+
+checkbox :: [Attribute] -> Text -> Html ()
+checkbox attributes text = label_ [class_ "choice"] $ do
+    input_ (type_ "checkbox" : attributes)
     " " <> toHtml text
 
 permissionNames :: Permissions -> Text
@@ -127,6 +133,12 @@ daysField :: Int -> [Text] -> Html ()
 daysField days context = label_ $ do
     "Days until the link expires "
     input_ ([type_ "number", name_ "days", value_ (Text.show days), min_ "1", max_ "36500", required_ ""] <> describedBy context)
+
+-- | The choice of a one-time link, with a note that gets this identifier.
+oneTimeField :: Text -> Html ()
+oneTimeField note = do
+    checkbox ([name_ "one-time", value_ "yes"] <> describedBy [note]) "Make it a one-time link, which only one person can open"
+    p_ [class_ "quiet", id_ note] "A preview in a chat doesn’t open it. Whoever opens it gets a new address, which works for everyone who has it until the link would have expired."
 
 nameField :: Text -> [Text] -> Html ()
 nameField example context = label_ $ do

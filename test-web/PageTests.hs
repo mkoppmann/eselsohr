@@ -195,6 +195,10 @@ pageTests =
             forM_ [("", Nothing), ("&name=", Nothing), ("&name=+%09+", Nothing), ("&name=%C2%85%E2%80%8B", Nothing), ("&name=+Book++club+", Just "Book club"), ("&name=" <> Char8.replicate 100 'a', Just (Text.replicate 100 "a"))] $ \(fields, name) ->
                 decode fields @?= Just name
             mapM_ (\fields -> decode fields @?= Nothing) ["&name=%FF", "&name=a%00", "&name=" <> Char8.replicate 101 'a', "&name=a&name=a", "&name=&name=a"]
+        , testCase "link form decoding reads the choice of a one-time link, which can be missing, but not malformed or repeated" $ do
+            let decode fields = requestedOneTime <$> decodeLinkForm ("scope=collection&days=7" <> fields)
+            mapM_ (\(fields, oneTime) -> decode fields @?= Just oneTime) [("", False), ("&one_time=yes&One-time=yes", False), ("&one-time=yes", True)]
+            mapM_ (\fields -> (fields, decode fields) @?= (fields, Nothing)) ["&one-time", "&one-time=", "&one-time=no", "&one-time=Yes", "&one-time=yes+", "&one-time=%FF", "&one-time=yes&one-time=yes", "&one-time=yes&one-time="]
         , testCase "an edit has one article and revision, and a title, tags, or both, which can be any text" $ do
             let edition = "edition=123e4567-e89b-42d3-a456-426614174002"
                 decoded number = Just . EditInput article (Revision number)

@@ -226,11 +226,13 @@ holderTests =
             let host = running{hostClock = pure (day 0)}
             owner <- newCollection host
             target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Title" "https://example.com/" (day 0)
-            let choices = [(permissions, scope) | permissions <- ["read add title tags state delete delegate inspect revoke", "read", "add state", "delete title", "delegate", "inspect"], scope <- ["collection", encodeUtf8 (renderArticleId target)]]
-                sentences page = map content (elements ["li"] page) <> [sentence | sentence <- map content (elements ["p"] page), any (`Text.isPrefixOf` sentence) ["Whoever has", "To ", "Deleting"]] <> [Text.concat (drop 1 (Text.splitOn " expires " text)) | text <- map content (elements ["p"] page), " expires in " `Text.isInfixOf` text]
-            shown <- forM choices $ \(permissions, scope) -> sentences . parsePage . exchangeBody <$> requestLink host (ownerToken owner) "" [permissions] scope
+            let choices = [(permissions, scope, kind) | kind <- [[], [("one-time", "yes")]], permissions <- ["read add title tags state delete delegate inspect revoke", "read", "add state", "delete title", "delegate", "inspect"], scope <- ["collection", encodeUtf8 (renderArticleId target)]]
+                sentences page = map content (elements ["li"] page) <> [sentence | sentence <- map content (elements ["p"] page), any (`Text.isPrefixOf` sentence) ["Whoever ", "To ", "Deleting"]] <> [Text.concat (drop 1 (Text.splitOn " expires " text)) | text <- map content (elements ["p"] page), " expires in " `Text.isInfixOf` text]
+                newOne page = map (Text.drop (Text.length "New ") . content) (elements ["h1"] page) <> sentences page
+                listedOne entry = map (Text.toLower . Text.dropWhileEnd (== ':') . content) (take 1 (elements ["p"] entry)) <> sentences entry
+            shown <- forM choices $ \(permissions, scope, kind) -> newOne . parsePage . exchangeBody <$> requestLink host (ownerToken owner) (kind <> [("permission", permissions)]) scope
             entries <- listed . parsePage . exchangeBody <$> linksPage host (ownerToken owner)
-            map (sentences . childrenOf) entries @?= reverse shown
+            map (listedOne . childrenOf) entries @?= reverse shown
         , testCase "the address selects a page of the list, and a number outside the list the nearest one" . withCollections $ \_ host -> do
             owner <- newCollection host
             addLinks owner 60
@@ -367,15 +369,13 @@ linksPage host bearer = answerOf host (pageRequest bearer){pathInfo = ["b", bear
 
 issue :: CollectionHost -> Text -> ByteString -> [ByteString] -> ByteString -> IO Text
 issue host bearer name permissions scope = do
-    response <- requestLink host bearer name permissions scope
+    response <- requestLink host bearer (("name", name) : map ("permission",) permissions) scope
     case Text.breakOnAll "https://eselsohr.example/b/" (decodeUtf8 (exchangeBody response)) of
         (_, found) : _ -> pure (Text.takeWhile (/= '"') (Text.drop (Text.length "https://eselsohr.example/b/") found))
         [] -> assertFailure "no link was issued"
 
-requestLink :: CollectionHost -> Text -> ByteString -> [ByteString] -> ByteString -> IO Exchange
-requestLink host bearer name permissions scope = formRequest bearer "link" (renderSimpleQuery False fields) >>= answerOf host
-  where
-    fields = [("permission", permission) | permission <- permissions] <> [("scope", scope), ("days", "7"), ("name", name)]
+requestLink :: CollectionHost -> Text -> [(ByteString, ByteString)] -> ByteString -> IO Exchange
+requestLink host bearer fields scope = formRequest bearer "link" (renderSimpleQuery False (fields <> [("scope", scope), ("days", "7")])) >>= answerOf host
 
 offered :: Exchange -> [Text]
 offered = filter ("/links" `Text.isSuffixOf`) . mapMaybe (attribute "href") . elements ["a"] . parsePage . exchangeBody

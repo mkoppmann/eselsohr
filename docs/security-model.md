@@ -24,6 +24,7 @@ The hash belongs to a grant, which says what the link permits:
 - its permissions, a subset of `ReadArticles`, `AddArticles`, `ChangeTitles`, `ChangeTags`, `ChangeReadState`, `DeleteArticles`, `Delegate`, `InspectLinks`, and `RevokeLinks`
 - its scope, which is the whole collection or one article
 - its deadline
+- for a one-time link, whether somebody has opened it
 - its parent, the grant of the link with which it was created
 
 No permission includes another, and changing an article also needs `ReadArticles`.
@@ -62,6 +63,20 @@ The web interface also asks in advance what a link permits, for example to leave
 A malformed, unknown, expired, or revoked link gets the same page as one that submits something it doesn’t permit, and this page doesn’t tell the reason.
 If the collection is busy or damaged, all of them get an error page instead, which confirms that the collection exists.
 
+## One-time links
+
+A sent link stays in the history of a chat or a mailbox, where it works for everyone who finds it.
+A one-time link is worthless there once somebody has opened it.
+
+Until then, it permits nothing.
+Only the button on its page opens it, so the preview of a chat doesn’t use it up, but a mail filter that presses buttons does.
+The button replaces the hash of the secret, so of two people only one gets access, and leads to a new address with the same permissions and deadline.
+The new secret is derived from the previous one and a random value in the page, so a double click leads to the same address again.
+
+Whoever has the sent link can still be faster than the recipient, who then finds an invalid link.
+The list of links says that somebody opened it, but not who, and revoking it ends this access too.
+The new address works for everyone who has it, like any other link.
+
 ## Links that only add
 
 With only `AddArticles`, somebody can contribute to a collection without seeing it.
@@ -80,7 +95,7 @@ A link is an address, so it could end up wherever addresses are stored or sent:
 - The server doesn’t start with a public origin without HTTPS, unless its host is the machine itself, such as `localhost`.
 
 The history of the browser, chat applications that show a preview of a link, and copies that people make are beyond the control of Eselsohr.
-A link for each device, which expires and can be revoked, is therefore safer than the owner link.
+A link for each device, which expires and can be revoked, is therefore safer than the owner link, and a [one-time link](#one-time-links) is safer to send.
 
 ## Input from others
 
@@ -95,9 +110,9 @@ A server in the operator’s network that has a public address still looks like 
 
 ## What this can’t prevent
 
-- Whoever gets a link can use it until it expires or somebody revokes it.
+- Whoever gets a link can use it until it expires or somebody revokes it, or until somebody else has opened it if it is a one-time link.
   If this is the owner link, the operator can [replace it](../OPERATING.md#replacing-the-owner-link).
-- Revoking a link doesn’t take back what somebody has already read, and restoring a backup brings back the links that it contains.
+- Revoking a link doesn’t take back what somebody has already read, and restoring a backup brings back the links that it contains, also one-time links that were opened since then.
 - The operator can read and change every collection, and so can an attacker who controls the process or the data directory.
   Types and separate files only limit mistakes.
   The NixOS module, the service for systemd, and the container keep such a process from changing other files, but not from using the network.

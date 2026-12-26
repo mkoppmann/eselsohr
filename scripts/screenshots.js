@@ -1,15 +1,17 @@
 // Screenshots of the pages of Eselsohr with invented articles, for pull requests and the README.
 // It also fails if a page with extreme articles doesn’t fit a narrow phone, also with text of twice the size, if an article covers another one, if a link or control is covered or too small for a finger, if a line ends inside of a word of a button,
-// if the message about a stored URL doesn’t lead to its article, if a submission loses the place in its list or hides its message, if going back shows another tag or text than the list has, if a deletion or a revocation needs no confirmation, if the form for a link accepts a lifetime beyond the limits, if a new link doesn’t open its article, if a link that only adds shows one, if a deleted collection still opens,
+// if the message about a stored URL doesn’t lead to its article, if a submission loses the place in its list or hides its message, if going back shows another tag or text than the list has, if a deletion or a revocation needs no confirmation, if the form for a link accepts a lifetime beyond the limits, if a new link doesn’t open its article, if a double click or a busy collection costs a one-time link, if a link that only adds shows one, if a deleted collection still opens,
 // or if Chromium reports a problem, such as a style that the policy forbids.
 // Usage: node scripts/screenshots.js DIRECTORY
 // Needs Playwright with Chromium, which the cloud environment provides, and a build of the executable.
 const assert = require('node:assert/strict')
 const { execFileSync, spawn } = require('node:child_process')
 const fs = require('node:fs')
+const http = require('node:http')
 const net = require('node:net')
 const os = require('node:os')
 const path = require('node:path')
+const { DatabaseSync } = require('node:sqlite')
 const { chromium } = require('playwright')
 
 // Enough articles for three pages, older than the others.
@@ -131,6 +133,18 @@ const states = {
     await page.getByRole('textbox', { name: 'Name, such as “Book club”' }).fill('Neighbors')
     await createLink(page)
   },
+  'new-one-time-link-': async (page) => {
+    await page.getByRole('button', { name: 'Share this collection' }).click()
+    await createOneTimeLink(page, 'Alex')
+  },
+  'one-time-': async (page, owner) => {
+    await page.goto(await issue(owner, 'Alex', 7, 'read', 'collection', oneTime))
+  },
+  'opened-': async (page, owner) => {
+    await page.goto(await issue(owner, 'Alex', 7, 'read', 'collection', oneTime))
+    await page.getByRole('button', { name: 'Open the link' }).click()
+    await page.getByText(openedNotice).waitFor()
+  },
   // What a friend sees, who can’t change anything.
   'shared-': async (page, owner) => {
     await page.goto(await issue(owner, 'Book club', 7, 'read'))
@@ -223,14 +237,30 @@ async function submitUnconfirmed(page, button, confirmation) {
 
 async function createLink(page, button = 'Create link') {
   await page.getByRole('button', { name: button, exact: true }).click()
-  await page.getByRole('heading', { name: 'New link' }).waitFor()
+  await page.getByRole('heading', { name: /^New (one-time )?link / }).waitFor()
 }
 
+async function createOneTimeLink(page, name) {
+  await page.getByLabel('Make it a one-time link').first().check()
+  await page.getByRole('textbox', { name: 'Name, such as “Book club”' }).fill(name)
+  await createLink(page)
+}
+
+const oneTime = { 'one-time': 'yes' }
+const openedNotice = 'Keep the address of this page'
+
 // Create a link below this one with a request like that of the form, and return its URL.
-async function issue(address, name, days, permission, scope = 'collection') {
-  const response = await fetch(`${address}/link`, { method: 'POST', body: new URLSearchParams({ name, days, permission, scope }) })
+async function issue(address, name, days, permission, scope = 'collection', choices = {}) {
+  const response = await fetch(`${address}/link`, { method: 'POST', body: new URLSearchParams({ name, days, permission, scope, ...choices }) })
   if (response.status !== 200) throw new Error(`Creating a link gave ${response.status}.`)
   return (await response.text()).match(/http:[^"]+\/b\/[^"]+/)[0]
+}
+
+// Open a one-time link with a request like that of its form.
+async function openOnce(address) {
+  const [, opening] = (await (await fetch(address)).text()).match(/name="opening" value="([^"]+)"/)
+  const response = await fetch(`${address}/open`, { method: 'POST', body: new URLSearchParams({ opening }), redirect: 'manual' })
+  if (response.status !== 303) throw new Error(`Opening a link gave ${response.status}.`)
 }
 
 // The identifier of the first listed article.
@@ -253,6 +283,8 @@ async function addLinks(owner) {
   await issue(phone, 'Neighbors', 30, 'read state')
   await issue(phone, '', 1, 'read', target)
   await issue(owner, 'Suggestions from the book club', 14, 'add')
+  await openOnce(await issue(owner, 'Sam', 7, 'read', 'collection', oneTime))
+  await issue(owner, 'Alex', 7, 'read', 'collection', oneTime)
 }
 
 function issued(page, name) {
@@ -534,6 +566,62 @@ async function checkLink(browser, owner) {
   await page.close()
 }
 
+// A one-time link opens once, with the keyboard, with a double click whose second response the browser shows, or with a reload after a busy moment.
+async function checkOneTimeLink(browser, owner, collections) {
+  const origin = new URL(owner).origin
+  const page = await open(browser, { viewport: { width: 320, height: 640 } }, /status of 503/)
+  await page.goto(owner)
+  await page.getByRole('button', { name: 'Share this collection' }).click()
+  await createOneTimeLink(page, 'Alex')
+  await checkBothSizes(page)
+  const shown = page.getByRole('link', { name: origin })
+  const sent = await shown.textContent()
+  await shown.click()
+  await page.getByRole('heading', { name: 'One-time link' }).waitFor()
+  await checkBothSizes(page)
+  for (const key of ['Tab', 'Enter']) await page.keyboard.press(key)
+  await page.getByText(openedNotice).waitFor()
+  await checkBothSizes(page)
+  assert.deepEqual([(await fetch(sent)).status, (await fetch(page.url())).status], [404, 200])
+
+  const submissions = []
+  const slow = http.createServer((request, response) => {
+    request.pipe(http.request(origin + request.url, { method: request.method, headers: request.headers }, async (answer) => {
+      if (request.method === 'POST') {
+        submissions.push(answer.headers.location)
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+      }
+      response.writeHead(answer.statusCode, answer.headers)
+      answer.pipe(response)
+    }))
+  })
+  await new Promise((resolve) => slow.unref().listen(0, '127.0.0.1', resolve))
+  const next = await issue(owner, '', 1, 'read', 'collection', oneTime)
+  await page.goto(next.replace(origin, `http://127.0.0.1:${slow.address().port}`))
+  const button = page.getByRole('button', { name: 'Open the link' })
+  const { x, y } = await button.boundingBox()
+  // Chromium turns clicks without a pause between them into one submission.
+  for (const pause of [100, 0]) {
+    await page.mouse.click(x + 10, y + 10)
+    await page.waitForTimeout(pause)
+  }
+  await page.getByText(openedNotice).waitFor()
+  assert.deepEqual([submissions.length, new Set(submissions).size], [2, 1], 'a double click sends other submissions')
+  slow.close()
+
+  await page.goto(await issue(owner, '', 1, 'read', 'collection', oneTime))
+  const identifier = Buffer.from(owner.split('.').at(-2), 'base64url').toString('hex').replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-')
+  const writer = new DatabaseSync(path.join(collections, `${identifier}.sqlite`))
+  writer.exec('BEGIN IMMEDIATE')
+  await button.click()
+  await page.getByText('let the browser send the form again').waitFor()
+  await checkBothSizes(page)
+  writer.close()
+  await page.reload()
+  await page.getByText(openedNotice).waitFor()
+  await page.close()
+}
+
 // Delete a collection with the keyboard, and look at each page on the way.
 async function checkDeletion(browser, owner) {
   const page = await open(browser, { viewport: { width: 320, height: 640 } })
@@ -560,9 +648,9 @@ async function checkDeletion(browser, owner) {
 const problems = []
 
 // Chromium also reports the status of a rejected submission, which the states cause on purpose.
-async function open(browser, options) {
+async function open(browser, options, expected = /status of (409|422)/) {
   const page = await browser.newPage({ ...options, javaScriptEnabled: false })
-  page.on('console', (message) => /status of (409|422)/.test(message.text()) || problems.push(message.text()))
+  page.on('console', (message) => expected.test(message.text()) || problems.push(message.text()))
   return page
 }
 
@@ -599,6 +687,7 @@ async function main(target) {
     browser = await chromium.launch()
     await checkShare(browser, extreme)
     await checkLinks(browser, extreme)
+    await checkOneTimeLink(browser, unwanted, path.join(data, 'collections'))
     await addLinks(owner)
     await Promise.all([checkExtremes(browser, extreme), checkPages(browser, owner), checkPlace(browser, owner), checkLink(browser, owner), checkDeletion(browser, unwanted)])
     const reader = await open(browser)

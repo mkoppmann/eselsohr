@@ -5,8 +5,6 @@ Tasks 1.1 and 2.1 change the schema, so the stored backup of the tests has to be
 
 ## 1. One-time links
 
-Nobody can create a one-time link before 1.5, so an unfinished slice changes nothing for holders.
-
 - [x] 1.1 Let grants be unopened, and deny them everything.
   - Goal: the safe half comes first, so that no later task can forget the state.
   - Scope: the state in `Eselsohr.Capability`, the policy with an operation for the opening, the column, the codec, and the description of an unopened grant, which every page treats as an invalid link until 1.3.
@@ -26,7 +24,7 @@ Nobody can create a one-time link before 1.5, so an unfinished slice changes not
   - Goal: a sender finds out that someone else was faster, and what to do then.
   - Scope: the state in the Store’s list, and its words on the page of created links.
   - Checks: SQLite and HTTP tests of unopened, opened, and usual links; an opened link that is revoked from an older list; screenshots.
-- [ ] 1.5 Offer one-time links.
+- [x] 1.5 Offer one-time links.
   - Goal: holders can create them, so the feature is complete.
   - Scope: the choice in both forms and its field, the page of the new link, `docs/security-model.md`, the restore in `OPERATING.md`, and the README.
   - Checks: HTTP tests from the form to the opened link for a reader, a device, and one article; a restored backup from before the opening; screenshots, also in `docs/screenshots/`.

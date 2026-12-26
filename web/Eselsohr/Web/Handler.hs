@@ -50,7 +50,7 @@ import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Fetch (PublicWeb)
 import Eselsohr.Fetch.Addition (addWithFetchedTitle)
 import Eselsohr.Id (ArticleId, CapabilityId)
-import Eselsohr.Link (LinkName, LinkRequest (..), LinkScope (..), OpeningValue)
+import Eselsohr.Link (LinkRequest, LinkScope (..), OpeningValue)
 import Eselsohr.Listing (Focus (..), Listing (..), View)
 import Eselsohr.Store
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditField (..), EditInput (..), EditProblem (..), LinkProblem (..), RejectedEdit (..), StateInput (..), rejectedArticle, validateAdd, validateEdit)
@@ -200,8 +200,8 @@ submitDeletion grants writer identifier =
         fmap (const (viewScope grant)) <$> deleteArticle writer identifier
 
 data LinkOutcome
-    = -- | The link with the presenting grant and the requested name, which the Store doesn’t return.
-      LinkIssued GrantView (Maybe LinkName) IssuedLink
+    = -- | The link with the presenting grant and the request, since the Store returns neither the name nor whether this is a one-time link.
+      LinkIssued GrantView LinkRequest IssuedLink
     | -- | The page belongs to a holder who may issue links.
       LinkRejected LinkProblem PageContent
 
@@ -211,7 +211,7 @@ submitLink grants reader issuer view request =
         result <- issueLink issuer request
         case result of
             Left failure -> pure (Left failure)
-            Right (Issued link) -> pure (Right (LinkIssued grant (requestedName request) link))
+            Right (Issued link) -> pure (Right (LinkIssued grant request link))
             Right ArticleMissing -> reject LinkArticleGone
             Right LinkLimitReached -> reject NoPlaceForLink
   where

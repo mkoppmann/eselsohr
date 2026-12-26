@@ -43,18 +43,23 @@ sharePageTests =
                 map content (elements ["legend"] page) @?= ["Whoever has the link can"]
         , testCase "the page tells each holder what the link is about, for whom it works, and what follows from the own link" $ do
             let everything = Set.fromList [minBound .. maxBound]
-                everyone = "The link works for everyone who has it, also if it is forwarded, until it expires."
+                everyone = "The link works for everyone who has it, also if it is forwarded, until it expires. A one-time link stops working once someone opens it."
+                once = ["Make it a one-time link, which only one person can open", "A preview in a chat doesn’t open it. Whoever opens it gets a new address, which works for everyone who has it until the link would have expired."]
                 sharing' = ["Create link", "Back to your page"]
                 days = "Days until the link expires"
                 named example = "Name, such as “" <> example <> "” (optional)"
                 noChoice = "Without a choice, the link allows nothing."
                 told view = [Text.strip (content element) | (element, around) <- elementsIn ["h1", "h2", "p", "label", "button", "a"] view, null [() | Element "fieldset" _ _ <- around] || Text.strip (content element) == noChoice]
                 holderOf permissions scope = viewAt 1 permissions scope (Just (day 9))
-                own = ["Your own link expires in 9 days, on 2026-01-10 at 00:00 UTC, and the new one no later.", named "Book club", "Whoever opens the link doesn’t see its name, but those who gave you your own link may."]
+                own = ["Your own link expires in 9 days, on 2026-01-10 at 00:00 UTC, and the new one no later."] <> once <> [named "Book club", "Whoever opens the link doesn’t see its name, but those who gave you your own link may."]
             told (render (viewAt 0 everything whole Nothing) SharedCollection)
-                @?= ["Share this collection", "With someone else", everyone, days, named "Book club", "Whoever opens the link doesn’t see its name.", "Create link"]
+                @?= ["Share this collection", "With someone else", everyone, days]
+                    <> once
+                    <> [named "Book club", "Whoever opens the link doesn’t see its name.", "Create link"]
                     <> ["With one of your own devices", "Use the new link on your phone or computer instead of the link with which you opened this page. That one allows everything and never expires, so keep it in a safe place."]
-                    <> ["Whoever has the new link can read all articles with their tags, and add, change, and delete articles, until it expires.", "Let the device create further links, which can’t do more than its own", days, named "Phone", "Create link for a device", "Back to your page"]
+                    <> ["Whoever has the new link can read all articles with their tags, and add, change, and delete articles, until it expires. A one-time link stops working once someone opens it.", "Let the device create further links, which can’t do more than its own", days]
+                    <> once
+                    <> [named "Phone", "Create link for a device", "Back to your page"]
             told (render (holderOf everything whole) SharedCollection) @?= ["Share this collection", everyone, days] <> own <> sharing'
             told (render (holderOf everything whole) (SharedArticle article (Just title))) @?= ["Share this article", "<b>First</b> &amp; \x2069\x202e", everyone, days] <> own <> sharing'
             told (render (holderOf (Set.fromList [AddArticles, Delegate]) whole) SharedCollection) @?= ["Share this collection", everyone, noChoice, days] <> own <> sharing'
@@ -78,11 +83,13 @@ sharePageTests =
             shown (render holder SharedCollection) @?= ([], ["Create link"])
             [(attribute "value" field, attribute "type" field, isJust (attribute "checked" field)) | form <- drop 1 (elements ["form"] (render owner SharedCollection)), field <- elements ["input"] [form], attribute "name" field == Just "permission"]
                 @?= [(Just "read add title tags state delete", Just "hidden", False), (Just "delegate inspect revoke", Just "checkbox", False)]
-        , testCase "every form states its scope and lifetime once" . overEveryPage $ \shared page ->
+        , testCase "every form states its scope and lifetime once, and offers a one-time link without choosing it" . overEveryPage $ \shared page ->
             forM_ (elements ["form"] page) $ \form -> do
                 let values name = [attribute "value" field | field <- elements ["input"] [form], attribute "name" field == Just name]
                 values "scope" @?= [Just (case shared of SharedArticle identifier _ -> renderArticleId identifier; _ -> "collection")]
                 length (values "days") @?= 1
+                [(attribute "type" field, attribute "value" field, attribute "checked" field, map (Text.isPrefixOf "A preview in a chat doesn’t open it." . content) (described page field)) | field <- elements ["input"] [form], attribute "name" field == Just "one-time"]
+                    @?= [(Just "checkbox", Just "yes", Nothing, [True])]
         , testCase "the way back and the target of the forms keep the list, its page, and the article" $ do
             let reader = viewAt 1 (Set.fromList [ReadArticles, Delegate]) whole Nothing
                 addresses shared grant = (mapMaybe (attribute "action") (elements ["form"] page), mapMaybe (attribute "href") (elements ["a"] page))
