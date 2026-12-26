@@ -186,38 +186,40 @@ in
     };
     users.groups.eselsohr = { };
 
-    systemd.sockets.eselsohr = {
-      unitConfig = lib.mapAttrs (_: lib.toList) socketFile.Unit;
-      listenStreams = [ cfg.listen ];
-      socketConfig = removeAttrs socketFile.Socket [ "ListenStream" ];
-    };
+    systemd = {
+      sockets.eselsohr = {
+        unitConfig = lib.mapAttrs (_: lib.toList) socketFile.Unit;
+        listenStreams = [ cfg.listen ];
+        socketConfig = removeAttrs socketFile.Socket [ "ListenStream" ];
+      };
 
-    systemd.services.eselsohr = {
-      # A server can add to a list, for example to After.
-      unitConfig = lib.mapAttrs (_: lib.toList) serviceFile.Unit;
-      # A switch only opens another socket if the service changes too.
-      restartTriggers = [ cfg.listen ];
-      wantedBy = [ serviceFile.Install.WantedBy ];
-      inherit environment;
-      serviceConfig = service;
-    };
+      services.eselsohr = {
+        # A server can add to a list, for example to After.
+        unitConfig = lib.mapAttrs (_: lib.toList) serviceFile.Unit;
+        # A switch only opens another socket if the service changes too.
+        restartTriggers = [ cfg.listen ];
+        wantedBy = [ serviceFile.Install.WantedBy ];
+        inherit environment;
+        serviceConfig = service;
+      };
 
-    systemd.services.eselsohr-backup = lib.mkIf cfg.backup.enable {
-      unitConfig = lib.mapAttrs (_: lib.toList) backupFile.Unit;
-      startAt = lib.mkDefault "daily";
-      inherit environment;
-      serviceConfig =
-        shared
-        // withoutVariables backupFile.Service
-        // {
-          ExecStart = "${lib.getExe cfg.package} backup-all --days ${toString cfg.backup.days} ${backupDirectory}";
-          BindPaths = [
-            shared.BindPaths
-            backupDirectory
-          ];
-        };
+      services.eselsohr-backup = lib.mkIf cfg.backup.enable {
+        unitConfig = lib.mapAttrs (_: lib.toList) backupFile.Unit;
+        startAt = lib.mkDefault "daily";
+        inherit environment;
+        serviceConfig =
+          shared
+          // withoutVariables backupFile.Service
+          // {
+            ExecStart = "${lib.getExe cfg.package} backup-all --days ${toString cfg.backup.days} ${backupDirectory}";
+            BindPaths = [
+              shared.BindPaths
+              backupDirectory
+            ];
+          };
+      };
+      # Catches up on a run during which the machine was off.
+      timers.eselsohr-backup = lib.mkIf cfg.backup.enable { timerConfig.Persistent = true; };
     };
-    # Catches up on a run during which the machine was off.
-    systemd.timers.eselsohr-backup = lib.mkIf cfg.backup.enable { timerConfig.Persistent = true; };
   };
 }
