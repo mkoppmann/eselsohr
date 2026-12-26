@@ -31,7 +31,7 @@ Once the first one removes the jobs for version 1, no later one builds it, and t
 
 The README links to the commit `0ea57063ffea77251e83331b81a1fe87cf4294f0`, the last one before the rewrite began and still the head of `main`.
 This commit stays in the history of the default branch, so the link works without `main` and without a tag, which only the author can set.
-A tag gives it a readable name later, as [cut-over-to-root-package](../../cut-over-to-root-package/design.md#what-only-the-author-can-do) describes.
+A tag gives it a readable name later, as [cut-over-to-root-package](../2026-12-26-cut-over-to-root-package/design.md#what-only-the-author-can-do) describes.
 
 Archived designs cite files of version 1 as evidence, so their relative links become links to the same commit, or to a later one that matches the text.
 Those to workflows have to change before `rewrite.yml` gets the free name `ci.yml`, because they would then lead to the wrong file.

@@ -6,21 +6,21 @@ How contributors build, test, and check Eselsohr 2 natively on Linux and macOS, 
 ## Requirements
 
 ### Requirement: One Cabal package
-The repository SHALL contain a single Cabal package, `eselsohr-v2`, which builds and passes its tests through `cabal-v2.project` with GHC 9.12.5 and Cabal 3.16.1.0.
+The repository SHALL contain a single Cabal package, `eselsohr`, which builds and passes its tests with GHC 9.12.5 and Cabal 3.16.1.0.
 
 #### Scenario: Build and test the package
-- **WHEN** a contributor runs `cabal build --project-file=cabal-v2.project all` and `cabal test --project-file=cabal-v2.project all --test-show-details=direct` from the repository root
+- **WHEN** a contributor runs `cabal build all` and `cabal test all --test-show-details=direct` in the root of the repository
 - **THEN** both commands succeed
 
 ### Requirement: Version command
-The `eselsohr-v2` executable SHALL print its version for `--version`, and reject missing or unsupported arguments with exit status 1 and usage on stderr.
+The `eselsohr` executable SHALL print its version for `--version`, and reject missing or unsupported arguments with exit status 1 and usage on stderr.
 
 #### Scenario: Print the version
-- **WHEN** a contributor runs `cabal run --project-file=cabal-v2.project eselsohr-v2 -- --version`
-- **THEN** the executable prints `eselsohr-v2 0.1.0.0` and exits successfully
+- **WHEN** a contributor runs `cabal run eselsohr -- --version`
+- **THEN** the executable prints `eselsohr` and the version in the manifest, and exits successfully
 
 ### Requirement: Pinned dependency resolution
-The Hackage index state in `cabal-v2.project` and every dependency version in `cabal-v2.project.freeze` SHALL be pinned and only change deliberately, while machine-local overrides stay untracked.
+The Hackage index state in `cabal.project` and every dependency version in `cabal.project.freeze` SHALL be pinned and only change deliberately, while machine-local overrides stay untracked.
 Pinning makes builds repeatable, but it establishes no trust in the dependencies.
 
 #### Scenario: Offline build
@@ -53,8 +53,8 @@ It misses defects in other C code that a package contains, unless an advisory na
 - **THEN** the run fails instead of reporting that it found nothing
 
 ### Requirement: Formatting and linting
-Every Haskell source in `v2/` SHALL pass Fourmolu 0.20.1.0 with the root `fourmolu.yaml` and HLint 3.10 with its default hints, without broad suppressions.
-Outside of the tests, HLint also checks with `v2/.hlint.yaml` which modules may use certain modules and functions, as the [module-authority spec](../module-authority/spec.md) requires.
+Every Haskell source SHALL pass Fourmolu 0.20.1.0 with the root `fourmolu.yaml` and HLint 3.10 with its default hints, without broad suppressions.
+Outside of the tests, HLint also checks with `scripts/module-rules.yaml` which modules may use certain modules and functions, as the [module-authority spec](../module-authority/spec.md) requires.
 A comment or pragma in a module MUST NOT turn these restrictions off.
 
 #### Scenario: A restricted import
@@ -66,8 +66,8 @@ The root `hie.yaml` SHALL let HLS 2.15.0.0 typecheck every Haskell source.
 Its behavior inside an editor is not verified.
 
 #### Scenario: Typecheck every source
-- **WHEN** a contributor runs `rg --files v2 -g '*.hs' -0 | xargs -0 haskell-language-server-wrapper -j 2`
-- **THEN** HLS reports every v2 file worked and zero failures
+- **WHEN** a contributor runs `rg --files -g '*.hs' -0 | xargs -0 haskell-language-server-wrapper -j 2`
+- **THEN** HLS reports every file worked and zero failures
 
 ### Requirement: Native macOS verification
 The build, the tests, the version command, the offline build, formatting, linting, and HLS SHALL pass on Apple Silicon macOS with the Xcode Command Line Tools, GHCup, and no Nix.
@@ -164,7 +164,7 @@ Every night, a workflow SHALL build and test Eselsohr 2 and run its version comm
 It MUST also run when a push to the default branch changes the pins, the tool versions, or the workflow, because other branches only find their own caches and those of this one.
 
 #### Scenario: Dependency pins change on the default branch
-- **WHEN** a push to the default branch changes `cabal-v2.project`, its freeze file, or `scripts/versions.env`
+- **WHEN** a push to the default branch changes `cabal.project`, its freeze file, or `scripts/versions.env`
 - **THEN** the macOS workflow runs for it, and later runs on other branches restore the caches it saved
 
 ### Requirement: Scheduled workflows

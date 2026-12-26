@@ -2,7 +2,7 @@
 
 ## Why
 
-Since [version 1 is removed](../archive/2026-12-26-remove-version-1/proposal.md), nothing justifies the directory `v2/`, a project file with its own name, and the option `--project-file` in every command.
+Since [version 1 is removed](../2026-12-26-remove-version-1/proposal.md), nothing justifies the directory `v2/`, a project file with its own name, and the option `--project-file` in every command.
 This change covers milestone M10 and completes D1, which started Eselsohr 2 as an independent package.
 
 ## What Changes
@@ -31,8 +31,7 @@ None.
 ## Dependencies and approval gates
 
 The move starts when no other open pull request touches `v2/`, because its new paths conflict with them.
-The new name and version are the open decision [name-and-version](../../decisions/name-and-version.md).
-The author merges the last pull request, and [does the rest](design.md#what-only-the-author-can-do) that agents can’t do.
+The author merges the last pull request, and thereby approves the [new name and version](design.md#name-and-version), and [does the rest](design.md#what-only-the-author-can-do) that agents can’t do.
 
 ## Impact
 
