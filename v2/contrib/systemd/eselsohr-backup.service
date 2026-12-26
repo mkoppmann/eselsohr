@@ -8,7 +8,7 @@ Description=Back up all Eselsohr collections
 Type=oneshot
 Environment=ESELSOHR_DATA_DIR=/var/lib/eselsohr
 EnvironmentFile=/etc/eselsohr.conf
-ExecStart=/usr/local/bin/eselsohr-v2 backup-all /var/lib/eselsohr-backup
+ExecStart=/usr/local/bin/eselsohr backup-all /var/lib/eselsohr-backup
 # A run that doesn’t end would prevent all later ones.
 TimeoutStartSec=1h
 

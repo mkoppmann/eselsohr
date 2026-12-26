@@ -7,7 +7,7 @@ let
   user = "65532:65532";
 in
 pkgs.dockerTools.buildLayeredImage {
-  name = "eselsohr-v2";
+  name = "eselsohr";
   tag = "latest";
   contents = [ package ];
 
@@ -19,7 +19,7 @@ pkgs.dockerTools.buildLayeredImage {
   '';
 
   config = {
-    Entrypoint = [ "/bin/eselsohr-v2" ];
+    Entrypoint = [ "/bin/eselsohr" ];
     Cmd = [ "serve" ];
     User = user;
     Env = [

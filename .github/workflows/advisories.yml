@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - cabal-v2.project.freeze
+      - cabal.project.freeze
       - scripts/check-advisories.sh
       - scripts/osv-scanner.toml
       - scripts/versions.env

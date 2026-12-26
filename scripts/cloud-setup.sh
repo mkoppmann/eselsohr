@@ -69,8 +69,8 @@ wait "$tools" || note "tools failed, see /tmp/cloud-setup-tools.log"
 
 left=$((budget - SECONDS))
 if command -v cabal >/dev/null && [ "$left" -gt 30 ]; then
-    timeout "$left" cabal build --project-file=cabal-v2.project --enable-tests --only-dependencies \
-        all >/tmp/cloud-setup-dependencies.log 2>&1 ||
+    timeout "$left" cabal build --enable-tests --only-dependencies all \
+        >/tmp/cloud-setup-dependencies.log 2>&1 ||
         note "dependencies incomplete, the first build finishes them"
 fi
 note "finished"

@@ -14,7 +14,7 @@ pkgs.haskell.packages.ghc912.override {
 
       mkDerivation = args: super.mkDerivation ({ enableLibraryProfiling = false; } // args);
 
-      eselsohr-v2 = pkgs.haskell.lib.overrideCabal (self.callPackage ./eselsohr-v2.nix { }) {
+      eselsohr = pkgs.haskell.lib.overrideCabal (self.callPackage ./eselsohr.nix { }) {
         # The web tests listen on the loopback interface, which the sandbox of macOS forbids otherwise.
         __darwinAllowLocalNetworking = true;
 

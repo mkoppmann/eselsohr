@@ -9,9 +9,9 @@ on:
       - flake.nix
       - flake.lock
       - nix/**
-      - cabal-v2.project
-      - cabal-v2.project.freeze
-      - v2/eselsohr-v2.cabal
+      - cabal.project
+      - cabal.project.freeze
+      - v2/eselsohr.cabal
       - scripts/versions.env
       - .github/workflows/nix.yml
       - scripts/test-systemd.sh
@@ -30,9 +30,9 @@ on:
       - flake.nix
       - flake.lock
       - nix/**
-      - cabal-v2.project
-      - cabal-v2.project.freeze
-      - v2/eselsohr-v2.cabal
+      - cabal.project
+      - cabal.project.freeze
+      - v2/eselsohr.cabal
       - scripts/versions.env
       - .github/workflows/nix.yml
       - scripts/test-systemd.sh
@@ -149,7 +149,7 @@ jobs:
 
       - name: Install the service without NixOS
         if: runner.os == 'Linux'
-        run: sudo scripts/test-systemd.sh "$(nix build --no-link --print-out-paths "$PACKAGE")/bin/eselsohr-v2"
+        run: sudo scripts/test-systemd.sh "$(nix build --no-link --print-out-paths "$PACKAGE")/bin/eselsohr"
 
       - name: Check the formatting of the Nix files
         run: nix fmt -- --ci

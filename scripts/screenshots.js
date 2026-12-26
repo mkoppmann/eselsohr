@@ -1,4 +1,4 @@
-// Screenshots of the pages of eselsohr-v2 with invented articles, for pull requests.
+// Screenshots of the pages of Eselsohr with invented articles, for pull requests.
 // It also fails if a page with extreme articles doesn’t fit a narrow phone, also with text of twice the size, if an article covers another one, if a link or control is covered or too small for a finger, if a line ends inside of a word of a button,
 // if the message about a stored URL doesn’t lead to its article, if a submission loses the place in its list or hides its message, if going back shows another tag or text than the list has, if a deletion or a revocation needs no confirmation, if the form for a link accepts a lifetime beyond the limits, if a new link doesn’t open its article, if a link that only adds shows one, if a deleted collection still opens,
 // or if Chromium reports a problem, such as a style that the policy forbids.
@@ -551,8 +551,7 @@ async function main(target) {
     ESELSOHR_PUBLIC_ORIGIN: `http://127.0.0.1:${port}`,
     ESELSOHR_COLLECTION_QUOTA: `${quota}`,
   }
-  const project = path.join(__dirname, '..', 'cabal-v2.project')
-  const executable = execFileSync('cabal', ['list-bin', '-v0', `--project-file=${project}`, 'exe:eselsohr-v2'], { encoding: 'utf8' }).trim()
+  const executable = execFileSync('cabal', ['list-bin', '-v0', 'exe:eselsohr'], { cwd: path.join(__dirname, '..'), encoding: 'utf8' }).trim()
   let server
   let browser
   try {

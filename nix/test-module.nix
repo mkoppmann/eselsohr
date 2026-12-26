@@ -5,7 +5,7 @@ let
 
   # Takes the place of Eselsohr and prints its user, whether it can read the backups, the sockets of other services that it can connect to, and every file and directory that it may write to.
   # It leaves out the files of its own process and the Nix store, which is read-only and too large for an emulated machine.
-  probe = pkgs.writeShellScriptBin "eselsohr-v2" ''
+  probe = pkgs.writeShellScriptBin "eselsohr" ''
     export PATH=${pkgs.coreutils}/bin:${pkgs.findutils}/bin
     id --user --name
     if ls /var/lib/eselsohr-backup >/dev/null 2>&1; then echo readable; fi

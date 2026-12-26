@@ -45,7 +45,7 @@ if [[ $source == *.tar.gz ]]; then
 else
     mkdir "$work/v2"
     cp -r v2/contrib "$work/v2/"
-    cp "$source" "$work/eselsohr-v2"
+    cp "$source" "$work/eselsohr"
 fi
 (cd "$work" && sh -ec "$installation")
 # This command also checks the units on which these depend, and only prints a line for an unknown setting.
@@ -54,7 +54,7 @@ if systemd-analyze verify /etc/systemd/system/eselsohr* 2>&1 | grep eselsohr; th
 
 echo "The service opens a new collection for the members of its group"
 eval "$(commands 'as_service() {')"
-owner=$(as_service eselsohr-v2 create-collection | grep "^$origin")
+owner=$(as_service eselsohr create-collection | grep "^$origin")
 owner=${owner#"$origin"}
 request "$owner/add" --data-urlencode url=https://example.org/birds --data-urlencode title='Migratory birds'
 [[ $(request "$owner") == *'Migratory birds'* ]] || die "The article is missing."
@@ -66,20 +66,20 @@ systemctl enable --now eselsohr-backup.timer
 systemctl start eselsohr-backup.service
 [ "$(stat --format '%U %a' "$backups")" = 'eselsohr 700' ] || die "Other users can read the backups."
 collection=$(basename "$backups"/*.sqlite | cut -d . -f 1)
-as_service eselsohr-v2 backup "$collection" >"$work/backup.sqlite"
+as_service eselsohr backup "$collection" >"$work/backup.sqlite"
 request "$owner/add" --data-urlencode url=https://example.org/fish --data-urlencode title='Freshwater fish'
 systemctl stop eselsohr
 [ "$(connect_as eselsohr)" = 7 ] || die "The stopped service doesn’t refuse a connection."
-as_service eselsohr-v2 restore --replace "$collection" <"$work/backup.sqlite"
+as_service eselsohr restore --replace "$collection" <"$work/backup.sqlite"
 systemctl start eselsohr
 page=$(request "$owner")
 [[ $page == *'Migratory birds'* && $page != *'Freshwater fish'* ]] || die "The page contains: $page"
 
 echo "The commands of OPERATING.md update the service, which then checks and opens the collection"
 update=$(commands 'install -m 755' v2/OPERATING.md)
-directory=$(dirname "$(find "$work" -name eselsohr-v2 -type f)")
+directory=$(dirname "$(find "$work" -name eselsohr -type f)")
 invocation=$(systemctl show --property=InvocationID --value eselsohr)
-rm /usr/local/bin/eselsohr-v2
+rm /usr/local/bin/eselsohr
 echo 'Environment=PREVIOUS=yes' >>/etc/systemd/system/eselsohr-backup.service
 systemctl daemon-reload
 (cd "$directory" && sh -ec "$update")
@@ -102,7 +102,7 @@ log=$(journalctl --boot --output=export | tr -d '\0')
 echo "The service only writes to its data directory, and neither it nor a command can change the backups"
 # This program takes the place of Eselsohr, and leaves out the files of its own process.
 systemctl stop eselsohr
-cat >/usr/local/bin/eselsohr-v2 <<'EOF'
+cat >/usr/local/bin/eselsohr <<'EOF'
 #!/bin/sh
 find / -path /proc -prune -o '(' -type d -o -type f ')' -writable -print 2>/dev/null
 true
@@ -115,5 +115,5 @@ invocation=$(systemctl show --property=InvocationID --value eselsohr)
 # Without the messages of systemd itself, which have another field for the unit.
 found=$(journalctl --output=cat _SYSTEMD_INVOCATION_ID="$invocation" | sort)
 [ "$found" = "$expected" ] || die "The service finds: $found"
-found=$(as_service eselsohr-v2)
+found=$(as_service eselsohr)
 [[ $found == */var/lib/eselsohr/collections* && $found != *"$backups"* ]] || die "A command finds: $found"

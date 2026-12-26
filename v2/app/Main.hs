@@ -69,7 +69,7 @@ main = do
     mkTextEncoding "UTF-8//ROUNDTRIP" >>= setFileSystemEncoding
     args <- getArgs
     case args of
-        ["--version"] -> putStrLn ("eselsohr-v2 " ++ version)
+        ["--version"] -> putStrLn ("eselsohr " ++ version)
         ["serve"] -> awaitingStop >>= withSharedLock . serve
         ["create-collection"] -> withCollections createOwnerUrl
         ["backup", identifier] -> withIdentifier identifier backup
@@ -84,7 +84,7 @@ main = do
         ["cleanup"] -> withCollectionsAlone (const (cleanup Nothing))
         ["cleanup", "--backups", directory] -> withCollectionsAlone (const (cleanup (Just directory)))
         _ -> do
-            hPutStrLn stderr "Usage: eselsohr-v2 serve | eselsohr-v2 create-collection | eselsohr-v2 backup COLLECTION | eselsohr-v2 backup-all [--days DAYS] DIRECTORY | eselsohr-v2 export COLLECTION | eselsohr-v2 reset-owner COLLECTION | eselsohr-v2 restore [--replace COLLECTION] | eselsohr-v2 cleanup [--backups DIRECTORY] | eselsohr-v2 --version"
+            hPutStrLn stderr "Usage: eselsohr serve | eselsohr create-collection | eselsohr backup COLLECTION | eselsohr backup-all [--days DAYS] DIRECTORY | eselsohr export COLLECTION | eselsohr reset-owner COLLECTION | eselsohr restore [--replace COLLECTION] | eselsohr cleanup [--backups DIRECTORY] | eselsohr --version"
             exitFailure
 
 ------------------------------------------------------------------------

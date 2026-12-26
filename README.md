@@ -96,8 +96,8 @@ docker load --input result
 docker network create eselsohr
 docker run --detach --name eselsohr --restart unless-stopped --read-only --ulimit core=1 \
   --network eselsohr --publish 127.0.0.1:6979:6979 --volume eselsohr:/data \
-  --env ESELSOHR_PUBLIC_ORIGIN=https://bookmarks.example.org eselsohr-v2
-docker exec eselsohr eselsohr-v2 create-collection
+  --env ESELSOHR_PUBLIC_ORIGIN=https://bookmarks.example.org eselsohr
+docker exec eselsohr eselsohr create-collection
 ```
 
 With `docker run` instead of `docker exec`, the owner URL would end up in the log of the container.
@@ -122,15 +122,15 @@ It contains the executable for x86-64 Linux with the glibc of Ubuntu 24.04, Debi
 No version of Eselsohr 2 has been released yet.
 
 ```shell
-tar -xzf eselsohr-v2-*.tar.gz
-cd eselsohr-v2-*/
+tar -xzf eselsohr-*-linux.tar.gz
+cd eselsohr-*-linux/
 ```
 
 For other systems, build the executable in this repository with [GHC](https://www.haskell.org/ghc/) 9.12.5, [Cabal](https://www.haskell.org/cabal/), and the headers of GMP and zlib:
 
 ```shell
 cabal update
-cabal install --project-file=cabal-v2.project --install-method=copy --overwrite-policy=always --installdir=. exe:eselsohr-v2
+cabal install --install-method=copy --overwrite-policy=always --installdir=. exe:eselsohr
 ```
 
 Both executables need GMP and zlib, and on Linux a glibc at least as new as the one they were built with.
@@ -139,7 +139,7 @@ On a server with systemd, root then installs the service with these commands:
 
 ```shell
 useradd --system --user-group --shell /usr/sbin/nologin eselsohr
-install -m 755 eselsohr-v2 /usr/local/bin/
+install -m 755 eselsohr /usr/local/bin/
 install -m 644 v2/contrib/systemd/eselsohr* /etc/systemd/system/
 echo ESELSOHR_PUBLIC_ORIGIN=https://bookmarks.example.org > /etc/eselsohr.conf
 systemctl enable --now eselsohr
@@ -159,10 +159,10 @@ as_service() {
 }
 ```
 
-`as_service eselsohr-v2 create-collection` then creates a collection.
+`as_service eselsohr create-collection` then creates a collection.
 
 Without systemd, copy the executable to `/usr/local/bin/`, create a user `eselsohr`, and prepare its data directory with `install -d -m 700 -o eselsohr -g eselsohr /srv/eselsohr /srv/eselsohr/collections`.
-With `ESELSOHR_DATA_DIR=/srv/eselsohr` and the public origin as [variables](#configuration), this user runs `eselsohr-v2 create-collection`, and then `eselsohr-v2 serve`.
+With `ESELSOHR_DATA_DIR=/srv/eselsohr` and the public origin as [variables](#configuration), this user runs `eselsohr create-collection`, and then `eselsohr serve`.
 Every user of the machine can connect to its port.
 If only the reverse proxy should, let the server listen on a Unix socket in a directory of its own, which belongs to the user and the group of the server and has the mode `750`, and add the user of the proxy to this group.
 Disable core dumps, because they contain the paths of pages, and thereby links.

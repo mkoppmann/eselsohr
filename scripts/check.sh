@@ -5,12 +5,11 @@
 #
 # mutations SUITE COMMAND... breaks this copy with one COMMAND after the other, and shows which mistakes the tests of SUITE notice.
 # TASTY_PATTERN limits these tests, for example:
-#   TASTY_PATTERN=days scripts/check.sh mutations eselsohr-v2-test 'perl -pi -e "s/days >= 1/days >= 2/" v2/src/Eselsohr/Link.hs'
+#   TASTY_PATTERN=days scripts/check.sh mutations eselsohr-test 'perl -pi -e "s/days >= 1/days >= 2/" v2/src/Eselsohr/Link.hs'
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 export LANG=C.UTF-8 OPENSPEC_TELEMETRY=0
-project=--project-file=cabal-v2.project
 sources=$PWD/dist-check/sources
 copy=$PWD/dist-check/build
 
@@ -64,7 +63,7 @@ enter_copy() {
         die "Another check still uses dist-check."
     rm -rf "$sources"
     mkdir "$sources"
-    { git ls-files -z --cached --others --exclude-standard && printf 'cabal-v2.project.local\0'; } |
+    { git ls-files -z --cached --others --exclude-standard && printf 'cabal.project.local\0'; } |
         perl -0lne 'print if -f' | tar --null -T - -cf - | tar -xf - -C "$sources"
     cd "$copy"
     restore_copy
@@ -79,9 +78,9 @@ restore_copy() {
 
 build() {
     enter_copy
-    cabal build "$project" all
-    cabal test "$project" all --test-show-details=direct
-    cabal run -v0 "$project" eselsohr-v2 -- --version
+    cabal build all
+    cabal test all --test-show-details=direct
+    cabal run -v0 eselsohr -- --version
 }
 
 mutations() {
@@ -89,17 +88,17 @@ mutations() {
     local suite=$1 command problems=0 log=$PWD/dist-check/mutations.log
     shift
     enter_copy
-    cabal build -v1 "$project" "$suite"
-    cabal test "$project" "$suite" >"$log" 2>&1 || die "The tests already fail without a mistake, see $log."
+    cabal build -v1 "$suite"
+    cabal test "$suite" >"$log" 2>&1 || die "The tests already fail without a mistake, see $log."
     for command; do
         printf '\n%s\n' "$command"
         restore_copy
         GIT_CEILING_DIRECTORIES=${copy%/*} bash -euo pipefail -c "$command" || die "This command failed."
         ! diff -r -U0 -x dist-newstyle "$sources" . || die "This command changed nothing in $copy, where it ran."
-        if ! cabal build "$project" "$suite" >"$log" 2>&1; then
+        if ! cabal build "$suite" >"$log" 2>&1; then
             echo "DOESN’T COMPILE:"
             tail -n 20 "$log"
-        elif cabal test "$project" "$suite" >"$log" 2>&1; then
+        elif cabal test "$suite" >"$log" 2>&1; then
             echo "NOT NOTICED"
         elif grep -E '^ .* (FAIL|TIMEOUT)' "$log"; then
             echo "noticed"

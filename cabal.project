@@ -1,4 +1,4 @@
-packages: v2/eselsohr-v2.cabal
+packages: v2/eselsohr.cabal
 index-state: 2026-12-23T23:49:41Z
 
 -- Eselsohr uses none of these parts of SQLite, and many of its published weaknesses are in full-text search.

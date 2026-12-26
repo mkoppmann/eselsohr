@@ -11,7 +11,7 @@ let
 
   problems =
     map (
-      line: "This line of cabal-v2.project is unknown to Nix or contradicts the freeze file: ${line}"
+      line: "This line of cabal.project is unknown to Nix or contradicts the freeze file: ${line}"
     ) pins.unknownSettings
     ++ lib.optional (
       generated.index-state != pins.index-state
@@ -35,7 +35,7 @@ let
 
   # GHC with everything that Eselsohr and its tests depend on, directly or not.
   environment = haskellPackages.ghcWithPackages (
-    _: haskellPackages.eselsohr-v2.getBuildInputs.haskellBuildInputs
+    _: haskellPackages.eselsohr.getBuildInputs.haskellBuildInputs
   );
 in
 pkgs.runCommand "eselsohr-generated-files"
@@ -54,7 +54,7 @@ pkgs.runCommand "eselsohr-generated-files"
     }
     installed ${haskellPackages.ghc} > ghc
     installed ${environment} > environment
-    sed -n 's/.*any\.\([^ ]*\) ==\([0-9.]*\).*/\1-\2/p' ${../cabal-v2.project.freeze} | sort > pinned
+    sed -n 's/.*any\.\([^ ]*\) ==\([0-9.]*\).*/\1-\2/p' ${../cabal.project.freeze} | sort > pinned
 
     # The versions of ghc-boot-th and ghc-internal contain the version of GHC, which nixpkgs decides about.
     for package in $(comm -13 environment pinned | grep -vE '^(ghc-boot-th|ghc-internal|hsc2hs)-'); do
@@ -65,8 +65,8 @@ pkgs.runCommand "eselsohr-generated-files"
     done
 
     cabal2nix --system x86_64-linux --src-expression ../v2 ${../v2} | nixfmt - > expected.nix
-    diff ${./eselsohr-v2.nix} expected.nix ||
-      problems+="nix/eselsohr-v2.nix doesn’t match v2/eselsohr-v2.cabal."$'\n'
+    diff ${./eselsohr.nix} expected.nix ||
+      problems+="nix/eselsohr.nix doesn’t match v2/eselsohr.cabal."$'\n'
 
     if [ -n "$problems" ]; then
       echo "$problems" >&2
