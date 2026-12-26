@@ -10,6 +10,7 @@ import Control.Monad (forM, forM_, void, (>=>))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Base64.URL qualified as Base64
+import Data.Foldable (toList)
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -21,12 +22,12 @@ import Database.SQLite.Simple.Function (createFunction)
 import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Capability
 import Eselsohr.Link (LinkRequest (..), OpeningValue (..), renderOpeningValue)
-import Eselsohr.Store (DescribedGrant (..), DescribedUnopened (..), GrantDescription (..), GrantView (..), IssuedLink (..))
+import Eselsohr.Store (DescribedGrant (..), DescribedUnopened (..), GrantDescription (..), GrantView (..), IssuedLink (..), LinkList (..), ListedLink (..))
 import Eselsohr.Store.SQLite.Articles (StoreError (..), runWriteTransaction)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerHash, openedBearer, parseBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Delete (deleteCollection)
-import Eselsohr.Store.SQLite.Descendants (revokeLink)
+import Eselsohr.Store.SQLite.Descendants (listLinks, revokeLink)
 import Eselsohr.Store.SQLite.Grants (describeGrant)
 import Eselsohr.Store.SQLite.Links
 import LinkTree
@@ -169,6 +170,13 @@ orderTests =
                 void (requireBearer opened)
                 revoked @?= Right ()
                 assertEnded connection
+        , testCase "a link that was opened after a list was loaded can be revoked from this list" . withUnopened $ \_ connection -> do
+            entries <- concatMap toList . listedLinks <$> (listLinks connection (bearerOf 2) (pure instant) >>= requireRight)
+            [target] <- pure [linkId entry | entry <- entries, linkOneTime entry == Just Unopened]
+            opened <- openLink connection (bearerOf 5) (pure instant) value >>= requireBearer
+            void (describeGrant connection opened (pure instant) >>= requireRight >>= requireUsable)
+            revokeLink connection (bearerOf 2) (pure instant) target >>= (@?= Right ())
+            assertEnded connection
         , testCase "an opening is denied if its link has expired while it waited" . withUnopened $ \path connection -> do
             now <- newIORef instant
             stored <- storedGrants connection
