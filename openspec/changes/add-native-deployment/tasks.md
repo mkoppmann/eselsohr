@@ -45,7 +45,7 @@ One pull request each, whose checks and reviews follow `AGENTS.md`.
 
 ## 3. Capacity
 
-- [ ] 3.1 Limit the connections.
+- [x] 3.1 Limit the connections.
   - Goal: the server handles a fixed number of connections at once, and further ones wait.
   - Scope: the number, from what a request with a fetch needs; the wait before Warp accepts a connection; the time after which an idle one ends; `LimitNOFILE`, if it becomes unnecessary.
   - Checks: tests with more connections than allowed, and of a shutdown while all places are taken; by hand with 1,024 descriptors while titles are fetched.
