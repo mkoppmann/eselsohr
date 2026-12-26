@@ -203,5 +203,11 @@ But within the IO data type, any side-effect can happen.
 The libraries of Eselsohr 2 therefore never choose the clock, the network, or a directory themselves, but get them as arguments.
 This limits mistakes, but doesn’t stop somebody who controls the whole process.
 
-The [specs](openspec/specs/) describe what Eselsohr 2 does, among them its [threat model](openspec/specs/security-boundaries/spec.md).
+These pages explain more:
+
+* [Architecture](docs/architecture.md): how the parts of the application work together.
+* [Security model](docs/security-model.md): how links are checked and protected, and what this can’t prevent.
+* [Repository structure](docs/repository-structure.md): where to find everything, and where to start reading.
+
+The [specs](openspec/specs/) describe the behavior of Eselsohr 2 in detail.
 [AGENTS.md](AGENTS.md) explains how to work on the code.

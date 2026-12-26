@@ -6,6 +6,7 @@ Eselsohr 2 should stay small enough for one developer to understand the complete
 ## Project map
 
 - `eselsohr.cabal` describes the package, with the domain in `src/`, its adapters in `persistence/`, `runtime/`, `fetch/`, and `web/`, and the executable in `app/`.
+- [docs/](docs/) explains the architecture, the security, and the repository to people, so change it together with what it describes.
 - [OPERATING.md](OPERATING.md) and `contrib/` are for operators, and tests run their commands and files.
 - [openspec/specs/](openspec/specs/) describes what Eselsohr 2 does now, and its limits.
 - [openspec/changes/](openspec/changes/) contains one change per milestone, with its design and tasks. Finished ones are in `archive/`.
