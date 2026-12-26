@@ -11,7 +11,7 @@
 #
 # FILE contains the description. AGENTS.md limits its length and that of the commit messages.
 # After open and ready, GitHub merges the pull request once its gate is green, unless it is a draft or blocked.
-# GitHub neither waits for the workflow nix nor knows the label blocked, so call merge if a pull request starts this workflow,
+# GitHub neither waits for the workflows nix and release nor knows the label blocked, so call merge if a pull request starts one of them,
 # and block instead of setting the label.
 # Pull requests from forks are left alone.
 set -euo pipefail
@@ -19,6 +19,8 @@ set -euo pipefail
 repo=mkoppmann/eselsohr
 base=rewrite
 limit=3
+# These workflows start only for some pull requests, and gate doesn’t include them.
+optional="nix release"
 export LC_ALL=C.UTF-8
 cd "$(dirname "$0")/.."
 
@@ -37,9 +39,9 @@ pulls() {
 }
 
 # The gate job only appears after the jobs it needs have ended.
-# It doesn't include the workflow nix, but a pull request that started this one also waits for it.
+# A pull request also waits for the optional workflows that it started.
 gate() { # COMMIT
-    local gate nix
+    local gate workflow
     gate=$(gh api "repos/$repo/commits/$1/check-runs?per_page=100" --jq '
         [.check_runs[] | select(.app.slug == "github-actions")]
         | length as $checks
@@ -48,14 +50,15 @@ gate() { # COMMIT
           elif .status != "completed" then "running"
           elif .conclusion == "success" then "green"
           else "red" end')
-    if [ "$gate" = green ]; then
-        nix=$(gh api "repos/$repo/actions/workflows/nix.yml/runs?head_sha=$1" --jq '
-            [.workflow_runs[] | select(.event != "workflow_dispatch")] | max_by(.created_at) // empty
-            | if .status != "completed" then "running"
-              elif .conclusion == "success" then "green"
+    for workflow in $optional; do
+        [ "$gate" = green ] || break
+        gate=$(gh api "repos/$repo/actions/workflows/$workflow.yml/runs?head_sha=$1" --jq '
+            [.workflow_runs[] | select(.event != "workflow_dispatch")] | max_by(.created_at)
+            | if . == null or .conclusion == "success" then "green"
+              elif .status != "completed" then "running"
               else "red" end')
-    fi
-    echo "${nix:-$gate}"
+    done
+    echo "$gate"
 }
 
 # Print the last run on rewrite of each workflow outside of gate if it failed.
@@ -182,12 +185,16 @@ inspect() { # NUMBER
          else "" end)] | @tsv'
 }
 
-# Tell whether a commit changes a path that starts the workflow nix. An error counts as yes.
-starts_nix() { # COMMIT
+# Tell whether a commit changes a path that starts an optional workflow. An error counts as yes.
+starts_optional() { # COMMIT
+    local workflow
     git fetch --quiet origin "+$base:refs/remotes/origin/$base" "$1" || return 0
-    ! git show "origin/$base:.github/workflows/nix.yml" |
-        awk '/^  push:/ { ended = 1 } !ended && /^      - / { print ":(glob)" $2 }' |
-        xargs git diff --quiet "origin/$base...$1" --
+    for workflow in $optional; do
+        git show "origin/$base:.github/workflows/$workflow.yml" |
+            awk '/^  push:/ { ended = 1 } !ended && /^      - / { print ":(glob)" $2 }' |
+            xargs git diff --quiet "origin/$base...$1" -- || return 0
+    done
+    return 1
 }
 
 # GitHub offers automatic merges and the end of a draft only through GraphQL, which cloud sessions replace with the paths below ccr.
@@ -204,7 +211,7 @@ start_merge() { # NUMBER [COMMIT]
         echo "Nobody merges #$1, because it $problem."
         return
     fi
-    if ! starts_nix "${2:-$commit}"; then
+    if ! starts_optional "${2:-$commit}"; then
         gh api -X PUT "repos/$repo/pulls/$1/ccr/auto_merge" -f merge_method=rebase --silent ||
             echo "GitHub doesn’t merge #$1 automatically." >&2
     fi
