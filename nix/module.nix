@@ -37,12 +37,13 @@ let
     LimitCORE = 0;
 
     # The data directory is the only place to write to.
-    # ProtectSystem leaves parts of the first three directories writable, and the others can contain files of other programs.
+    # ProtectSystem leaves parts of /dev, /run, and /sys writable, and the last two directories can contain files of other programs.
     ProtectSystem = "strict";
+    ReadOnlyPaths = "/run";
     InaccessiblePaths = [
       "/dev/mqueue"
       "/dev/shm"
-      "/sys/fs/cgroup"
+      "/sys"
       "/tmp"
       "/var/tmp"
     ];

@@ -313,6 +313,8 @@ pkgs.testers.runNixOSTest {
     with subtest("The service and the commands can only write to the data directory and connect to no other service, only the daily backup can write to the backups, and only the cleanup can read them too"):
         machine.succeed("/run/booted-system/specialisation/probe/bin/switch-to-configuration test")
         machine.wait_until_fails("systemctl is-active eselsohr.service")
+        # Other distributions have such a directory, and ProtectSystem doesn’t cover it.
+        machine.succeed("install --directory --mode=1777 /run/lock")
         files = machine.succeed(f"ls {collections}/*").split()
         expected = sorted(["eselsohr", "/var/lib/eselsohr", collections, *files])
 
