@@ -37,7 +37,7 @@ bookmarks.example.org {
 	}
 
 	# Eselsohr ends connections that wait for a slow browser, so Caddy has room for the largest form and page.
-	# For the container, write 127.0.0.1:6979, or the path of its socket.
+	# This is the socket of the service for systemd. For a port, write 127.0.0.1:6979, and for another socket, replace only the path after unix/.
 	reverse_proxy unix//run/eselsohr/socket {
 		request_buffers 200KiB
 		response_buffers 8MiB

@@ -9,7 +9,7 @@ If strangers can reach the server, choose nginx, because Caddy doesn’t limit c
 nginx answers with the status 429 if a client sends more than five requests per second for a while, or more than 50 at once, and counts IPv6 addresses with the same first 64 bits as one client.
 
 Run the commands below as root in this repository or in the directory of the release, where `HOST` is the host of the public origin.
-With the container, write the address of its port or the path of its socket into the file, as a comment there shows.
+With the container, without systemd, or if the service uses a port instead of its socket, first write the address of the port or the path of the socket into the file, as a comment there shows.
 
 ### nginx
 
@@ -75,7 +75,11 @@ How to run it depends on the installation:
 
 Only `backup-all` runs in another way, see [Backups](#backups).
 
-The files are in the directory `collections` below `/var/lib/eselsohr`, or with the container, below the path that `docker volume inspect --format '{{.Mountpoint}}' eselsohr` prints.
+Each collection is a file in the directory `collections` below the data directory, which is:
+
+* on NixOS and with the service for systemd: `/var/lib/eselsohr`
+* with the container: the path that `docker volume inspect --format '{{.Mountpoint}}' eselsohr` prints, or the directory that you use instead of the volume
+* without systemd: the value of `ESELSOHR_DATA_DIR`
 
 `docker exec` needs a running container.
 While it is stopped, this function, which each new shell needs, runs a command in a second one with the same volume, as in `offline backup COLLECTION`:
@@ -180,13 +184,14 @@ A restore refuses the backups of a version whose collections have [another forma
 
 An update also brings fixes of the libraries that Eselsohr contains, and new certificates for the container, which nothing else updates.
 
-1. Back up all collections with `systemctl start eselsohr-backup`, or with the container by the command for the daily [backups](#backups).
+1. Back up all collections with `systemctl start eselsohr-backup`.
    On NixOS, this service only exists with `backup.enable`.
+   With the container or without systemd, use the command for the daily [backups](#backups) instead.
    Continue only if the backup succeeds.
 2. Install the new version as described below.
    If you installed a file for [nginx or Caddy](#reverse-proxy), compare it with the new one.
 3. Open a collection, and repeat the backup, with which the new version checks the format of all collections.
-   If one of them fails, look for the reason with `journalctl --unit 'eselsohr*'` or `docker logs eselsohr`, or go back to the previous version.
+   If one of them fails, look for the reason in the output of the command or in the messages of Eselsohr, which `journalctl --unit 'eselsohr*'` or `docker logs eselsohr` shows, or go back to the previous version.
 
 As long as Eselsohr 2 is in development, an update can change the format of the collections without converting them.
 The second backup then says that their tables differ, and only the previous version can use them, for example to [export](#exporting-the-articles) the articles.
@@ -282,7 +287,11 @@ eselsohr-cleanup
 systemctl start eselsohr
 ```
 
-With Docker, use the function [`offline`](#running-commands), and if you store no backups, leave out its `--mount`, and `--backups /backups` below:
+In the other installations, `--backups` names the directory that `backup-all` writes to.
+Leave out this option with its value only if you have never run `backup-all`, not even before an update.
+If you leave it out or name another directory although there are backups, `backup-all` fails afterward until you delete those of the removed collections yourself.
+
+With Docker, use the function [`offline`](#running-commands), and if there are no backups, leave out its `--mount`, and `--backups /backups` below:
 
 ```shell
 docker stop eselsohr
@@ -290,10 +299,8 @@ offline cleanup --backups /backups
 docker start eselsohr
 ```
 
-With the executable, write `as_service eselsohr cleanup --backups /var/lib/eselsohr-backup` instead of `eselsohr-cleanup`, and without systemd, leave out `as_service`.
-
-Except on NixOS, where the command contains it already, `--backups` names the directory that `backup-all` writes to.
-With the wrong one, or without the option, `backup-all` fails afterward until you delete the backups of the removed collections yourself.
+With the executable, write `as_service eselsohr cleanup --backups /var/lib/eselsohr-backup` instead of `eselsohr-cleanup`.
+Without systemd, leave out `as_service`, and stop and start the server yourself.
 
 The command prints which files it removed or kept.
 A file stays until the last backup of its collection is gone, by default 30 days after the deletion, so run the command again then.
