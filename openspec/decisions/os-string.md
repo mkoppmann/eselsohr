@@ -11,4 +11,4 @@ The package adds no code, because `filepath`, `directory`, and `unix` already us
 
 Changing it later costs the conversion in the modules that import `System.OsString`.
 
-Relied on by: the storage of collections, which opens paths that aren’t UTF-8.
+Relied on by: the storage of collections, which opens paths that aren’t UTF-8, the settings, and the Unix socket.

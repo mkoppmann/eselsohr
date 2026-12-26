@@ -95,7 +95,7 @@
     within: Main
     message: The executable chooses the clock.
 
-  - name: [executablePath, getArgs, getEnv, getEnvDefault, getEnvironment, getExecutablePath, getFullArgs, getProgName, getSearchPath, lookupEnv]
+  - name: [executablePath, getArgs, getEnv, getEnvDefault, getEnvironment, getEnvironmentPrim, getExecutablePath, getFullArgs, getProgName, getSearchPath, lookupEnv]
     within: Main
     message: The executable chooses the environment.
 

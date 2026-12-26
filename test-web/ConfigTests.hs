@@ -13,9 +13,11 @@ import Data.Either (isRight)
 import Data.Text qualified as Text
 import Eselsohr.Config
 import Eselsohr.Fetch.Visit (parseOwnHost)
-import System.Directory (doesDirectoryExist)
+import Paths (osPath)
+import System.Directory.OsPath (doesDirectoryExist)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
+import System.OsPath (pack, unsafeFromChar)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, testCase, (@?=))
 
@@ -28,16 +30,19 @@ variableTests =
         "Variables"
         [ testCase "all values set" $
             fmap summary (parseConfig [dataDir, listen "[::1]:8080", origin "https://example.org", quota "20000"])
-                @?= Right ("/srv/eselsohr", PortListener "::1" 8080, "https://example.org", 20000)
+                @?= Right (osPath "/srv/eselsohr", PortListener "::1" 8080, "https://example.org", 20000)
         , testCase "an unset listener and an unset quota use the defaults" $
             fmap summary (parseConfig [dataDir, origin "http://localhost:6979"])
-                @?= Right ("/srv/eselsohr", PortListener "127.0.0.1" 6979, "http://localhost:6979", 5000)
+                @?= Right (osPath "/srv/eselsohr", PortListener "127.0.0.1" 6979, "http://localhost:6979", 5000)
+        , testCase "variables of other programs, and entries of the environment without a value" $
+            ownVariables (map osPath ["HOME=/root", "OTHER_ESELSOHR_LISTEN=1", "=", "", "ODD", "ESELSOHR_DATA_DIR=/a=b", "ESELSOHR_LISTEN"])
+                @?= [("ESELSOHR_DATA_DIR", osPath "/a=b"), ("ESELSOHR_LISTEN", osPath "")]
         , testCase "a missing data directory" $
             parseConfig [origin "https://example.org"] @?= Left (MissingValue DataDirectoryVariable)
         , testCase "a missing public origin" $
             parseConfig [dataDir] @?= Left (MissingValue PublicOriginVariable)
         , testCase "an empty data directory" $
-            parseConfig [("ESELSOHR_DATA_DIR", ""), origin "https://example.org"]
+            parseConfig [("ESELSOHR_DATA_DIR", osPath ""), origin "https://example.org"]
                 @?= Left (MalformedValue DataDirectoryVariable)
         , testCase "an empty listener does not fall back to the default" $
             parseConfig [dataDir, listen "", origin "https://example.org"]
@@ -47,19 +52,25 @@ variableTests =
                 @?= Left (MalformedValue QuotaVariable)
         , testCase "an empty public origin" $
             parseConfig [dataDir, origin ""] @?= Left (MalformedValue PublicOriginVariable)
+        , testCase "only the data directory can have a value that isn’t UTF-8" $ do
+            let withoutUtf8 (name, value) = (name, value <> pack [unsafeFromChar '\xFF'])
+            fmap configDataDirectory (parseConfig [withoutUtf8 dataDir, origin "https://example.org"]) @?= Right (snd (withoutUtf8 dataDir))
+            parseConfig [dataDir, origin "https://example.org", withoutUtf8 (listen "/run/socket")] @?= Left (MalformedValue ListenVariable)
+            parseConfig [dataDir, withoutUtf8 (origin "https://example.org")] @?= Left (MalformedValue PublicOriginVariable)
+            parseConfig [dataDir, origin "https://example.org", withoutUtf8 (quota "20000")] @?= Left (MalformedValue QuotaVariable)
         , testCase "an unknown variable, whatever its value is" $
             mapM_
-                (\name -> parseConfig [dataDir, origin "https://example.org", quota "20000", (name, "")] @?= Left (UnknownVariable (Text.pack name)))
+                (\name -> parseConfig [dataDir, origin "https://example.org", quota "20000", (name, osPath "")] @?= Left (UnknownVariable name))
                 ["ESELSOHR_COLECTION_QUOTA", "ESELSOHR_COLLECTION_QUOTA_", "ESELSOHR_LISTEN ", "ESELSOHR_Listen", "ESELSOHR_"]
         , testCase "a misspelled variable is named instead of the missing one" $
-            parseConfig [dataDir, ("ESELSOHR_ORIGIN", "https://example.org")] @?= Left (UnknownVariable "ESELSOHR_ORIGIN")
+            parseConfig [dataDir, ("ESELSOHR_ORIGIN", osPath "https://example.org")] @?= Left (UnknownVariable "ESELSOHR_ORIGIN")
         ]
   where
     summary config = (configDataDirectory config, configListener config, renderPublicOrigin (configPublicOrigin config), configQuota config)
-    dataDir = ("ESELSOHR_DATA_DIR", "/srv/eselsohr")
-    listen value = ("ESELSOHR_LISTEN", value)
-    origin value = ("ESELSOHR_PUBLIC_ORIGIN", value)
-    quota value = ("ESELSOHR_COLLECTION_QUOTA", value)
+    dataDir = ("ESELSOHR_DATA_DIR", osPath "/srv/eselsohr")
+    listen value = ("ESELSOHR_LISTEN", osPath value)
+    origin value = ("ESELSOHR_PUBLIC_ORIGIN", osPath value)
+    quota value = ("ESELSOHR_COLLECTION_QUOTA", osPath value)
 
 listenerTests :: TestTree
 listenerTests =
@@ -83,7 +94,7 @@ listenerTests =
             map parseListener ["1.host2:80", "host.2:80"] @?= [Right (PortListener "1.host2" 80), Left (MalformedValue ListenVariable)]
         , testCase "accepted paths of sockets" $
             mapM_
-                (\input -> (input, parseListener (Text.pack input)) @?= (input, Right (SocketListener input)))
+                (\input -> (input, parseListener (Text.pack input)) @?= (input, Right (SocketListener (osPath input))))
                 ["/run/eselsohr/socket", "/run/eselsohr:6979", "/~!", longestPath]
         , testCase "a socket that systemd passes" $ parseListener "systemd" @?= Right SystemdListener
         , testCase "rejected listeners" $
@@ -195,13 +206,13 @@ loadingTests =
     testGroup
         "Loading"
         [ testCase "existing data and collections directories" $
-            fmap collectionsDirectory (load ["/srv/eselsohr", "/srv/eselsohr/collections"]) @?= Right "/srv/eselsohr/collections"
+            fmap collectionsDirectory (load ["/srv/eselsohr", "/srv/eselsohr/collections"]) @?= Right (osPath "/srv/eselsohr/collections")
         , testCase "a missing data directory" $
             load [] @?= Left MissingDataDirectory
         , testCase "a missing collections directory" $
             load ["/srv/eselsohr"] @?= Left MissingCollectionsDirectory
         , testCase "a malformed listener stops before the directory checks" $
-            runPureEff (loadConfig (("ESELSOHR_LISTEN", "") : required "/srv/eselsohr") (error "a directory was checked"))
+            runPureEff (loadConfig (("ESELSOHR_LISTEN", osPath "") : required "/srv/eselsohr") (error "a directory was checked"))
                 @?= Left (MalformedValue ListenVariable)
         , testCase "regular files are not directories" . withSystemTempDirectory "eselsohr-config" $ \root -> do
             let loadExisting dataDirectory = runEff $ \io -> loadConfig (required dataDirectory) (effIO io . doesDirectoryExist)
@@ -211,8 +222,8 @@ loadingTests =
             loadExisting (root </> "collections") >>= (@?= Left MissingDataDirectory)
         ]
   where
-    load directories = runPureEff (loadConfig (required "/srv/eselsohr") (pure . (`elem` directories)))
-    required dataDirectory = [("ESELSOHR_DATA_DIR", dataDirectory), ("ESELSOHR_PUBLIC_ORIGIN", "https://example.org")]
+    load directories = runPureEff (loadConfig (required "/srv/eselsohr") (pure . (`elem` map osPath directories)))
+    required dataDirectory = [("ESELSOHR_DATA_DIR", osPath dataDirectory), ("ESELSOHR_PUBLIC_ORIGIN", osPath "https://example.org")]
 
 messageTests :: TestTree
 messageTests =
