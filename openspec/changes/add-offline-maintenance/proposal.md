@@ -26,6 +26,8 @@ This change covers milestone M9: make persisted data maintainable without underm
 ### Modified Capabilities
 
 - `collection-administration`: the creation also prints the identifier of the collection.
+- `collection-deletion`: the guidance names the cleanup, until which the file stays.
+- `collection-storage`: SQLite may also move a write-ahead log into the file.
 - `runtime-configuration`: commands read paths as UTF-8 in every locale.
 
 ## Non-goals
