@@ -1,9 +1,6 @@
 {- |
 Module      : FetchTitles
 Description : Tests of the search for the title of a page
-
-'fetchTitleTests' look for titles in written and generated pages: beside comments, scripts, and images that contain other ones, in unfinished pages, with references to characters, and in long pages that are made to take much time.
-Which titles an article can have is covered in "Values".
 -}
 module FetchTitles (fetchTitleTests) where
 
@@ -174,18 +171,15 @@ references =
 genTitle :: Gen Text
 genTitle = Text.pack <$> listOf (oneof [elements ['a' .. 'z'], elements "<>&;#\"'/! \n\xA0", elements "äß–日🐎\x200B\x202E"])
 
--- | Write every character that isn’t a letter as a reference.
 escape :: Text -> Text
 escape = Text.concatMap $ \c -> if c `elem` ['a' .. 'z'] then Text.singleton c else "&#" <> Text.pack (show (fromEnum c)) <> ";"
 
--- | Parts that contain no title and leave nothing open.
 harmless :: [ByteString]
 harmless = others <> ["<html>", "<HEAD a>", "</p>", "text", "&amp;", "< ", " ", "<3", "\xff", "<br/>", "<a b=\"'\">", "<?php ?>"]
 
 fragments :: [ByteString]
 fragments = ["<title>", "</title>", "<title", "</", "<!--", "-->", "\"", "'", "=", ">", "<svg>", "</svg>", "<template>", "</script", "<script>", "&", "&#", ";", "a", " ", "\xc3", "\xa4", "/"]
 
--- | Pages that repeat a part after a start, none of which has a title.
 endless :: [(ByteString, ByteString)]
 endless =
     [ ("", "<")

@@ -2,8 +2,7 @@
 Module      : HttpTests
 Description : Tests of requests, their redirects, and the title of a page
 
-'httpTests' request pages with 'fetchPage' from websites of "Websites", which record the requests they receive, and titles with the capability that application code gets.
-All of them run while the environment names proxies, which "Main" sets.
+All tests run while the environment names proxies, which "Main" sets.
 -}
 module HttpTests (httpTests) where
 
@@ -312,14 +311,12 @@ httpTests =
             ]
         ]
 
--- | Check what happens to a fetch whose first response is this one.
 answered :: Either PageFailure ByteString -> [ByteString] -> Assertion
 answered expected response =
     withPages (const response) $ \port _ -> do
         fetched <- fetch (internet names port) "http://site.example/"
         (take 2 response, fetched) @?= (take 2 response, expected)
 
--- | Check that a fetch fails after a redirect to this location, and that nothing except the website is connected to.
 redirected :: PageFailure -> ByteString -> Assertion
 redirected expected location =
     withPages (const (redirect 302 ("Location: " <> location))) $ \port _ -> do
@@ -328,7 +325,6 @@ redirected expected location =
         (location, fetched) @?= (location, Left expected)
         attempts >>= (@?= [(website, 80)])
 
--- | Fetch a page at a time when the certificates are valid.
 fetch :: Network -> Text -> IO (Either PageFailure ByteString)
 fetch network url = connectorOf network >>= (`fetchFrom` url)
 
@@ -338,7 +334,6 @@ fetchFrom connector = fetchPage connector eselsohr . valid . parseWebUrl
 connectorOf :: Network -> IO Connector
 connectorOf network = newConnector network authority (pure issued) (pure ())
 
--- | The title that application code receives.
 titleOf :: Network -> Text -> IO (Maybe Text)
 titleOf network url = do
     connector <- connectorOf network
@@ -364,7 +359,6 @@ requestFor host target =
         , ""
         ]
 
--- | Choose the response by the target of the request.
 pages :: [(ByteString, [ByteString])] -> ByteString -> [ByteString]
 pages responses request = fromMaybe ["HTTP/1.1 404 Not Found\r\n\r\n"] $ do
     [_, target, _] <- Char8.words . fst <$> Just (Char8.break (== '\r') request)
@@ -379,11 +373,9 @@ content = "page"
 html :: ByteString
 html = "Content-Type: text/html"
 
--- | A response with these header lines and this body.
 bodyOf :: ByteString -> [ByteString] -> [ByteString]
 bodyOf headers body = ("HTTP/1.1 200 OK\r\n" <> headers <> "\r\n\r\n") : body
 
--- | The three ways to send a body, each with its header lines.
 framed :: ByteString -> [([ByteString], ByteString)]
 framed body =
     [ (["Content-Length: " <> size], body)
@@ -397,15 +389,12 @@ framed body =
 headersRead :: Either PageFailure ByteString
 headersRead = Left NoPage
 
--- | Wait until the thread is cancelled.
 lasting :: IO a
 lasting = forever (threadDelay 1000000)
 
--- | A response with this status and these header lines.
 redirect :: Int -> ByteString -> [ByteString]
 redirect status headers = ["HTTP/1.1 " <> Char8.pack (show status) <> " Moved\r\n" <> headers <> "\r\n\r\n"]
 
--- | A header line of this size.
 headerOf :: Int -> ByteString
 headerOf size = "A: " <> Char8.replicate (size - 5) 'b' <> "\r\n"
 

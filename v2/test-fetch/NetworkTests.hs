@@ -2,7 +2,7 @@
 Module      : NetworkTests
 Description : Tests of the actions of the operating system
 
-'networkTests' run the actions of 'systemNetwork' on this machine, without a name server and without a connection to another host.
+The tests need neither a name server nor a connection to another host.
 -}
 module NetworkTests (networkTests) where
 
@@ -64,7 +64,6 @@ networkTests =
         , ("[::ffff:127.0.0.1]", IPv6 0 0 0 0 0 0xffff 0x7f00 1)
         ]
 
--- | Run an action while the process can open no further file or socket.
 withoutDescriptors :: IO a -> IO a
 withoutDescriptors action = do
     limits <- getResourceLimit ResourceOpenFiles

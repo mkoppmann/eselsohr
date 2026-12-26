@@ -2,8 +2,7 @@
 Module      : BookmarkFiles
 Description : Tests of the file with the bookmarks of an export
 
-One test shows a whole file, and a property reads generated files again, with a reader that knows nothing but the form of a bookmark.
-A text that is not escaped would end its attribute or its element early, so the reader would find another bookmark or none.
+A property reads generated files again, with a reader that finds another bookmark or none if a text isn’t escaped.
 What browsers and bookmark managers make of such a file was only tried by hand.
 -}
 module BookmarkFiles (bookmarkFileTests) where
@@ -72,7 +71,6 @@ document entries =
 -- Reading a bookmark
 ------------------------------------------------------------------------
 
--- | The attributes and the title that a bookmark should have.
 contents :: Article -> ([(Text, Text)], Text)
 contents stored =
     ( [ ("HREF", renderWebUrl (articleUrl stored))
@@ -115,7 +113,6 @@ valid = either (error . show) id
 epoch :: UTCTime
 epoch = UTCTime (fromGregorian 1970 1 1) 0
 
--- | An article whose texts look like markup.
 genArticle :: Gen Article
 genArticle = do
     title <- genText `suchThatMap` (rightToMaybe . mkTitle)

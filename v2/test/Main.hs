@@ -1,9 +1,6 @@
 {- |
 Module      : Main
 Description : Domain and policy test suite entry point
-
-The Tasty suite combines the package version check with tests for validated values, article edits, files with bookmarks, grant inclusion, delegation, ancestry, operation policy, and the addresses, URLs, and titles of a fetch, with external consumer checks of the Store interface, and with checks of the entry point that all suites share.
-Each test module contributes its own test group.
 -}
 module Main (main) where
 

@@ -1,9 +1,6 @@
 {- |
 Module      : FetchVisits
 Description : Tests of the URLs that a fetch requests
-
-'fetchVisitTests' follow redirects from a submitted URL, up to their limit, to other sites, and to targets that no visit may have.
-How a reference resolves to a URL is covered in "Values".
 -}
 module FetchVisits (fetchVisitTests) where
 
@@ -51,7 +48,6 @@ fetchVisitTests =
                 (url, isRight (visited url [])) @?= (url, True)
         ]
 
--- | The last URL after a submitted one and redirects to these locations.
 visited :: Text -> [ByteString] -> Either VisitRefusal Text
 visited url locations = renderWebUrl . visitUrl <$> (startVisit (host "eselsohr.example") (valid url) >>= (`follow` locations))
   where
@@ -63,7 +59,6 @@ valid = either (error . show) id . parseWebUrl
 host :: Text -> OwnHost
 host = either (error . show) id . parseOwnHost
 
--- | Hosts of a public origin with a URL of the same host.
 ownHosts :: [(Text, Text)]
 ownHosts =
     [ ("eselsohr.example.", "https://eselsohr.example/b/x")
@@ -72,7 +67,6 @@ ownHosts =
     , ("[2001:db8::1]", "https://[2001:DB8::1]/b/x")
     ]
 
--- | URLs of Eselsohr and the same ones in a @Location@ header.
 ownUrls :: [(Text, ByteString)]
 ownUrls =
     [ ("https://eselsohr.example/b/x", "https://eselsohr.example/b/x")

@@ -1,9 +1,6 @@
 {- |
 Module      : Attenuation
 Description : Delegation checks for parent and child grants
-
-'attenuationTests' exercises the local delegation rules for permissions, scope, expiration, parent identity, and depth.
-Examples check failures and their precedence; generated grant pairs check acceptance and preservation of validity under further restriction.
 -}
 module Attenuation (attenuationTests) where
 

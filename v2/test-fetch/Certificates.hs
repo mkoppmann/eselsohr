@@ -2,8 +2,8 @@
 Module      : Certificates
 Description : Certificates of invented websites
 
-'websiteCertificate' issues a certificate for the names of a website, which 'authority' signs, and 'foreignCertificate' the same one, signed by an authority that nobody trusts but that has the same name.
-All of them are valid during 'issued' and the day after it, and all keys are fixed, so the tests need no files, no random numbers, and no current time.
+The keys and the time in which the certificates are valid are fixed, so the tests need no files, no random numbers, and no current time.
+'foreignCertificate' comes from an authority that nobody trusts, but that has the same name as 'authority'.
 -}
 module Certificates
     ( authority
@@ -24,7 +24,6 @@ import Data.X509
 import Data.X509.CertificateStore (CertificateStore, makeCertificateStore)
 import Network.TLS (Credential)
 
--- | The authority that the tests trust.
 authority :: CertificateStore
 authority = makeCertificateStore [authorityCertificate 1]
 
@@ -49,7 +48,6 @@ signedBy signer names = (CertificateChain [certificate], PrivKeyEd25519 (secretK
 authorityCertificate :: Word8 -> SignedCertificate
 authorityCertificate key = sign key "Authority" key [extensionEncode True (ExtBasicConstraints True Nothing)]
 
--- | Let the authority with the first key certify the second one.
 sign :: Word8 -> ASN1CharacterString -> Word8 -> [ExtensionRaw] -> SignedCertificate
 sign signer subject key extensions = fst (objectToSignedExact signature certificate)
   where

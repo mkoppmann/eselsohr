@@ -1,9 +1,6 @@
 {- |
 Module      : Articles
 Description : Article construction and transition tests
-
-'articleTests' checks that construction preserves supplied values and starts articles unread, and that equality compares every field.
-Examples and generated articles check that title, tag, and read-state edits preserve unrelated fields and are idempotent.
 -}
 module Articles (articleTests) where
 
@@ -125,7 +122,7 @@ rightOrFail = either (fail . show) pure
 fixture :: IO Article
 fixture = rightOrFail (snapshot 7 Unread)
 
--- Render URLs explicitly in assertions without adding Show to Article.
+-- An Article has no Show, because it contains a URL.
 fields :: Article -> (ArticleId, Title, Text, Tags, ArticleState, UTCTime)
 fields article = (articleId article, articleTitle article, renderWebUrl (articleUrl article), articleTags article, articleState article, articleCreatedAt article)
 

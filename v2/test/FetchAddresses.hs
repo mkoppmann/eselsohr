@@ -2,8 +2,7 @@
 Module      : FetchAddresses
 Description : Tests of the addresses that a fetch may connect to
 
-'fetchAddressTests' compares the decision about single addresses with ranges that this module states by their first and last address, on both sides of each boundary and for generated addresses.
-Further groups cover IPv6 addresses that contain an IPv4 address, metadata services, the addresses of the server, and answers with several addresses.
+The tests state the refused ranges by their first and last address, independently of the blocks in the production code.
 -}
 module FetchAddresses (fetchAddressTests) where
 
@@ -130,7 +129,6 @@ boundaryTests =
 isRefused :: Address -> Bool
 isRefused address = or [first <= address && address <= final | (_, first, final) <- refusedRanges]
 
--- | The refused addresses, by the first and the last of each range.
 refusedRanges :: [(String, Address, Address)]
 refusedRanges =
     [ ("0.0.0.0/8", IPv4 0 0 0 0, IPv4 0 255 255 255)
@@ -162,7 +160,6 @@ refusedRanges =
   where
     endingWithOnes groups = ipv6 (take 8 (groups <> repeat 0xffff))
 
--- | The addresses directly before and after an address, as far as there are any.
 neighbors :: Address -> [Address]
 neighbors address = [fromNumber address value | value <- [number address - 1, number address + 1], value >= 0, value < limit]
   where
@@ -175,7 +172,7 @@ number = \case
     IPv4 a b c d -> foldl' (\value group -> value * 256 + toInteger group) 0 [a, b, c, d]
     IPv6 a b c d e f g h -> foldl' (\value group -> value * 65536 + toInteger group) 0 [a, b, c, d, e, f, g, h]
 
--- | The address with this number, of the same kind as the given one; a number out of range wraps around.
+-- | A number out of range wraps around.
 fromNumber :: Address -> Integer -> Address
 fromNumber kind value = case kind of
     IPv4{} -> IPv4 (group 24) (group 16) (group 8) (group 0)
@@ -217,7 +214,7 @@ metadataAddresses =
     , IPv6 0xfd20 0xce 0 0 0 0 0 0x254 -- Google Cloud
     ]
 
--- | The forms that contain an IPv4 address and can be recognized, which take the halves of this address.
+-- | The recognizable forms that contain an IPv4 address, whose halves they take.
 embeddings :: [(String, Word16 -> Word16 -> Address)]
 embeddings =
     [ ("mapped", IPv6 0 0 0 0 0 0xffff)
@@ -230,7 +227,6 @@ embeddings =
     , ("Teredo client", \high low -> IPv6 0x2001 0 0 0 0 0 (complement high) (complement low))
     ]
 
--- | Any address, one in a refused range, or one near its boundaries.
 genAddress :: Gen Address
 genAddress =
     oneof
