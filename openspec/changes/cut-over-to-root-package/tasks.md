@@ -20,6 +20,6 @@
   - Security: the lints still find each kind of restricted code, and stored hashes stay the same.
 - [ ] 2.2 Review the result in a fresh checkout with nothing but the README.
 - [ ] 2.3 Update the specs, and open the pull request for the author.
-  - Scope: the requirements that a search for `v2/`, `cabal-v2`, `eselsohr-v2`, and `replacement` finds, copied from the main specs only now, after renaming the scenario “Typecheck every replacement source” there, because an archive can’t; `AGENTS.md` with the fulfilled limit, `openspec/config.yaml`, and active changes; the decision `name-and-version`; the archive.
+  - Scope: the requirements that a search for `v2` finds, except for the format of bearers, copied from the main specs only now; `AGENTS.md` with the fulfilled limit, `openspec/config.yaml`, and active changes; the decision `name-and-version`; the archive.
   - Checks: `scripts/check.sh specs` and every relative link after the archive.
   - The description lists what [only the author can do](design.md#what-only-the-author-can-do), and the label `blocked` keeps others from merging it.
