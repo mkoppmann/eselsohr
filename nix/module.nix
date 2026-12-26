@@ -111,6 +111,8 @@ let
   command = commandIn shared;
 in
 {
+  # Without this, a server on which two modules import this one would fail with options that are declared twice.
+  key = toString ./module.nix;
   imports = [ ./reverse-proxy.nix ];
 
   options.services.eselsohr = {
