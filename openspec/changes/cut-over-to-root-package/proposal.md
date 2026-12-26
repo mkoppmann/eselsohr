@@ -27,7 +27,7 @@ None.
 
 - Feature work or opportunistic dependency upgrades mixed into the cutover.
 - Changes to application behavior, security properties, or the dependency solution beyond removing legacy-only packages.
-- Native deployment, which `add-native-deployment` covers, and new Nix outputs, which `add-nix-flake` covers.
+- Native deployment, which `add-native-deployment` covers, and the development shell for Nix, which `add-development-shell` covers.
 
 ## Dependencies and approval gates
 

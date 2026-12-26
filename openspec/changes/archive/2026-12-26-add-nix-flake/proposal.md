@@ -12,7 +12,6 @@ This change has no number among the milestones, because it depends on none of th
 
 - Replace the legacy flake with one that builds `eselsohr-v2` with the dependencies and flags of Cabal and runs its tests, on x86-64 and ARM Linux and on Apple Silicon macOS.
 - Run this build in a workflow of its own, every night and for pull requests that change its inputs, while `gate` stays as fast as it is.
-- Add a development shell in which the documented Cabal commands find every dependency already built.
 - Add a NixOS module with the service, its private state, and a command that creates collections, tested in a virtual machine.
 - Add a container image for Linux servers without NixOS, which contains the same package and is tested with Docker.
 - **BREAKING**: remove `default.nix`, `shell.nix`, and the Nix build of the legacy package.
@@ -38,7 +37,7 @@ This change has no number among the milestones, because it depends on none of th
 ## Dependencies and approval gates
 
 The package, the module, and the image only depend on the runnable replacement from `add-manual-bookmark-web`.
-The development shell waits until nixpkgs contains the final GHC 9.12.5, as explained in `design.md`.
+The development shell has to wait for the final GHC 9.12.5 in nixpkgs, so it became the change `add-development-shell`.
 D4 applies: the flake uses the SQLite engine bundled with `direct-sqlite`.
 
 The author wants Eselsohr 2 to be Nix-native without a slow CI.

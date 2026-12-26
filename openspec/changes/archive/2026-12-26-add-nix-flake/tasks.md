@@ -1,7 +1,7 @@
 # Tasks
 
 One pull request each.
-1.1 comes first; 1.2, 2.1, 3.1, and 3.2 are independent of each other afterward.
+1.1 comes first; 1.2, 3.1, and 3.2 are independent of each other afterward.
 Only one pull request at a time may change the pins, since each change also writes `nix/hackage.nix` again.
 
 ## 1. Package
@@ -27,17 +27,11 @@ Only one pull request at a time may change the pins, since each change also writ
   - Verified: the workflow passed on all three platforms, on macOS only after two corrections of 1.1, a regular expression and a reference to GHC in the executable.
     Without a cache, it took 6 minutes on x86-64 Linux, 5 on ARM Linux, and 12 on macOS; with one, 2, 1.5, and 4, without building a dependency.
     `scripts/pull-request.sh` tells a missing, running, failed, and successful run apart, tried with finished pull requests and earlier runs.
-  - Unverified: a start by the schedule, and that a pull request with only Haskell code doesn’t start it, which the next one shows.
+  - Later runs showed that the schedule starts it, and that a pull request with only Haskell code doesn’t.
 
 ## 2. Development shell
 
-- [ ] 2.1 Add the development shell.
-  - Goal: a contributor with Nix needs neither GHCup nor `cabal update`, and Cabal builds no dependency, since Nix has built them once.
-  - Scope: the shell in `flake.nix` with the tools of `scripts/versions.env`; a check that their versions agree with this file where they influence the result of `scripts/check.sh`; the README.
-  - Non-goals: direnv, editor settings, and the tools for screenshots.
-  - Dependencies: 1.1, and a nixpkgs with the final GHC 9.12.5; until then, the freeze file rejects its compiler.
-  - Settle first: OpenSpec and Cabal, whose versions in nixpkgs differ from `scripts/versions.env`; Fourmolu 0.20.1.0 has an attribute of its own there.
-  - Completion checks: `scripts/check.sh quality` and `build`, and HLS, in `nix develop --ignore-environment` with an empty Cabal directory on x86-64 Linux, where Cabal builds only `eselsohr-v2`; the shell for the other platforms at least in the workflow.
+This slice became the change `add-development-shell`.
 
 ## 3. NixOS module and container image
 
@@ -69,4 +63,6 @@ Only one pull request at a time may change the pins, since each change also writ
 
 ## 4. Review
 
-- [ ] 4.1 Import the flake into a temporary NixOS configuration, build it with and without `follows`, compare the result with the spec, then sync the specs and archive the change.
+- [x] 4.1 Import the flake into a temporary NixOS configuration, build it with and without `follows`, compare the result with the spec, then sync the specs and archive the change.
+  - Found and fixed: a server on which two modules import the one of the flake didn’t evaluate.
+  - Unverified: the module on ARM and on a real server.
