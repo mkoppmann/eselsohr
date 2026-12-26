@@ -83,7 +83,7 @@ grantTree =
 -- | The numbers are those of the parent and of the new grant, whose depth is 1 if the owner is the parent, and otherwise 2.
 grantBelow :: Int -> Int -> Permissions -> Scope -> Integer -> Maybe Text -> StoredGrant
 grantBelow parent number permissions scope seconds =
-    StoredGrant (GrantSnapshot (identifierOf number) (Just (identifierOf parent)) scope permissions (Just (later seconds)) (if parent == 1 then 1 else 2)) (bearerHash (bearerOf number))
+    StoredGrant (GrantSnapshot (identifierOf number) (Just (identifierOf parent)) scope permissions (Just (later seconds)) (if parent == 1 then 1 else 2) Nothing) (bearerHash (bearerOf number))
 
 atDepth :: Int -> StoredGrant -> StoredGrant
 atDepth depth stored = stored{storedGrant = (storedGrant stored){grantDepth = depth}}
@@ -133,7 +133,7 @@ withGrants grants use = withEmptyDatabase $ \path _ connection -> do
 -- | Every stored grant with its permissions, in the order of insertion.
 storedGrants :: Connection -> IO [StoredGrant]
 storedGrants connection = do
-    rows <- SQL.query_ connection "SELECT id, token_hash, parent_id, scope_article_id, expires_at, depth, petname FROM capability ORDER BY rowid"
+    rows <- SQL.query_ connection "SELECT id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time FROM capability ORDER BY rowid"
     forM rows $ \row -> do
         permissions <- SQL.query connection "SELECT capability_id, permission FROM capability_permission WHERE capability_id = ?" (Only (rowGrantId row))
         requireRight (fromGrantRows collection row permissions)

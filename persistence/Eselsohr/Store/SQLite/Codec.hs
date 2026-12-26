@@ -58,11 +58,12 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding.Error (UnicodeException)
 import Data.Time (Day (..), UTCTime (..), diffTimeToPicoseconds, picosecondsToDiffTime)
+import Data.Traversable (for)
 import Data.UUID.Types qualified as UUID
 import Database.SQLite.Simple (FromRow (..), ResultError, ToRow (..), field)
 import Database.SQLite.Simple.Ok (ManyErrors (..))
 import Eselsohr.Article
-import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Scope (..), maxDelegationDepth, validateGrantStructure)
+import Eselsohr.Capability (GrantSnapshot (..), OneTime (..), Permission (..), Scope (..), maxDelegationDepth, validateGrantStructure)
 import Eselsohr.Id
 import Eselsohr.Link (LinkName, mkLinkName, renderLinkName)
 import Eselsohr.WebUrl (parseWebUrl, renderWebUrl)
@@ -96,14 +97,15 @@ data GrantRow = GrantRow
     , rowExpiresAt :: Maybe Int64
     , rowDepth :: Int64
     , rowPetname :: Maybe Text
+    , rowOneTime :: Maybe Text
     }
     deriving stock (Eq)
 
 instance FromRow GrantRow where
-    fromRow = GrantRow <$> field <*> field <*> field <*> field <*> field <*> field <*> field
+    fromRow = GrantRow <$> field <*> field <*> field <*> field <*> field <*> field <*> field <*> field
 
 instance ToRow GrantRow where
-    toRow GrantRow{..} = toRow (rowGrantId, rowTokenHash, rowParentId, rowScopeArticleId, rowExpiresAt, rowDepth, rowPetname)
+    toRow GrantRow{..} = toRow (rowGrantId, rowTokenHash, rowParentId, rowScopeArticleId, rowExpiresAt, rowDepth, rowPetname, rowOneTime)
 
 data PermissionRow = PermissionRow
     { rowPermissionGrantId :: ByteString
@@ -189,7 +191,7 @@ toGrantRows collection StoredGrant{storedGrant = grant@GrantSnapshot{..}, ..} = 
     parent <- traverse (toUuidBytes . renderCapabilityId) grantParentId
     expires <- traverse toTimestamp grantExpiresAt
     let permissions = [PermissionRow identifier (permissionText permission) | permission <- Set.toAscList grantPermissions]
-    pure (GrantRow identifier storedTokenHash parent article expires (fromIntegral grantDepth) storedPetname, permissions)
+    pure (GrantRow identifier storedTokenHash parent article expires (fromIntegral grantDepth) storedPetname (oneTimeText <$> grantOneTime), permissions)
 
 fromGrantRows :: CollectionId -> GrantRow -> [PermissionRow] -> Either CodecError StoredGrant
 fromGrantRows collection GrantRow{..} rows = do
@@ -201,9 +203,13 @@ fromGrantRows collection GrantRow{..} rows = do
     let boundedRows = take 10 rows
     unless (length boundedRows <= 9) (Left InvalidValue)
     permissions <- traverse readPermission boundedRows
+    oneTime <- for rowOneTime $ \case
+        "unopened" -> Right Unopened
+        "opened" -> Right Opened
+        _ -> Left InvalidValue
 
     let permissionSet = Set.fromList permissions
-        grant = GrantSnapshot identifier parent scope permissionSet (fromTimestamp <$> rowExpiresAt) (fromIntegral rowDepth)
+        grant = GrantSnapshot identifier parent scope permissionSet (fromTimestamp <$> rowExpiresAt) (fromIntegral rowDepth) oneTime
     unless (Set.size permissionSet == length permissions) (Left InvalidValue)
     validateLocalGrant collection grant
     pure (StoredGrant grant rowTokenHash rowPetname)
@@ -220,6 +226,10 @@ validateLocalGrant collection grant@GrantSnapshot{..} = case grantParentId of
 stateText :: ArticleState -> Text
 stateText Unread = "unread"
 stateText Read = "read"
+
+oneTimeText :: OneTime -> Text
+oneTimeText Unopened = "unopened"
+oneTimeText Opened = "opened"
 
 permissionText :: Permission -> Text
 permissionText = \case

@@ -16,7 +16,7 @@ import Database.SQLite.Simple (Connection, Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite.Simple.Ok (ManyErrors (..))
 import Eselsohr.Article
-import Eselsohr.Capability (GrantSnapshot (..))
+import Eselsohr.Capability (GrantSnapshot (..), OneTime (..))
 import Eselsohr.Store.SQLite.Codec
 import SqliteFixtures
 import Test.Tasty (TestTree, localOption, testGroup)
@@ -143,6 +143,15 @@ grantTests =
                 let grant = childFixture{storedGrant = (storedGrant childFixture){grantPermissions = Set.fromList permissions}}
                 (row, rows) <- requireRight (toGrantRows collection grant)
                 assertSame (Right grant) (fromGrantRows collection row (reverse rows))
+        , testCase "the state of a one-time grant round trips, and an unknown one is rejected" $ do
+            forM_ [(Nothing, Nothing), (Just Unopened, Just "unopened"), (Just Opened, Just "opened")] $ \(state, stored) -> do
+                let grant = childFixture{storedGrant = (storedGrant childFixture){grantOneTime = state}}
+                (row, permissions) <- requireRight (toGrantRows collection grant)
+                rowOneTime row @?= stored
+                assertSame (Right grant) (fromGrantRows collection row permissions)
+            (row, permissions) <- requireRight (toGrantRows collection childFixture)
+            forM_ ["", "Opened", "unopened "] $ \unknown ->
+                assertLeft InvalidValue (fromGrantRows collection row{rowOneTime = Just unknown} permissions)
         , testCase "permission rows reject duplicates, unknown values, foreign keys, and unbounded input" $ do
             (row, [permission]) <- requireRight (toGrantRows collection childFixture)
             forM_ [[permission, permission], [permission{rowPermission = "owner"}], [permission{rowPermissionGrantId = collectionBytes}], repeat permission] $ \rows ->
@@ -164,6 +173,8 @@ grantTests =
             assertLeft InvalidValue (fromGrantRows collection row{rowDepth = 1} permissions)
             assertLeft InvalidValue (fromGrantRows collection row{rowExpiresAt = Just 0} permissions)
             assertLeft InvalidValue (fromGrantRows collection row{rowScopeArticleId = Just collectionBytes} permissions)
+            forM_ ["unopened", "opened"] $ \state ->
+                assertLeft InvalidValue (fromGrantRows collection row{rowOneTime = Just state} permissions)
         , testCase "encoding rejects a wrong collection, invalid grant fields or hash length, and times SQLite cannot store" $ do
             assertLeft CollectionMismatch (toGrantRows otherCollection rootFixture)
             assertLeft CollectionMismatch (toGrantRows otherCollection childFixture)
@@ -193,7 +204,7 @@ sqlTests =
 
             forM_ [rootFixture, childFixture] $ \grant -> do
                 (expected, _) <- requireRight (toGrantRows collection grant)
-                [row] <- requireRight =<< catchConversionErrors (SQL.query connection "SELECT id, token_hash, parent_id, scope_article_id, expires_at, depth, petname FROM capability WHERE id = ?" (Only (rowGrantId expected)) :: IO [GrantRow])
+                [row] <- requireRight =<< catchConversionErrors (SQL.query connection "SELECT id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time FROM capability WHERE id = ?" (Only (rowGrantId expected)) :: IO [GrantRow])
                 permissions <- requireRight =<< catchConversionErrors (SQL.query connection "SELECT capability_id, permission FROM capability_permission WHERE capability_id = ? ORDER BY permission DESC" (Only (rowGrantId row)) :: IO [PermissionRow])
                 assertSame (Right grant) (fromGrantRows collection row permissions)
         , testCase "same article ID in independent files preserves each value" . withDatabase $ \first -> withDatabase $ \second -> do
@@ -235,8 +246,8 @@ sqlTests =
         , testCase "grant and permission row conversion failures are sanitized" . withDatabase $ \connection -> do
             (row, [permission]) <- requireRight (toGrantRows collection childFixture)
             let fields = SQL.toRow row
-            forM_ [0 .. 6] $ \index ->
-                catchConversionErrors (SQL.query connection "SELECT ?, ?, ?, ?, ?, ?, ?" (take index fields <> [SQL.SQLFloat 1.5] <> drop (index + 1) fields) :: IO [GrantRow]) >>= assertLeft InvalidValue
+            forM_ [0 .. 7] $ \index ->
+                catchConversionErrors (SQL.query connection "SELECT ?, ?, ?, ?, ?, ?, ?, ?" (take index fields <> [SQL.SQLFloat 1.5] <> drop (index + 1) fields) :: IO [GrantRow]) >>= assertLeft InvalidValue
             catchConversionErrors (SQL.query connection "SELECT ?, ?" (rowPermissionGrantId permission, SQL.SQLNull) :: IO [PermissionRow]) >>= assertLeft InvalidValue
             catchConversionErrors (SQL.query_ connection "SELECT NULL, 'read'" :: IO [PermissionRow]) >>= assertLeft InvalidValue
         , testCase "unexpected, SQL, and cancellation exceptions propagate" . withDatabase $ \connection -> do

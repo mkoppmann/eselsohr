@@ -154,6 +154,7 @@ A limited link that could only pass on AddArticles therefore can’t create link
 
 Two columns of the grants contain the state of a one-time link and the additions that are left, both empty for other links, and always for the owner’s.
 The schema changes without a new version, since nobody depends on stored collections yet.
+An earlier Eselsohr must not serve these collections, because it opens them and ignores both columns.
 
 A restored backup contains the state from its time.
 A link that was opened since then works again at the sent address and can be opened by whoever has it, while the new address doesn’t work, and additions since then don’t count anymore.

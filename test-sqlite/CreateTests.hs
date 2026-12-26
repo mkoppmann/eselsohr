@@ -40,7 +40,7 @@ createTests =
         [ testCase "a new collection has its identity, schema, and one owner grant" . withDirectory $ \_ root -> do
             bearer <- requireRight =<< createCollection getEntropy root
             rows <- requireRight =<< withExistingCollection root (bearerCollection bearer) grantRows
-            rows @?= ([[SQLBlob (bearerHash bearer), SQLNull, SQLNull, SQLNull, SQLInteger 0, SQLNull]], [Only 9])
+            rows @?= ([[SQLBlob (bearerHash bearer), SQLNull, SQLNull, SQLNull, SQLInteger 0, SQLNull, SQLNull]], [Only 9])
         , testCase "the file is readable and writable by its owner only" . withDirectory $ \_ root -> do
             bearer <- requireRight =<< createCollection getEntropy root
             status <- getFileStatus (pathOf root (bearerCollection bearer))
@@ -153,7 +153,7 @@ fixedBearer owner = valid (newBearer owner (ByteString.replicate 32 9))
 -- | Every field of the stored grants except the identifier, and the number of permission rows.
 grantRows :: SQL.Connection -> IO ([[SQLData]], [Only Int])
 grantRows connection = do
-    grants <- SQL.query_ connection "SELECT token_hash, parent_id, scope_article_id, expires_at, depth, petname FROM capability"
+    grants <- SQL.query_ connection "SELECT token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time FROM capability"
     permissions <- SQL.query_ connection "SELECT count(*) FROM capability_permission"
     pure (grants, permissions)
 

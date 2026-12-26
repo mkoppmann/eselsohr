@@ -91,7 +91,7 @@ examples f = case NonEmpty.reverse (leftPath (standardTree f)) of
                     check [leaf, third, second, first{grantParentId = Just (grantId leaf)}, root] @?= Left (InvalidEdge ParentMismatch)
                     check [leaf, third, second{grantParentId = Just (grantId second)}, first, root] @?= Left (InvalidEdge InvalidChild)
                 , testCase "root-only input still requires every root invariant" $ do
-                    forM_ [root{grantScope = articleScope}, root{grantExpiresAt = Just (at 100)}] $ \invalid ->
+                    forM_ [root{grantScope = articleScope}, root{grantExpiresAt = Just (at 100)}, root{grantOneTime = Just Unopened}, root{grantOneTime = Just Opened}] $ \invalid ->
                         expect (invalid :| []) InvalidRoot
                     forM_ [minBound, -1, 1, 4, maxBound] $ \depth ->
                         expect (root{grantDepth = depth} :| []) InvalidRoot
@@ -102,6 +102,14 @@ examples f = case NonEmpty.reverse (leftPath (standardTree f)) of
                     assertBool "leaf without Delegate" (not (isLeft (check [leaf{grantPermissions = Set.empty}, third, second, first, root])))
                     forM_ [1 .. 3] $ \index ->
                         check (changeAt index (\grant -> grant{grantPermissions = Set.delete Delegate allPermissions}) path) @?= Left (InvalidEdge DelegateRequired)
+                , testCase "only the requested grant can be unopened" $ do
+                    forM_ [0 .. 3] $ \index ->
+                        assertBool "opened grant" (not (isLeft (check (changeAt index (\grant -> grant{grantOneTime = Just Opened}) path))))
+                    assertBool "unopened leaf" (not (isLeft (check [leaf{grantOneTime = Just Unopened}, third, second, first, root])))
+                    forM_ [1 .. 3] $ \index -> do
+                        let unopened = changeAt index (\grant -> grant{grantOneTime = Just Unopened}) path
+                        check unopened @?= Left (InvalidEdge ParentUnopened)
+                        validateGrantStructure (collectionA f) (grantId leaf) unopened @?= Left (InvalidEdge ParentUnopened)
                 , testCase "scope and permissions must remain bounded along the path" $ do
                     let narrowed = [leaf{grantScope = articleScope}, third{grantScope = articleScope}, second, first, root]
                     assertBool "narrowed path" (not (isLeft (check narrowed)))
@@ -194,9 +202,10 @@ chainLaws instant f path =
         && grantScope root == WholeCollection (collectionA f)
         && grantPermissions root == allPermissions
         && isNothing (grantExpiresAt root)
+        && isNothing (grantOneTime root)
         && and (zipWith (\depth grant -> grantDepth grant == depth) [0 ..] (reverse grants))
         && all (\grant -> scopeSubsetOf (grantScope grant) (WholeCollection (collectionA f))) grants
-        && and [grantParentId child == Just (grantId parent) && Delegate `Set.member` grantPermissions parent | (child, parent) <- zip grants (drop 1 grants)]
+        && and [grantParentId child == Just (grantId parent) && Delegate `Set.member` grantPermissions parent && grantOneTime parent /= Just Unopened | (child, parent) <- zip grants (drop 1 grants)]
         && all (maybe False (instant <) . grantExpiresAt) (NonEmpty.init path)
         && and
             [ scopeSubsetOf (grantScope child) (grantScope ancestor)
@@ -221,6 +230,7 @@ corruptions f instant path =
                 , \grant -> grant{grantExpiresAt = Just instant}
                 ]
            ]
+        ++ [changeAt index (\grant -> grant{grantOneTime = Just Unopened}) grants | index <- drop 1 indices]
   where
     grants = NonEmpty.toList path
     indices = [0 .. length grants - 1]
@@ -232,12 +242,12 @@ genTree :: Fixtures -> Gen (UTCTime, Tree GrantSnapshot)
 genTree f = do
     instant <- at <$> chooseInteger (-1000000, 1000000)
     let Node rootIdentifier branches = identifiers f
-        root = GrantSnapshot rootIdentifier Nothing (WholeCollection (collectionA f)) allPermissions Nothing 0
+        root = GrantSnapshot rootIdentifier Nothing (WholeCollection (collectionA f)) allPermissions Nothing 0 Nothing
     tree <- descend instant root branches
     pure (instant, tree)
   where
     descend instant parent branches = do
-        count <- if Delegate `Set.member` grantPermissions parent then chooseInt (0, length branches) else pure 0
+        count <- if Delegate `Set.member` grantPermissions parent && grantOneTime parent /= Just Unopened then chooseInt (0, length branches) else pure 0
         children <- forM (take count branches) $ \(Node identifier grandchildren) -> do
             rights <- Set.fromList <$> sublistOf (Set.toList (grantPermissions parent))
             scope <- case grantScope parent of
@@ -246,7 +256,8 @@ genTree f = do
 
             let upper = maybe 1000000 (floor . (`diffUTCTime` instant)) (grantExpiresAt parent)
             seconds <- chooseInteger (1, upper)
-            let child = GrantSnapshot identifier (Just (grantId parent)) scope rights (Just (addUTCTime (fromInteger seconds) instant)) (grantDepth parent + 1)
+            state <- elements [Nothing, Nothing, Just Opened, Just Unopened]
+            let child = GrantSnapshot identifier (Just (grantId parent)) scope rights (Just (addUTCTime (fromInteger seconds) instant)) (grantDepth parent + 1) state
             descend instant child grandchildren
         pure (Node parent children)
 
@@ -262,7 +273,7 @@ standardTree f = build Nothing 0 (identifiers f)
   where
     build parent depth (Node identifier children) =
         let expiry = if depth == 0 then Nothing else Just (at (100 - 10 * toInteger depth))
-            grant = GrantSnapshot identifier parent (WholeCollection (collectionA f)) allPermissions expiry depth
+            grant = GrantSnapshot identifier parent (WholeCollection (collectionA f)) allPermissions expiry depth Nothing
          in Node grant (map (build (Just identifier) (depth + 1)) children)
 
 data Fixtures = Fixtures

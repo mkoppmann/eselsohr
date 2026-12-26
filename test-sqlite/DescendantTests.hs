@@ -55,6 +55,13 @@ listTests =
                         ]
                     ]
             listLinks connection (bearerOf 1) (pure instant) >>= (@?= Right (LinkList instant expected))
+        , testCase "a one-time link is listed and can be revoked, whether or not it was opened" $
+            forM_ [SQL.SQLText "unopened", SQL.SQLText "opened"] $ \state -> withTree $ \connection -> do
+                usual <- listLinks connection (bearerOf 2) (pure instant)
+                SQL.execute connection "UPDATE capability SET one_time = ? WHERE token_hash = ?" (state, bearerHash (bearerOf 5))
+                listLinks connection (bearerOf 2) (pure instant) >>= (@?= usual)
+                revokeLink connection (bearerOf 2) (pure instant) (identifierOf 5) >>= (@?= Right ())
+                storedGrants connection >>= (@?= [1, 2, 3, 4, 6, 7]) . map numberOfStored
         , testCase "every link sees exactly those below it, and nothing of any other" . withTree $ \connection ->
             forM_ (subtrees grantTree) $ \(Node (StoredGrant presented _ _) below) -> do
                 let expired = maybe False (<= instant) (grantExpiresAt presented)
@@ -141,6 +148,8 @@ corruptionTests =
             , ("a wider scope", [1, 2], ["UPDATE capability SET scope_article_id = NULL WHERE depth = 3"])
             , ("a malformed name", [1, 2], ["UPDATE capability SET petname = ' Tablet' WHERE depth = 2 AND petname = 'Tablet'"])
             , ("an unknown permission", [1, 2], ["PRAGMA ignore_check_constraints = ON", "UPDATE capability_permission SET permission = '' WHERE permission = 'read' AND capability_id IN (SELECT id FROM capability WHERE depth = 3)"])
+            , ("an unknown state of a one-time link", [1, 2], ["PRAGMA ignore_check_constraints = ON", "UPDATE capability SET one_time = '' WHERE depth = 3"])
+            , ("a link below one that nobody has opened", [1, 2], ["UPDATE capability SET one_time = 'unopened' WHERE depth = 2 AND petname = 'Tablet'"])
             , ("a malformed title of its article, but not without ReadArticles", [1], ["UPDATE article SET title = ' ' || title"])
             ]
         ]
@@ -201,6 +210,7 @@ revocationTests =
                     $ forM_
                         [ (4, 3, ["UPDATE capability SET expires_at = expires_at + 100000000 WHERE depth = 3"])
                         , (4, 3, ["UPDATE capability SET depth = 4 WHERE depth = 3"])
+                        , (4, 3, ["UPDATE capability SET one_time = 'unopened' WHERE depth = 2 AND petname = 'Tablet'"])
                         , (4, 2, ["UPDATE capability SET parent_id = (SELECT id FROM capability WHERE depth = 3) WHERE depth = 2 AND petname = 'Tablet'"])
                         , (9, 8, []) -- The inserted link is at a fifth level.
                         ]

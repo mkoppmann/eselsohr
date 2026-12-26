@@ -206,11 +206,11 @@ indexTests =
         "Order of an index"
         [ misplaced
             "a grant that is missing below its parent"
-            (insertion "capability" "unhex(printf('f%031x', n)), unhex(printf('%064x', n)), key, NULL, 0, 1, NULL")
+            (insertion "capability" "unhex(printf('f%031x', n)), unhex(printf('%064x', n)), key, NULL, 0, 1, NULL, NULL")
             (grantBytes 1, ByteString.replicate 16 0xee, "\xf0" <> ByteString.replicate 14 0 <> "\1", grantBytes 3)
         , misplaced
             "a grant that is missing for its article"
-            (insertion "capability" "unhex(printf('f%031x', n)), unhex(printf('%064x', n)), (SELECT id FROM capability WHERE parent_id IS NULL), key, 0, 1, NULL")
+            (insertion "capability" "unhex(printf('f%031x', n)), unhex(printf('%064x', n)), (SELECT id FROM capability WHERE parent_id IS NULL), key, 0, 1, NULL, NULL")
             (articleBytes "104", articleBytes "10f", articleBytes "112", articleBytes "002")
         , -- The misplaced tag is the only one of its article, so that the table stays in order.
           misplaced

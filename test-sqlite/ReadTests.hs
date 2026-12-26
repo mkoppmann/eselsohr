@@ -116,7 +116,7 @@ authorityTests =
             listAt connection bearer >>= assertSame (Right [articleFixture, secondArticle])
         , testCase "a sixth grant is not loaded beyond the ancestry bound" . withReadDatabase $ \_ connection _ -> do
             installChain connection
-            let extra = GrantSnapshot (chainId 9) (Just rootIdentifier) (WholeCollection collection) (Set.fromList [ReadArticles, Delegate]) (Just deadline) 1
+            let extra = GrantSnapshot (chainId 9) (Just rootIdentifier) (WholeCollection collection) (Set.fromList [ReadArticles, Delegate]) (Just deadline) 1 Nothing
             insertGrant connection collection (StoredGrant extra (ByteString.replicate 32 9) Nothing)
             identifier <- requireRight (toCapabilityBytes (chainId 9))
             SQL.execute connection "UPDATE capability SET parent_id = ? WHERE depth = 1 AND id <> ?" (identifier, identifier)
@@ -377,7 +377,7 @@ chainId depth = valid . parseCapabilityId $ "123e4567-e89b-42d3-a456-42661417401
 installChain :: Connection -> IO ()
 installChain connection = forM_ [1 .. 4] $ \depth -> do
     let parent = if depth == 1 then rootIdentifier else chainId (depth - 1)
-        grant = GrantSnapshot (chainId depth) (Just parent) (WholeCollection collection) (Set.fromList [ReadArticles, Delegate]) (Just deadline) depth
+        grant = GrantSnapshot (chainId depth) (Just parent) (WholeCollection collection) (Set.fromList [ReadArticles, Delegate]) (Just deadline) depth Nothing
         digest = if depth == 4 then zeroDigest else ByteString.replicate 32 (fromIntegral depth)
     insertGrant connection collection (StoredGrant grant digest Nothing)
 

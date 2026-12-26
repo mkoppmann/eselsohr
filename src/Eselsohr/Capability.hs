@@ -8,6 +8,7 @@ Description : Grant permissions, delegation limits, and ancestry validation
 A grant can hold permissions that it can’t use: Delegate, InspectLinks, and RevokeLinks are about the links below a grant, and a grant without Delegate or at the last depth has none.
 'effectivePermissions' and 'issuablePermissions' leave these three out in this case, for describing a grant to its holder, but no other useless ones, such as AddArticles for a single article.
 The operation policy also uses the first one to decide whether the grant can inspect or revoke links at all, while validation and all other decisions look at the held permissions.
+None of this tells whether the grant is 'Unopened', in which case the operation policy denies almost everything.
 -}
 module Eselsohr.Capability
     ( -- * Permissions and scopes
@@ -20,6 +21,8 @@ module Eselsohr.Capability
 
       -- * Delegation
     , GrantSnapshot (..)
+    , OneTime (..)
+    , isUnopened
     , AttenuationError (..)
     , maxDelegationDepth
     , attenuates
@@ -95,13 +98,23 @@ data GrantSnapshot = GrantSnapshot
     , grantPermissions :: Permissions
     , grantExpiresAt :: Maybe UTCTime
     , grantDepth :: Int
+    , grantOneTime :: Maybe OneTime
+    -- ^ There is no value for a usual grant, such as the root.
     }
     deriving stock (Eq, Show)
+
+-- | The state of a one-time grant, which can’t be used and has no children until it is opened.
+data OneTime = Unopened | Opened
+    deriving stock (Eq, Show)
+
+isUnopened :: GrantSnapshot -> Bool
+isUnopened grant = grantOneTime grant == Just Unopened
 
 -- | Reasons to reject an edge, in the order in which they are checked.
 data AttenuationError
     = InvalidParent
     | ParentExpired
+    | ParentUnopened
     | DelegateRequired
     | DepthExhausted
     | InvalidChild
@@ -129,6 +142,7 @@ attenuatesWith :: ExpiryCheck -> GrantSnapshot -> GrantSnapshot -> Either Attenu
 attenuatesWith expiry parent child
     | not (validParentShape parent) = Left InvalidParent
     | isExpired expiry (grantExpiresAt parent) = Left ParentExpired
+    | isUnopened parent = Left ParentUnopened
     | Delegate `Set.notMember` grantPermissions parent = Left DelegateRequired
     | grantDepth parent == maxDelegationDepth = Left DepthExhausted
     | not (validChildShape child) = Left InvalidChild
@@ -153,6 +167,7 @@ validRootShape grant = case (grantParentId grant, grantScope grant) of
     (Nothing, WholeCollection _) ->
         grantDepth grant == 0
             && isNothing (grantExpiresAt grant)
+            && isNothing (grantOneTime grant)
             && grantPermissions grant == Set.fromList [minBound .. maxBound]
     _ -> False
 

@@ -20,6 +20,7 @@ module WebFixtures
     , numberedArticle
     , anchorOf
     , removeGrant
+    , closeGrant
     , corruptArticle
     , exhaustRevision
     , damage
@@ -138,9 +139,9 @@ addGrant collection seed permissions scope deadline = do
     identifier <- requireRight (fromCapabilityBytes (uuidBytes seed))
     root <- ownerIdentifier collection
     withDatabase collection $ \connection -> do
-        let grant = StoredGrant (GrantSnapshot identifier (Just root) scope permissions (Just deadline) 1) (bearerHash bearer) Nothing
+        let grant = StoredGrant (GrantSnapshot identifier (Just root) scope permissions (Just deadline) 1 Nothing) (bearerHash bearer) Nothing
         (row, rows) <- requireRight (toGrantRows (collectionIdentifier collection) grant)
-        SQL.execute connection "INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname) VALUES (?, ?, ?, ?, ?, ?, ?)" row
+        SQL.execute connection "INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?)" row
         SQL.executeMany connection "INSERT INTO capability_permission (capability_id, permission) VALUES (?, ?)" rows
     pure (renderBearer bearer)
 
@@ -215,6 +216,13 @@ removeGrant collection token = do
     bearer <- requireRight (parseBearer token)
     withDatabase collection $ \connection ->
         SQL.execute connection "DELETE FROM capability WHERE token_hash = ?" (Only (bearerHash bearer))
+
+-- | Turn the grant of a bearer into that of a one-time link that nobody has opened.
+closeGrant :: Collection -> Text -> IO ()
+closeGrant collection token = do
+    bearer <- requireRight (parseBearer token)
+    withDatabase collection $ \connection ->
+        SQL.execute connection "UPDATE capability SET one_time = 'unopened' WHERE token_hash = ?" (Only (bearerHash bearer))
 
 -- | Lock out readers and writers during an action.
 holdExclusive :: Collection -> IO a -> IO a
@@ -362,7 +370,7 @@ viewOf :: Permissions -> Scope -> Maybe UTCTime -> GrantView
 viewOf = viewAt 1
 
 viewAt :: Int -> Permissions -> Scope -> Maybe UTCTime -> GrantView
-viewAt depth permissions scope deadline = grantView (GrantSnapshot identifier Nothing scope permissions deadline depth)
+viewAt depth permissions scope deadline = grantView (GrantSnapshot identifier Nothing scope permissions deadline depth Nothing)
   where
     identifier = valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174001")
 

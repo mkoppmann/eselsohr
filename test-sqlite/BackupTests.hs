@@ -65,7 +65,7 @@ copyTests =
             fill stored
             let tokenHash = "The hash of a revoked bearer has "
             SQL.execute_ stored "INSERT INTO article_tag SELECT id, 'deleted tag' FROM article WHERE title LIKE 'Filler%'"
-            SQL.execute stored "INSERT INTO capability SELECT zeroblob(16), ?, id, NULL, 0, 1, 'Deleted link' FROM capability WHERE parent_id IS NULL" (Only (ByteString.take 32 tokenHash))
+            SQL.execute stored "INSERT INTO capability SELECT zeroblob(16), ?, id, NULL, 0, 1, 'Deleted link', NULL FROM capability WHERE parent_id IS NULL" (Only (ByteString.take 32 tokenHash))
             SQL.execute_ stored "DELETE FROM capability WHERE petname = 'Deleted link'"
             SQL.execute_ stored "DELETE FROM article WHERE title LIKE 'Filler%'"
 

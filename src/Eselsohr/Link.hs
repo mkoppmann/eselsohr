@@ -95,6 +95,7 @@ proposeChild instant acting identifier (LinkRequest permissions scope (Lifetime 
         , grantPermissions = permissions
         , grantExpiresAt = Just (maybe requestedEnd (min requestedEnd) (grantExpiresAt acting))
         , grantDepth = grantDepth acting + 1
+        , grantOneTime = Nothing
         }
   where
     collection = scopeCollection (grantScope acting)

@@ -51,6 +51,7 @@ module SqliteFixtures
       -- * Assertions and failures
     , requireRight
     , requireIssued
+    , requireUsable
     , assertSame
     , assertLeft
     , await
@@ -87,7 +88,7 @@ import Eselsohr.Article
 import Eselsohr.Capability
 import Eselsohr.Id
 import Eselsohr.Link (LinkRequest (..), LinkScope (..), mkLifetime)
-import Eselsohr.Store (IssueResult (..), IssuedLink)
+import Eselsohr.Store (DescribedGrant (..), GrantDescription (..), GrantView, IssueResult (..), IssuedLink)
 import Eselsohr.Store.Runtime (Presented, present, withHost)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.Runtime.Turns (newTurns)
@@ -126,8 +127,8 @@ articleFixture = StoredArticle (retag (valid (parseTags "haskell, functional pro
     article = newArticle articleIdentifier (valid (mkTitle "A title")) (valid (parseWebUrl "https://example.com/")) (fromTimestamp 1234567)
 
 rootFixture, childFixture :: StoredGrant
-rootFixture = StoredGrant (GrantSnapshot rootIdentifier Nothing (WholeCollection collection) (Set.fromList [minBound .. maxBound]) Nothing 0) (ByteString.replicate 32 1) Nothing
-childFixture = StoredGrant (GrantSnapshot childIdentifier (Just rootIdentifier) (OneArticle collection articleIdentifier) (Set.singleton ReadArticles) (Just (fromTimestamp (-1))) 1) (ByteString.replicate 32 2) (Just "phone")
+rootFixture = StoredGrant (GrantSnapshot rootIdentifier Nothing (WholeCollection collection) (Set.fromList [minBound .. maxBound]) Nothing 0 Nothing) (ByteString.replicate 32 1) Nothing
+childFixture = StoredGrant (GrantSnapshot childIdentifier (Just rootIdentifier) (OneArticle collection articleIdentifier) (Set.singleton ReadArticles) (Just (fromTimestamp (-1))) 1 Nothing) (ByteString.replicate 32 2) (Just "phone")
 
 readRequest :: LinkRequest
 readRequest = LinkRequest (Set.singleton ReadArticles) LinkToCollection (valid (mkLifetime 7)) Nothing
@@ -222,7 +223,7 @@ insertGrants :: Connection -> CollectionId -> [StoredGrant] -> IO ()
 insertGrants connection owner grants = do
     rows <- mapM (requireRight . toGrantRows owner) grants
     SQL.withSavepoint connection . forM_ rows $ \(row, permissions) -> do
-        SQL.execute connection "INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname) VALUES (?, ?, ?, ?, ?, ?, ?)" row
+        SQL.execute connection "INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?)" row
         SQL.executeMany connection "INSERT INTO capability_permission (capability_id, permission) VALUES (?, ?)" permissions
 
 ------------------------------------------------------------------------
@@ -253,6 +254,11 @@ requireIssued result =
         Issued link -> pure link
         ArticleMissing -> assertFailure "the article is missing"
         LinkLimitReached -> assertFailure "the limit is reached"
+
+requireUsable :: GrantDescription -> IO GrantView
+requireUsable = \case
+    UsableGrant described -> pure (describedGrant described)
+    UnopenedGrant _ -> assertFailure "nobody has opened the link"
 
 assertSame :: (Eq a) => a -> a -> Assertion
 assertSame expected actual = assertBool "values differ" (expected == actual)

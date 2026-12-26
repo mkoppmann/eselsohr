@@ -160,17 +160,20 @@ bearerPageTests =
             assertContains (exchangeBody page) "&lt;script&gt;"
             assertContains (exchangeBody page) "href=\"https://example.com/?a=1&amp;b=2\""
             assertMissing (exchangeBody page) "a=1&b=2"
-        , testCase "malformed, oversized, unknown, expired, and revoked bearers get the same response" . withCollections $ \path host -> do
+        , testCase "malformed, oversized, unknown, expired, revoked, and unopened bearers get the same response" . withCollections $ \path host -> do
             owner <- newCollection host
             expired <- addGrant owner 4 (Set.singleton ReadArticles) (WholeCollection (collectionIdentifier owner)) (day 1)
             revoked <- addGrant owner 5 (Set.singleton ReadArticles) (WholeCollection (collectionIdentifier owner)) later
             removeGrant owner revoked
+            unopened <- addGrant owner 6 (Set.singleton ReadArticles) (WholeCollection (collectionIdentifier owner)) later
+            answerOf host (pageRequest unopened) >>= (@?= 200) . exchangeStatus
+            closeGrant owner unopened
             unknownSecret <- unknownBearer owner
             before <- listDirectory path
 
             reference <- answerOf host (pageRequest "v2.malformed")
             exchangeStatus reference @?= 404
-            forM_ [Text.replicate 1000 "A", unknownCollection, unknownSecret, expired, revoked] $ \token -> do
+            forM_ [Text.replicate 1000 "A", unknownCollection, unknownSecret, expired, revoked, unopened] $ \token -> do
                 page <- answerOf host (pageRequest token)
                 (exchangeStatus page, exchangeBody page) @?= (exchangeStatus reference, exchangeBody reference)
             listDirectory path >>= (@?= before)

@@ -42,11 +42,11 @@ permissionTable :: Fixtures -> TestTree
 permissionTable f =
     testGroup
         "Permission table"
-        [ testCase "every operation agrees with the table over all 512 permission sets" $
-            forM_ allRights $ \rights -> forM_ scopes $ \scope -> do
-                let path = actorPath f rights scope
+        [ testCase "every operation agrees with the table over all 512 permission sets, also for one-time grants" $
+            forM_ allRights $ \rights -> forM_ scopes $ \scope -> forM_ [Nothing, Just Unopened, Just Opened] $ \state -> do
+                let path = inState state (actorPath f rights scope)
                 forM_ (cases f path) $ \(operation, expected) ->
-                    assertEqual (show (rights, scope, operation)) expected (policy now path operation == Right ())
+                    assertEqual (show (rights, scope, state, operation)) expected (policy now path operation == Right ())
         , -- What holds for one permission holds for several, which are removed one after the other.
           testCase "removing a permission never enables an operation when shared grants agree" $
             forM_ allRights $ \strong -> forM_ [Set.delete permission strong | permission <- Set.toList strong] $ \weak ->
@@ -64,9 +64,13 @@ permissionTable f =
     scopes = [WholeCollection (collectionA f), OneArticle (collectionA f) (articleA f), OneArticle (collectionA f) (articleB f)]
 
 cases :: Fixtures -> NonEmpty GrantSnapshot -> [(Operation, Bool)]
-cases f path =
-    [ (DescribeOwnGrant, True)
-    , (ReadArticlesIn whole, has ReadArticles && wholeScope)
+cases f path = [(DescribeOwnGrant, True), (OpenOwnGrant, unopened)] ++ map (fmap (not unopened &&)) (usableCases f path)
+  where
+    unopened = grantOneTime (NonEmpty.head path) == Just Unopened
+
+usableCases :: Fixtures -> NonEmpty GrantSnapshot -> [(Operation, Bool)]
+usableCases f path =
+    [ (ReadArticlesIn whole, has ReadArticles && wholeScope)
     , (ReadArticlesIn foreignWhole, False)
     , (AddArticle (collectionA f), has AddArticles && wholeScope)
     , (AddArticle (collectionB f), False)
@@ -169,6 +173,30 @@ examples f =
                 expiredGrandchild = grandchild{grantExpiresAt = Just (at (-20))}
             forM_ [expiredChild :| grants, expiredGrandchild :| (expiredChild : grants)] $ \target ->
                 forM_ (management target) $ \operation -> policy now full operation @?= Right ()
+        , testCase "an unopened grant with every permission can only be described and opened, until it expires" $ do
+            let unopened = inState (Just Unopened) full
+            forM_ [DescribeOwnGrant, OpenOwnGrant] $ \operation -> policy now unopened operation @?= Right ()
+            forM_ (IssueChild child : filter (/= DescribeOwnGrant) (fixtureOperations f) ++ concatMap management [child :| grants, full, owner]) $ \operation ->
+                policy now unopened operation @?= Left OperationDenied
+            case checked now unopened of
+                Left err -> assertFailure (show err)
+                Right checkedActor -> decide (at 100) checkedActor OpenOwnGrant @?= Left (ActorChainRejected (InvalidEdge ChildExpired))
+        , testCase "only an unopened grant can be opened" $
+            forM_ [inState (Just Opened) full, full, owner] $
+                \path -> policy now path OpenOwnGrant @?= Left OperationDenied
+        , testCase "a new link can be unopened, but not opened" $ do
+            policy now full (IssueChild child{grantOneTime = Just Unopened}) @?= Right ()
+            policy now full (IssueChild child{grantOneTime = Just Opened}) @?= Left OperationDenied
+        , testCase "one-time links are manageable in both states, but nothing below an unopened one is" $ do
+            forM_ [Unopened, Opened] $ \state -> do
+                let target = inState (Just state) (child :| grants)
+                forM_ [full, owner] $ \holderPath -> forM_ (management target) $ \operation ->
+                    policy now holderPath operation @?= Right ()
+                inspected now full [NonEmpty.head target] @?= Right [Node (NonEmpty.head target) []]
+            let unopened = child{grantOneTime = Just Unopened}
+            forM_ (management (grandchild :| unopened : grants)) $ \operation ->
+                policy now full operation @?= Left (TargetChainRejected (InvalidEdge ParentUnopened))
+            inspected now full [grandchild, unopened] @?= Left (TargetChainRejected (InvalidEdge ParentUnopened))
         , testCase "the supplied decision time rechecks the actor before the operation" $
             case checked now full of
                 Left err -> assertFailure (show err)
@@ -301,15 +329,17 @@ properties f =
                             )
                     | path <- treePaths tree
                     ]
-        , testProperty "generated paths follow article policy and recheck expiration" $
+        , testProperty "generated paths follow article policy, can be opened if they are unopened, and recheck expiration" $
             forAll (genTree f) $ \(instant, tree) ->
                 conjoin
                     [ counterexample (show path) $
                         let actor = NonEmpty.head path
-                            mayRead = ReadArticles `Set.member` grantPermissions actor
+                            unopened = grantOneTime actor == Just Unopened
+                            mayRead = ReadArticles `Set.member` grantPermissions actor && not unopened
                             operation = ReadArticlesIn (grantScope actor)
                             expired = grantDepth actor > 0
                          in (policy instant path operation == Right ()) == mayRead
+                                && (policy instant path OpenOwnGrant == Right ()) == unopened
                                 && case checked instant path of
                                     Left _ -> False
                                     Right chain -> if expired then isLeft (decide (addUTCTime 1000001 instant) chain operation) else decide (addUTCTime 1000001 instant) chain operation == Right ()
@@ -338,7 +368,7 @@ properties f =
                 let links = concatMap toList below
                     result = inspected instant path
                     others = filter ((`notElem` map grantId links) . grantId) (toList tree)
-                    allowed = Set.fromList [Delegate, InspectLinks] `Set.isSubsetOf` grantPermissions actor && grantDepth actor < 4
+                    allowed = Set.fromList [Delegate, InspectLinks] `Set.isSubsetOf` grantPermissions actor && grantDepth actor < 4 && grantOneTime actor /= Just Unopened
                  in conjoin $
                         [ either (const Nothing) Just (result links) === if allowed then Just below else Nothing
                         , either (const Nothing) Just (result (reverse links)) === if allowed then Just (map mirrored (reverse below)) else Nothing
@@ -350,7 +380,7 @@ properties f =
                 forAll (chooseInteger (0, 1000001)) $ \offset ->
                     let decisionTime = addUTCTime (fromInteger offset) instant
                         allowed actorPath' operation = policy decisionTime actorPath' operation == Right ()
-                        -- Issuance is excluded because a proposed child names its acting parent.
+                        -- Issuance is excluded because a proposed child names its acting parent, and the opening because it is about the acting grant.
                         operations = fixtureOperations f ++ concatMap management (treePaths tree)
                      in conjoin
                             [ counterexample (show (ancestor, operation)) (allowed ancestor operation)
@@ -377,18 +407,18 @@ properties f =
                     reduce = fmap (\grant -> if grantId grant == grantId actor then reduced else grant)
                  in forAll (genRequest f actor) $ \(_, request) ->
                         let issuance = IssueChild (proposeChild instant actor (otherRootId f) request)
-                            operations grants = issuance : fixtureOperations f ++ concatMap (management . grants) (treePaths tree)
+                            operations grants = OpenOwnGrant : issuance : fixtureOperations f ++ concatMap (management . grants) (treePaths tree)
                             allowed path' operation = policy instant path' operation == Right ()
                          in conjoin
                                 [ counterexample (show whole) (allowed path whole === allowed (reduce path) part)
                                 | (whole, part) <- zip (operations id) (operations reduce)
                                 ]
-        , testProperty "a grant with Delegate among its effective permissions can issue the issuable ones, and a child has no other effective ones" $
+        , testProperty "a usable grant with Delegate among its effective permissions can issue the issuable ones, and a child has no other effective ones" $
             forAll (genTree f) $ \(instant, tree) ->
                 conjoin
                     [ counterexample (show actor) $
                         conjoin
-                            [ (policy instant path (IssueChild (child issuable)) == Right ()) === mayIssue
+                            [ (policy instant path (IssueChild (child issuable)) == Right ()) === (mayIssue && grantOneTime actor /= Just Unopened)
                             , issuable === if mayIssue then effectivePermissions (child (grantPermissions actor)) else Set.empty
                             , effectivePermissions (child issuable) === issuable
                             ]
@@ -412,6 +442,7 @@ properties f =
                         , changeAt index (\grant -> grant{grantParentId = Just (grantId grant)}) grants
                         , changeAt index (\grant -> grant{grantScope = WholeCollection (collectionB f)}) grants
                         ]
+                            <> [changeAt index (\grant -> grant{grantOneTime = Just Unopened}) grants | index > 0]
                     ]
         ]
 
@@ -450,11 +481,14 @@ management path = [operation (grantId (NonEmpty.head path)) (NonEmpty.toList pat
 actorPath :: Fixtures -> Permissions -> Scope -> NonEmpty GrantSnapshot
 actorPath f rights scope = (childOf (actorId f) rights (at 100) (rootGrant f)){grantScope = scope} :| [rootGrant f]
 
+inState :: Maybe OneTime -> NonEmpty GrantSnapshot -> NonEmpty GrantSnapshot
+inState state (actor :| ancestors) = actor{grantOneTime = state} :| ancestors
+
 rootGrant :: Fixtures -> GrantSnapshot
-rootGrant f = GrantSnapshot (rootId f) Nothing (WholeCollection (collectionA f)) allPermissions Nothing 0
+rootGrant f = GrantSnapshot (rootId f) Nothing (WholeCollection (collectionA f)) allPermissions Nothing 0 Nothing
 
 childOf :: CapabilityId -> Permissions -> UTCTime -> GrantSnapshot -> GrantSnapshot
-childOf identifier rights deadline parent = GrantSnapshot identifier (Just (grantId parent)) (grantScope parent) rights (Just deadline) (grantDepth parent + 1)
+childOf identifier rights deadline parent = GrantSnapshot identifier (Just (grantId parent)) (grantScope parent) rights (Just deadline) (grantDepth parent + 1) Nothing
 
 genTree :: Fixtures -> Gen (UTCTime, Tree GrantSnapshot)
 genTree f = do
@@ -463,7 +497,7 @@ genTree f = do
     pure (instant, tree)
   where
     descend instant parent branches = do
-        count <- if Delegate `Set.member` grantPermissions parent then chooseInt (0, length branches) else pure 0
+        count <- if Delegate `Set.member` grantPermissions parent && grantOneTime parent /= Just Unopened then chooseInt (0, length branches) else pure 0
         children <- forM (take count branches) $ \(Node identifier grandchildren) -> do
             rights <- Set.fromList <$> sublistOf (Set.toList (grantPermissions parent))
             scope <- case grantScope parent of
@@ -472,7 +506,8 @@ genTree f = do
 
             let upper = maybe 1000000 (floor . (`diffUTCTime` instant)) (grantExpiresAt parent)
             seconds <- chooseInteger (1, upper)
-            let child = (childOf identifier rights (addUTCTime (fromInteger seconds) instant) parent){grantScope = scope}
+            state <- elements [Nothing, Nothing, Just Opened, Just Unopened]
+            let child = (childOf identifier rights (addUTCTime (fromInteger seconds) instant) parent){grantScope = scope, grantOneTime = state}
             descend instant child grandchildren
         pure (Node parent children)
 
@@ -487,7 +522,8 @@ genRequest f actor = do
 -- | Whether a grant allows a link with the requested permissions and scope, without the production policy helpers.
 covers :: GrantSnapshot -> LinkRequest -> Bool
 covers actor request =
-    Delegate `Set.member` grantPermissions actor
+    grantOneTime actor /= Just Unopened
+        && Delegate `Set.member` grantPermissions actor
         && grantDepth actor < 4
         && all (`Set.member` grantPermissions actor) (requestedPermissions request)
         && case (grantScope actor, requestedScope request) of
@@ -500,7 +536,7 @@ standardTree f = build Nothing 0 (identifiers f)
   where
     build parent depth (Node identifier children) =
         let deadline = if depth == 0 then Nothing else Just (at (100 - 10 * toInteger depth))
-            grant = GrantSnapshot identifier parent (WholeCollection (collectionA f)) allPermissions deadline depth
+            grant = GrantSnapshot identifier parent (WholeCollection (collectionA f)) allPermissions deadline depth Nothing
          in Node grant (map (build (Just identifier) (depth + 1)) children)
 
 treePaths :: Tree a -> [NonEmpty a]
