@@ -22,4 +22,4 @@ import Test.Tasty.HUnit (testCase, (@?=))
 import Values (valueTests)
 
 main :: IO ()
-main = suiteMain $ testGroup "Eselsohr" [testCase "package version" (version @?= "0.1.0.0"), valueTests, articleTests, bookmarkFileTests, capabilityTests, attenuationTests, chainTests, authorizationTests, fetchAddressTests, fetchVisitTests, fetchTitleTests, storeInterfaceTests, suiteTests]
+main = suiteMain $ testGroup "Eselsohr" [testCase "package version" (version @?= "2.0.0"), valueTests, articleTests, bookmarkFileTests, capabilityTests, attenuationTests, chainTests, authorizationTests, fetchAddressTests, fetchVisitTests, fetchTitleTests, storeInterfaceTests, suiteTests]
