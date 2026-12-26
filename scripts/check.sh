@@ -27,6 +27,7 @@ quality() {
     haskell_files | xargs -0 fourmolu --mode check
     haskell_files | xargs -0 hlint -j
     module_rules
+    markdownlint-cli2
     # Compared with the empty tree, so that committed whitespace errors fail too.
     git diff --check "$(git hash-object -t tree /dev/null)"
 }

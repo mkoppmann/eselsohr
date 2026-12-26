@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install Fourmolu, HLint, and OpenSpec on x86-64 Linux into the directory $1.
+# Install Fourmolu, HLint, OpenSpec, and Markdownlint on x86-64 Linux into the directory $1.
 set -euo pipefail
 
 target=${1:?usage: scripts/install-tools.sh DIRECTORY}
@@ -30,5 +30,5 @@ cp -R "$work/hlint-$HLINT_VERSION" "$target/.hlint-$HLINT_VERSION"
 ln -sf ".hlint-$HLINT_VERSION/hlint" "$target/hlint"
 
 npm install --silent --no-fund --no-audit --ignore-scripts \
-    --prefix "$target/.openspec" "@fission-ai/openspec@$OPENSPEC_VERSION"
-ln -sf .openspec/node_modules/.bin/openspec "$target/openspec"
+    --prefix "$target/.npm" "@fission-ai/openspec@$OPENSPEC_VERSION" "markdownlint-cli2@$MARKDOWNLINT_CLI2_VERSION"
+ln -sf .npm/node_modules/.bin/{openspec,markdownlint-cli2} "$target/"

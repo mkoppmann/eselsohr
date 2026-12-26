@@ -29,5 +29,5 @@ A second project file without the two pins would make the shell possible now, bu
 
 ## Risks / Trade-offs
 
-- [nixpkgs contains other versions of Cabal and OpenSpec than `scripts/versions.env`] → The task settles which differences matter.
+- [nixpkgs contains other versions of Cabal, OpenSpec, and Markdownlint than `scripts/versions.env`] → The task settles which differences matter.
 - [The tools of the shell and of CI drift apart] → A check compares the versions that influence the result of `scripts/check.sh`.
