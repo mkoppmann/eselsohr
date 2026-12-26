@@ -127,7 +127,7 @@ To use the directory `/srv/eselsohr` instead, prepare it with `install -d -m 700
 
 Download the archive of a [release](https://github.com/mkoppmann/eselsohr/releases) into an empty directory.
 It contains the executable for x86-64 Linux with the glibc of Ubuntu 24.04, Debian 13, or later.
-No version of Eselsohr 2 has been released yet.
+As long as Eselsohr 2 has no release, build the executable as described below.
 
 ```shell
 tar -xzf eselsohr-*-linux.tar.gz
