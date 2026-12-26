@@ -16,7 +16,7 @@ if id eselsohr >/dev/null 2>&1; then die "This machine already has a user eselso
 origin=https://bookmarks.example.org
 backups=/var/lib/eselsohr-backup
 
-# Print the commands of the README or OPERATING.md whose first line begins with START.
+# Print the first commands of the README or OPERATING.md whose first line begins with START.
 commands() { # START [FILE]
     awk -v start="$1" '
         /^```/ { if (found) exit; fence = NR; next }
@@ -116,3 +116,13 @@ found=$(journalctl --output=cat _SYSTEMD_INVOCATION_ID="$invocation" | sort)
 [ "$found" = "$expected" ] || die "The service finds: $found"
 found=$(as_service eselsohr)
 [[ $found == */var/lib/eselsohr/collections* && $found != *"$backups"* ]] || die "A command finds: $found"
+
+echo "Without systemd, the other commands of the README run Eselsohr as its user"
+# The user exists already.
+installation=$(commands 'install -m 755' | grep -v '^useradd ')
+(cd "$directory" && sh -ec "$installation")
+eval "$(commands 'as_service() {' <(sed '1,/^On Linux without systemd/d' README.md))"
+[[ $(declare -f as_service) != *systemd-run* ]] || die "The README contains no function for servers without systemd."
+owner=$(as_service eselsohr create-collection | grep "^$origin") || die "There is no owner URL."
+[ "$(stat --format '%U %a' /srv/eselsohr/collections/*.sqlite)" = 'eselsohr 600' ] || die "The collection doesn’t belong to the user."
+[ "$(as_service prlimit --core --raw --noheadings --output SOFT,HARD)" = '1 1' ] || die "Core dumps are possible."

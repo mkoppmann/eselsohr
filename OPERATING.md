@@ -10,6 +10,7 @@ nginx answers with the status 429 if a client sends more than five requests per 
 
 Run the commands below as root in this repository or in the directory of the release, where `HOST` is the host of the public origin.
 With the container, without systemd, or if the service uses a port instead of its socket, first write the address of the port or the path of the socket into the file, as a comment there shows.
+Without systemd, replace each `systemctl` by the command of your init system, such as `service nginx reload`.
 
 ### nginx
 
@@ -71,7 +72,7 @@ How to run it depends on the installation:
 
 * on NixOS, as root: `eselsohr-backup COLLECTION`, and the others in the same way
 * with the container: `docker exec eselsohr eselsohr backup COLLECTION`
-* with the executable, as root: `as_service eselsohr backup COLLECTION`, with the function from the [installation](README.md#executable), or without systemd: `eselsohr backup COLLECTION`, as the user and with the variables of the server
+* with the executable, as root: `as_service eselsohr backup COLLECTION`, with the function from the [installation](README.md#executable) with or without systemd
 
 Only `backup-all` runs in another way, see [Backups](#backups).
 
@@ -111,7 +112,8 @@ Let it run every day:
     --env ESELSOHR_PUBLIC_ORIGIN=https://bookmarks.example.org eselsohr backup-all /backups
   ```
 
-* Without systemd, prepare one with `install -d -m 700 -o eselsohr -g eselsohr /var/lib/eselsohr-backup`, and let the user of the server run `eselsohr backup-all /var/lib/eselsohr-backup` with its variables.
+* Without systemd, prepare one with `install -d -m 700 -o eselsohr -g eselsohr /var/lib/eselsohr-backup`, and let root run `as_service /usr/local/bin/eselsohr backup-all /var/lib/eselsohr-backup`.
+  An executable script in `/etc/cron.daily`, whose name must not contain a dot, also has to define this [function](README.md#executable).
 
 Every installation needs its own directory.
 If it is on another disk or a network drive, use one below the mount point, so that the command fails while it isn’t mounted, and a file system with permissions, so that other users can’t read the backups.
@@ -168,7 +170,7 @@ docker start eselsohr
 ```
 
 With the executable, write `as_service eselsohr backup` instead of `eselsohr-backup`, and `as_service eselsohr restore` instead of `eselsohr-restore`.
-Without systemd, leave out `as_service`, and stop and start the server yourself.
+Without systemd, stop and start the server yourself.
 
 If the backup of the present collection fails, nothing is restored.
 Repeat the commands then, but instead of this backup, copy `COLLECTION.sqlite` and `COLLECTION.sqlite-journal`, if they exist, from the directory `collections` to one that only root can open.
@@ -300,7 +302,7 @@ docker start eselsohr
 ```
 
 With the executable, write `as_service eselsohr cleanup --backups /var/lib/eselsohr-backup` instead of `eselsohr-cleanup`.
-Without systemd, leave out `as_service`, and stop and start the server yourself.
+Without systemd, stop and start the server yourself.
 
 The command prints which files it removed or kept.
 A file stays until the last backup of its collection is gone, by default 30 days after the deletion, so run the command again then.
