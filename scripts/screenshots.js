@@ -1,4 +1,4 @@
-// Screenshots of the pages of Eselsohr with invented articles, for pull requests.
+// Screenshots of the pages of Eselsohr with invented articles, for pull requests and the README.
 // It also fails if a page with extreme articles doesn’t fit a narrow phone, also with text of twice the size, if an article covers another one, if a link or control is covered or too small for a finger, if a line ends inside of a word of a button,
 // if the message about a stored URL doesn’t lead to its article, if a submission loses the place in its list or hides its message, if going back shows another tag or text than the list has, if a deletion or a revocation needs no confirmation, if the form for a link accepts a lifetime beyond the limits, if a new link doesn’t open its article, if a link that only adds shows one, if a deleted collection still opens,
 // or if Chromium reports a problem, such as a style that the policy forbids.
@@ -20,10 +20,10 @@ const articles = [
   ['https://example.org/bells', 'An interview with a bell founder', ['craft', 'music']],
   ['https://maps.example.net/reading', 'Learning to read old maps'],
   ['https://words.example.org/long', 'Donaudampfschifffahrtsgesellschaftskapitänsmützenabzeichenverordnung'],
-  ['https://birds.example.com/lighthouse', 'The lighthouse keepers who counted birds', ['birds', 'history', 'the sea']],
-  ['https://example.org/bread', 'Baking bread at high altitude'],
-  ['https://trains.example.net/essays/night-train', 'Why the night train is slower than it was in 1970, and what it would take to change that', ['public transport', 'railways']],
   ['https://recipes.example.net/winter/pumpkin-soup?print=1', 'https://recipes.example.net/winter/pumpkin-soup?print=1'],
+  ['https://birds.example.com/lighthouse', 'The lighthouse keepers who counted birds', ['birds', 'history', 'the sea']],
+  ['https://trains.example.net/essays/night-train', 'Why the night train is slower than it was in 1970, and what it would take to change that', ['public transport', 'railways']],
+  ['https://example.org/bread', 'Baking bread at high altitude'],
   ['https://example.com/history/paper-clip', 'A short history of the paper clip', ['history']],
   ['https://magazine.example.org/2026/rooftop-gardens', 'How rooftop gardens cool a city', ['cities', 'climate', 'gardens']],
 ]
@@ -51,6 +51,9 @@ const views = {
   'phone-dark': { ...phone, colorScheme: 'dark' },
   'desktop-light': desktop,
 }
+
+// The README also shows these screenshots, which WebP stores without loss in fewer bytes.
+const readme = ['phone-light', 'share-phone-light', 'shared-phone-dark']
 
 // What the owner does on the page before a screenshot, by the prefix of its name; `full-` shows a full collection instead.
 const states = {
@@ -127,6 +130,10 @@ const states = {
     await page.getByLabel('mark articles as read').check()
     await page.getByRole('textbox', { name: 'Name, such as “Book club”' }).fill('Neighbors')
     await createLink(page)
+  },
+  // What a friend sees, who can’t change anything.
+  'shared-': async (page, owner) => {
+    await page.goto(await issue(owner, 'Book club', 7, 'read'))
   },
   // The contributor submits a stored URL, whose receipt is the same, because a new one would take the last free place.
   'contribute-': async (page, owner) => {
@@ -588,6 +595,10 @@ async function main(target) {
         await prepare(page, owner, full)
         await page.waitForLoadState()
         await page.screenshot({ path: path.join(target, `${prefix}${name}.png`), fullPage: ['share-', 'links-'].includes(prefix) })
+        if (readme.includes(prefix + name)) {
+          await frame(page)
+          await page.screenshot({ path: path.join(target, `${prefix}${name}.webp`) })
+        }
         await page.close()
       }
     }
@@ -597,6 +608,15 @@ async function main(target) {
     server?.kill()
     fs.rmSync(data, { recursive: true, force: true })
   }
+}
+
+// Separate the page from the README around it.
+function frame(page) {
+  return page.evaluate(() => {
+    const style = new CSSStyleSheet()
+    style.replaceSync('html::after { position: fixed; inset: 0; border: 1px solid #767676; content: ""; }')
+    document.adoptedStyleSheets = [style]
+  })
 }
 
 function freePort() {
