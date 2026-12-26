@@ -11,7 +11,7 @@ The executable SHALL pass only variables with this prefix to the code that valid
 
 #### Scenario: Variable of another program
 - **WHEN** the environment contains a variable whose name doesn’t start with `ESELSOHR_`
-- **THEN** it has no influence on the start
+- **THEN** the validation of the configuration ignores it
 
 ### Requirement: Listener on a Unix socket
 If `ESELSOHR_LISTEN` is an absolute path, the server SHALL listen on a Unix socket with this path, which only its user and its group can open.
