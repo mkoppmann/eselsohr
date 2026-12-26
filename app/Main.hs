@@ -22,14 +22,14 @@ import Control.Monad (forM_, unless, void, when)
 import Crypto.Random.Entropy (getEntropy)
 import Data.Bits ((.&.))
 import Data.ByteString.Lazy qualified as Lazy
-import Data.List (isPrefixOf)
+import Data.String (IsString (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
 import Data.Time (getCurrentTime)
 import Data.X509.CertificateStore (isEmptyCertificateStore)
 import Eselsohr.BookmarkFile (renderBookmarkFile)
-import Eselsohr.Config (Config (..), PublicOrigin, bearerUrl, collectionsDirectory, loadConfig, parsePositive, publicHost, renderConfigError, variablePrefix)
+import Eselsohr.Config (Config (..), PublicOrigin, bearerUrl, collectionsDirectory, loadConfig, ownVariables, parsePositive, publicHost, renderConfigError, settingText)
 import Eselsohr.Fetch.Connect (Connector, newConnector)
 import Eselsohr.Fetch.Http (publicWeb)
 import Eselsohr.Fetch.Network (systemNetwork)
@@ -48,15 +48,16 @@ import Eselsohr.Store.SQLite.Reset (resetOwner)
 import Eselsohr.Store.SQLite.Restore (restoreCollection)
 import Eselsohr.Version (version)
 import Eselsohr.Web.Server qualified as Server
-import GHC.IO.Encoding (setFileSystemEncoding)
 import Messages
 import Numeric.Natural (Natural)
-import System.Directory (doesDirectoryExist, setCurrentDirectory)
-import System.Environment (getArgs, getEnvironment, lookupEnv)
+import System.Directory.OsPath (doesDirectoryExist, setCurrentDirectory)
+import System.Environment (lookupEnv)
 import System.Exit (ExitCode (..), exitFailure)
-import System.IO (hClose, hFlush, hIsTerminalDevice, hPutStrLn, mkTextEncoding, stderr, stdin, stdout)
+import System.IO (hClose, hFlush, hIsTerminalDevice, hPutStrLn, stderr, stdin, stdout)
 import System.IO.Error (isFullError, isResourceVanishedError)
-import System.OsPath (encodeFS, unsafeEncodeUtf)
+import System.OsPath (OsPath, unsafeEncodeUtf)
+import System.OsString.Internal.Types (OsString (..))
+import System.Posix.Env.PosixString (getArgs, getEnvironmentPrim)
 import System.Posix.Files (fileMode, fileTypeModes, getFdStatus)
 import System.Posix.IO (fdWrite, stdError, stdInput, stdOutput)
 import System.Posix.Process (exitImmediately)
@@ -66,27 +67,32 @@ import System.X509 (getSystemCertificateStore)
 main :: IO ()
 main = do
     requireOutputs
-    -- With this encoding, 'encodeFS' gives the bytes of a setting or an argument again, whatever the locale is.
-    mkTextEncoding "UTF-8//ROUNDTRIP" >>= setFileSystemEncoding
-    args <- getArgs
+    args <- map (Argument . OsString) <$> getArgs
     case args of
         ["--version"] -> putStrLn ("eselsohr " ++ version)
         ["serve"] -> awaitingStop >>= withSharedLock . serve
         ["create-collection"] -> withCollections createOwnerUrl
-        ["backup", identifier] -> withIdentifier identifier backup
-        ["backup-all", directory] | not ("-" `isPrefixOf` directory) -> withCollections (const (backupAll 30 directory))
-        ["backup-all", "--days", days, directory] -> case parsePositive (Text.pack days) of
+        ["backup", Argument identifier] -> withIdentifier identifier backup
+        ["backup-all", Argument directory] | not ("-" `Text.isPrefixOf` settingText directory) -> withCollections (const (backupAll 30 directory))
+        ["backup-all", "--days", Argument days, Argument directory] -> case parsePositive (settingText days) of
             Nothing -> failWith "The number of days has to be a positive whole number, such as 30."
             Just number -> withCollections (const (backupAll number directory))
-        ["export", identifier] -> withIdentifier identifier (withCollections . const . writeExport)
-        ["reset-owner", identifier] -> withIdentifier identifier (withCollections . resetOwnerUrl)
+        ["export", Argument identifier] -> withIdentifier identifier (withCollections . const . writeExport)
+        ["reset-owner", Argument identifier] -> withIdentifier identifier (withCollections . resetOwnerUrl)
         ["restore"] -> restore Nothing
-        ["restore", "--replace", identifier] -> withIdentifier identifier (restore . Just)
+        ["restore", "--replace", Argument identifier] -> withIdentifier identifier (restore . Just)
         ["cleanup"] -> withCollectionsAlone (const (cleanup Nothing))
-        ["cleanup", "--backups", directory] -> withCollectionsAlone (const (cleanup (Just directory)))
+        ["cleanup", "--backups", Argument directory] -> withCollectionsAlone (const (cleanup (Just directory)))
         _ -> do
             hPutStrLn stderr "Usage: eselsohr serve | eselsohr create-collection | eselsohr backup COLLECTION | eselsohr backup-all [--days DAYS] DIRECTORY | eselsohr export COLLECTION | eselsohr reset-owner COLLECTION | eselsohr restore [--replace COLLECTION] | eselsohr cleanup [--backups DIRECTORY] | eselsohr --version"
             exitFailure
+
+-- | The bytes of an argument, which are equal to a string literal in UTF-8, whatever the locale is.
+newtype Argument = Argument OsString
+    deriving newtype (Eq)
+
+instance IsString Argument where
+    fromString = Argument . unsafeEncodeUtf
 
 ------------------------------------------------------------------------
 -- Preparing a command
@@ -137,7 +143,7 @@ withCollectionsAlone = withLock "Eselsohr or one of its commands is using the co
 
 withLock :: Text -> (CollectionDirectory -> IO (Either LockError lock)) -> (Config -> lock -> IO ()) -> IO ()
 withLock held hold run = withConfig $ \config -> do
-    opened <- encodeFS (collectionsDirectory config) >>= mkCollectionDirectory
+    opened <- mkCollectionDirectory (collectionsDirectory config)
     case opened of
         Left _ -> failWith "The collections directory cannot be opened."
         Right directory -> do
@@ -148,14 +154,14 @@ withLock held hold run = withConfig $ \config -> do
 
 withConfig :: (Config -> IO ()) -> IO ()
 withConfig run = do
-    variables <- filter (isPrefixOf variablePrefix . fst) <$> getEnvironment
+    variables <- ownVariables . map OsString <$> getEnvironmentPrim
     loaded <- runEff $ \io -> loadConfig variables (effIO io . doesDirectoryExist)
     case loaded of
         Left err -> failWith (renderConfigError err)
         Right config -> run config
 
-withIdentifier :: String -> (CollectionId -> IO ()) -> IO ()
-withIdentifier argument run = case parseCollectionId (Text.pack argument) of
+withIdentifier :: OsString -> (CollectionId -> IO ()) -> IO ()
+withIdentifier argument run = case parseCollectionId (settingText argument) of
     Left _ -> failWith "The collection has to be named by its identifier, which is the name of its file without .sqlite."
     Right collection -> run collection
 
@@ -264,7 +270,7 @@ writeBackup collection directory = do
         Right (Left _) -> failWith "The backup could not be written completely. Delete what was written."
         Right (Right ()) -> pure ()
 
-backupAll :: Natural -> FilePath -> CollectionDirectory -> IO ()
+backupAll :: Natural -> OsPath -> CollectionDirectory -> IO ()
 backupAll days target directory = do
     -- Another directory that takes this place meanwhile could lack the new backups, and would then lose old ones.
     entered <- try @IOException (setCurrentDirectory target)
@@ -306,9 +312,9 @@ restore replaced = do
                 -- The restore succeeded, even if nobody can read this.
                 void . try @IOException $ Server.writeMessage stdout ("Restored collection " <> renderCollectionId collection <> ".") >> hFlush stdout
 
-cleanup :: Maybe FilePath -> ExclusiveLock -> IO ()
+cleanup :: Maybe OsPath -> ExclusiveLock -> IO ()
 cleanup backups lock = do
-    finished <- traverse encodeFS backups >>= cleanUp lock
+    finished <- cleanUp lock backups
     case finished of
         Left NoBackups -> failWith "Nothing was removed, because the directory with the backups cannot be read."
         Left NoCollections -> failWith "No collection was removed, because the collections directory cannot be read or changed, or the file restore.tmp in it cannot be removed."

@@ -12,6 +12,7 @@ import Eselsohr.Web.UnixSocket (withUnixSocket)
 import Foreign.C.Error (Errno (..), eCONNREFUSED)
 import GHC.IO.Exception (ioe_errno)
 import Network.Socket
+import Paths (osPath)
 import System.Directory (createDirectory)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -24,10 +25,10 @@ unixSocketTests :: TestTree
 unixSocketTests =
     testGroup
         "Unix socket"
-        [ testCase "a free path" . withPath $ \path -> withUnixSocket path (const (reach path))
+        [ testCase "a free path" . withPath $ \path -> withUnixSocket (osPath path) (const (reach path))
         , testCase "an abandoned socket is replaced" . withPath $ \path -> do
             abandon path
-            withUnixSocket path (const (reach path))
+            withUnixSocket (osPath path) (const (reach path))
         , testCase "a socket that someone listens on stays" . withPath $ \path ->
             withListener path 8 . const $ staysAt path >> reach path
         , testCase "a socket with too many waiting connections stays" . withPath $ \path ->
@@ -43,7 +44,7 @@ unixSocketTests =
             staysAt path
             abandon (path <> "-target")
             staysAt path
-            withUnixSocket (path <> "-target") (const (reach path))
+            withUnixSocket (osPath (path <> "-target")) (const (reach path))
         ]
 
 withPath :: (FilePath -> IO a) -> IO a
@@ -52,7 +53,7 @@ withPath use = withSystemTempDirectory "eselsohr-socket" (use . (</> "socket"))
 staysAt :: FilePath -> Assertion
 staysAt path = do
     before <- identity
-    listened <- try @IOException (withUnixSocket path (const (pure ())))
+    listened <- try @IOException (withUnixSocket (osPath path) (const (pure ())))
     either (const (pure ())) (const (assertFailure "the path was taken")) listened
     identity >>= (@?= before)
   where

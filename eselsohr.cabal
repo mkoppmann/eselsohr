@@ -157,6 +157,7 @@ library web
         lucid ^>=2.11.20260427,
         network ^>=3.2.17.0,
         network-uri ^>=2.6.4.2,
+        os-string ^>=2.0.10,
         text ^>=2.1.4,
         time ^>=1.14,
         unix ^>=2.8.8.0,
@@ -208,6 +209,7 @@ executable eselsohr
         eselsohr:store-runtime,
         eselsohr:web,
         filepath ^>=1.5.5.0,
+        os-string ^>=2.0.10,
         text ^>=2.1.4,
         time ^>=1.14,
         unix ^>=2.8.8.0

@@ -85,6 +85,7 @@ mkDerivation {
     crypton-x509-system
     directory
     filepath
+    os-string
     text
     time
     unix

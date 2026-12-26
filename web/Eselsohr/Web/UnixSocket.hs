@@ -22,17 +22,19 @@ import GHC.IO.Exception (ioe_errno)
 import Network.Socket hiding (bind)
 import Network.Socket.Address (bind)
 import System.IO.Error (alreadyInUseErrorType, ioeSetErrorString, ioeSetFileName, isDoesNotExistError, mkIOError, modifyIOError)
-import System.Posix.Files (getSymbolicLinkStatus, isSocket, removeLink, setFileMode)
+import System.OsPath (OsPath, toChar, unpack)
+import System.OsString.Internal.Types (getOsString)
+import System.Posix.Files.PosixString (getSymbolicLinkStatus, isSocket, removeLink, setFileMode)
 
-withUnixSocket :: FilePath -> (Socket -> IO a) -> IO a
+withUnixSocket :: OsPath -> (Socket -> IO a) -> IO a
 withUnixSocket path use =
     withStreamSocket $ \listener -> do
-        modifyIOError (`ioeSetFileName` path) $ do
+        modifyIOError (`ioeSetFileName` characters path) $ do
             removeAbandoned path
             -- The 'bind' of "Network.Socket" would remove any file that appeared here since the check.
-            bind listener (SockAddrUnix path)
+            bind listener (SockAddrUnix (characters path))
             -- Nobody can connect before the socket listens, so the mode is set first.
-            setFileMode path 0o660
+            setFileMode (getOsString path) 0o660
             listen listener waitingConnections
         use listener
   where
@@ -40,23 +42,27 @@ withUnixSocket path use =
     waitingConnections = max 2048 maxListenQueue
 
 -- | Remove a socket that nobody listens on, and fail if the path is occupied by anything else.
-removeAbandoned :: FilePath -> IO ()
+removeAbandoned :: OsPath -> IO ()
 removeAbandoned path = do
-    found <- tryJust (guard . isDoesNotExistError) (getSymbolicLinkStatus path)
+    found <- tryJust (guard . isDoesNotExistError) (getSymbolicLinkStatus (getOsString path))
     case found of
         Left () -> pure ()
         Right status
             | isSocket status -> do
-                connected <- try (withStreamSocket (\probe -> connect probe (SockAddrUnix path)))
+                connected <- try (withStreamSocket (\probe -> connect probe (SockAddrUnix (characters path))))
                 case connected of
                     Right () -> occupied "another process listens there"
                     Left err
-                        | isRefused err -> removeLink path
+                        | isRefused err -> removeLink (getOsString path)
                         | otherwise -> ioError err
             | otherwise -> occupied "the file there is not a socket"
   where
     isRefused err = fmap Errno (ioe_errno err) == Just eCONNREFUSED
     occupied reason = ioError (ioeSetErrorString (mkIOError alreadyInUseErrorType "listen" Nothing Nothing) reason)
+
+-- | A character for each byte of the path, because @network@ turns each character into one byte.
+characters :: OsPath -> String
+characters = map toChar . unpack
 
 withStreamSocket :: (Socket -> IO a) -> IO a
 withStreamSocket = bracket (socket AF_UNIX Stream defaultProtocol) close

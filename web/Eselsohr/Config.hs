@@ -7,7 +7,8 @@ Description : Validated configuration from environment variables
 * @ESELSOHR_PUBLIC_ORIGIN@ is the origin that printed URLs start with and is required.
 * @ESELSOHR_COLLECTION_QUOTA@ is the number of articles at which a collection is full, and defaults to 5000.
 
-'parseConfig' gets every variable whose name starts with 'variablePrefix', because an unknown one is probably misspelled and therefore an error.
+'parseConfig' gets all 'ownVariables', because an unknown one is probably misspelled and therefore an error.
+The data directory is used byte for byte, while all other values are texts, see 'settingText'.
 A malformed value is an error too, never a reason to use the default.
 'loadConfig' also requires that the data directory and its @collections@ directory exist.
 It gets only the check of a directory, so it can do nothing else to the host.
@@ -21,11 +22,12 @@ The host also has to be one that the URL of an article could have, because 'publ
 
 A quota of zero is malformed, because it could mean no additions as well as no limit.
 
-> parseConfig [("ESELSOHR_DATA_DIR", "/srv/eselsohr"), ("ESELSOHR_PUBLIC_ORIGIN", "http://localhost:6979")]
+> parseListener "127.0.0.1:6979"
 -}
 module Eselsohr.Config
     ( -- * Configuration
       Config (..)
+    , ownVariables
     , parseConfig
     , loadConfig
     , collectionsDirectory
@@ -44,30 +46,35 @@ module Eselsohr.Config
       -- * Collection quota
     , parseQuota
 
-      -- * Numbers
+      -- * Texts and numbers
+    , settingText
     , parsePositive
 
       -- * Errors
     , Variable (..)
     , ConfigError (..)
     , variableName
-    , variablePrefix
     , renderConfigError
     ) where
 
 import Bluefin.Eff (Eff)
 import Control.Monad (guard, unless)
-import Data.Bifunctor (first)
+import Data.Bifunctor (bimap, first)
+import Data.ByteString.Short (fromShort)
 import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
 import Data.Foldable (traverse_)
 import Data.List (find)
 import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Text.Encoding (decodeUtf8Lenient)
 import Eselsohr.Fetch.Visit (OwnHost, parseOwnHost)
 import Network.URI (isIPv4address, isIPv6address)
 import Numeric.Natural (Natural)
-import System.FilePath ((</>))
+import System.OsPath (OsPath, unsafeEncodeUtf, unsafeFromChar, (</>))
+import System.OsString (OsString)
+import System.OsString qualified as OsString
+import System.OsString.Internal.Types (getOsString, getPosixString)
 import Text.Read (readMaybe)
 
 ------------------------------------------------------------------------
@@ -75,36 +82,40 @@ import Text.Read (readMaybe)
 ------------------------------------------------------------------------
 
 data Config = Config
-    { configDataDirectory :: FilePath
+    { configDataDirectory :: OsPath
     , configListener :: Listener
     , configPublicOrigin :: PublicOrigin
     , configQuota :: Natural
     }
     deriving stock (Eq, Show)
 
-parseConfig :: [(String, String)] -> Either ConfigError Config
+-- | The variables among the entries of an environment whose names start with @ESELSOHR_@.
+ownVariables :: [OsString] -> [(Text, OsString)]
+ownVariables = filter (Text.isPrefixOf "ESELSOHR_" . fst) . map (bimap settingText (OsString.drop 1) . OsString.break (== unsafeFromChar '='))
+
+parseConfig :: [(Text, OsString)] -> Either ConfigError Config
 parseConfig variables = do
-    traverse_ (Left . UnknownVariable) (find (`notElem` knownNames) (map (Text.pack . fst) variables))
+    traverse_ (Left . UnknownVariable) (find (`notElem` knownNames) (map fst variables))
     dataDirectory <- required DataDirectoryVariable >>= parseDataDirectory
-    listener <- maybe (Right defaultListener) (parseListener . Text.pack) (value ListenVariable)
-    origin <- required PublicOriginVariable >>= parsePublicOrigin . Text.pack
-    quota <- maybe (Right defaultQuota) (parseQuota . Text.pack) (value QuotaVariable)
+    listener <- maybe (Right defaultListener) (parseListener . settingText) (value ListenVariable)
+    origin <- required PublicOriginVariable >>= parsePublicOrigin . settingText
+    quota <- maybe (Right defaultQuota) (parseQuota . settingText) (value QuotaVariable)
     pure (Config dataDirectory listener origin quota)
   where
-    value variable = lookup (Text.unpack (variableName variable)) variables
+    value variable = lookup (variableName variable) variables
     required variable = maybe (Left (MissingValue variable)) Right (value variable)
 
-parseDataDirectory :: String -> Either ConfigError FilePath
+parseDataDirectory :: OsPath -> Either ConfigError OsPath
 parseDataDirectory path
-    | null path = Left (MalformedValue DataDirectoryVariable)
+    | OsString.null path = Left (MalformedValue DataDirectoryVariable)
     | otherwise = Right path
 
-loadConfig :: [(String, String)] -> (FilePath -> Eff es Bool) -> Eff es (Either ConfigError Config)
+loadConfig :: [(Text, OsString)] -> (OsPath -> Eff es Bool) -> Eff es (Either ConfigError Config)
 loadConfig variables directoryExists = case parseConfig variables of
     Left err -> pure (Left err)
     Right config -> checkDirectories directoryExists config
 
-checkDirectories :: (FilePath -> Eff es Bool) -> Config -> Eff es (Either ConfigError Config)
+checkDirectories :: (OsPath -> Eff es Bool) -> Config -> Eff es (Either ConfigError Config)
 checkDirectories directoryExists config = do
     dataDirectory <- directoryExists (configDataDirectory config)
     collections <- directoryExists (collectionsDirectory config)
@@ -113,8 +124,8 @@ checkDirectories directoryExists config = do
         (True, False) -> Left MissingCollectionsDirectory
         (True, True) -> Right config
 
-collectionsDirectory :: Config -> FilePath
-collectionsDirectory config = configDataDirectory config </> "collections"
+collectionsDirectory :: Config -> OsPath
+collectionsDirectory config = configDataDirectory config </> unsafeEncodeUtf "collections"
 
 ------------------------------------------------------------------------
 -- Listener
@@ -124,7 +135,7 @@ data Listener
     = -- | A host, which has no brackets, and a port.
       PortListener Text Int
     | -- | The path of a Unix socket.
-      SocketListener FilePath
+      SocketListener OsPath
     | -- | A socket that systemd opens and passes to the server.
       SystemdListener
     deriving stock (Eq, Show)
@@ -135,7 +146,7 @@ defaultListener = PortListener "127.0.0.1" 6979
 parseListener :: Text -> Either ConfigError Listener
 parseListener input
     | input == "systemd" = Right SystemdListener
-    | "/" `Text.isPrefixOf` input = if isSocketPath then Right (SocketListener (Text.unpack input)) else malformed
+    | "/" `Text.isPrefixOf` input = if isSocketPath then Right (SocketListener (unsafeEncodeUtf (Text.unpack input))) else malformed
     | otherwise = maybe malformed Right (parsePortListener input)
   where
     malformed = Left (MalformedValue ListenVariable)
@@ -237,8 +248,12 @@ parsePort text = do
     pure (fromIntegral port)
 
 ------------------------------------------------------------------------
--- Numbers
+-- Texts and numbers
 ------------------------------------------------------------------------
+
+-- | The text of a setting or an argument. What isn’t UTF-8 becomes U+FFFD, which none of the values that go through this function accepts.
+settingText :: OsString -> Text
+settingText = decodeUtf8Lenient . fromShort . getPosixString . getOsString
 
 -- | A positive number without a sign or leading zeros.
 parsePositive :: Text -> Maybe Natural
@@ -270,9 +285,6 @@ variableName = \case
     ListenVariable -> "ESELSOHR_LISTEN"
     PublicOriginVariable -> "ESELSOHR_PUBLIC_ORIGIN"
     QuotaVariable -> "ESELSOHR_COLLECTION_QUOTA"
-
-variablePrefix :: String
-variablePrefix = "ESELSOHR_"
 
 knownNames :: [Text]
 knownNames = map variableName [minBound .. maxBound]

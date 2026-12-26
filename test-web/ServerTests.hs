@@ -38,6 +38,7 @@ import Network.Socket (Family (..), PortNumber, SocketType (..), close, defaultP
 import Network.Socket.ByteString (recv, sendAll)
 import Network.Wai (Application, Request, RequestBodyLength (..), defaultRequest, pathInfo, requestBodyLength, requestMethod)
 import Network.Wai.Handler.Warp (defaultSettings, openFreePort, setFork, testWithApplicationSettings, withApplicationSettings)
+import Paths (osPath)
 import RawHttp
 import System.Directory (listDirectory)
 import System.IO (Handle, IOMode (..), hClose, stderr)
@@ -421,7 +422,7 @@ serving host use = do
     started <- newEmptyMVar
     stopped <- newEmptyMVar
     ended <- newEmptyMVar
-    let config = Config "unused" (PortListener "127.0.0.1" port) origin 5000
+    let config = Config (osPath "unused") (PortListener "127.0.0.1" port) origin 5000
         logMessage message = writeMessage stderr message >> void (tryPutMVar started ())
         server = serve (const (pure Nothing)) config host (Just (\_ -> PublicWeb (\_ -> pure Nothing))) logMessage (readMVar stopped)
         within seconds failure action = timeout (seconds * 1000000) action >>= maybe (assertFailure failure) pure

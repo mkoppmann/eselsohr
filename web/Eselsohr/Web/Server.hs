@@ -45,7 +45,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Typeable (typeOf)
-import Eselsohr.Config (Config (..), Listener (..), PublicOrigin, renderPublicOrigin)
+import Eselsohr.Config (Config (..), Listener (..), PublicOrigin, renderPublicOrigin, settingText)
 import Eselsohr.Fetch (PublicWeb)
 import Eselsohr.Store.Runtime (CollectionHost, withHost)
 import Eselsohr.Web.Answer (answer, pageResponse)
@@ -105,7 +105,7 @@ serve variable config host web logMessage awaitStop = do
     let listening address = runUntil awaitStop state (setBeforeMainLoop (logMessage (started address)) (serverSettings logMessage settings))
     case configListener config of
         PortListener name port -> listening (portAddress name port) $ \settings' -> runSettings (setHost (fromString (Text.unpack name)) (setPort port settings')) served
-        SocketListener path -> listening (Text.pack path) $ \settings' -> withUnixSocket path $ \listener -> runSettingsSocket settings' listener served
+        SocketListener path -> listening (settingText path) $ \settings' -> withUnixSocket path $ \listener -> runSettingsSocket settings' listener served
         SystemdListener -> do
             (address, listener) <- systemdSocket variable
             listening (Text.pack (show address)) $ \settings' -> runSettingsSocket settings' listener served
