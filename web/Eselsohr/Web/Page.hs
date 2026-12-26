@@ -47,10 +47,11 @@ import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditField (..), EditIn
 import Eselsohr.Web.Html (ariaLabel, describedBy, document, invalidValue, pageLinks, pageTitle, unknownLanguage)
 import Eselsohr.Web.Offer
 import Eselsohr.Web.View (renderView, viewFields)
-import Eselsohr.Web.Wording (expiration)
+import Eselsohr.Web.Wording (additionsLeft, expiration)
 import Eselsohr.WebUrl (renderWebUrl, urlHost)
 import Lucid
 import Lucid.Base (makeAttribute)
+import Numeric.Natural (Natural)
 
 data Readable
     = -- | The grant has no ReadArticles.
@@ -80,7 +81,10 @@ renderBearerPage presented extras (DescribedGrant instant view) readable = rende
     mapM_ (p_ [class_ "error"] . linkProblemText) (extrasLink extras)
     mapM_ (staleState presented (listingView <$> listing)) stale
     mapM_ (\deadline -> p_ [class_ "quiet"] ("This link " <> toHtml (expiration instant deadline) <> ".")) (viewExpiresAt view)
-    when mayAdd (addForm presented (extrasTitleOptional extras) (extrasInput extras) listing)
+    when mayAdd $
+        if isUsedUp view
+            then usedUpLink (extrasInput extras)
+            else addForm presented (extrasTitleOptional extras) (viewAdditionsLeft view) (extrasInput extras) listing
     when (mayShare view (ownScope view)) . div_ [class_ "actions"] $ do
         shareButton presented view (listingView <$> listing)
         -- A grant without the button needs no list, because it can create no links, or only for articles that this page doesn’t show.
@@ -132,8 +136,8 @@ hiddenView view = forM_ (viewFields view) $ \(name, value) -> input_ [type_ "hid
 ------------------------------------------------------------------------
 
 -- | The add form, folded unless it has a message or the holder sees no articles in the collection.
-addForm :: Text -> Bool -> AddInput -> Maybe (Listing (Revised Article)) -> Html ()
-addForm presented titleOptional input listing
+addForm :: Text -> Bool -> Maybe Natural -> AddInput -> Maybe (Listing (Revised Article)) -> Html ()
+addForm presented titleOptional remaining input listing
     | maybe 0 listingTotal listing == 0 = section_ $ do
         h2_ "Add an article"
         form
@@ -143,7 +147,8 @@ addForm presented titleOptional input listing
   where
     form = form_ [method_ "post", action_ ("/b/" <> presented <> "/add" <> foldMap (renderView . listingView) listing)] $ do
         when (FullCollection `elem` inputProblems input) $ p_ [class_ "error"] (problemText FullCollection)
-        field "url-problem" [InvalidUrl, StoredUrl] [] "URL" [type_ "url", name_ "url", required_ "", maxlength_ "8192", value_ (inputUrl input)]
+        mapM_ (p_ [id_ "additions-left"] . toHtml . additionsLeft) remaining
+        field "url-problem" [InvalidUrl, StoredUrl] ["additions-left" | isJust remaining] "URL" [type_ "url", name_ "url", required_ "", maxlength_ "8192", value_ (inputUrl input)]
         if titleOptional
             then do
                 field "title-problem" [InvalidTitle] ["title-hint"] "Title (optional)" title
@@ -160,12 +165,27 @@ addForm presented titleOptional input listing
             else problemText problem
         when (problem == StoredUrl) (mapM_ (\(place, Revised article _) -> articleLink presented place article) (listing >>= listingFound))
 
+{- | What stands in place of the add form once no addition is left, with a rejected submission, so that the holder doesn’t lose it.
+Its texts stand in fields, because they could otherwise pass for text of the page, and someone else can have written them.
+-}
+usedUpLink :: AddInput -> Html ()
+usedUpLink (AddInput url title problems)
+    | null problems = p_ (toHtml (additionsLeft 0))
+    | otherwise = do
+        p_ [class_ "error"] (problemText UsedUpLink)
+        submitted "The URL you submitted" url
+        submitted "The title you submitted" title
+  where
+    submitted :: Html () -> Text -> Html ()
+    submitted label text = unless (Text.null (Text.strip text)) $ label_ (label >> " " >> input_ ([readonly_ ""] <> unknownLanguage <> [value_ text]))
+
 problemText :: AddProblem -> Html ()
 problemText = \case
     InvalidUrl -> "The URL must be a complete http or https address, such as https://example.org/article, without a user name or a port other than the default."
     InvalidTitle -> "The title must contain text, at most 500 characters once spaces are joined, and no control characters."
     StoredUrl -> "This collection already contains an article with this URL, so nothing was added. The article keeps its title."
     FullCollection -> "This collection is full, so nothing was added. It accepts articles again once enough others have been deleted."
+    UsedUpLink -> "This link can’t add any more articles, so nothing was added now. If you clicked twice, the first click may have added your article. Someone else who has this link may also have used it up."
 
 ------------------------------------------------------------------------
 -- Listed articles

@@ -68,7 +68,7 @@ import Network.HTTP.Types (SimpleQuery, urlDecode)
 -- Adding articles
 ------------------------------------------------------------------------
 
-data AddProblem = InvalidUrl | InvalidTitle | StoredUrl | FullCollection
+data AddProblem = InvalidUrl | InvalidTitle | StoredUrl | FullCollection | UsedUpLink
     deriving stock (Eq, Show)
 
 data AddInput = AddInput

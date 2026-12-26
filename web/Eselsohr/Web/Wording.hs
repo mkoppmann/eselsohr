@@ -1,6 +1,6 @@
 {- |
 Module      : Eselsohr.Web.Wording
-Description : The words for what a link permits and when it expires
+Description : The words for what a link permits, how much it can still add, and when it expires
 
 All pages use the same words, so that a holder recognizes on one what another one offered, and the words are for people who don’t know the names of the permissions.
 
@@ -15,6 +15,7 @@ It rounds this time down, because a link that ends earlier than announced is wor
 module Eselsohr.Web.Wording
     ( permissionTexts
     , withoutReading
+    , additionsLeft
     , expiration
     ) where
 
@@ -24,6 +25,7 @@ import Data.Text qualified as Text
 import Data.Time (UTCTime, defaultTimeLocale, diffUTCTime, formatTime)
 import Eselsohr.Capability (Permission (..), Permissions)
 import Eselsohr.Web.Offer (Subject (..), aboutLinks, effective)
+import Numeric.Natural (Natural)
 
 -- | The texts for the effective ones of these permissions, each with those that it stands for.
 permissionTexts :: Subject -> Permissions -> [(Permissions, Text)]
@@ -64,6 +66,13 @@ withoutReading subject permissions = case subject of
         [one, other] -> one <> " or " <> other
         [one, other, last'] -> one <> ", " <> other <> ", or " <> last'
         verbs -> Text.concat verbs
+
+-- | How many articles the presented link can still add, at most because the collection can be full, and because a stored URL counts too without ReadArticles.
+additionsLeft :: Natural -> Text
+additionsLeft = \case
+    0 -> "This link can’t add any more articles."
+    1 -> "This link can add at most 1 more article."
+    number -> "This link can add at most " <> Text.show number <> " more articles."
 
 -- | When a link with this deadline expires, or that it has expired, as of the time that comes first.
 expiration :: UTCTime -> UTCTime -> Text

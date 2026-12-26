@@ -6,7 +6,8 @@ Description : Answering a request with the capabilities of its bearer
 A malformed bearer is rejected before any file is opened.
 
 A body that can’t be decoded gives 400 before any call of the Store, and any other submission that the grant doesn’t permit the invalid-link page, whether its values are valid or not.
-Invalid texts of an article and an unconfirmed deletion of the collection give 422, and a conflict with the stored state 409, each with a page that names the problem.
+Every addition through a used-up link gives 409.
+Otherwise, invalid texts of an article and an unconfirmed deletion of the collection give 422, and a conflict with the stored state 409, each with a page that names the problem.
 A rejected addition or edit also shows the submitted values again.
 
 An applied submission gives a redirect, except for a new link, because the redirect would need the bearer of someone else.
@@ -173,7 +174,7 @@ submitResult bearer page list = \case
     SubmitRejected input content -> contentResponse (inputStatus input) bearer page{extrasInput = input} content
   where
     inputStatus input
-        | any (`elem` inputProblems input) [StoredUrl, FullCollection] = status409
+        | any (`elem` inputProblems input) [StoredUrl, FullCollection, UsedUpLink] = status409
         | otherwise = status422
 
 changeResult :: Text -> PageExtras -> View -> ChangeOutcome -> Response

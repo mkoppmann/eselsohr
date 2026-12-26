@@ -22,7 +22,7 @@ import Eselsohr.Article (Article (..), ArticleState (..), mkTitle, newArticle, p
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (parseArticleId, parseCollectionId, renderArticleId)
 import Eselsohr.Listing (Filter (..), Limits (..), View (..), mkSearchText, noLimits, unlimited)
-import Eselsohr.Store (DescribedGrant (..), Revised (..), Revision (..))
+import Eselsohr.Store (DescribedGrant (..), GrantView (..), Revised (..), Revision (..))
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditField (..), EditInput (..), EditProblem (..), LinkProblem (..), RejectedEdit (..))
 import Eselsohr.Web.Page (PageExtras (..), Readable (..), plainPage, renderBearerPage)
 import Eselsohr.WebUrl (parseWebUrl, renderWebUrl)
@@ -54,6 +54,12 @@ structureTests =
                 let page = render [AddArticles] whole extras{extrasTitleOptional = optional} firstPage []
                 [(attribute "name" input, isJust (attribute "required" input), hinted page input) | input <- elements ["input"] page]
                     @?= [(Just "url", True, False), (Just "title", not optional, optional)]
+        , testCase "the field for the URL refers to the number of additions left, and the form is gone without any" $
+            forM_ ((,) <$> [[AddArticles], [ReadArticles, AddArticles]] <*> [(Nothing, [[]], []), (Just 3, [["This link can add at most 3 more articles."]], ["This link can add at most 3 more articles."]), (Just 0, [], ["This link can’t add any more articles."])]) $ \(permissions, (remaining, descriptions, sentences)) -> do
+                let grant = (viewOf (Set.fromList permissions) whole Nothing){viewAdditionsLeft = remaining}
+                    page = parsePage (renderedPage plainPage firstPage grant [Revised first' (Revision 3)])
+                [map content (described page input) | input <- elements ["input"] page, attribute "name" input == Just "url"] @?= descriptions
+                [content text | text <- elements ["p"] page, "This link" `Text.isPrefixOf` content text] @?= sentences
         , testCase "the title of the page starts with a problem, but not after an addition that was applied" $
             forM_ ((,) <$> submissions <*> [(whole, "Unread articles", "Collection"), (one, "Article", "Article")]) $ \((name, extras, _, _), (scope, title, heading)) -> do
                 let page = render [ReadArticles] scope extras firstPage [first']
@@ -185,9 +191,9 @@ structureTests =
             [element | (element, _) <- showing, (attribute "lang" element, attribute "dir" element) /= (Just "", Just "auto")] @?= []
             [element | (element@(Element "a" _ _), around) <- showing, content element `notElem` [content block | block@(Element name _ _) <- around, name `elem` ["h2", "p"]]] @?= []
             [name | (Element name _ _, _) <- showing, name `notElem` ["a", "input"]] @?= []
-        , testCase "only a URL and a title without the hint are required, and titles, tags, and the searched text are of unknown language" . overEveryPage $ \_ page -> do
+        , testCase "only a URL and a title without the hint are required, and titles, tags, the searched text, and the submission to a used-up link are of unknown language" . overEveryPage $ \_ page -> do
             let fields = [(attribute "name" field, isJust (attribute "required" field), hinted page field, attribute "lang" field) | field <- elements ["input"] page, isShown field, attribute "type" field /= Just "checkbox"]
-            filter (`notElem` [(Just "url", True, False, Nothing), (Just "title", True, False, Just ""), (Just "title", False, True, Just ""), (Just "tags", False, False, Just ""), (Just "search", False, False, Just "")]) fields @?= []
+            filter (`notElem` [(Just "url", True, False, Nothing), (Just "title", True, False, Just ""), (Just "title", False, True, Just ""), (Just "tags", False, False, Just ""), (Just "search", False, False, Just ""), (Nothing, False, False, Just "")]) fields @?= []
             filter (/= (Just "", [("Any", "en")])) [(attribute "lang" list, [(content option, language) | option <- elements ["option"] [list], Just language <- [attribute "lang" option]]) | list <- elements ["select"] page] @?= []
         , testCase "every reader sees the tags of an article and what limits the list, each as text of unknown language in an element of its own" . overEveryPage $ \articles page -> do
             let shown nodes = [(content tag, attribute "lang" tag) | tag <- elements ["bdi"] nodes]
@@ -296,6 +302,7 @@ submissions =
     , ("invalid optional title", (addition [InvalidTitle]){extrasTitleOptional = True}, [add], [("title", True, "The title ca")])
     , ("stored URL", plainPage{extrasInput = AddInput "https://second.example/b" "Submitted" [StoredUrl]}, [add], [("url", True, "This collect")])
     , ("full collection", addition [FullCollection], [add], [])
+    , ("used-up link", addition [UsedUpLink], [], [])
     , ("invalid title", edit (InvalidFields [TitleField]), [second], [("title", True, "The title mu")])
     , ("invalid tags", edit (InvalidFields [TagsField]), [second], [("tags", True, "Separate the")])
     , ("invalid title and tags", edit (InvalidFields [TitleField, TagsField]), [second], [("title", True, "The title mu"), ("tags", True, "Separate the")])
@@ -320,7 +327,10 @@ overEveryPage check =
     lists = [(whole, firstPage, [first', second']), (whole, unlimited Everything 1, [first', setReadState Read second']), (whole, View OnlyUnread (Limits (listToMaybe (tagList (articleTags first'))) (Just hostile)) 1, [first']), (whole, firstPage, []), (one, firstPage, [first'])]
 
 render :: [Permission] -> Scope -> PageExtras -> View -> [Article] -> [Node]
-render permissions scope extras view = parsePage . renderedPage extras view (viewOf (Set.fromList permissions) scope Nothing) . map (`Revised` Revision 3)
+render permissions scope extras view = parsePage . renderedPage extras view grant . map (`Revised` Revision 3)
+  where
+    -- Only a used-up link has this problem.
+    grant = (viewOf (Set.fromList permissions) scope Nothing){viewAdditionsLeft = if UsedUpLink `elem` inputProblems (extrasInput extras) then Just 0 else Nothing}
 
 firstPage :: View
 firstPage = unlimited OnlyUnread 1

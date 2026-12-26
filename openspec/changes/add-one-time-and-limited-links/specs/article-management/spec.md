@@ -1,9 +1,9 @@
 ## ADDED Requirements
 
 ### Requirement: Page of a link with limited additions
-The page of a holder with limited additions SHALL say at the add form how many articles the link can still add, and once it is used up, say so in place of the form.
-A submission after that MUST receive 409 and this page, which adds that nothing was stored now, and that an earlier submission used the last addition, which can be the first click of a double click or come from someone else with the link.
-It shows the submitted URL and title as text, so they are not lost.
+The page of a holder with limited additions SHALL say at the add form how many articles the link can still add at most, and once it is used up, say so in place of the form.
+A submission after that MUST receive 409 and this page, which adds that nothing was stored now, and that another submission used the last addition, maybe the first click of a double click or one by someone else with the link.
+The submitted URL and title stand in read-only fields, so they can’t pass for text of the page.
 
 #### Scenario: Double click with a link for one article
 - **WHEN** a browser submits an article twice through a link that can add one, and only shows the second response
@@ -14,7 +14,7 @@ It shows the submitted URL and title as text, so they are not lost.
 ### Requirement: Rejected submissions
 A permitted addition or edit that is rejected SHALL change nothing and receive the holder’s page with a message about the reason.
 The status is 409 if the link is used up, otherwise 422 if a value is invalid, whose field the message names, and otherwise 409 if the collection is full, a holder with ReadArticles adds a stored URL, or the edited article has changed or is gone.
-The submitted texts MUST stand in their form again, as escaped text, but for a missing article, the page only says so.
+Unless the article is gone, the submitted texts MUST appear again, escaped and in their form if there is one.
 
 #### Scenario: Invalid title
 - **WHEN** a holder submits an empty title for an article
@@ -32,6 +32,15 @@ For any other holder, the response MUST be the same as for a new URL, except tha
 #### Scenario: Stored URL with another title
 - **WHEN** a holder with only AddArticles submits a stored URL with another title
 - **THEN** the response is the one for a new article, and the stored article keeps its title, read state, and revision
+
+### Requirement: Add-only receipt
+After an addition that is not rejected, the holder SHALL return to its page with a fixed notice that the submission was received.
+Without ReadArticles, this page MUST NOT reveal titles, tags, counts, or anything else about the stored articles.
+An addition never gives the holder a way to read articles, not even its own.
+
+#### Scenario: Add-only contributor
+- **WHEN** a holder with only AddArticles and no limit submits an article
+- **THEN** the page shows the notice and the add form, without any article, count, or link with ReadArticles
 
 ### Requirement: Collection quota
 The operator sets one quota for all collections, the number of articles that each can hold, and one that has reached it is full until it is below it again.

@@ -9,11 +9,12 @@ In 'titleTests', an action of the test takes the place of the website, and an ad
 module AdditionTests (additionTests) where
 
 import Control.Concurrent (forkIO, newEmptyMVar, putMVar, takeMVar)
-import Control.Monad (forM, forM_, (>=>))
+import Control.Monad (forM, forM_, zipWithM_, (>=>))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
 import Data.IORef (modifyIORef', newIORef, readIORef)
+import Data.Maybe (isJust)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -23,6 +24,7 @@ import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Web.Server (serverSettings)
 import Eselsohr.WebUrl (WebUrl, renderWebUrl)
+import Markup (attribute, elements, parsePage)
 import Network.HTTP.Types (renderSimpleQuery)
 import Network.Wai (Application, Request (..), RequestBodyLength (..))
 import Network.Wai.Handler.Warp (defaultSettings, testWithApplicationSettings)
@@ -100,25 +102,53 @@ formTests =
                     assertSingleBearer (exchangeBody stored) holder
 
                     fresh <- submit full holder (addition "https://example.com/unseen")
-                    assertSameResponse stored fresh{exchangeBody = replaceValue "unseen" "stored" (exchangeBody fresh)}
+                    assertSameResponse stored fresh{exchangeBody = replaceUrl "unseen" "stored" (exchangeBody fresh)}
                 assertDenied full blind [validAddition, invalidAddition]
-        , testCase "a link for one article stores only the first of two submissions, and an invalid one doesn’t count" . withCollections $ \_ host ->
+        , testCase "a link for one article stores only the first of two submissions, and explains every later one instead of showing the form" . withCollections $ \_ host ->
             forM_ [Set.singleton AddArticles, Set.fromList [ReadArticles, AddArticles]] $ \permissions -> do
                 owner <- newCollection host
                 _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Stored article" "https://example.com/stored" (day 1)
                 holder <- addGrant owner 1 permissions (WholeCollection (collectionIdentifier owner)) later
                 limitGrant owner holder 1
 
-                statuses <- forM [invalidAddition, validAddition, validAddition] $ fmap exchangeStatus . submit host holder
-                statuses @?= [422, 303, 409]
-                withUnchangedPage host owner $ do
-                    let used url = submitFinding (Just "Found") host holder [("url", "https://example.com/" <> url)]
-                    (stored, storedRequests) <- used "stored"
-                    (fresh, freshRequests) <- used "unseen"
-                    (exchangeStatus stored, storedRequests, freshRequests) @?= (409, [], [])
-                    assertContains (exchangeBody stored) "so nothing was added."
-                    assertMissing (exchangeBody stored) "already contains"
-                    assertSameResponse stored fresh{exchangeBody = replaceValue "unseen" "stored" (exchangeBody fresh)}
+                invalid <- submit host holder invalidAddition
+                exchangeStatus invalid @?= 422
+                mapM_ (assertContains (exchangeBody invalid)) ["This link can add at most 1 more article.", urlField]
+                submit host holder validAddition >>= (@?= 303) . exchangeStatus
+                receipt <- receiptOf host holder
+                mapM_ (assertContains (exchangeBody receipt)) ["Your article was submitted.", "add any more articles.</p>"]
+                mapM_ (assertMissing (exchangeBody receipt)) [urlField, "nothing was added"]
+
+                withUnchangedPage host owner . forM_ [(url, title) | url <- ["https://example.com/unseen", "https://example.com/stored", "\"><i>", ""], title <- ["\"><b>", ""]] $ \(url, title) -> do
+                    (rejected, requests) <- submitFinding (Just "Found") host holder [("url", url), ("title", title)]
+                    (exchangeStatus rejected, requests) @?= (409, [])
+                    assertContains (exchangeBody rejected) "add any more articles, so nothing was added now. If you clicked twice,"
+                    mapM_ (assertMissing (exchangeBody rejected)) [urlField, "<i>", "<b>", "already contains", "must be", "Your article was submitted."]
+                    [(name, value) | input <- elements ["input"] (parsePage (exchangeBody rejected)), isJust (attribute "readonly" input), let { name = attribute "value" input }, let { value = attribute "dir" input }] @?= [(Just (decodeUtf8 text), Just "auto") | text <- [url, title], text /= ""]
+        , testCase "a contributor gets the same responses for stored and new URLs until the link is used up and after that" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Stored article" "https://example.com/stored" (day 1)
+            contributor <- addGrant owner 1 (Set.delete ReadArticles (Set.fromList [minBound .. maxBound])) (WholeCollection (collectionIdentifier owner)) later
+            let submitAll names = do
+                    limitGrant owner contributor 2
+                    concat <$> forM names (\name -> map (named name) <$> sequence [submit host contributor [("url", "https://example.com/" <> encodeUtf8 name), ("title", "Title")], receiptOf host contributor])
+                named name response = response{exchangeBody = replaceUrl name "stored" (exchangeBody response)}
+
+            stored <- submitAll ["stored", "stored", "stored"]
+            fresh <- submitAll ["unseen", "second", "latest"]
+            map exchangeStatus stored @?= [303, 200, 303, 200, 409, 200]
+            zipWithM_ assertSameResponse stored fresh
+        , testCase "a submission gets the page of the used-up link if another one takes the last addition before this page is read" . withCollections $ \_ host ->
+            -- The grant is checked first, and a stored URL without a title is found in the second transaction.
+            forM_ [(Set.singleton AddArticles, validAddition, 1), (Set.singleton AddArticles, invalidAddition, 1), (Set.fromList [ReadArticles, AddArticles], [("url", "https://example.com/stored")], 2)] $ \(permissions, addition, transactions) -> do
+                owner <- newCollection host
+                _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Stored article" "https://example.com/stored" (day 1)
+                holder <- addGrant owner 1 permissions (WholeCollection (collectionIdentifier owner)) later
+                limitGrant owner holder 1
+                (_, (rejected, _)) <- overtakenAt transactions owner host (submit host holder [("url", "https://example.com/faster"), ("title", "Faster")]) $ \overtaken -> submitFinding (Just "Found") overtaken holder addition
+                exchangeStatus rejected @?= 409
+                assertContains (exchangeBody rejected) "so nothing was added now."
+                mapM_ (assertMissing (exchangeBody rejected)) [urlField, "already contains"]
         , testCase "invalid and empty fields give 422 with escaped values and store nothing" . withCollections $ \_ host -> do
             owner <- newCollection host
             rejected <- submit host (ownerToken owner) [("url", "\"><script>alert(1)</script>"), ("title", "")]
@@ -352,10 +382,16 @@ submitFinding found host token fields = do
 foundTitle :: Maybe Text -> Maybe Title
 foundTitle = fmap (valid . mkTitle)
 
-replaceValue :: Text -> Text -> ByteString -> ByteString
-replaceValue before after = encodeUtf8 . Text.replace (value before) (value after) . decodeUtf8
-  where
-    value name = "value=\"https://example.com/" <> name <> "\""
+replaceUrl :: Text -> Text -> ByteString -> ByteString
+replaceUrl before after = encodeUtf8 . Text.replace ("https://example.com/" <> before) ("https://example.com/" <> after) . decodeUtf8
+
+-- | The page to which an accepted addition redirects.
+receiptOf :: CollectionHost -> Text -> IO Exchange
+receiptOf host token = answerOf host (pageRequest token){queryString = [("added", Nothing)]}
+
+-- | Part of the add form only.
+urlField :: ByteString
+urlField = "name=\"url\""
 
 validAddition, invalidAddition :: [(ByteString, ByteString)]
 validAddition = [("url", "https://example.com/new"), ("title", "New")]

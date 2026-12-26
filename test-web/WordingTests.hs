@@ -1,6 +1,6 @@
 {- |
 Module      : WordingTests
-Description : Unit tests of the words for the time left
+Description : Unit tests of the words for the time and the additions left
 
 "SharePageTests" and "LinkPageTests" compare the words for permissions.
 -}
@@ -8,7 +8,7 @@ module WordingTests (wordingTests) where
 
 import Control.Monad (forM_)
 import Data.Time (NominalDiffTime, addUTCTime)
-import Eselsohr.Web.Wording (expiration)
+import Eselsohr.Web.Wording (additionsLeft, expiration)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
 import WebFixtures (day)
@@ -23,6 +23,8 @@ wordingTests =
         , testCase "a link has expired from its deadline on" $
             forM_ [0, picosecond, 86400] $ \passed ->
                 (passed, expiration (addUTCTime passed deadline) deadline) @?= (passed, "expired on 2026-01-08 at 00:00 UTC")
+        , testCase "the additions left are a number until there are none" $
+            map additionsLeft [0, 1, 2, 1000] @?= ["This link can’t add any more articles.", "This link can add at most 1 more article.", "This link can add at most 2 more articles.", "This link can add at most 1000 more articles."]
         ]
   where
     deadline = day 7
