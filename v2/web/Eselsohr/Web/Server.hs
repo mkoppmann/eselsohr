@@ -173,11 +173,8 @@ logException logMessage exception@(SomeException inner) =
 exceptionResponse :: SomeException -> Response
 exceptionResponse exception
     | Just (_ :: SomeAsyncException) <- fromException exception = throw exception
-    | otherwise = addSecurityHeaders $ case fromException exception of
-        Just PayloadTooLarge -> pageResponse status413 BodyTooLargePage
-        Just RequestHeaderFieldsTooLarge -> pageResponse status431 BadRequestPage
-        Just _ -> pageResponse status400 BadRequestPage
-        Nothing -> pageResponse status500 ServerErrorPage
+    | Just (_ :: InvalidRequest) <- fromException exception = addSecurityHeaders (pageResponse status400 BadRequestPage)
+    | otherwise = addSecurityHeaders (pageResponse status500 ServerErrorPage)
 
 -- | Write a message at once, since @Text.hPutStrLn@ can write single characters to an unbuffered handle and mix parallel messages.
 writeMessage :: Handle -> Text -> IO ()
