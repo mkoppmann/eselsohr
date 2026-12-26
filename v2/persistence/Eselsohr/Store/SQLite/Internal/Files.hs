@@ -26,7 +26,7 @@ import System.Posix.IO (OpenFileFlags (..), OpenMode (..), closeFd, defaultFileF
 import System.Posix.Types (Fd)
 import System.Posix.Unistd (fileSynchronise)
 
--- | Open a regular file and nothing else. The descriptor is the one of the handle, which closes it. Without 'nonBlock', a named pipe in its place would stop the command forever.
+-- | Open a regular file and nothing else. Closing the handle also closes the descriptor. Without 'nonBlock', a named pipe in its place would stop the command forever.
 openRegular :: FilePath -> OpenMode -> OpenFileFlags -> IO (Fd, Handle)
 openRegular path mode flags = do
     descriptor <- openFd path mode flags{nofollow = True, cloexec = True, nonBlock = True}
@@ -44,15 +44,13 @@ createPrivate path = openFd path ReadWrite flags >>= fdToHandle
 exists :: FilePath -> IO Bool
 exists path = either (not . isDoesNotExistError) (const True) <$> try (getSymbolicLinkStatus path)
 
--- | Remove the files that exist.
 removeFiles :: [FilePath] -> IO ()
 removeFiles = mapM_ $ \path -> removeFile path `catch` \err -> unless (isDoesNotExistError err) (throwIO err)
 
--- | A database at the path and its 'journals'.
 withJournals :: FilePath -> [FilePath]
 withJournals path = path : journals path
 
--- | The files in which SQLite looks for changes of the database at the path: its journal, or a write-ahead log and the index of it.
+-- | The files in which SQLite looks for changes of a database: its journal, or a write-ahead log and the index of it.
 journals :: FilePath -> [FilePath]
 journals path = map (path <>) ["-journal", "-wal", "-shm"]
 
@@ -60,6 +58,6 @@ journals path = map (path <>) ["-journal", "-wal", "-shm"]
 synchronize :: FilePath -> IO ()
 synchronize path = bracket (openFd path ReadOnly defaultFileFlags) closeFd fileSynchronise
 
--- | Wait until the names in a directory are stored, if its file system offers this. Some network file systems don’t.
+-- | Like 'synchronize', but do nothing if the file system can’t do this for a directory, as some network file systems.
 synchronizeDirectory :: FilePath -> IO ()
 synchronizeDirectory path = synchronize path `catch` \err -> unless (ioe_type err == InvalidArgument) (throwIO err)

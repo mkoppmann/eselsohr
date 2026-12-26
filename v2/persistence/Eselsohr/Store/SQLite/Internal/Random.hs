@@ -2,7 +2,7 @@
 Module      : Eselsohr.Store.SQLite.Internal.Random
 Description : UUIDv4 bytes from a random generator
 
-'randomUuidBytes' draws 16 bytes from the generator of its caller, which returns as many bytes as it is asked for, and sets the UUIDv4 version and variant bits, so the result decodes as a collection, grant, or article identifier.
+The generator has to return as many bytes as it is asked for.
 -}
 module Eselsohr.Store.SQLite.Internal.Random
     ( randomUuidBytes

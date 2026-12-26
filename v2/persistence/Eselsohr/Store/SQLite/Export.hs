@@ -2,10 +2,8 @@
 Module      : Eselsohr.Store.SQLite.Export
 Description : Reading all articles of a collection for an export
 
-'allArticles' returns every article of a stored collection, in the order of the pages, while the application may use this collection.
-It asks for no bearer, because only the operator calls it, who can read the file anyway, and it returns nothing about grants.
-
-It reads the articles from a copy that 'withCheckedCopy' makes, which blocks the writes of the application for a shorter time than a query of all articles.
+'allArticles' asks for no bearer, because only the operator calls it, who can read the file anyway, and it returns nothing about grants.
+It reads from a copy, which blocks the writes of the application for a shorter time than a query of all articles.
 So a collection that can’t be backed up, for example because its owner deleted it, can’t be exported either.
 A malformed article fails the export too, like the page that would show it.
 -}
@@ -25,12 +23,11 @@ import Eselsohr.Store.SQLite.Codec (ArticleRow, CodecError, StoredArticle (..), 
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, Connection)
 
 data ExportError
-    = -- | The collection can’t be opened or copied, or the copy isn’t a complete collection.
-      CopyFailed BackupError
+    = CopyFailed BackupError
     | MalformedArticle
     deriving stock (Eq, Show)
 
--- | The time is the one of 'withCheckedCopy'.
+-- | The articles have the order of the pages, and the time is the one of 'withCheckedCopy'.
 allArticles :: Double -> CollectionDirectory -> CollectionId -> IO (Either ExportError [Article])
 allArticles seconds directory collection = do
     selected <- withCheckedCopy seconds directory collection selectRows

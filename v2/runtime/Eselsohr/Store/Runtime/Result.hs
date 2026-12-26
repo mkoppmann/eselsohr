@@ -2,11 +2,8 @@
 Module      : Eselsohr.Store.Runtime.Result
 Description : Translation of SQLite results into Store results
 
-'operationResult' and 'editResult' translate the result of opening a collection and running a protected operation into the application-facing results of "Eselsohr.Store".
-A missing collection file and a denied bearer both become a denial, so an unknown collection cannot be told apart from an unknown secret by its result.
-An edit also reports a missing article and an invalid, stale, or exhausted revision.
-Every other opening or storage failure becomes a t'StoreFault', never a denial; results that only an edit can produce are faults for any other operation.
-'revised' translates a stored article with its revision.
+A missing collection file and a denied bearer both become a denial, so the result can’t tell an unknown collection apart from an unknown secret.
+Only an edit reports a missing article or an invalid, stale, or exhausted revision, and every other failure becomes a t'StoreFault', never a denial.
 -}
 module Eselsohr.Store.Runtime.Result
     ( operationResult
@@ -22,15 +19,12 @@ import Eselsohr.Store.SQLite.Codec (StoredArticle (..))
 import Eselsohr.Store.SQLite.Open (OpenError)
 import Eselsohr.Store.SQLite.Open qualified as Open
 
--- | Translate an opening failure or the result of a protected operation without a revision: a description, a read, an addition, or a deletion.
 operationResult :: Either OpenError (Either StoreError a) -> Either Failure a
 operationResult = either (Left . openFailure) (first operationFailure)
 
--- | Translate an opening failure or the result of a protected edit.
 editResult :: Either OpenError (Either StoreError a) -> Either EditFailure a
 editResult = either (Left . OperationFailed . openFailure) (first editFailure)
 
--- | A stored article with its revision.
 revised :: StoredArticle -> Revised Article
 revised (StoredArticle article number) = Revised article (Revision number)
 

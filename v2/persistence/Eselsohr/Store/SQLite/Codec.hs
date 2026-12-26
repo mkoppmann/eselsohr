@@ -4,15 +4,10 @@
 Module      : Eselsohr.Store.SQLite.Codec
 Description : SQLite rows and checked conversions for articles and grants
 
-t'ArticleRow', t'GrantRow', and t'PermissionRow' describe SQL columns and provide the row instances used by queries and writes.
-A read returns the tags of an article in one text.
-A write of an t'ArticleRow' leaves them out, because they have a table of their own, and adds the title in the form that 'foldText' gives it.
-Separate conversions validate their contents: 'fromArticleRow' produces a t'StoredArticle', and 'fromGrantRows' assembles a t'StoredGrant' from a grant row and its permissions.
+The rows describe SQL columns, and separate conversions validate their contents.
+A read returns the tags of an article in one text, while a write leaves them out, because they have a table of their own, and adds the folded title.
 
-Stored values retain revision metadata, token hashes, and petnames outside the domain records.
-Encoding converts identifiers to UUID bytes and timestamps to exact signed 64-bit Unix microseconds, rejecting values that cannot be represented; 'wholeMicroseconds' makes the time of a clock representable first.
-
-'catchConversionErrors' replaces row conversion exception details with a t'CodecError', so callers do not expose stored values through error messages.
+Encoding rejects values that storage can’t represent, such as a time with a fraction of a microsecond.
 -}
 module Eselsohr.Store.SQLite.Codec
     ( -- * Stored values and SQL rows
@@ -162,15 +157,13 @@ fromArticleRow ArticleRow{..} = do
 
     pure (StoredArticle (Article identifier title url tags state (fromTimestamp rowCreatedAt)) (toInteger rowRevision))
 
--- | A stored title in the form that 'mkTitle' gives it.
 fromTitleText :: Text -> Either CodecError Title
 fromTitleText = normalized mkTitle renderTitle
 
--- | A stored tag in the form that 'mkTag' gives it.
 fromTagText :: Text -> Either CodecError Tag
 fromTagText = normalized mkTag renderTag
 
--- | The petname of a grant as the name of a link, in the form that 'mkLinkName' gives it.
+-- | The petname of a grant as the name of a link.
 fromLinkNameText :: Text -> Either CodecError LinkName
 fromLinkNameText = normalized mkLinkName renderLinkName
 
@@ -275,11 +268,11 @@ fromUuidBytes parse bytes = do
 -- Timestamp encoding
 ------------------------------------------------------------------------
 
--- | Drop the fraction of a microsecond that a timestamp cannot represent.
+-- | Drop the fraction of a microsecond that a timestamp can’t represent.
 wholeMicroseconds :: UTCTime -> UTCTime
 wholeMicroseconds (UTCTime day time) = UTCTime day (picosecondsToDiffTime (diffTimeToPicoseconds time `div` 1000000 * 1000000))
 
--- | Encode Unix microseconds, rejecting leap seconds, finer precision, and values outside Int64.
+-- | Encode Unix microseconds, and reject a time within a leap second.
 toTimestamp :: UTCTime -> Either CodecError Int64
 toTimestamp (UTCTime (ModifiedJulianDay day) time) = do
     let picos = diffTimeToPicoseconds time
@@ -303,7 +296,7 @@ toInt64 value
 data CodecError = InvalidValue | UnrepresentableValue | CollectionMismatch
     deriving stock (Eq, Show)
 
--- | Replace row conversion errors with InvalidValue so their messages cannot expose stored values.
+-- | Replace the errors of row conversions, whose messages could expose stored values.
 catchConversionErrors :: IO a -> IO (Either CodecError a)
 catchConversionErrors action =
     (Right <$> action)

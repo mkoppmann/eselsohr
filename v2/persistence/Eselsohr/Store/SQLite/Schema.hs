@@ -2,22 +2,15 @@
 Module      : Eselsohr.Store.SQLite.Schema
 Description : Initial collection schema and initialization transactions
 
-'initializeSchema' installs schema version 1 and the collection identity into an already-open empty database.
-The tables, constraints, indexes, identity row, and version are installed in one transaction; no owner grant is created.
-Two indexes allow one root grant per collection and one article per stored URL, which is the canonical rendering of the article's URL.
-Two others find the children of a grant and the grants scoped to an article, which SQLite looks for whenever it deletes one of them, and the last one leads from a tag to its articles.
-Beside each title, the table of articles contains the form that 'Eselsohr.Store.SQLite.Codec.foldText' gives it.
-'installSchema' performs the same installation inside a transaction that the caller already began, so collection creation can add the owner grant to the same transaction.
+'installSchema' runs in a transaction of the caller, so that a collection never exists without its owner grant.
+The identity and the version are stored in the same transaction.
 
-'checkSchemaVersion' checks whether a database has the supported version, which is all that opening a collection asks of the schema.
-'checkSchemaObjects' doesn’t look at the version, but compares the text encoding and all tables, indexes, views, and triggers with those of a new collection, down to the text of their SQL.
+Two unique indexes allow one root grant per collection and one article per stored URL.
+Two others find the children of a grant and the grants scoped to an article, which SQLite looks for whenever it deletes one of them, and the last one leads from a tag to its articles.
 
 As long as nobody depends on stored collections, the tables may change without a new version or a migration, and earlier collections and backups have to be made again.
 Once somebody does, version 1 stays as it is, down to its indexes, and every change needs version 2 and a migration.
 A backup of version 1 belongs to the tests, as @test-sqlite\/backup-1.sqlite@, so that no change goes unnoticed.
-
-'withSchemaTransaction' provides the initialization transaction, committing a successful result and rolling back a failure.
-It rejects an existing transaction without committing or rolling back the caller's work.
 -}
 module Eselsohr.Store.SQLite.Schema
     ( -- * Schema installation
@@ -53,13 +46,11 @@ import Eselsohr.Store.SQLite.Codec (catchConversionErrors, toCollectionBytes)
 data SchemaError = TransactionActive | NoTransaction | NonEmptyDatabase | UnsupportedVersion | ForeignSchema | SchemaBusy | SchemaFault
     deriving stock (Eq, Show)
 
--- | Install version 1 into an existing empty database without creating an owner grant.
+-- | Install version 1 without an owner grant.
 initializeSchema :: Connection -> CollectionId -> IO (Either SchemaError ())
 initializeSchema connection = withSchemaTransaction connection . installSchema connection
 
-{- | Install version 1 and the collection identity inside the caller's transaction, returning 'NoTransaction' without changes outside one.
-SQL exceptions propagate, so the caller's transaction decides how they end it.
--}
+-- | SQL exceptions propagate, so the caller’s transaction decides how they end it.
 installSchema :: Connection -> CollectionId -> IO (Either SchemaError ())
 installSchema connection collection = do
     autocommit <- Direct.getAutoCommit (connectionHandle connection)
@@ -86,6 +77,7 @@ prepareInitialization collection versions objects = do
 -- Schema checks
 ------------------------------------------------------------------------
 
+-- | This is all that opening a collection asks of the schema.
 checkSchemaVersion :: Connection -> IO (Either SchemaError ())
 checkSchemaVersion connection = do
     result <- schemaCheck (SQL.query_ connection "PRAGMA main.user_version")
@@ -95,7 +87,7 @@ validateSchemaVersion :: [Only Int64] -> Either SchemaError ()
 validateSchemaVersion [Only 1] = Right ()
 validateSchemaVersion _ = Left UnsupportedVersion
 
-{- | Compare everything that the database defines with a new collection in memory, and report a difference as 'ForeignSchema'.
+{- | Compare the text encoding and everything that the database defines, down to the text of the SQL, with a new collection in memory.
 This parses the stored SQL but reads no table and runs no view, trigger, or virtual table.
 -}
 checkSchemaObjects :: Connection -> IO (Either SchemaError ())
@@ -115,9 +107,9 @@ readObjects connection = do
 -- Initialization transaction
 ------------------------------------------------------------------------
 
-{- | Run schema initialization in an IMMEDIATE transaction, committing on success and rolling back on failure.
-The caller must leave its opening callback on failure so the connection closes.
-An existing transaction is rejected without committing or rolling it back.
+{- | Commit on success.
+Roll back on failure, after which the caller must leave its opening callback, so that the connection closes.
+An existing transaction is rejected without committing it or rolling it back.
 -}
 withSchemaTransaction :: Connection -> IO (Either SchemaError a) -> IO (Either SchemaError a)
 withSchemaTransaction connection action = mask $ \restore -> do

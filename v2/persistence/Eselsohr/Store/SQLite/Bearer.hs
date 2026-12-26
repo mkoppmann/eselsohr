@@ -2,14 +2,7 @@
 Module      : Eselsohr.Store.SQLite.Bearer
 Description : Bearer token parsing and stored grant lookup
 
-A t'Bearer' represents a canonical token containing a collection identifier and a secret in the @v2.\<collection\>.\<secret\>@ format.
-'parseBearer' validates the encoded fields and derives the hash used for lookup; 'renderBearer' reproduces the original token.
-'newBearer' builds the token for a collection identifier and a 32-byte secret, as collection creation and link issuance do, and 'bearerHash' gives the hash that storage keeps in place of the secret.
-Both constructors derive the hash in the same way, so a built token parses to the same hash.
-
-'lookupBearer' requires an active transaction, verifies the collection identity and schema version, and retrieves the matching grant and its permissions by hash.
-It returns 'Nothing' when the hash has no match.
-Ancestor, expiration, and operation checks belong to the protected operations.
+A t'Bearer' is a canonical token in the format @v2.\<collection\>.\<secret\>@, of whose secret storage keeps only the hash.
 -}
 module Eselsohr.Store.SQLite.Bearer
     ( -- * Bearer format
@@ -71,7 +64,7 @@ parseBearer input
         unless (ByteString.length decoded == decodedLength && Base64.encodeUnpadded decoded == bytes) (Left InvalidBearer)
         pure decoded
 
--- | Build the token for a collection and a secret, which must be exactly 32 bytes.
+-- | The secret must have exactly 32 bytes.
 newBearer :: CollectionId -> ByteString -> Either BearerError Bearer
 newBearer collection secret = do
     unless (ByteString.length secret == 32) (Left InvalidBearer)
@@ -87,7 +80,7 @@ renderBearer (Bearer original _ _) = original
 bearerCollection :: Bearer -> CollectionId
 bearerCollection (Bearer _ collection _) = collection
 
--- | The SHA-256 hash that storage keeps in place of the secret.
+-- | What storage keeps in place of the secret.
 bearerHash :: Bearer -> ByteString
 bearerHash (Bearer _ _ digest) = digest
 
@@ -102,9 +95,8 @@ tokenHash collectionBytes secret = SHA256.hash ("eselsohr:bearer:v2\0" <> collec
 data LookupError = TransactionRequired | CorruptData | LookupBusy | LookupFault
     deriving stock (Eq, Show)
 
-{- | Find the grant and its permissions using the bearer's hash.
-Requires an active transaction and checks the collection identity, schema version, and stored grant fields.
-Does not check the parent chain, expiration, or permission to perform an operation.
+{- | Find the grant and its permissions in an active transaction, or 'Nothing' if no grant has the hash of the bearer.
+This checks neither the parent chain, nor the expiration, nor the permission for an operation.
 -}
 lookupBearer :: Connection -> Bearer -> IO (Either LookupError (Maybe StoredGrant))
 lookupBearer connection (Bearer _ collection digest) = fmap join . lookupCheck $ do

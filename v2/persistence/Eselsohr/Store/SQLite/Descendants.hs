@@ -3,23 +3,18 @@ Module      : Eselsohr.Store.SQLite.Descendants
 Description : Protected listing and revocation of the links below the presented grant
 
 'listLinks' returns what the links below the presented grant permit, including expired ones, and never a bearer or a hash.
-
-In one read transaction, 'checkInspection' authorizes the inspection before any link is loaded, and decides whether the titles of articles may be read.
-'selectLinks' then collects the children of the presented grant and theirs in turn, so it selects no other grant.
-The presented grant can read the article of a link below it exactly if it can read everything in its own scope, and otherwise the query returns no titles.
-
-After the transaction has ended, 'inspectBelow' lets the operation policy decide about each of these links with its whole path.
+The query selects only these links, and 'inspectBelow' then lets the operation policy decide about each of them with its whole path.
 A query that also selected another grant would therefore fail the list instead of revealing this grant.
-The policy knows nothing about titles, so whether they appear depends only on the query and the check before it.
 A link that is malformed, or that permits more than its parent, fails the whole list as corruption instead of being left out.
+
+The presented grant can read the article of a link below it exactly if it can read everything in its own scope, and otherwise the query returns no titles.
+The policy knows nothing about titles, so whether they appear depends only on the query and the check before it.
 
 Links with the same parent are listed from the newest to the oldest, by the order in which their rows were inserted, since no time is stored for them.
 
-'revokeLink' deletes one of these links in a write transaction, and the schema deletes everything below it, so no other grant changes and none gets another parent.
-'checkRevocation' lets the policy decide with the path of the link that this transaction loads, and 'removeLink' deletes exactly the link of the checked request.
-Neither the presented grant nor one above or beside it can be revoked, and the owner’s grant by nobody.
+'revokeLink' deletes one of these links, and the schema deletes everything below it.
+The policy decides with the path of the link that the same transaction loads.
 A link that no longer exists gives the same result as one that was revoked, so that a repeated request doesn’t look like a denial.
-Every operation authorizes in its own transaction, so one that waits for the revocation is denied afterward if it depends on a revoked grant.
 -}
 module Eselsohr.Store.SQLite.Descendants
     ( -- * Listing links
@@ -70,9 +65,7 @@ checkInspection = do
     let reading = ReadArticlesIn (grantScope (NonEmpty.head (chainGrants chain)))
     pure (InspectionRequest chain (isRight (decide (chainCheckedAt chain) chain reading)))
 
-{- | Select the rows of all links below the grant of the checked request, which 'listLinks' validates after the transaction.
-SQLite never reorders a CROSS JOIN, while it would otherwise walk through all grants of the collection, whose number a holder could then estimate from the time.
--}
+-- | SQLite never reorders a CROSS JOIN, while it would otherwise walk through all grants of the collection, whose number a holder could then estimate from the time.
 selectLinks :: InspectionRequest tx -> ReadTx tx (ValidChain, [LinkRow])
 selectLinks (InspectionRequest chain mayRead) = do
     TxContext connection _ _ <- askContext
@@ -110,11 +103,10 @@ revokeLink :: Connection -> Bearer -> IO UTCTime -> CapabilityId -> IO (Either S
 revokeLink connection bearer clock target =
     runWriteTransaction connection bearer clock $ checkRevocation target >>= mapM_ removeLink
 
--- | The checked request, or 'Nothing' if the link doesn’t exist.
 checkRevocation :: CapabilityId -> WriteTx tx (Maybe (RevocationRequest tx))
 checkRevocation = fmap (fmap (RevocationRequest . grantId)) . authorizeRevocation
 
--- | The target comes only from this transaction’s checked request, and the schema deletes everything below it.
+-- | The schema deletes everything below the link.
 removeLink :: RevocationRequest tx -> WriteTx tx ()
 removeLink (RevocationRequest target) = do
     TxContext connection _ _ <- askContext

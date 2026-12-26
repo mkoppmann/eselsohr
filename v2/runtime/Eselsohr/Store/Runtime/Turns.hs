@@ -2,20 +2,20 @@
 Module      : Eselsohr.Store.Runtime.Turns
 Description : The order of the operations on each collection
 
-SQLite lets one writer at a time change a collection and has no order for those who wait, so many requests of one link could keep the ones of another link waiting until they fail.
+SQLite has no order for those who wait to change a collection, so many requests of one link could keep the ones of another link waiting until they fail.
 With t'Turns', the operations on one collection run one after another in the order in which they get a place, while those on different collections run at the same time.
 
 Each bearer has only one place, because the operations of its holder can’t run at the same time anyway, and more places would only delay the other holders.
 Its next operation gets the place when the previous one has ended, and 'inTurn' returns 'Nothing' if this takes too long.
+With a place, an operation waits for at most one operation of each other bearer that arrived before it, so this wait needs no limit.
+Nobody has checked the bearer yet, so an unknown one gets a place of its own, but it takes none of another bearer and holds it only until the collection denies it.
+
 A waiting request keeps its connection to the server, which the requests to other collections need too, so the 'First' operation of a request doesn’t wait if there are already too many.
 Those with the same bearer count twice, so the more bearers take part, the fewer operations each of them can have.
 Up to four always wait, because many unknown bearers could otherwise turn away the requests of a holder.
 A 'Further' operation always waits too, because refusing it would waste what the request has already done.
-With a place, an operation waits for at most one operation of each other bearer that arrived before it, so this wait needs no limit.
-Nobody has checked the bearer yet, so an unknown one gets a place of its own, but it takes none of another bearer and holds it only until the collection denies it.
 
-A place and the turn are both an 'MVar', which wakes its waiting threads in the order in which they arrived.
-They only exist while somebody holds or waits for them, and 'idle' tells tests whether this is still the case.
+An 'MVar' wakes its waiting threads in the order in which they arrived.
 Other processes don’t take part in this order.
 
 > turns <- newTurns 100 5000000
@@ -46,7 +46,7 @@ data Turns = Turns
     , orders :: Locks CollectionId
     }
 
--- | The first number is how many other operations keep a new request from waiting, where those with the same bearer count twice and up to three don’t matter, and the second one how many microseconds an operation waits for its place.
+-- | How many other operations keep a new request from waiting, counted as described above, and how many microseconds an operation waits for its place.
 newTurns :: Int -> Int -> IO Turns
 newTurns others microseconds = Turns others microseconds <$> newLocks <*> newLocks
 
@@ -75,7 +75,6 @@ idle turns = (&&) <$> unused (places turns) <*> unused (orders turns)
 -- Locks
 ------------------------------------------------------------------------
 
--- | A lock for each key that somebody holds or waits for.
 newtype Locks key = Locks (IORef (Map key Lock))
 
 data Lock = Lock
@@ -89,7 +88,7 @@ newLocks = Locks <$> newIORef Map.empty
 unused :: Locks key -> IO Bool
 unused (Locks locks) = Map.null <$> readIORef locks
 
--- | Run an action with the number of others that have the lock of the key, and with this lock, which is the same one for everybody until the last action has ended.
+-- | Pass on the number of others that have the lock of the key, and this lock, which is the same one for everybody until the last action has ended.
 withLockOf :: (Ord key) => Locks key -> key -> (Int -> MVar () -> IO a) -> IO a
 withLockOf (Locks locks) key use = bracket enter (const leave) $ \found -> use (users found) (lock found)
   where

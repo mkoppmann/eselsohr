@@ -2,19 +2,12 @@
 Module      : Eselsohr.Store.SQLite.Open
 Description : Opening existing collection databases
 
-A t'CollectionDirectory' identifies an existing directory resolved by 'mkCollectionDirectory', whose path is 'directoryPath', 'collectionPath' names the file of a collection inside it, and 'storedCollections' lists all collections that have one.
-'withExistingCollection' opens the file named by a collection identifier, configures its connection, and checks its stored identity and schema version before invoking the callback.
-'withPatience' does the same with another wait.
-'withLockedCollection' does the same under one read lock, which it keeps until the callback has ended.
-'storedIdentity' reads this identity from a database whose collection isn’t known yet.
-'recoverCollection' checks nothing of this, and only makes sure that SQLite needs no journal of the file anymore and that no other connection uses it.
-Opening does not create or initialize missing databases; a missing collection file is reported as 'Missing', while links, other file types, and other filesystem failures are 'Unavailable'.
+The functions that open a collection never create one.
+A missing collection file is 'Missing', while links, other file types, and other failures of the file system are 'Unavailable'.
+The callbacks of all functions must neither close nor keep the connection, and must finish their statements, because closing it would otherwise fail as 'Busy'.
 
-'withExistingFile' provides the same connection setup and cleanup for a literal absolute path, without the collection identity check.
-Its connections have no busy timeout, because SQLite would sleep in a foreign call, which occupies an operating system thread and can’t be cancelled.
-'whileBlocked' waits in Haskell instead; opening and the transactions use it before they report a collection as busy.
-Callbacks must finish their statements and leave connection closure to the opening function.
-The type t'Connection' is exported without its constructor, for the signatures of callers that don’t depend on @sqlite-simple@.
+Connections have no busy timeout, because SQLite would sleep in a foreign call, which occupies an operating system thread and can’t be cancelled.
+'whileBlocked' waits in Haskell instead; 'withPatience' and the transactions use it before they report a collection as busy.
 -}
 module Eselsohr.Store.SQLite.Open
     ( -- * Collection opening
@@ -69,7 +62,6 @@ newtype CollectionDirectory = CollectionDirectory FilePath
 data OpenError = Missing | Unavailable | InvalidMetadata | UnsupportedSchema | Busy | DatabaseFault
     deriving stock (Eq, Show)
 
--- | Resolve an existing collections directory once; opening never creates it.
 mkCollectionDirectory :: FilePath -> IO (Either OpenError CollectionDirectory)
 mkCollectionDirectory input
     | not (validPath input) = pure (Left Unavailable)
@@ -78,11 +70,10 @@ mkCollectionDirectory input
         status <- getSymbolicLinkStatus root
         pure $ if isDirectory status then Right (CollectionDirectory root) else Left Unavailable
 
--- | The absolute path without links.
+-- | An absolute path without links.
 directoryPath :: CollectionDirectory -> FilePath
 directoryPath (CollectionDirectory root) = root
 
--- | The absolute path @\<collection\>.sqlite@ inside the directory.
 collectionPath :: CollectionDirectory -> CollectionId -> FilePath
 collectionPath directory collection = directoryPath directory </> Text.unpack (renderCollectionId collection) <> ".sqlite"
 
@@ -115,7 +106,7 @@ withLockedCollection directory collection = withCheckedFile (collectionPath dire
 {- | Let SQLite undo an interrupted transaction and look at the result, for a caller that replaces or removes the file afterward.
 Another connection that reads or writes makes this fail with 'Busy', without a wait.
 A write-ahead log is moved into the file, and its other connections are noticed even while they are idle.
-If SQLite takes the file for damaged or for something else, the result is 'InvalidMetadata', but some damage goes unnoticed.
+Neither the identity nor the version is checked, and SQLite reports some damage as 'InvalidMetadata', but not all.
 A file that the process can’t write is 'Unavailable', because SQLite would open it only for reading and not lock it alone.
 -}
 recoverCollection :: CollectionDirectory -> CollectionId -> (Connection -> IO a) -> IO (Either OpenError a)
@@ -145,7 +136,6 @@ withCheckedFile path check use = do
                 Left err -> pure (Left err)
                 Right () -> Right <$> use connection
 
--- | Require a regular file at the collection path, distinguishing a missing file from other failures.
 checkCollectionFile :: FilePath -> IO (Either OpenError ())
 checkCollectionFile path = check `catch` (pure . Left . classify)
   where
@@ -173,10 +163,8 @@ schemaError = \case
 -- Connection setup
 ------------------------------------------------------------------------
 
-{- | Open an existing file for the callback and close the connection afterwards.
-The absolute path is literal even when SQLite has URI filenames enabled globally.
-Callbacks must finalize their statements and must not close or retain the connection.
-SQLite may fall back to a read-only connection when read-write opening is unavailable.
+{- | Open the file at a literal absolute path, without a check of what it contains.
+SQLite may fall back to a read-only connection when it can’t open the file for writing.
 -}
 withExistingFile :: FilePath -> (Connection -> IO a) -> IO (Either OpenError a)
 withExistingFile path use
@@ -281,11 +269,10 @@ databaseCheck action = (Right <$> action) `catch` \exception -> pure . Left . cl
 -- Waiting for locks
 ------------------------------------------------------------------------
 
--- | How long to wait for a lock.
 data Wait = Wait
     { waitSeconds :: Double
     , longestPause :: Int
-    -- ^ In microseconds. The pauses between two attempts start with one millisecond and grow up to this one.
+    -- ^ In microseconds. The pauses start with one millisecond and grow up to this one.
     }
 
 {- | Repeat an action while its result says that another connection blocks it, and return the last result once the wait is over.
@@ -303,6 +290,6 @@ whileBlocked wait blocked action = do
                 else pure result
     go 1000
 
--- | Half a second, because somebody waits for the page, with long pauses, so that many waiting threads don’t keep the processor busy themselves.
+-- | Somebody waits for the page, so this is short, but with long pauses, so that many waiting threads don’t keep the processor busy themselves.
 requestWait :: Wait
 requestWait = Wait{waitSeconds = 0.5, longestPause = 50000}
