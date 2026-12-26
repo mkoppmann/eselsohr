@@ -62,15 +62,14 @@ listLinks connection bearer clock =
 checkInspection :: ReadTx tx (InspectionRequest tx)
 checkInspection = do
     chain <- authorizeChain InspectDescendants
-    let reading = ReadArticlesIn (grantScope (NonEmpty.head (chainGrants chain)))
-    pure (InspectionRequest chain (isRight (decide (chainCheckedAt chain) chain reading)))
+    let readScope = ReadArticlesIn (grantScope (NonEmpty.head (chainGrants chain)))
+    pure (InspectionRequest chain (isRight (decide (chainCheckedAt chain) chain readScope)))
 
 -- | SQLite never reorders a CROSS JOIN, while it would otherwise walk through all grants of the collection, whose number a holder could then estimate from the time.
 selectLinks :: InspectionRequest tx -> ReadTx tx (ValidChain, [LinkRow])
 selectLinks (InspectionRequest chain mayRead) = do
-    TxContext connection _ _ <- askContext
     identifier <- decoded (toCapabilityBytes (grantId (NonEmpty.head (chainGrants chain))))
-    rows <- liftTxIO (SQL.query connection "WITH RECURSIVE below (id) AS (SELECT id FROM capability WHERE parent_id = ? UNION SELECT child.id FROM below JOIN capability AS child ON child.parent_id = below.id) SELECT link.id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, (SELECT group_concat(permission, ' ') FROM capability_permission WHERE capability_id = link.id), CASE WHEN ? THEN (SELECT title FROM article WHERE article.id = scope_article_id) END FROM below CROSS JOIN capability AS link ON link.id = below.id ORDER BY link.rowid DESC" (identifier, mayRead))
+    rows <- reading $ \connection -> SQL.query connection "WITH RECURSIVE below (id) AS (SELECT id FROM capability WHERE parent_id = ? UNION SELECT child.id FROM below JOIN capability AS child ON child.parent_id = below.id) SELECT link.id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, (SELECT group_concat(permission, ' ') FROM capability_permission WHERE capability_id = link.id), CASE WHEN ? THEN (SELECT title FROM article WHERE article.id = scope_article_id) END FROM below CROSS JOIN capability AS link ON link.id = below.id ORDER BY link.rowid DESC" (identifier, mayRead)
     pure (chain, rows)
 
 describeLinks :: ValidChain -> [LinkRow] -> Either StoreError LinkList
@@ -109,6 +108,5 @@ checkRevocation = fmap (fmap (RevocationRequest . grantId)) . authorizeRevocatio
 -- | The schema deletes everything below the link.
 removeLink :: RevocationRequest tx -> WriteTx tx ()
 removeLink (RevocationRequest target) = do
-    TxContext connection _ _ <- askContext
     identifier <- decoded (toCapabilityBytes target)
-    liftTxIO (SQL.execute connection "DELETE FROM capability WHERE id = ?" (Only identifier))
+    writing $ \connection -> SQL.execute connection "DELETE FROM capability WHERE id = ?" (Only identifier)

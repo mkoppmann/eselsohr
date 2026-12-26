@@ -81,16 +81,16 @@ permit chain = checked . first failure . decide (chainCheckedAt chain) chain
 
 loadAuthority :: Tx mode tx ValidChain
 loadAuthority = do
-    TxContext connection bearer clock <- askContext
-    matched <- liftTxIO (lookupBearer connection bearer) >>= checked . first lookupError
+    bearer <- askBearer
+    matched <- reading (`lookupBearer` bearer) >>= checked . first lookupError
     leaf <- checked (maybe (Left StoreDenied) (Right . storedGrant) matched)
 
     grants <- loadChain StoreDenied maxDelegationDepth leaf
-    roots <- liftTxIO (SQL.query_ connection "SELECT id FROM capability WHERE parent_id IS NULL LIMIT 2")
+    roots <- reading (`SQL.query_` "SELECT id FROM capability WHERE parent_id IS NULL LIMIT 2")
     rootId <- decoded . toCapabilityBytes . grantId $ NonEmpty.last grants
     checked $ unless (roots == [Only rootId]) (Left StoreCorrupt)
 
-    instant <- liftTxIO clock
+    instant <- sampleClock
     checked . first (const StoreDenied) $ validateChain instant (bearerCollection bearer) (grantId leaf) (NonEmpty.toList grants)
 
 -- | Fail with the given error if an ancestor is missing or the chain is too long, which also ends a cycle.
@@ -104,13 +104,13 @@ loadChain incomplete remaining grant = case grantParentId grant of
 
 loadGrant :: CapabilityId -> Tx mode tx (Maybe GrantSnapshot)
 loadGrant grant = do
-    TxContext connection bearer _ <- askContext
+    bearer <- askBearer
     identifier <- decoded (toCapabilityBytes grant)
-    rows <- liftTxIO (SQL.query connection "SELECT id, token_hash, parent_id, scope_article_id, expires_at, depth, petname FROM capability WHERE id = ? LIMIT 2" (Only identifier))
+    rows <- reading $ \connection -> SQL.query connection "SELECT id, token_hash, parent_id, scope_article_id, expires_at, depth, petname FROM capability WHERE id = ? LIMIT 2" (Only identifier)
     case rows of
         [] -> pure Nothing
         [row] -> do
-            permissions <- liftTxIO (SQL.query connection "SELECT capability_id, permission FROM capability_permission WHERE capability_id = ? LIMIT 10" (Only identifier))
+            permissions <- reading $ \connection -> SQL.query connection "SELECT capability_id, permission FROM capability_permission WHERE capability_id = ? LIMIT 10" (Only identifier)
             Just . storedGrant <$> decoded (fromGrantRows (bearerCollection bearer) row permissions)
         _ -> checked (Left StoreCorrupt)
 

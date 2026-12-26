@@ -29,14 +29,12 @@ deleteCollection connection bearer clock =
 
 checkDeletion :: WriteTx tx (DeletionRequest tx)
 checkDeletion = do
-    TxContext _ bearer _ <- askContext
+    bearer <- askBearer
     authorize (DeleteCollection (bearerCollection bearer))
     pure DeletionRequest
 
 -- | The rows that refer to others come first.
 removeContents :: DeletionRequest tx -> WriteTx tx ()
-removeContents DeletionRequest = do
-    TxContext connection _ _ <- askContext
-    liftTxIO $ do
-        deleteGrantRows connection
-        mapM_ (SQL.execute_ connection) ["DELETE FROM article_tag", "DELETE FROM article"]
+removeContents DeletionRequest = writing $ \connection -> do
+    deleteGrantRows connection
+    mapM_ (SQL.execute_ connection) ["DELETE FROM article_tag", "DELETE FROM article"]
