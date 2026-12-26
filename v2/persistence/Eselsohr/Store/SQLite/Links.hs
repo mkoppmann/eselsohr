@@ -60,7 +60,7 @@ issueLink connection bearer clock limits randomBytes request =
 
 checkIssuance :: (Int -> IO ByteString) -> LinkRequest -> WriteTx tx (IssuanceRequest tx)
 checkIssuance randomBytes request = do
-    TxContext _ bearer _ <- askContext
+    bearer <- askBearer
     identifier <- liftTxIO (randomUuidBytes randomBytes) >>= generated . fromCapabilityBytes
     (child, instant) <- authorizeChild $ \sampled acting -> proposeChild (wholeMicroseconds sampled) acting identifier request
 
@@ -73,8 +73,7 @@ checkIssuance randomBytes request = do
 
 isFull :: LinkLimits -> IssuanceRequest tx -> WriteTx tx Bool
 isFull limits (IssuanceRequest child _ _) = do
-    TxContext connection _ _ <- askContext
-    counts <- liftTxIO (SQL.query_ connection "SELECT count(*) FROM capability")
+    counts <- reading (`SQL.query_` "SELECT count(*) FROM capability")
     checked $ case counts of
         [Only count] -> Right (count >= toInteger limit)
         _ -> Left StoreCorrupt
@@ -84,12 +83,12 @@ isFull limits (IssuanceRequest child _ _) = do
 
 writeLink :: IssuanceRequest tx -> WriteTx tx IssueResult
 writeLink (IssuanceRequest child issued instant) = do
-    TxContext connection bearer _ <- askContext
+    bearer <- askBearer
     exists <- scopeExists (grantScope grant)
     if exists
         then do
             rows <- decoded (toGrantRows (bearerCollection bearer) child)
-            liftTxIO (insertGrantRows connection rows)
+            writing (`insertGrantRows` rows)
             pure . Issued $ IssuedLink (renderBearer issued) instant (grantView grant)
         else pure ArticleMissing
   where
@@ -99,7 +98,6 @@ scopeExists :: Scope -> WriteTx tx Bool
 scopeExists = \case
     WholeCollection _ -> pure True
     OneArticle _ article -> do
-        TxContext connection _ _ <- askContext
         bytes <- decoded (toArticleBytes article)
-        rows <- liftTxIO (SQL.query connection "SELECT 1 FROM article WHERE id = ? LIMIT 1" (Only bytes)) :: WriteTx tx [Only Int]
+        rows <- reading (\connection -> SQL.query connection "SELECT 1 FROM article WHERE id = ? LIMIT 1" (Only bytes)) :: WriteTx tx [Only Int]
         pure (not (null rows))

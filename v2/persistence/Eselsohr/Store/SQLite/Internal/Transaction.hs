@@ -3,7 +3,8 @@ Module      : Eselsohr.Store.SQLite.Internal.Transaction
 Description : Read and write transaction actions and runners
 
 The type of an action says whether it may write and binds it to the transaction in which it can run.
-Nothing stops a 'ReadTx' from writing, but it lacks the settings that make a write durable and overwrite deleted content.
+Only 'reading' and 'writing' reach the connection, and only a t'WriteTx' can use 'writing', because a t'ReadTx' lacks the settings that make a write durable and overwrite deleted content.
+The function that 'reading' gets must change nothing and not return the connection, which nothing checks.
 
 The runners commit successful results, and roll back failures while preserving unexpected exceptions.
 The caller must use the connection exclusively and leave its opening callback on failure, so that the connection closes.
@@ -18,7 +19,6 @@ module Eselsohr.Store.SQLite.Internal.Transaction
     , Tx
     , ReadTx
     , WriteTx
-    , TxContext (..)
 
       -- * Running transactions
     , runReadTransaction
@@ -26,7 +26,10 @@ module Eselsohr.Store.SQLite.Internal.Transaction
     , runOperatorTransaction
 
       -- * Transaction actions
-    , askContext
+    , askBearer
+    , sampleClock
+    , reading
+    , writing
     , liftTxIO
     , checked
     , decoded
@@ -222,9 +225,20 @@ storeCheck action =
 -- Transaction actions
 ------------------------------------------------------------------------
 
-askContext :: Tx mode tx TxContext
-askContext = Tx (pure . Right)
+-- | The bearer for which the transaction runs.
+askBearer :: Tx mode tx Bearer
+askBearer = Tx (\(TxContext _ bearer _) -> pure (Right bearer))
 
+sampleClock :: Tx mode tx UTCTime
+sampleClock = Tx (\(TxContext _ _ clock) -> Right <$> clock)
+
+reading :: (Connection -> IO a) -> Tx mode tx a
+reading query = Tx (\(TxContext connection _ _) -> Right <$> query connection)
+
+writing :: (Connection -> IO a) -> WriteTx tx a
+writing = reading
+
+-- | Run an action that has nothing to do with the database, such as a generator.
 liftTxIO :: IO a -> Tx mode tx a
 liftTxIO action = Tx (\_ -> Right <$> action)
 

@@ -99,7 +99,7 @@ readArticle connection bearer clock identifier =
 
 checkRead :: ArticleId -> ReadTx tx (ReadRequest tx)
 checkRead identifier = do
-    TxContext _ bearer _ <- askContext
+    bearer <- askBearer
     authorize (ReadArticlesIn (OneArticle (bearerCollection bearer) identifier))
     pure (ReadRequest identifier)
 
@@ -109,8 +109,7 @@ selectArticle (ReadRequest identifier) = decoded (toArticleBytes identifier) >>=
 -- | This authorizes nothing, so only the functions that execute a checked request call it.
 selectRow :: ByteString -> Tx mode tx (Maybe ArticleRow)
 selectRow identifier = do
-    TxContext connection _ _ <- askContext
-    rows <- liftTxIO (SQL.query connection (articleColumns <> " WHERE id = ? LIMIT 2") (Only identifier))
+    rows <- reading $ \connection -> SQL.query connection (articleColumns <> " WHERE id = ? LIMIT 2") (Only identifier)
     checked (atMostOne rows)
 
 -- | The tags are joined like those of 'Eselsohr.Article.renderTags', so the decoded article shows whether each of them is valid.
@@ -130,7 +129,7 @@ listArticles connection bearer clock view focus =
 
 checkList :: View -> Maybe Focus -> ReadTx tx (ListRequest tx)
 checkList view focus = do
-    TxContext _ bearer _ <- askContext
+    bearer <- askBearer
     authorize (ReadArticlesIn (WholeCollection (bearerCollection bearer)))
     pure (ListRequest view focus)
 
@@ -161,8 +160,7 @@ limitParameters (Limits tag text) = [":tag" := fmap renderTag tag, ":text" := fm
 
 countArticles :: Limits -> ReadTx tx (Sizes, Int)
 countArticles limits = do
-    TxContext connection _ _ <- askContext
-    counts <- liftTxIO (SQL.queryNamed connection ("SELECT count(*) FILTER (WHERE state = 'unread'), count(*), (SELECT count(*) FROM article) FROM article WHERE " <> within "article") (limitParameters limits))
+    counts <- reading $ \connection -> SQL.queryNamed connection ("SELECT count(*) FILTER (WHERE state = 'unread'), count(*), (SELECT count(*) FROM article) FROM article WHERE " <> within "article") (limitParameters limits)
     checked $ case counts of
         [(unread, listed, total)] -> Right (Sizes unread listed, total)
         _ -> Left StoreCorrupt
@@ -172,14 +170,12 @@ They are read as bytes that may be missing, because a damaged file can contain N
 -}
 selectTags :: ReadTx tx (Set Tag)
 selectTags = do
-    TxContext connection _ _ <- askContext
-    rows <- liftTxIO (SQL.query_ connection "SELECT CAST(tag AS BLOB) FROM article_tag GROUP BY tag ORDER BY count(*) DESC, tag LIMIT 200")
+    rows <- reading (`SQL.query_` "SELECT CAST(tag AS BLOB) FROM article_tag GROUP BY tag ORDER BY count(*) DESC, tag LIMIT 200")
     pure (Set.fromList [tag | Only (Just bytes) <- rows, Right text <- [decodeUtf8' bytes], Right tag <- [fromTagText text]])
 
 findArticle :: WebUrl -> ReadTx tx (Maybe (View, ArticleRow))
 findArticle url = do
-    TxContext connection _ _ <- askContext
-    rows <- liftTxIO (SQL.query connection (articleColumns <> " WHERE url = ? LIMIT 2") (Only (renderWebUrl url)))
+    rows <- reading $ \connection -> SQL.query connection (articleColumns <> " WHERE url = ? LIMIT 2") (Only (renderWebUrl url))
     stored <- checked (atMostOne rows)
     for stored $ \row -> do
         position <- locateArticle noLimits (rowArticleId row) >>= checked . maybe (Left StoreCorrupt) Right
@@ -191,9 +187,8 @@ The operators with @IS@ keep a missing state or folded title in a damaged file f
 -}
 locateArticle :: Limits -> ByteString -> ReadTx tx (Maybe Position)
 locateArticle limits identifier = do
-    TxContext connection _ _ <- askContext
     let before state = "count(newer.rowid) FILTER (WHERE newer.state " <> state <> " 'unread' AND " <> within "newer" <> ")"
-    rows <- liftTxIO (SQL.queryNamed connection ("SELECT focus.state = 'unread', " <> within "focus" <> " IS TRUE, " <> before "IS" <> ", " <> before "IS NOT" <> ", count(newer.rowid) FROM article AS focus LEFT JOIN article AS newer ON newer.created_at > focus.created_at OR (newer.created_at = focus.created_at AND newer.id < focus.id) WHERE focus.id = :id GROUP BY focus.rowid LIMIT 2") ((":id" := identifier) : limitParameters limits))
+    rows <- reading $ \connection -> SQL.queryNamed connection ("SELECT focus.state = 'unread', " <> within "focus" <> " IS TRUE, " <> before "IS" <> ", " <> before "IS NOT" <> ", count(newer.rowid) FROM article AS focus LEFT JOIN article AS newer ON newer.created_at > focus.created_at OR (newer.created_at = focus.created_at AND newer.id < focus.id) WHERE focus.id = :id GROUP BY focus.rowid LIMIT 2") ((":id" := identifier) : limitParameters limits)
     checked (fmap position <$> atMostOne rows)
   where
     position (isUnread, isListed, unread, others, total) =
@@ -215,10 +210,9 @@ Any other number of rows than the sizes promise is corruption, and the outer lim
 -}
 selectWindow :: Sizes -> View -> ReadTx tx [ArticleRow]
 selectWindow sizes view = do
-    TxContext connection _ _ <- askContext
     let (skipped, selected) = pageWindow sizes view
         listed = "SELECT rowid FROM article WHERE (:all OR state = 'unread') AND " <> within "article" <> " ORDER BY created_at DESC, id LIMIT :selected OFFSET :skipped"
-    rows <- liftTxIO (SQL.queryNamed connection (articleColumns <> " WHERE rowid IN (" <> listed <> ") ORDER BY created_at DESC, id LIMIT :selected + 1") ([":all" := (viewFilter view == Everything), ":selected" := selected, ":skipped" := skipped] <> limitParameters (viewLimits view)))
+    rows <- reading $ \connection -> SQL.queryNamed connection (articleColumns <> " WHERE rowid IN (" <> listed <> ") ORDER BY created_at DESC, id LIMIT :selected + 1") ([":all" := (viewFilter view == Everything), ":selected" := selected, ":skipped" := skipped] <> limitParameters (viewLimits view))
     checked $ unless (length rows == selected) (Left StoreCorrupt)
     pure rows
 
@@ -252,7 +246,7 @@ previewAddition connection bearer clock quota url =
 
 checkPreview :: WebUrl -> ReadTx tx (PreviewRequest tx)
 checkPreview url = do
-    TxContext _ bearer _ <- askContext
+    bearer <- askBearer
     (acting, _) <- authorizeAt (AddArticle (bearerCollection bearer))
     pure (PreviewRequest url (disclosureTo acting))
 
@@ -261,8 +255,7 @@ expectResult :: PreviewRequest tx -> ReadTx tx AddResult
 expectResult = \case
     PreviewRequest _ Withheld -> pure Accepted
     PreviewRequest url Disclosed -> do
-        TxContext connection _ _ <- askContext
-        stored <- liftTxIO (SQL.query connection "SELECT id FROM article WHERE url = ? LIMIT 1" (Only (renderWebUrl url))) :: ReadTx tx [Only ByteString]
+        stored <- reading (\connection -> SQL.query connection "SELECT id FROM article WHERE url = ? LIMIT 1" (Only (renderWebUrl url))) :: ReadTx tx [Only ByteString]
         pure (if null stored then Accepted else AlreadyStored)
 
 type role AddRequest nominal
@@ -277,25 +270,23 @@ addArticle connection bearer clock quota generate url title =
 
 checkAdd :: WebUrl -> Title -> WriteTx tx (AddRequest tx)
 checkAdd url title = do
-    TxContext _ bearer _ <- askContext
+    bearer <- askBearer
     (acting, instant) <- authorizeAt (AddArticle (bearerCollection bearer))
     pure (AddRequest url title instant (disclosureTo acting))
 
 hasReached :: Natural -> Tx mode tx Bool
 hasReached quota = do
-    TxContext connection _ _ <- askContext
-    counts <- liftTxIO (SQL.query_ connection "SELECT count(*) FROM article")
+    counts <- reading (`SQL.query_` "SELECT count(*) FROM article")
     checked $ case counts of
         [Only count] -> Right (count >= toInteger quota)
         _ -> Left StoreCorrupt
 
 writeArticle :: IO ArticleId -> AddRequest tx -> WriteTx tx AddResult
 writeArticle generate (AddRequest url title instant disclosure) = do
-    TxContext connection _ _ <- askContext
     identifier <- liftTxIO generate
     row <- decoded . toArticleRow $ StoredArticle (newArticle identifier title url (wholeMicroseconds instant)) 0
     -- A stored URL is replaced by itself, because a commit that writes nothing is much faster and would reveal it.
-    stored <- liftTxIO (SQL.query connection "INSERT INTO article (id, title, title_folded, url, state, created_at, revision) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (url) DO UPDATE SET url = excluded.url RETURNING id" row)
+    stored <- writing $ \connection -> SQL.query connection "INSERT INTO article (id, title, title_folded, url, state, created_at, revision) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (url) DO UPDATE SET url = excluded.url RETURNING id" row
     pure $ case disclosure of
         Disclosed | stored /= [Only (rowArticleId row)] -> AlreadyStored
         _ -> Accepted
@@ -318,7 +309,7 @@ editArticle connection bearer clock identifier changes revision =
 
 checkEdit :: ArticleId -> NonEmpty Change -> Integer -> WriteTx tx (EditRequest tx)
 checkEdit identifier changes revision = do
-    TxContext _ bearer _ <- askContext
+    bearer <- askBearer
     authorizeAll (operation (bearerCollection bearer) <$> changes)
     pure (EditRequest identifier changes revision)
   where
@@ -342,7 +333,7 @@ changeReadState connection bearer clock identifier state revision =
 
 checkReadStateChange :: ArticleId -> ArticleState -> Integer -> WriteTx tx (ReadStateChangeRequest tx)
 checkReadStateChange identifier state revision = do
-    TxContext _ bearer _ <- askContext
+    bearer <- askBearer
     authorize (ChangeArticleReadState (bearerCollection bearer) identifier)
     pure (ReadStateChangeRequest identifier state revision)
 
@@ -358,7 +349,6 @@ storeEdit :: ArticleId -> Integer -> (Article -> Article) -> WriteTx tx StoredAr
 storeEdit identifier expected edit = do
     checked $ unless (expected >= 0 && expected <= maxRevision) (Left StoreInvalidRevision)
 
-    TxContext connection _ _ <- askContext
     bytes <- decoded (toArticleBytes identifier)
     row <- selectRow bytes >>= checked . maybe (Left StoreNotFound) Right
     current <- decoded (fromArticleRow row)
@@ -368,10 +358,11 @@ storeEdit identifier expected edit = do
         updated <- decoded (toArticleRow result)
         let parameters = (rowTitle updated, foldText (rowTitle updated), rowState updated, rowRevision updated, bytes, rowRevision row)
 
-        liftTxIO (SQL.execute connection "UPDATE article SET title = ?, title_folded = ?, state = ?, revision = ? WHERE id = ? AND revision = ?" parameters)
-        count <- liftTxIO (SQL.changes connection)
+        count <- writing $ \connection -> do
+            SQL.execute connection "UPDATE article SET title = ?, title_folded = ?, state = ?, revision = ? WHERE id = ? AND revision = ?" parameters
+            SQL.changes connection
         checked $ unless (count == 1) (Left StoreCorrupt)
-        when (tagsOf result /= tagsOf current) . liftTxIO $ do
+        when (tagsOf result /= tagsOf current) . writing $ \connection -> do
             SQL.execute connection "DELETE FROM article_tag WHERE article_id = ?" (Only bytes)
             SQL.executeMany connection "INSERT INTO article_tag (article_id, tag) VALUES (?, ?)" [(bytes, renderTag tag) | tag <- tagsOf result]
 
@@ -404,12 +395,11 @@ deleteArticle connection bearer clock identifier =
 
 checkDeletion :: ArticleId -> WriteTx tx (DeletionRequest tx)
 checkDeletion identifier = do
-    TxContext _ bearer _ <- askContext
+    bearer <- askBearer
     authorize (DeleteArticle (bearerCollection bearer) identifier)
     pure (DeletionRequest identifier)
 
 removeArticle :: DeletionRequest tx -> WriteTx tx ()
 removeArticle (DeletionRequest identifier) = do
-    TxContext connection _ _ <- askContext
     bytes <- decoded (toArticleBytes identifier)
-    liftTxIO (SQL.execute connection "DELETE FROM article WHERE id = ?" (Only bytes))
+    writing $ \connection -> SQL.execute connection "DELETE FROM article WHERE id = ?" (Only bytes)
