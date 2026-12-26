@@ -57,8 +57,10 @@ data BackupProblem
       NotBackedUp BackupError
     | -- | The new backup can’t be written completely.
       FileNotWritten
-    | -- | A backup is from the future, or the deletion of the collection doesn’t lie between its last backup and now.
-      WrongClock
+    | -- | A backup is from the future.
+      WrongBackupTime
+    | -- | The deletion of the collection doesn’t lie between its last backup and now.
+      WrongDeletionTime
     | -- | An old backup can’t be deleted, or the time at which the owner deleted the collection can’t be read.
       NotDeleted
     deriving stock (Eq, Show)
@@ -84,17 +86,19 @@ backUpAll clock seconds days directory target = do
         let new = BackupFile collection now Complete
             earlier = filter ((== collection) . backedUp) files
         stored <- withSeparateBackup temporary seconds directory collection (attempt FileNotWritten . storeFile (pathOf new) (pathOf new{completeness = Incomplete}))
+        -- The owner can delete the collection while this waits for it, so the clock before that is no measure.
+        later <- clock
         case stored of
-            Right (Right ()) -> deleteOutdated (outdated now days Nothing (new : earlier))
+            Right (Right ()) -> deleteOutdated (outdated later days Nothing (new : earlier))
             Right (Left problem) -> pure (Left problem)
             Left (Refused Deleted) -> do
                 deletion <- attempt NotDeleted (lastChange (collectionPath directory collection))
                 case deletion of
                     Left problem -> pure (Left problem)
-                    Right time -> deleteOutdated (outdated now days (Just time) earlier)
+                    Right time -> deleteOutdated (outdated later days (Just time) earlier)
             Left err -> pure (Left (NotBackedUp err))
 
-    deleteOutdated = maybe (pure (Left WrongClock)) (attempt NotDeleted . removeFiles . map pathOf)
+    deleteOutdated = either (pure . Left) (attempt NotDeleted . removeFiles . map pathOf)
     pathOf = (target </>) . backupFileName
 
 -- | The backups in the directory at the path, also incomplete ones.
@@ -114,7 +118,7 @@ storeFile path incomplete copy = do
         renameFile incomplete path
         synchronizeDirectory (takeDirectory path)
 
--- | Nothing writes to the file of a deleted collection, so this is the time of its deletion.
+-- | Nothing writes to the file of a deleted collection, so this is the time of its deletion, unless the operator corrected it.
 lastChange :: FilePath -> IO UTCTime
 lastChange path = posixSecondsToUTCTime . modificationTimeHiRes <$> getSymbolicLinkStatus path
 
@@ -168,12 +172,13 @@ The other time is the one at which the owner deleted the collection, if this hap
 
 * A complete backup is chosen once the next one, or the deletion after the last one, is older than this number of days. The newest one of a collection that still exists therefore stays, however old it is.
 * At most two of them are chosen, the oldest ones, because all of them look old if the clock is ahead. One wouldn’t be enough to catch up with a lower number of days.
-* If a file or the deletion is from the future, or the deletion older than the last backup, the clock is or was wrong, and the result is 'Nothing'.
+* If a file or the deletion is from the future, or the deletion older than the last backup, the clock is or was wrong, and none is chosen.
 -}
-outdated :: UTCTime -> Natural -> Maybe UTCTime -> [BackupFile] -> Maybe [BackupFile]
-outdated now days deletion files = do
-    guard (all (<= now) (maybe id (:) deletion (map begun files)) && all (\time -> all ((<= time) . begun) complete) deletion)
-    pure (filter (old . begun) incomplete <> take 2 [file | (file, next) <- zip complete successors, old (begun file), any old next])
+outdated :: UTCTime -> Natural -> Maybe UTCTime -> [BackupFile] -> Either BackupProblem [BackupFile]
+outdated now days deletion files
+    | any ((> now) . begun) files = Left WrongBackupTime
+    | any (\time -> time > now || any ((> time) . begun) complete) deletion = Left WrongDeletionTime
+    | otherwise = Right (filter (old . begun) incomplete <> take 2 [file | (file, next) <- zip complete successors, old (begun file), any old next])
   where
     (complete, incomplete) = first (sortOn begun) (partition ((== Complete) . completeness) files)
     successors = drop 1 (map (Just . begun) complete) <> [deletion]

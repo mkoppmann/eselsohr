@@ -17,6 +17,7 @@ import Data.ByteString.Builder (byteString, toLazyByteString, word32BE)
 import Data.ByteString.Char8 qualified as Char8
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Either (isLeft)
+import Data.IORef (atomicModifyIORef', newIORef)
 import Data.List (isInfixOf, sort, sortOn)
 import Data.Set qualified as Set
 import Data.Text qualified as Text
@@ -102,8 +103,8 @@ choiceTests =
         "The choice of old backups"
         [ testProperty "at most two old ones go, those that stay are newer, and the oldest of them is from before the last 30 days" . forAll someFiles $ \files ->
             case outdated now days Nothing files of
-                Nothing -> any ((> now) . begun) files
-                Just chosen ->
+                Left problem -> problem == WrongBackupTime && any ((> now) . begun) files
+                Right chosen ->
                     let gone = timesOf Complete chosen
                         kept = filter (`notElem` gone) (timesOf Complete files)
                      in all ((<= now) . begun) files
@@ -117,22 +118,22 @@ choiceTests =
              in repeated files === drop (length before - 1) before <> after
         , testCase "the newest backup of a deleted collection goes once the deletion is old too" $ do
             let only = [daysAgo 50]
-            outdated now days (Just (begun (daysAgo 29))) only @?= Just []
-            outdated now days (Just (begun (daysAgo 31))) only @?= Just only
+            outdated now days (Just (begun (daysAgo 29))) only @?= Right []
+            outdated now days (Just (begun (daysAgo 31))) only @?= Right only
         , testCase "a deletion before the last backup or in the future keeps all of them" . forM_ [51, -1] $ \number ->
-            outdated now days (Just (begun (daysAgo number))) [daysAgo 60, daysAgo 50] @?= Nothing
+            outdated now days (Just (begun (daysAgo number))) [daysAgo 60, daysAgo 50] @?= Left WrongDeletionTime
         , testCase "incomplete files neither count as the newest nor toward the limit" $ do
             let incomplete = map ((\file -> file{completeness = Incomplete}) . daysAgo) [31, 32, 33, 2]
-            outdated now days Nothing (map daysAgo [40, 39, 38, 37] <> incomplete) @?= Just (take 3 incomplete <> map daysAgo [40, 39])
-            outdated now days Nothing (daysAgo 40 : incomplete) @?= Just (take 3 incomplete)
+            outdated now days Nothing (map daysAgo [40, 39, 38, 37] <> incomplete) @?= Right (take 3 incomplete <> map daysAgo [40, 39])
+            outdated now days Nothing (daysAgo 40 : incomplete) @?= Right (take 3 incomplete)
         , testCase "a single file from the future keeps all others" $
-            outdated now days Nothing [daysAgo 50, daysAgo 40, daysAgo 1, daysAgo (-1)] @?= Nothing
+            outdated now days Nothing [daysAgo 50, daysAgo 40, daysAgo 1, daysAgo (-1)] @?= Left WrongBackupTime
         ]
   where
     timesOf kind files = sort [begun file | file <- files, completeness file == kind]
     -- As many runs as there are files are enough for all of them.
     repeated files = timesOf Complete (iterate again files !! length files)
-    again files = maybe files (\chosen -> filter (`notElem` chosen) files) (outdated now days Nothing files)
+    again files = either (const files) (\chosen -> filter (`notElem` chosen) files) (outdated now days Nothing files)
 
 ------------------------------------------------------------------------
 -- Whole runs
@@ -200,6 +201,15 @@ runTests =
             remaining target >>= (@?= [daysAgo 32])
             runAt (inDays 30) root target >>= (@?= Just [])
             remaining target >>= (@?= [])
+        , testCase "a collection that is deleted during the run keeps its backup" . withCollections $ \root target -> do
+            removeFile (collectionPath root otherCollection)
+            deleted <- withExistingFile (collectionPath root collection) $ \connection -> deleteCollection connection (bearerOf 1) (pure now)
+            deleted @?= Right (Right ())
+            setModificationTime (collectionPath root collection) (addUTCTime 5 now)
+            place target [daysAgo 1]
+            clock <- newIORef now
+            backUpAll (atomicModifyIORef' clock (\time -> (addUTCTime 10 time, time))) 0 days root target >>= (@?= Just [])
+            remaining target >>= (@?= [daysAgo 1])
         , testCase "the deletion of another collection, whose file has this name, keeps all backups" . withCollections $ \root target -> do
             deleted <- withExistingFile (collectionPath root collection) $ \connection -> deleteCollection connection (bearerOf 1) (pure now)
             deleted @?= Right (Right ())
@@ -214,7 +224,7 @@ runTests =
                 left = map daysAgo [3, 2, 1] <> [BackupFile collection ahead Complete]
             runAt ahead root target >>= (@?= Just [])
             remaining target >>= (@?= left)
-            runAt now root target >>= (@?= Just [(collection, WrongClock), (otherCollection, WrongClock)])
+            runAt now root target >>= (@?= Just [(collection, WrongBackupTime), (otherCollection, WrongBackupTime)])
             remaining target >>= (@?= sortOn begun (daysAgo 0 : left))
         , testCase "nothing else in the directory is changed" . withCollections $ \root target -> do
             let names = filter (/= "") foreignNames
