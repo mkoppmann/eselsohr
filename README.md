@@ -19,7 +19,7 @@ This page describes Eselsohr 2, a rewrite that can’t open the collections of v
 If you have [Nix installed](https://nixos.org/download.html) with [Flakes support](https://nixos.wiki/wiki/Flakes), these commands start Eselsohr on your own machine:
 
 ```shell
-export ESELSOHR_DATA_DIR=$HOME/eselsohr ESELSOHR_PUBLIC_ORIGIN=http://127.0.0.1:6979
+export ESELSOHR_DATA_DIR=$HOME/eselsohr-data ESELSOHR_PUBLIC_ORIGIN=http://127.0.0.1:6979
 mkdir -p "$ESELSOHR_DATA_DIR/collections"
 nix run github:mkoppmann/eselsohr -- create-collection
 nix run github:mkoppmann/eselsohr -- serve
