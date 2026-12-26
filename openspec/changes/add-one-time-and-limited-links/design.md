@@ -94,7 +94,7 @@ A page that only shows the new address, like that of a created link, would need 
 Redirects already contain bearers, and nothing of Eselsohr or the documented proxies logs them.
 
 Some chat applications open links in a browser of their own, from which the new address is easily lost.
-The page of the unopened link therefore says that its address changes, and advises to open it in the browser where the recipient wants to use it.
+The page of the unopened link therefore says that its button leads to a new address, and advises recipients in a chat application to go to their browser first.
 It doesn’t say what the link permits, because a preview would show this to everyone in the chat.
 
 An opened link gets the same page as every other invalid one, which also names this reason and asks to tell the sender if somebody else was faster, because keeping the old hash only for another page isn’t worth a second lookup.

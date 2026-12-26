@@ -93,7 +93,7 @@ linkPageTests =
                 let page = parsePage (exchangeBody response)
                     notice = Text.concat [content part | Element _ [("class", "notice")] parts <- elements ["div"] page, part@(Content _) <- parts]
                 map content (elements ["h1"] page) @?= [heading]
-                notice @?= "Copy this link now. Eselsohr does not store it and cannot show it again. It can be opened only once, so don’t try it out here."
+                notice @?= "Copy this link now. Eselsohr does not store it and cannot show it again. Only the first person who opens it gets access, so don’t try it out here."
                 assertBool (Text.unpack whoever) (whoever `elem` map content (elements ["p"] page))
         , testCase "the page with a new link says how many articles it can add if this is limited, and that no further link can" . withCollections $ \_ host -> do
             owner <- newCollection host

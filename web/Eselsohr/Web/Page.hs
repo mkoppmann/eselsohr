@@ -76,7 +76,7 @@ renderBearerPage :: Text -> PageExtras -> DescribedGrant -> Readable -> LazyByte
 renderBearerPage presented extras (DescribedGrant instant view) readable = renderBS . document title heading $ do
     when (extrasSubmitted extras) $ p_ [class_ "notice"] "Your article was submitted."
     -- A bookmark can contain the address with this notice, so it is also true later.
-    when (extrasOpened extras) $ p_ [class_ "notice"] "Keep the address of this page, for example as a bookmark. The one-time link that you opened no longer works."
+    when (extrasOpened extras) $ p_ [class_ "notice"] "Keep the address of this page, for example as a bookmark. It works for everyone who has it, but the one-time link no longer does."
     when missing $ p_ [class_ "error"] "The article you edited no longer exists."
     mapM_ (p_ [class_ "error"] . linkProblemText) (extrasLink extras)
     mapM_ (staleState presented (listingView <$> listing)) stale
@@ -185,7 +185,7 @@ problemText = \case
     InvalidTitle -> "The title must contain text, at most 500 characters once spaces are joined, and no control characters."
     StoredUrl -> "This collection already contains an article with this URL, so nothing was added. The article keeps its title."
     FullCollection -> "This collection is full, so nothing was added. It accepts articles again once enough others have been deleted."
-    UsedUpLink -> "This link can’t add any more articles, so nothing was added now. If you clicked twice, the first click may have added your article. Someone else who has this link may also have used it up."
+    UsedUpLink -> "This link can’t add any more articles, so nothing was added now. If you clicked twice, the first click may have added your article. Someone else who has this link may also have used it up. Ask the person who sent you the link whether your article was added."
 
 ------------------------------------------------------------------------
 -- Listed articles

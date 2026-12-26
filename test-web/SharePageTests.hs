@@ -43,8 +43,8 @@ sharePageTests =
                 map content (elements ["legend"] page) @?= ["Whoever has the link can"]
         , testCase "the page tells each holder what the link is about, for whom it works, and what follows from the own link" $ do
             let everything = Set.fromList [minBound .. maxBound]
-                everyone = "The link works for everyone who has it, also if it is forwarded, until it expires. A one-time link stops working once someone opens it."
-                once = ["Make it a one-time link, which only one person can open", "A preview in a chat doesn’t open it. Whoever opens it gets a new address, which works for everyone who has it until the link would have expired."]
+                everyone = "Unless you make it a one-time link, the link works for everyone who has it, also if it is forwarded, until it expires."
+                once = ["Make it a one-time link, which only works for whoever opens it first", "A preview in a chat doesn’t open it. Whoever opens it gets a new address, which works for everyone who has it until the link would have expired."]
                 sharing' = ["Create link", "Back to your page"]
                 days = "Days until the link expires"
                 named example = "Name, such as “" <> example <> "” (optional)"
@@ -57,7 +57,7 @@ sharePageTests =
                     <> once
                     <> [named "Book club", "Whoever opens the link doesn’t see its name.", "Create link"]
                     <> ["With one of your own devices", "Use the new link on your phone or computer instead of the link with which you opened this page. That one allows everything and never expires, so keep it in a safe place."]
-                    <> ["Whoever has the new link can read all articles with their tags, and add, change, and delete articles, until it expires. A one-time link stops working once someone opens it.", "Let the device create further links, which can’t do more than its own", days]
+                    <> ["The new link allows reading all articles with their tags, and adding, changing, and deleting articles, until it expires.", "Let the device create further links, which can’t do more than its own", days]
                     <> once
                     <> [named "Phone", "Create link for a device", "Back to your page"]
             told (render (holderOf everything whole) SharedCollection) @?= ["Share this collection", everyone, days] <> own <> sharing'

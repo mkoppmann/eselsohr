@@ -32,7 +32,7 @@ renderLinkPage :: Text -> Text -> LinkRequest -> IssuedLink -> LazyByteString
 renderLinkPage back url request (IssuedLink _ instant granted) = renderBS . document heading heading $ do
     div_ [class_ "notice"] $ do
         "Copy this link now. Eselsohr does not store it and cannot show it again."
-        when oneTime " It can be opened only once, so don’t try it out here."
+        when oneTime " Only the first person who opens it gets access, so don’t try it out here."
         -- As the target of a link, the URL can be shared from a phone.
         p_ (a_ [href_ url, rel_ "noreferrer"] (toHtml url))
     permitted (if oneTime then "Whoever opens the link can" else "Whoever has the link can") subject (viewAdditionsLeft granted) (viewPermissions granted)

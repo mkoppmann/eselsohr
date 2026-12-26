@@ -77,7 +77,7 @@ page heading address content = renderBS . document heading heading $ do
 
 shareForm :: Text -> LinkScope -> DescribedGrant -> Html ()
 shareForm action scope (DescribedGrant instant view) = do
-    p_ "The link works for everyone who has it, also if it is forwarded, until it expires. A one-time link stops working once someone opens it."
+    p_ "Unless you make it a one-time link, the link works for everyone who has it, also if it is forwarded, until it expires."
     linkForm action scope $ do
         fieldset_ $ do
             legend_ "Whoever has the link can"
@@ -103,7 +103,7 @@ shareForm action scope (DescribedGrant instant view) = do
 deviceForm :: Text -> Html ()
 deviceForm action = do
     p_ "Use the new link on your phone or computer instead of the link with which you opened this page. That one allows everything and never expires, so keep it in a safe place."
-    p_ "Whoever has the new link can read all articles with their tags, and add, change, and delete articles, until it expires. A one-time link stops working once someone opens it."
+    p_ "The new link allows reading all articles with their tags, and adding, changing, and deleting articles, until it expires."
     linkForm action LinkToCollection $ do
         input_ [type_ "hidden", name_ "permission", value_ (permissionNames (Set.fromList [minBound .. maxBound] `Set.difference` aboutLinks))]
         permissionField [] aboutLinks "Let the device create further links, which can’t do more than its own"
@@ -149,7 +149,7 @@ daysField days context = label_ $ do
 -- | The choice of a one-time link, with a note that gets this identifier.
 oneTimeField :: Text -> Html ()
 oneTimeField note = do
-    checkbox ([name_ "one-time", value_ "yes"] <> describedBy [note]) "Make it a one-time link, which only one person can open"
+    checkbox ([name_ "one-time", value_ "yes"] <> describedBy [note]) "Make it a one-time link, which only works for whoever opens it first"
     p_ [class_ "quiet", id_ note] "A preview in a chat doesn’t open it. Whoever opens it gets a new address, which works for everyone who has it until the link would have expired."
 
 nameField :: Text -> [Text] -> Html ()

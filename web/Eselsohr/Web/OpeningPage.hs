@@ -18,9 +18,9 @@ import Lucid
 -- | The page for the presented bearer, with a new value for its form.
 renderOpeningPage :: Text -> DescribedUnopened -> OpeningValue -> LazyByteString
 renderOpeningPage presented (DescribedUnopened instant deadline) value = renderBS . document heading heading $ do
-    p_ "This link can be opened only once. The page then gets a new address, which you have to save, for example as a bookmark."
-    p_ "Open it in the browser in which you want to use it, and not inside a chat app."
-    p_ [class_ "quiet"] ("The link " <> toHtml (expiration instant deadline) <> ", whether you open it or not.")
+    p_ "Only the button below opens this link, and it works only once. It leads to a new address, which you have to save, for example as a bookmark."
+    p_ "If you are in a chat app, first open this page in the browser in which you want to use the new address."
+    p_ [class_ "quiet"] ("This link " <> toHtml (expiration instant deadline) <> ", and so does the new address.")
     form_ [method_ "post", action_ ("/b/" <> presented <> "/open")] $ do
         input_ [type_ "hidden", name_ "opening", value_ (renderOpeningValue value)]
         button_ [class_ "main"] "Open the link"
