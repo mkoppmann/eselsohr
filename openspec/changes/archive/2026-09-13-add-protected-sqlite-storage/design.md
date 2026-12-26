@@ -4,16 +4,16 @@
 
 ### Legacy persistence evidence
 
-[File.hs](../../../../src/Lib/Infra/Persistence/File.hs) stores each collection as `.json.gz`, using Aeson, gzip, and a durable atomic whole-file write.
+[File.hs](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/Infra/Persistence/File.hs) stores each collection as `.json.gz`, using Aeson, gzip, and a durable atomic whole-file write.
 Loading materializes the collection, malformed data can reach `error`, and the module exposes arbitrary collection lookup through the shared data path.
 
-[Queue.hs](../../../../src/Lib/Infra/Persistence/Queue.hs) uses a `TQueue` of commands and per-collection worker queues.
+[Queue.hs](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/Infra/Persistence/Queue.hs) uses a `TQueue` of commands and per-collection worker queues.
 `commit` waits on a `TMVar` that `storeUpdate` fills only after the action succeeds, so exceptions have no corresponding failure result in that handshake.
-The [persistence server](../../../../src/Lib/Infra/Persistence/Server.hs) also runs expiration cleanup.
+The [persistence server](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/Infra/Persistence/Server.hs) also runs expiration cleanup.
 These workers solve real whole-file update coordination, but do not provide cross-process locking or authorization-and-write atomicity.
 SQLite transactions can replace their write-serialization purpose; a connection registry or shutdown counter could later need synchronization, but that is no reason to carry forward the queue or require STM.
 
-The fake [article](../../../../test/Test/Infra/Repo/ArticleList.hs), [capability](../../../../test/Test/Infra/Repo/CapabilityList.hs), and [collection](../../../../test/Test/Infra/Repo/Collection.hs) repositories share one `IORef CollectionPm` and ignore collection IDs in key operations, so they cannot prove collection isolation.
+The fake [article](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/test/Test/Infra/Repo/ArticleList.hs), [capability](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/test/Test/Infra/Repo/CapabilityList.hs), and [collection](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/test/Test/Infra/Repo/Collection.hs) repositories share one `IORef CollectionPm` and ignore collection IDs in key operations, so they cannot prove collection isolation.
 ID-only equality also weakens naive persistence round-trip assertions.
 
 ## Goals / Non-Goals

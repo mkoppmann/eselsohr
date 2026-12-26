@@ -4,37 +4,37 @@
 
 ### Legacy authorization evidence
 
-[Capability.hs](../../../../src/Lib/Domain/Capability.hs) defines `OverviewPerms`, `ArticlesPerms`, and `ArticlePerms` as records of `Maybe` singleton values that derive `Ord`.
+[Capability.hs](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/Domain/Capability.hs) defines `OverviewPerms`, `ArticlesPerms`, and `ArticlePerms` as records of `Maybe` singleton values that derive `Ord`.
 `createSharedOverviewRef`, `createSharedArticlesRef`, and the article-to-article case of `createSharedArticleRef` use `ogPerms >= newPerms`, which compares records lexicographically, not by permission inclusion.
 For example, an article-list parent with Read and Share but no Add compares greater than a child without Read but with Add: the first field decides the comparison.
 Giving up an earlier permission can therefore mask acquiring a later one, a concrete defect in those attenuation helpers.
 The list-to-article case instead checks individual Boolean pairs and does implement pointwise presence inclusion.
 
-[Authorization.hs](../../../../src/Lib/Domain/Authorization.hs) hides the constructors of permission witnesses such as `ChangeTitlePerm`.
+[Authorization.hs](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/Domain/Authorization.hs) hides the constructors of permission witnesses such as `ChangeTitlePerm`.
 Some contain an article ID that downstream functions extract rather than accepting a second ID, a useful compile-time connection between an operation and its target.
 The local alias `Authorized a` is only `Either AppErrorType a`, not a generic sealed authorized-action representation.
 The witnesses do not prove possession of an authentic bearer token: their policy inputs (`Capability`, `ObjectReference`, permission records) have public constructors.
 They bind no collection, expiration, ancestry, current database state, or transaction.
 
-[ArticleList.hs](../../../../src/Lib/Domain/ArticleList.hs) illustrates both sides: `changeArticleTitle` consumes the witness's ID, while `addArticle` ignores its permission value.
-`fromMap` and `toMap` expose the underlying representation, and the [repository interface](../../../../src/Lib/Domain/Repo/ArticleList.hs) accepts a separate collection ID and arbitrary article-list transformations.
+[ArticleList.hs](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/Domain/ArticleList.hs) illustrates both sides: `changeArticleTitle` consumes the witness's ID, while `addArticle` ignores its permission value.
+`fromMap` and `toMap` expose the underlying representation, and the [repository interface](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/Domain/Repo/ArticleList.hs) accepts a separate collection ID and arbitrary article-list transformations.
 These APIs do not make bypassing policy impossible throughout the application.
 
-The existing `canChangeArticleTitle` tests the write permission alone, and [EditArticle.query](../../../../src/Lib/Ui/Web/Page/EditArticle.hs) checks that write permission and then loads the article title without a separate Read check.
+The existing `canChangeArticleTitle` tests the write permission alone, and [EditArticle.query](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/Ui/Web/Page/EditArticle.hs) checks that write permission and then loads the article title without a separate Read check.
 Eselsohr 2's Read requirement for renaming and read-state changes is a redesign requirement, not a guarantee of the legacy policy.
 
 ### Legacy domain values
 
-[Article](../../../../src/Lib/Domain/Article.hs) already has a small `Unread | Read` type and pure title and state transformations worth keeping.
-[NonEmptyText](../../../../src/Lib/Domain/NonEmptyText.hs) hides its constructor and rejects empty text, though not whitespace-only text, and its error argument couples validation to the general application error.
-[Id](../../../../src/Lib/Domain/Id.hs) uses a phantom parameter to distinguish ID kinds in ordinary signatures; the exported constructor and phantom role are not an unforgeability boundary.
+[Article](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/Domain/Article.hs) already has a small `Unread | Read` type and pure title and state transformations worth keeping.
+[NonEmptyText](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/Domain/NonEmptyText.hs) hides its constructor and rejects empty text, though not whitespace-only text, and its error argument couples validation to the general application error.
+[Id](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/Domain/Id.hs) uses a phantom parameter to distinguish ID kinds in ordinary signatures; the exported constructor and phantom role are not an unforgeability boundary.
 `Eq Article` and `Eq Capability` compare IDs only, which can hide field changes in tests that intend structural equality.
 
 ### Legacy tests
 
-The [authorization tests](../../../../test/Test/Domain/Authorization.hs) contain 815 lines of mostly example combinations.
+The [authorization tests](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/test/Test/Domain/Authorization.hs) contain 815 lines of mostly example combinations.
 Their behavioral questions about missing rights, exact targets, Read plus edit permissions, owner-only deletion, and delegation bounds are preserved, but not the faulty attenuation comparison as expected behavior.
-Some legacy property generators use real random IO rather than explicit shrinkable inputs; see the [token properties](../../../../test/Test/Ui/Web/Dto/Accesstoken.hs).
+Some legacy property generators use real random IO rather than explicit shrinkable inputs; see the [token properties](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/test/Test/Ui/Web/Dto/Accesstoken.hs).
 
 ## Goals / Non-Goals
 

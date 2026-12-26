@@ -12,15 +12,15 @@ No application-facing interface, runtime, or web layer exists yet.
 
 ### Legacy evidence
 
-[App](../../../../src/Lib/Infra/Monad.hs) wraps `ReaderT AppEnv IO`, implements the port and repository classes, and derives `MonadIO` and `MonadUnliftIO`.
-[TestApp](../../../../test/Test/Infra/Monad.hs) duplicates much of this structure.
-The classes in [Port.hs](../../../../src/Lib/App/Port.hs) express useful intent, but the actual constraints matter more than the class names.
+[App](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/Infra/Monad.hs) wraps `ReaderT AppEnv IO`, implements the port and repository classes, and derives `MonadIO` and `MonadUnliftIO`.
+[TestApp](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/test/Test/Infra/Monad.hs) duplicates much of this structure.
+The classes in [Port.hs](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/App/Port.hs) express useful intent, but the actual constraints matter more than the class names.
 For example, `Page.Shared.WithQuery` includes `WithFile`, which includes the data-directory environment and `MonadUnliftIO`.
 Ordinary page queries therefore have much broader storage and IO authority than their semantic operation requires.
 Renaming these classes to effects without narrowing their handlers would not correct that boundary.
 
-[Domain.Error](../../../../src/Lib/Domain/Error.hs) mixes expected validation and authorization failures, storage and internal failures, and redirects.
-[Infra.Error](../../../../src/Lib/Infra/Error.hs) and `App` add exception-based transport, and the comments acknowledge redirects as a workaround rather than domain failures.
+[Domain.Error](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/Domain/Error.hs) mixes expected validation and authorization failures, storage and internal failures, and redirects.
+[Infra.Error](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/Infra/Error.hs) and `App` add exception-based transport, and the comments acknowledge redirects as a workaround rather than domain failures.
 The replacement separates these concerns without introducing dozens of trivial errors.
 
 | Existing mechanism | Classification | Reason |

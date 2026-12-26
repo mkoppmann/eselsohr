@@ -2,11 +2,11 @@
 
 ## Context
 
-The legacy [README](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/README.md) says Eselsohr is distributed as a single binary without other dependencies, yet it also requires a static resources directory, and its [Dockerfile](../../../Dockerfile) copies shared libraries next to the executable.
-The legacy [server](../../../src/Lib/Ui/Server.hs) trusts a forwarded client-IP header without a configured trusted-proxy boundary.
-[Config](../../../src/Config.hs) silently falls back for several malformed values, clears the entire process environment, and confuses file and directory paths.
+The [README](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/README.md) of version 1 says Eselsohr is distributed as a single binary without other dependencies, yet it also requires a static resources directory, and its [Dockerfile](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/Dockerfile) copies shared libraries next to the executable.
+Its [server](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/Ui/Server.hs) trusts a forwarded client-IP header without a configured trusted-proxy boundary.
+Its [configuration](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Config.hs) silently falls back for several malformed values, clears the entire process environment, and confuses file and directory paths.
 
-The replacement already avoids most of this:
+Eselsohr 2 already avoids most of this:
 
 - The [NixOS module](../../../nix/module.nix) and the [container image](../../../nix/image.nix) run it as an unprivileged user with one writable directory, and tests check their restrictions; see the design of [add-nix-flake](../archive/2026-12-26-add-nix-flake/design.md).
 - [Backups and restores](../archive/2026-12-26-add-offline-maintenance/design.md) have commands and a guide for both.
@@ -32,7 +32,7 @@ The replacement already avoids most of this:
 
 NixOS uses the module, and other Linux servers use the container image, or a binary with a service file for systemd.
 Everyone else can build the executable with Cabal, and the README names the variables, directories, and libraries that it needs.
-The legacy script for FreeBSD in [contrib](../../../contrib/freebsd/rc.d/eselsohr) gets no successor, because nobody could test it.
+The [script for FreeBSD](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/contrib/freebsd/rc.d/eselsohr) of version 1 gets no successor, because nobody could test it.
 
 The service file is the only place for the restrictions of the service.
 The NixOS module reads them from this file for the service, its commands, and the daily backup, and sets only the paths of programs and the variables itself, so both can’t drift apart, and an operator without Nix gets a file with comments.

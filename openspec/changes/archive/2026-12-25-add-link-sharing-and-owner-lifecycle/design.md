@@ -10,15 +10,15 @@ Migrations are deferred.
 
 ### Legacy evidence
 
-The old model has `SharedRef` as a category, not an immutable parent relation; see [Capability.hs](../../../../src/Lib/Domain/Capability.hs).
+The old model has `SharedRef` as a category, not an immutable parent relation; see [Capability.hs](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/Domain/Capability.hs).
 There is no grant tree establishing descendant ownership, inherited expiration, or cascading revocation, and UI restrictions on resharing do not supply that model.
 
-In [Page.Shared](../../../../src/Lib/Ui/Web/Page/Shared.hs), `getSharedLinks` filters capabilities by a caller-supplied category predicate.
-In [ShareArticle.query](../../../../src/Lib/Ui/Web/Page/ShareArticle.hs), authorization to share one article is followed by `getSharedLinks colId Cap.isSharedArticleRef`, whose predicate does not restrict the results to that article or the issuing capability.
-[UnlockLink.fromDomain](../../../../src/Lib/Ui/Web/Page/ViewModel/UnlockLink.hs) reconstructs usable bearer links.
+In [Page.Shared](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/Ui/Web/Page/Shared.hs), `getSharedLinks` filters capabilities by a caller-supplied category predicate.
+In [ShareArticle.query](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/Ui/Web/Page/ShareArticle.hs), authorization to share one article is followed by `getSharedLinks colId Cap.isSharedArticleRef`, whose predicate does not restrict the results to that article or the issuing capability.
+[UnlockLink.fromDomain](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/Ui/Web/Page/ViewModel/UnlockLink.hs) reconstructs usable bearer links.
 This is an authority-discovery concern, not merely a presentation defect: access to another grant can defeat attenuation or the intended effect of revoking the originally presented grant.
 
-[Accesstoken.hs](../../../../src/Lib/Ui/Dto/Accesstoken.hs) encodes collection and capability UUIDs as CBOR and Base32, with no independent hash-only secret store.
+[Accesstoken.hs](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/Ui/Dto/Accesstoken.hs) encodes collection and capability UUIDs as CBOR and Base32, with no independent hash-only secret store.
 Its `Show` instance emits the bearer representation.
 `decodeFromBase32` checks the outer encoding, but `toReference` later uses partial `deserialise`, so a syntactically valid Base32 string is not necessarily a valid token payload.
 
@@ -26,7 +26,7 @@ Its `Show` instance emits the bearer representation.
 `capStillValid` treats equality with the deadline as valid, whereas the replacement uses the approved strict `now < expiresAt` rule.
 That check is separate from later reads and writes, so it does not make a previously issued witness fresh at mutation time.
 
-`Command.createUnlockLink` in [Command.hs](../../../../src/Lib/App/Command.hs) constructs a capability with `defaultArticlesRef`.
+`Command.createUnlockLink` in [Command.hs](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/App/Command.hs) constructs a capability with `defaultArticlesRef`.
 Permission to create such links therefore carries indirect article authority; describing it as only administrative authority hides what the holder can obtain.
 
 | Existing mechanism | Classification | Reason |
