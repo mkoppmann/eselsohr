@@ -107,4 +107,12 @@ One pull request each, whose checks and reviews follow `AGENTS.md`.
 
 ## 7. Exit review
 
-- [ ] 7.1 Review the change against its specs: the shutdown while busy, the logs of the server and both proxies, the configuration of module, image, service file, and executable, and the rehearsal; list what nobody has tried on a real server.
+- [x] 7.1 Review the change against its specs: the shutdown while busy, the logs of the server and both proxies, the configuration of module, image, service file, and executable, and the rehearsal; list what nobody has tried on a real server.
+  - Unverified, since everything ran in virtual machines, containers, or CI:
+    - months of real use, with phones
+    - Let’s Encrypt, replaced by a test authority
+    - the draft of a release, and updates of the flake from GitHub
+    - NixOS with a boot loader, or on ARM
+    - Debian 13, SELinux, or no systemd
+    - backups on a network drive
+    - another format of collections

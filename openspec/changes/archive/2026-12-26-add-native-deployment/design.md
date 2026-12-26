@@ -8,10 +8,10 @@ Its [configuration](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251
 
 Eselsohr 2 already avoids most of this:
 
-- The [NixOS module](../../../nix/module.nix) and the [container image](../../../nix/image.nix) run it as an unprivileged user with one writable directory, and tests check their restrictions; see the design of [add-nix-flake](../archive/2026-12-26-add-nix-flake/design.md).
-- [Backups and restores](../archive/2026-12-26-add-offline-maintenance/design.md) have commands and a guide for both.
-- Its [configuration](../../specs/runtime-configuration/spec.md) consists of four environment variables, and a malformed value stops the start.
-- Links start with the configured public origin, plain HTTP is only accepted for loopback hosts, and no forwarded header is trusted; see the [web interface](../../specs/web-interface/spec.md).
+- The [NixOS module](../../../../nix/module.nix) and the [container image](../../../../nix/image.nix) run it as an unprivileged user with one writable directory, and tests check their restrictions; see the design of [add-nix-flake](../2026-12-26-add-nix-flake/design.md).
+- [Backups and restores](../2026-12-26-add-offline-maintenance/design.md) have commands and a guide for both.
+- Its [configuration](../../../specs/runtime-configuration/spec.md) consists of four environment variables, and a malformed value stops the start.
+- Links start with the configured public origin, plain HTTP is only accepted for loopback hosts, and no forwarded header is trusted; see the [web interface](../../../specs/web-interface/spec.md).
 - The pages contain their stylesheet, so there is no directory for static files.
 
 ## Goals / Non-Goals
@@ -195,7 +195,7 @@ Any proxy has to do the following:
 - read a form completely before it connects to Eselsohr, which Caddy only does with `request_buffers`, and pass on its `Content-Length`, since a chunked form receives 411
 - reject a form of more than 160 KiB itself, because Eselsohr answers before such a form has arrived, and this response can get lost
 - accept a page as fast as Eselsohr sends it, even if the browser reads slowly, since the connection could otherwise end before
-- compress no page, also not with Brotli, because the length of a compressed page could reveal parts of its bearer; see [add-page-design](../archive/2026-12-25-add-page-design/design.md)
+- compress no page, also not with Brotli, because the length of a compressed page could reveal parts of its bearer; see [add-page-design](../2026-12-25-add-page-design/design.md)
 - write neither paths nor queries to any log: a path contains a bearer, and a query a tag or a searched text
 - keep forms and pages in the memory, because a temporary file would bring their bearers to the disk
 - limit the connections and requests of each client
