@@ -15,20 +15,16 @@ import Data.Foldable (toList)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text.Encoding (encodeUtf8)
-import Data.Time (UTCTime)
 import Data.Tree (Tree (..))
 import Database.SQLite.Simple (Connection, Only (..))
 import Database.SQLite.Simple qualified as SQL
-import Eselsohr.Article (Article (..), ArticleState (..), renderTag, renderTitle, tagList)
+import Eselsohr.Article (Article (..), renderTag, renderTitle, tagList)
 import Eselsohr.Capability (GrantSnapshot (..))
-import Eselsohr.Id (ArticleId, parseArticleId)
-import Eselsohr.Listing (Filter (..), unlimited)
-import Eselsohr.Store.SQLite.Articles (StoreError (..), addArticle, changeReadState, deleteArticle, listArticles, previewAddition, readArticle)
+import Eselsohr.Store.SQLite.Articles (StoreError (..), deleteArticle)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Delete (deleteCollection)
-import Eselsohr.Store.SQLite.Descendants (listLinks, revokeLink)
-import Eselsohr.Store.SQLite.Grants (describeGrant)
-import Eselsohr.WebUrl (WebUrl, parseWebUrl, renderWebUrl)
+import Eselsohr.Store.SQLite.Descendants (revokeLink)
+import Eselsohr.WebUrl (renderWebUrl)
 import LinkTree
 import SqliteFixtures
 import System.Directory (listDirectory)
@@ -36,7 +32,6 @@ import System.FilePath (takeDirectory, takeFileName)
 import System.Posix.Files (fileID, getFileStatus)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertFailure, testCase, (@?=))
-import Prelude hiding (reads)
 
 collectionDeletionTests :: TestTree
 collectionDeletionTests = testGroup "Deletion of a collection" [resultTests, orderTests, failureTests]
@@ -77,7 +72,7 @@ resultTests =
                , testCase "every bearer is denied afterward, like an unknown one" . withTree $ \connection -> do
                     deleteCollection connection (bearerOf 1) (pure instant) >>= (@?= Right ())
                     forM_ [1 .. 8] $ \number ->
-                        forM_ (("deletion", \again clock -> deleteCollection again (bearerOf number) clock) : reads number <> writes number) $ \(name, operation) -> do
+                        forM_ (("deletion", \again clock -> deleteCollection again (bearerOf number) clock) : readsOf number <> everyWriteOf number) $ \(name, operation) -> do
                             result <- operation connection (pure instant)
                             (number, name, result) @?= (number, name, Left StoreDenied)
                     assertDeleted connection
@@ -93,7 +88,7 @@ resultTests =
                     deleteCollection connection (bearerOf 1) (pure instant) >>= (@?= Right ())
                     contained >>= (@?= map (const False) values)
                , testCase "no other operation of the owner removes the owner grant" . withTree $ \connection -> do
-                    forM_ (reads 1 <> writes 1) $ \(name, operation) -> do
+                    forM_ (readsOf 1 <> everyWriteOf 1) $ \(name, operation) -> do
                         operation connection (pure instant) >>= either (assertFailure . ((name <> ": ") <>) . show) pure
                     forM_ [articleIdentifier, newIdentifier] $ deleteArticle connection (bearerOf 1) (pure instant) >=> (@?= Right ())
                     forM_ [2 .. 9] $ \number -> void (revokeLink connection (bearerOf 1) (pure instant) (identifierOf number))
@@ -114,7 +109,7 @@ orderTests =
     testGroup
         "Order with other operations"
         [ testCase "writes that wait for a deletion are denied" $
-            forM_ (writes 5) $ \(name, write) -> withTreeFile $ \path connection -> do
+            forM_ (everyWriteOf 5) $ \(name, write) -> withTreeFile $ \path connection -> do
                 result <- withFileAt path $ \other ->
                     interleaved (deleteCollection connection (bearerOf 1)) (write other (pure instant))
                 (deleted, written) <- requireRight result
@@ -126,7 +121,7 @@ orderTests =
             requireRight result >>= (@?= (Right (), Left StoreDenied))
             assertDeleted connection
         , testCase "reads that wait for a deletion are denied" $
-            forM_ (reads 5) $ \(name, readStored) -> withTreeFile $ \path connection ->
+            forM_ (readsOf 5) $ \(name, readStored) -> withTreeFile $ \path connection ->
                 deletingWhileRead path connection $ \release finished -> do
                     result <- withFileAt path $ \other -> do
                         awaitBlocked other
@@ -134,7 +129,7 @@ orderTests =
                     (name, result) @?= (name, Right (Left StoreDenied))
                     finished >>= (@?= Right ())
         , testCase "operations that began before a deletion finish, and it deletes what they stored" $
-            forM_ (reads 5 <> writes 5) $ \(name, operation) -> withTreeFile $ \path connection -> do
+            forM_ (readsOf 5 <> everyWriteOf 5) $ \(name, operation) -> withTreeFile $ \path connection -> do
                 result <- withFileAt path $ \other ->
                     interleaved (operation other) (deleteCollection connection (bearerOf 1) (pure instant))
                 (finished, deleted) <- requireRight result
@@ -202,34 +197,6 @@ failureTests =
                 SQL.execute_ reader "ROLLBACK"
             assertComplete connection
         ]
-
-------------------------------------------------------------------------
--- Operations
-------------------------------------------------------------------------
-
-type NamedOperation = (String, Connection -> IO UTCTime -> IO (Either StoreError ()))
-
--- | Every operation except the deletion, which all succeed for a valid link with every permission on the collection.
-reads, writes :: Int -> [NamedOperation]
-reads number =
-    [ ("description", \connection clock -> void <$> describeGrant connection (bearerOf number) clock)
-    , ("article", \connection clock -> void <$> readArticle connection (bearerOf number) clock articleIdentifier)
-    , ("list", \connection clock -> void <$> listArticles connection (bearerOf number) clock (unlimited Everything 1) Nothing)
-    , ("preview", \connection clock -> void <$> previewAddition connection (bearerOf number) clock 5000 newUrl)
-    , ("links", \connection clock -> void <$> listLinks connection (bearerOf number) clock)
-    ]
-writes number =
-    writesOf number
-        <> [ ("addition", \connection clock -> void <$> addArticle connection (bearerOf number) clock 5000 (pure newIdentifier) newUrl (articleTitle (storedArticle articleFixture)))
-           , ("read state", \connection clock -> void <$> changeReadState connection (bearerOf number) clock otherIdentifier Read 0)
-           , ("article deletion", \connection clock -> deleteArticle connection (bearerOf number) clock otherIdentifier)
-           ]
-
-newIdentifier :: ArticleId
-newIdentifier = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174011")
-
-newUrl :: WebUrl
-newUrl = valid (parseWebUrl "https://example.com/new")
 
 ------------------------------------------------------------------------
 -- Assertions
