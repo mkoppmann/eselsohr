@@ -10,7 +10,7 @@ A t'LinkName' is a note for whoever manages the link later; it is no part of the
 It checks nothing, so the operation policy has to decide about the proposed child before anyone stores it.
 
 > Right lifetime = mkLifetime 7
-> request = LinkRequest (Set.singleton ReadArticles) (LinkToArticle article) lifetime Nothing
+> request = LinkRequest (Set.singleton ReadArticles) (LinkToArticle article) lifetime Nothing False
 > decide instant chain (IssueChild (proposeChild instant acting identifier request))
 -}
 module Eselsohr.Link
@@ -33,7 +33,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime, addUTCTime, nominalDay)
 import Eselsohr.Article (TitleError (..), mkTitle, renderTitle)
-import Eselsohr.Capability (GrantSnapshot (..), Permissions, Scope (..), scopeCollection)
+import Eselsohr.Capability (GrantSnapshot (..), OneTime (..), Permissions, Scope (..), scopeCollection)
 import Eselsohr.Id (ArticleId, CapabilityId)
 
 ------------------------------------------------------------------------
@@ -45,6 +45,7 @@ data LinkRequest = LinkRequest
     , requestedScope :: LinkScope
     , requestedLifetime :: Lifetime
     , requestedName :: Maybe LinkName
+    , requestedOneTime :: Bool
     }
     deriving stock (Eq, Show)
 
@@ -85,7 +86,7 @@ renderLinkName (LinkName name) = name
 
 -- | The identifier of the child has to be a fresh one.
 proposeChild :: UTCTime -> GrantSnapshot -> CapabilityId -> LinkRequest -> GrantSnapshot
-proposeChild instant acting identifier (LinkRequest permissions scope (Lifetime days) _) =
+proposeChild instant acting identifier (LinkRequest permissions scope (Lifetime days) _ oneTime) =
     GrantSnapshot
         { grantId = identifier
         , grantParentId = Just (grantId acting)
@@ -95,7 +96,7 @@ proposeChild instant acting identifier (LinkRequest permissions scope (Lifetime 
         , grantPermissions = permissions
         , grantExpiresAt = Just (maybe requestedEnd (min requestedEnd) (grantExpiresAt acting))
         , grantDepth = grantDepth acting + 1
-        , grantOneTime = Nothing
+        , grantOneTime = if oneTime then Just Unopened else Nothing
         }
   where
     collection = scopeCollection (grantScope acting)

@@ -47,9 +47,9 @@ storedTests =
         "Stored links"
         [ testCase "the child has the requested values, and the bearer its authority" . withLinkDatabase $ \_ connection owner -> do
             let requests =
-                    [ (LinkRequest (Set.fromList [ReadArticles, AddArticles]) LinkToCollection (days 7) Nothing, WholeCollection collection, Set.empty)
-                    , (LinkRequest Set.empty LinkToCollection (days 7) Nothing, WholeCollection collection, Set.empty)
-                    , (LinkRequest everyPermission (LinkToArticle articleIdentifier) (days 7) (Just (named "Book club")), OneArticle collection articleIdentifier, everyPermission)
+                    [ (LinkRequest (Set.fromList [ReadArticles, AddArticles]) LinkToCollection (days 7) Nothing False, WholeCollection collection, Set.empty)
+                    , (LinkRequest Set.empty LinkToCollection (days 7) Nothing False, WholeCollection collection, Set.empty)
+                    , (LinkRequest everyPermission (LinkToArticle articleIdentifier) (days 7) (Just (named "Book club")) False, OneArticle collection articleIdentifier, everyPermission)
                     ]
             forM_ requests $ \(request, scope, issuable) -> do
                 before <- storedGrants connection
