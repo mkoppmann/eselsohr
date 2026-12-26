@@ -143,9 +143,9 @@ addGrant collection seed permissions scope deadline = do
     identifier <- requireRight (fromCapabilityBytes (uuidBytes seed))
     root <- ownerIdentifier collection
     withDatabase collection $ \connection -> do
-        let grant = StoredGrant (GrantSnapshot identifier (Just root) scope permissions (Just deadline) 1 Nothing) (bearerHash bearer) Nothing
+        let grant = StoredGrant (GrantSnapshot identifier (Just root) scope permissions (Just deadline) 1 Nothing Nothing) (bearerHash bearer) Nothing
         (row, rows) <- requireRight (toGrantRows (collectionIdentifier collection) grant)
-        SQL.execute connection "INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?)" row
+        SQL.execute connection "INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time, additions_left) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)" row
         SQL.executeMany connection "INSERT INTO capability_permission (capability_id, permission) VALUES (?, ?)" rows
     pure (renderBearer bearer)
 
@@ -403,7 +403,7 @@ viewOf :: Permissions -> Scope -> Maybe UTCTime -> GrantView
 viewOf = viewAt 1
 
 viewAt :: Int -> Permissions -> Scope -> Maybe UTCTime -> GrantView
-viewAt depth permissions scope deadline = grantView (GrantSnapshot identifier Nothing scope permissions deadline depth Nothing)
+viewAt depth permissions scope deadline = grantView (GrantSnapshot identifier Nothing scope permissions deadline depth Nothing Nothing)
   where
     identifier = valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174001")
 

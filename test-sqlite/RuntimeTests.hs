@@ -154,8 +154,8 @@ operationTests =
             addWith limited url title >>= (@?= Right Accepted)
         , testCase "an issued link is presented like any other" . withCollections $ \_ host -> do
             let stored = storedArticle articleFixture
-                view = GrantView (Set.singleton ReadArticles) (OneArticle collection articleIdentifier) (Just (addUTCTime nominalDay instant)) Set.empty
-            request <- LinkRequest (Set.singleton ReadArticles) (LinkToArticle articleIdentifier) <$> requireRight (mkLifetime 1) <*> pure Nothing <*> pure False
+                view = GrantView (Set.singleton ReadArticles) (OneArticle collection articleIdentifier) (Just (addUTCTime nominalDay instant)) Set.empty Nothing
+            request <- LinkRequest (Set.singleton ReadArticles) (LinkToArticle articleIdentifier) <$> requireRight (mkLifetime 1) <*> pure Nothing <*> pure False <*> pure Nothing
             issued <- issueWith (Holder host goldenToken) request >>= requireRight
             text <- case issued of
                 Issued (IssuedLink text issued' described) -> text <$ ((issued', described) @?= (instant, view))
@@ -190,7 +190,7 @@ operationTests =
         , testCase "an issued link is listed for the owner, and its holder sees no other link" . withCollections $ \_ host -> do
             let owner = Holder host goldenToken
                 permissions = Set.fromList [Delegate, InspectLinks]
-            request <- LinkRequest permissions LinkToCollection <$> requireRight (mkLifetime 1) <*> (Just <$> requireRight (mkLinkName "Phone")) <*> pure False
+            request <- LinkRequest permissions LinkToCollection <$> requireRight (mkLifetime 1) <*> (Just <$> requireRight (mkLinkName "Phone")) <*> pure False <*> pure Nothing
             text <- issuedBearer <$> (issueWith owner request >>= requireIssued)
 
             listed <- inspectWith owner >>= requireRight
@@ -214,8 +214,8 @@ operationTests =
                 holder = flip drawing zeroToken
                 owner = flip drawing goldenToken
                 inserted grant = requireRight =<< withFileAt path (\connection -> insertGrant connection collection grant)
-            inserted (StoredGrant (GrantSnapshot childIdentifier (Just rootIdentifier) (WholeCollection collection) (Set.singleton Delegate) (Just deadline) 1 Nothing) zeroDigest Nothing)
-            request <- LinkRequest Set.empty LinkToCollection <$> requireRight (mkLifetime 1) <*> pure Nothing <*> pure False
+            inserted (StoredGrant (GrantSnapshot childIdentifier (Just rootIdentifier) (WholeCollection collection) (Set.singleton Delegate) (Just deadline) 1 Nothing Nothing) zeroDigest Nothing)
+            request <- LinkRequest Set.empty LinkToCollection <$> requireRight (mkLifetime 1) <*> pure Nothing <*> pure False <*> pure Nothing
             let assertIssued bearer =
                     issueWith bearer request >>= requireRight >>= \case
                         Issued _ -> pure ()
@@ -581,7 +581,7 @@ createCollection path owner grant articles = do
 addDelegatedReader :: FilePath -> IO ()
 addDelegatedReader path = do
     grandchild <- requireRight (parseCapabilityId "123e4567-e89b-42d3-a456-426614174005")
-    let delegated identifier parent permissions depth digest = StoredGrant (GrantSnapshot identifier (Just parent) (WholeCollection collection) (Set.fromList permissions) (Just deadline) depth Nothing) digest Nothing
+    let delegated identifier parent permissions depth digest = StoredGrant (GrantSnapshot identifier (Just parent) (WholeCollection collection) (Set.fromList permissions) (Just deadline) depth Nothing Nothing) digest Nothing
     inserted <- withFileAt path $ \connection -> do
         insertGrant connection collection (delegated childIdentifier rootIdentifier [ReadArticles, Delegate] 1 (ByteString.replicate 32 2))
         insertGrant connection collection (delegated grandchild childIdentifier [ReadArticles] 2 zeroDigest)
@@ -611,7 +611,7 @@ retitled :: Title -> Integer -> StoredArticle -> StoredArticle
 retitled title number stored = StoredArticle (rename title (storedArticle stored)) number
 
 ownerView :: GrantView
-ownerView = GrantView (Set.fromList [minBound .. maxBound]) (WholeCollection collection) Nothing (Set.fromList [minBound .. maxBound])
+ownerView = GrantView (Set.fromList [minBound .. maxBound]) (WholeCollection collection) Nothing (Set.fromList [minBound .. maxBound]) Nothing
 
 afterDeadline :: UTCTime
 afterDeadline = fromTimestamp 2000001

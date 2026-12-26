@@ -12,7 +12,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Eselsohr.Article
 import Eselsohr.Id
-import Eselsohr.Link (LifetimeError (..), LinkNameError (..), OpeningValue (..), OpeningValueError (..), mkLifetime, mkLinkName, parseOpeningValue, renderLinkName, renderOpeningValue)
+import Eselsohr.Link (AdditionLimitError (..), LifetimeError (..), LinkNameError (..), OpeningValue (..), OpeningValueError (..), mkAdditionLimit, mkLifetime, mkLinkName, parseOpeningValue, renderLinkName, renderOpeningValue)
 import Eselsohr.Listing (mkSearchText, renderSearchText)
 import Eselsohr.WebUrl
 import Test.Tasty (TestTree, localOption, testGroup)
@@ -36,7 +36,7 @@ import Test.Tasty.QuickCheck
     )
 
 valueTests :: TestTree
-valueTests = localOption (QuickCheckTests 500) $ testGroup "Values" [idTests, titleTests, tagTests, searchTests, urlTests, lifetimeTests, linkNameTests, openingValueTests]
+valueTests = localOption (QuickCheckTests 500) $ testGroup "Values" [idTests, titleTests, tagTests, searchTests, urlTests, lifetimeTests, additionLimitTests, linkNameTests, openingValueTests]
 
 ------------------------------------------------------------------------
 -- IDs
@@ -283,6 +283,19 @@ lifetimeTests =
         [ testCase "accept 1 to 36,500 days" $ mapM_ (\days -> assertBool (show days) (isRight (mkLifetime days))) [1, 2, 36499, 36500]
         , testCase "reject fewer or more days" $
             mapM_ (\days -> (days, mkLifetime days) @?= (days, Left InvalidLifetime)) [-1, 0, 36501, 2 ^ (64 :: Int) + 1]
+        ]
+
+------------------------------------------------------------------------
+-- Limit of additions
+------------------------------------------------------------------------
+
+additionLimitTests :: TestTree
+additionLimitTests =
+    testGroup
+        "Limit of additions"
+        [ testCase "accept 1 to 1,000 articles" $ mapM_ (\count -> assertBool (show count) (isRight (mkAdditionLimit count))) [1, 2, 999, 1000]
+        , testCase "reject fewer or more articles" $
+            mapM_ (\count -> (count, mkAdditionLimit count) @?= (count, Left InvalidAdditionLimit)) [-1, 0, 1001, 2 ^ (64 :: Int) + 1]
         ]
 
 ------------------------------------------------------------------------

@@ -179,7 +179,7 @@ pageTests =
             forM_ ["", "state" <> edition, "Read" <> edition, "read+" <> edition, "read" <> edition <> "&unread" <> edition, "read" <> edition <> "&read" <> edition, "read" <> edition <> "&unread=%FF"] $ \body ->
                 (body, decodeStateForm body) @?= (body, Nothing)
         , testCase "link form decoding reads every permission, both scopes, and the days" $ do
-            let request days permissions scope = LinkRequest (Set.fromList permissions) scope <$> either (const Nothing) Just (mkLifetime days) <*> pure Nothing <*> pure False
+            let request days permissions scope = LinkRequest (Set.fromList permissions) scope <$> either (const Nothing) Just (mkLifetime days) <*> pure Nothing <*> pure False <*> pure Nothing
             decodeLinkForm "permission=read&permission=add&permission=title&permission=tags&permission=state&permission=delete&permission=delegate&permission=inspect&permission=revoke&scope=collection&days=36500"
                 @?= request 36500 [minBound .. maxBound] LinkToCollection
             forM_ (zip ["read", "add", "title", "tags", "state", "delete", "delegate", "inspect", "revoke"] [minBound .. maxBound]) $ \(name, permission) ->
@@ -234,13 +234,13 @@ permittedBy permissions scope operation = isRight (decide (day 0) chain operatio
   where
     child = delegated permissions scope
     chain = valid (validateChain (day 0) collection (grantId child) [child, root])
-    root = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174004")) Nothing (WholeCollection collection) (Set.fromList [minBound .. maxBound]) Nothing 0 Nothing
+    root = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174004")) Nothing (WholeCollection collection) (Set.fromList [minBound .. maxBound]) Nothing 0 Nothing Nothing
 
 delegated :: Permissions -> Scope -> GrantSnapshot
-delegated permissions scope = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174005")) (Just (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174004"))) scope permissions (Just (day 1)) 1 Nothing
+delegated permissions scope = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174005")) (Just (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174004"))) scope permissions (Just (day 1)) 1 Nothing Nothing
 
 linkBelow :: Permissions -> Scope -> GrantSnapshot
-linkBelow permissions scope = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174006")) (Just (grantId (delegated permissions scope))) scope Set.empty (Just (day 1)) 2 Nothing
+linkBelow permissions scope = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174006")) (Just (grantId (delegated permissions scope))) scope Set.empty (Just (day 1)) 2 Nothing Nothing
 
 collection :: CollectionId
 collection = valid (parseCollectionId "123e4567-e89b-42d3-a456-426614174000")

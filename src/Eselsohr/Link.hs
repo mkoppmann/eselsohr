@@ -10,7 +10,7 @@ A t'LinkName' is a note for whoever manages the link later; it is no part of the
 It checks nothing, so the operation policy has to decide about the proposed child before anyone stores it.
 
 > Right lifetime = mkLifetime 7
-> request = LinkRequest (Set.singleton ReadArticles) (LinkToArticle article) lifetime Nothing False
+> request = LinkRequest (Set.singleton ReadArticles) (LinkToArticle article) lifetime Nothing False Nothing
 > decide instant chain (IssueChild (proposeChild instant acting identifier request))
 
 An t'OpeningValue' belongs to one form that opens a one-time link, and the link’s new secret is derived from it.
@@ -26,6 +26,9 @@ module Eselsohr.Link
     , LinkNameError (..)
     , mkLinkName
     , renderLinkName
+    , AdditionLimit
+    , AdditionLimitError (..)
+    , mkAdditionLimit
 
       -- * Proposed grants
     , proposeChild
@@ -41,13 +44,15 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Builder (byteStringHex, toLazyByteString)
 import Data.Char (digitToInt)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8)
 import Data.Time (UTCTime, addUTCTime, nominalDay)
 import Eselsohr.Article (TitleError (..), mkTitle, renderTitle)
-import Eselsohr.Capability (GrantSnapshot (..), OneTime (..), Permissions, Scope (..), scopeCollection)
+import Eselsohr.Capability (GrantSnapshot (..), OneTime (..), Permission (..), Permissions, Scope (..), maxAdditions, scopeCollection)
 import Eselsohr.Id (ArticleId, CapabilityId)
+import Numeric.Natural (Natural)
 
 ------------------------------------------------------------------------
 -- Requests
@@ -59,6 +64,8 @@ data LinkRequest = LinkRequest
     , requestedLifetime :: Lifetime
     , requestedName :: Maybe LinkName
     , requestedOneTime :: Bool
+    , requestedAdditions :: Maybe AdditionLimit
+    -- ^ It has no effect without AddArticles.
     }
     deriving stock (Eq, Show)
 
@@ -93,13 +100,25 @@ mkLinkName input = case renderTitle <$> mkTitle input of
 renderLinkName :: LinkName -> Text
 renderLinkName (LinkName name) = name
 
+newtype AdditionLimit = AdditionLimit Natural
+    deriving stock (Eq, Show)
+
+data AdditionLimitError = InvalidAdditionLimit
+    deriving stock (Eq, Show)
+
+-- | A limit of 1 to 'maxAdditions' articles.
+mkAdditionLimit :: Integer -> Either AdditionLimitError AdditionLimit
+mkAdditionLimit count
+    | count >= 1 && count <= toInteger maxAdditions = Right (AdditionLimit (fromInteger count))
+    | otherwise = Left InvalidAdditionLimit
+
 ------------------------------------------------------------------------
 -- Proposed grants
 ------------------------------------------------------------------------
 
 -- | The identifier of the child has to be a fresh one.
 proposeChild :: UTCTime -> GrantSnapshot -> CapabilityId -> LinkRequest -> GrantSnapshot
-proposeChild instant acting identifier (LinkRequest permissions scope (Lifetime days) _ oneTime) =
+proposeChild instant acting identifier (LinkRequest permissions scope (Lifetime days) _ oneTime additions) =
     GrantSnapshot
         { grantId = identifier
         , grantParentId = Just (grantId acting)
@@ -110,10 +129,12 @@ proposeChild instant acting identifier (LinkRequest permissions scope (Lifetime 
         , grantExpiresAt = Just (maybe requestedEnd (min requestedEnd) (grantExpiresAt acting))
         , grantDepth = grantDepth acting + 1
         , grantOneTime = if oneTime then Just Unopened else Nothing
+        , grantAdditionsLeft = if AddArticles `Set.member` permissions then limit <$> additions else Nothing
         }
   where
     collection = scopeCollection (grantScope acting)
     requestedEnd = addUTCTime (fromInteger days * nominalDay) instant
+    limit (AdditionLimit count) = count
 
 ------------------------------------------------------------------------
 -- Values that open one-time links

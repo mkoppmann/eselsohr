@@ -33,7 +33,7 @@ Nobody can create a one-time link before 1.5, so an unfinished slice changes not
 
 ## 2. Limited additions
 
-- [ ] 2.1 Let grants have limited additions.
+- [x] 2.1 Let grants have limited additions.
   - Goal: the rules are complete before an addition uses them.
   - Scope: the number in the grant, in its description, and in a request for a link, which no form offers yet; attenuation, and the permissions that a link can pass on; the column and the codec.
   - Checks: properties of attenuation and of the policy over generated trees with limited grants; a stored number that is negative, too large, at the owner’s grant, or without AddArticles.

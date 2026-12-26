@@ -127,11 +127,11 @@ articleFixture = StoredArticle (retag (valid (parseTags "haskell, functional pro
     article = newArticle articleIdentifier (valid (mkTitle "A title")) (valid (parseWebUrl "https://example.com/")) (fromTimestamp 1234567)
 
 rootFixture, childFixture :: StoredGrant
-rootFixture = StoredGrant (GrantSnapshot rootIdentifier Nothing (WholeCollection collection) (Set.fromList [minBound .. maxBound]) Nothing 0 Nothing) (ByteString.replicate 32 1) Nothing
-childFixture = StoredGrant (GrantSnapshot childIdentifier (Just rootIdentifier) (OneArticle collection articleIdentifier) (Set.singleton ReadArticles) (Just (fromTimestamp (-1))) 1 Nothing) (ByteString.replicate 32 2) (Just "phone")
+rootFixture = StoredGrant (GrantSnapshot rootIdentifier Nothing (WholeCollection collection) (Set.fromList [minBound .. maxBound]) Nothing 0 Nothing Nothing) (ByteString.replicate 32 1) Nothing
+childFixture = StoredGrant (GrantSnapshot childIdentifier (Just rootIdentifier) (OneArticle collection articleIdentifier) (Set.singleton ReadArticles) (Just (fromTimestamp (-1))) 1 Nothing Nothing) (ByteString.replicate 32 2) (Just "phone")
 
 readRequest :: LinkRequest
-readRequest = LinkRequest (Set.singleton ReadArticles) LinkToCollection (valid (mkLifetime 7)) Nothing False
+readRequest = LinkRequest (Set.singleton ReadArticles) LinkToCollection (valid (mkLifetime 7)) Nothing False Nothing
 
 fixedBytes :: Int -> IO ByteString.ByteString
 fixedBytes count = pure . ByteString.pack $ take count [0x20 ..]
@@ -223,7 +223,7 @@ insertGrants :: Connection -> CollectionId -> [StoredGrant] -> IO ()
 insertGrants connection owner grants = do
     rows <- mapM (requireRight . toGrantRows owner) grants
     SQL.withSavepoint connection . forM_ rows $ \(row, permissions) -> do
-        SQL.execute connection "INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?)" row
+        SQL.execute connection "INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time, additions_left) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)" row
         SQL.executeMany connection "INSERT INTO capability_permission (capability_id, permission) VALUES (?, ?)" permissions
 
 ------------------------------------------------------------------------
