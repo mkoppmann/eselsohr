@@ -23,10 +23,10 @@ If the system replaces all colors with its own palette, every box, form field, a
 - **THEN** the page uses this palette, and the box of each article has a complete border
 
 ### Requirement: Small screens
-Pages SHALL need no horizontal scrolling at a width of 320 CSS pixels, also with the longest title, URL, tags, and searched text, and with text enlarged to 200%.
+Pages SHALL need no horizontal scrolling at a width of 320 CSS pixels, also with the longest title, URL, tags, name of a link, and searched text, and with text enlarged to 200%.
 Links and controls MUST measure at least 24 by 24 CSS pixels.
-A title or a tag that the browser can’t break into lines, or that its font draws outside of its lines, MUST NOT widen the page or cover another entry of a list.
-The page cuts it off instead, because another person can have chosen it.
+A title, a tag, or the name of a link that the browser can’t break into lines, or that its font draws outside of them, MUST NOT widen the page or cover other text.
+The page cuts it off instead, but leaves room for ordinary accents.
 
 #### Scenario: Long title on a phone
 - **WHEN** a holder opens a page with a title of 500 characters without a space on a screen that is 320 CSS pixels wide
@@ -63,7 +63,7 @@ Whatever the page shows through color or shape, such as the read state, it MUST 
 - **THEN** the title of the page names the list, the searched text, the tag, and the number of the page
 
 ### Requirement: Unknown languages
-The language of a stored title or tag and of a searched text is unknown, so the page MUST declare it as unknown instead of as its own.
+The language of a title, a tag, the name of a link, and a searched text is unknown, so the page MUST declare it as unknown instead of as its own.
 Only its `title` element can’t do this for a part of its text.
 
 #### Scenario: German title on an English page

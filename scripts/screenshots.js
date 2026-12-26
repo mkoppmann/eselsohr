@@ -282,16 +282,24 @@ async function checkLayout(page) {
   assert.deepEqual(layout, { width: 320, small: [], covered: [], split: [] })
 }
 
-// An element looks the same with and without another one, which must not draw over it.
-// The compared picture leaves out rows of pixels that only partly belong to the element.
-async function checkUncovered(page, element, other, message) {
+// The rows of pixels on the page that belong to the element as a whole.
+async function area(page, element) {
   const { x, y, width, height } = await element.boundingBox()
   const top = y + await page.evaluate(() => window.scrollY)
-  const clip = { x, y: Math.ceil(top), width, height: Math.floor(top + height) - Math.ceil(top) }
+  return { x, y: Math.ceil(top), width, height: Math.floor(top + height) - Math.ceil(top) }
+}
+
+// An area looks the same if an element has another style.
+async function checkSame(page, clip, element, style, message) {
   const shown = await page.screenshot({ fullPage: true, clip })
-  await other.evaluate((node) => { node.style.opacity = 0 })
+  await element.evaluate((node, changed) => Object.assign(node.style, changed), style)
   assert.ok(shown.equals(await page.screenshot({ fullPage: true, clip })), message)
-  await other.evaluate((node) => { node.style.opacity = '' })
+  await element.evaluate((node, changed) => Object.keys(changed).forEach((name) => { node.style[name] = '' }), style)
+}
+
+// An element looks the same with and without another one, which must not draw over it.
+async function checkUncovered(page, element, other, message) {
+  await checkSame(page, await area(page, element), other, { opacity: 0 }, message)
 }
 
 // Another person can have chosen the title of the entry below.
@@ -342,15 +350,21 @@ async function checkShare(browser, owner) {
 // Links with extreme names to an article with such a title, and the revocation of one of them.
 async function checkLinks(browser, owner) {
   const target = await firstArticle(owner)
-  const names = ['W'.repeat(100), `m${'\u0300'.repeat(24)}`.repeat(4), '\u{1f468}\u200d'.repeat(50)]
+  const names = ['W'.repeat(100), `m${'\u0300'.repeat(24)}`.repeat(2) + `m${'\u0e39'.repeat(24)}`.repeat(2), '\u{1f468}\u200d'.repeat(50)]
   let above = owner
   for (const name of names) above = await issue(above, name, 7, everything, target)
-  const page = await open(browser, { viewport: { width: 320, height: 640 } })
+  const vietnamese = 'Ấn Độ Ễ'
+  await issue(owner, vietnamese, 7, 'read')
+  const page = await open(browser, { viewport: { width: 320, height: 640 }, deviceScaleFactor: 2 })
   await page.goto(owner)
   await page.getByRole('link', { name: 'Created links' }).click()
   await issued(page, names[2]).waitFor()
   await checkPainting(page)
   await checkLayout(page)
+  const accented = issued(page, names[1])
+  for (const line of await accented.locator('p, li').all()) await checkUncovered(page, line, accented.locator('h2'), 'the name of a link covers what it permits')
+  const named = issued(page, vietnamese)
+  await checkSame(page, await area(page, named), named.locator('h2'), { overflow: 'visible' }, 'the name of a link loses accents')
   for (const fold of await page.getByText('Revoke', { exact: true }).and(page.locator('summary')).all()) await fold.click()
   await checkLayout(page)
   await enlargeText(page)
@@ -441,6 +455,10 @@ async function checkExtremes(browser, owner) {
   await shortest.waitFor({ state: 'detached' })
   await addAgain(page, extremes[3])
   await checkLayout(page)
+  await page.goto(owner)
+  const stored = await addAgain(page, extremes[2])
+  const [message, link] = [await area(page, page.locator('#url-problem')), await area(page, stored)]
+  await checkSame(page, { ...message, height: link.y - message.y - 1 }, stored, { opacity: 0 }, 'a title covers the message about a stored URL')
   await page.goto(owner)
   await addAgain(page, extremes[0])
   for (const fold of await page.getByText('Edit', { exact: true }).all()) await fold.click()
