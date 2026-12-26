@@ -97,7 +97,7 @@ linkItem now place revocation heading (Entry link parent below) = li_ [id_ (rend
         SingleArticle Nothing -> TheArticle <$ p_ (kind <> " to one article")
         SingleArticle (Just title) -> TheArticle <$ (p_ (kind <> " to one article:") *> p_ unknownLanguage (strong_ (toHtml (renderTitle title))))
     mapM_ (p_ . opening) (linkOneTime link)
-    permitted whoever subject (linkPermissions link)
+    permitted whoever subject (linkAdditionsLeft link) (linkPermissions link)
     p_ (class_ "quiet" : [id_ deadline | nameless]) ("It " <> toHtml (expiration now (linkExpiresAt link)) <> ".")
     mapM_ createdWith parent
     when (below > 0) (p_ [class_ "quiet"] (toHtml (if below == 1 then "1 link depends on it." else Text.show below <> " links depend on it.")))

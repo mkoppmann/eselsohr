@@ -63,9 +63,9 @@ sharePageTests =
             told (render (holderOf everything whole) SharedCollection) @?= ["Share this collection", everyone, days] <> own <> sharing'
             told (render (holderOf everything whole) (SharedArticle article (Just title))) @?= ["Share this article", "<b>First</b> &amp; \x2069\x202e", everyone, days] <> own <> sharing'
             told (render (holderOf (Set.fromList [AddArticles, Delegate]) whole) SharedCollection) @?= ["Share this collection", everyone, noChoice, days] <> own <> sharing'
-        , testCase "a browser accepts only the lifetimes and names that the server does" $
-            [map (`attribute` field) ["name", "min", "max", "required", "maxlength"] | field <- elements ["input"] (render (viewAt 1 (Set.fromList [ReadArticles, Delegate]) whole Nothing) (SharedArticle article Nothing)), attribute "type" field `elem` [Just "number", Just "text"]]
-                @?= [[Just "days", Just "1", Just "36500", Just "", Nothing], [Just "name", Nothing, Nothing, Nothing, Just "100"]]
+        , testCase "a browser accepts only the limits, lifetimes, and names that the server does" $
+            [map (`attribute` field) ["name", "min", "max", "required", "maxlength"] | field <- elements ["input"] (render (viewAt 1 (Set.fromList [AddArticles, Delegate]) whole (Just (day 9))) SharedCollection), attribute "type" field `elem` [Just "number", Just "text"]]
+                @?= [[Just "additions", Just "1", Just "1000", Nothing, Nothing], [Just "days", Just "1", Just "36500", Just "", Nothing], [Just "name", Nothing, Nothing, Nothing, Just "100"]]
         , testCase "the choice of reading is described by what the others do without it" $ do
             let deletion = "Deleting works without reading, for articles known from another link."
             forM_ [(SharedCollection, [ChangeTitles, DeleteArticles], ["To change titles, the link also has to allow reading. " <> deletion]), (SharedCollection, [ChangeTitles, ChangeReadState], ["To mark articles as read or change titles, the link also has to allow reading."]), (SharedCollection, [ChangeTags, ChangeTitles, ChangeReadState], ["To mark articles as read, change titles, or change tags, the link also has to allow reading."]), (SharedCollection, [AddArticles, DeleteArticles], [deletion]), (SharedCollection, [AddArticles], []), (SharedArticle article Nothing, [ChangeTitles, DeleteArticles], ["To change its title, the link also has to allow reading."]), (SharedArticle article Nothing, [ChangeTags], ["To change its tags, the link also has to allow reading."]), (SharedArticle article Nothing, [DeleteArticles], [])] $ \(shared, others, expected) -> do
@@ -90,6 +90,11 @@ sharePageTests =
                 length (values "days") @?= 1
                 [(attribute "type" field, attribute "value" field, attribute "checked" field, map (Text.isPrefixOf "A preview in a chat doesn’t open it." . content) (described page field)) | field <- elements ["input"] [form], attribute "name" field == Just "one-time"]
                     @?= [(Just "checkbox", Just "yes", Nothing, [True])]
+        , testCase "a form offers a limit of additions, which it leaves empty, exactly if it offers to let the link add articles" . overEveryPage $ \_ page ->
+            forM_ (elements ["form"] page) $ \form -> do
+                let fields name node = [field | field <- elements ["input"] [node], attribute "name" field == Just name]
+                [(Text.strip (content label), attribute "value" field, map content (described page field)) | label <- elements ["label"] [form], field <- fields "additions" label]
+                    @?= [("Add at most this many articles (optional)", Nothing, ["The number only counts if “add articles” is checked, and everyone who has the link shares it. Leave it empty for no limit."]) | choice <- fields "permission" form, attribute "value" choice == Just "add"]
         , testCase "the way back and the target of the forms keep the list, its page, and the article" $ do
             let reader = viewAt 1 (Set.fromList [ReadArticles, Delegate]) whole Nothing
                 addresses shared grant = (mapMaybe (attribute "action") (elements ["form"] page), mapMaybe (attribute "href") (elements ["a"] page))

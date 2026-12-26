@@ -10,7 +10,7 @@ Its submissions are denied like those of an invalid link, except for 'submitOpen
 
 Each submission except the opening is first checked against the bound grant with "Eselsohr.Web.Offer", so a grant that doesn’t permit it is denied for every input and never starts a write transaction or a fetch.
 This check grants nothing, because the protected operation authorizes the submission again.
-Only 'mayIssueLinks' denies more than this operation, namely links below one that can do nothing.
+Only 'mayIssueLinks' denies more than this operation, namely links below one that can pass on nothing useful.
 
 A rejected submission comes with the current page, where the holder can correct it unless the link is used up, and a t'Focus' finds an edited or already stored article wherever it is now.
 Without ReadArticles, the outcome of an addition is the same for a new and a stored URL.

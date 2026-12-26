@@ -8,7 +8,7 @@ A request without exactly one valid scope and lifetime must be rejected, instead
 -}
 module LinkPageTests (linkPageTests) where
 
-import Control.Monad (foldM, forM_)
+import Control.Monad (foldM, forM_, (>=>))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.List (subsequences)
@@ -95,16 +95,37 @@ linkPageTests =
                 map content (elements ["h1"] page) @?= [heading]
                 notice @?= "Copy this link now. Eselsohr does not store it and cannot show it again. It can be opened only once, so don’t try it out here."
                 assertBool (Text.unpack whoever) (whoever `elem` map content (elements ["p"] page))
-        , testCase "a new link can do nothing exactly if its own page offers nothing" . withCollections $ \_ host -> do
+        , testCase "the page with a new link says how many articles it can add if this is limited, and that no further link can" . withCollections $ \_ host -> do
             owner <- newCollection host
             target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Target" "https://example.com/target" (day 0)
-            forM_ [(permissions, scope) | permissions <- subsequences ["read", "add", "title", "tags", "state", "delete", "delegate inspect revoke"], scope <- ["collection", encodeUtf8 (renderArticleId target)]] $ \(permissions, scope) -> do
-                response <- askForLink host (ownerToken owner) ([("permission", permission) | permission <- permissions] <> [("scope", scope), ("days", "7")])
+            let counted = "An article counts too if the collection already contains its URL."
+                deletion = "Deleting works without reading, for articles known from another link."
+                reading = "read all articles with their tags, also those added later"
+                cases =
+                    [ ("collection", "read add", "1", [reading, "add at most 1 more article"], [])
+                    , ("collection", "add", "1000", ["add at most 1000 more articles"], [counted])
+                    , ("collection", "add delete delegate", "2", ["add at most 2 more articles", "delete articles permanently", "create further links, which can’t add articles or do more than this one"], [deletion, counted])
+                    , ("collection", "add delegate inspect revoke", "2", ["add at most 2 more articles"], [counted])
+                    , ("collection", "read", "2", [reading], [])
+                    , (encodeUtf8 (renderArticleId target), "add delete delegate", "2", ["delete the article permanently", "create further links to the article, which can’t do more than this one"], [])
+                    ]
+            forM_ cases $ \(scope, permissions, number, texts, notes) -> do
+                response <- askForLink host (ownerToken owner) [("permission", permissions), ("scope", scope), ("days", "7"), ("additions", number)]
+                _ <- newLink (ownerToken owner) response
+                let page = parsePage (exchangeBody response)
+                (map content (elements ["li"] page), [content note | note <- drop 1 (elements ["p"] page), attribute "class" note /= Just "quiet"]) @?= (texts, "Whoever has the link can" : notes)
+        , testCase "the page with a new link promises exactly what the link’s own page offers, with and without a limit of additions" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Target" "https://example.com/target" (day 0)
+            forM_ [(permissions, scope, number) | permissions <- subsequences ["read", "add", "title", "tags", "state", "delete", "delegate inspect revoke"], scope <- ["collection", encodeUtf8 (renderArticleId target)], number <- ["", "3"]] $ \choice@(permissions, scope, number) -> do
+                response <- askForLink host (ownerToken owner) ([("permission", permission) | permission <- permissions] <> [("scope", scope), ("days", "7"), ("additions", number)])
                 own <- newLink (ownerToken owner) response >>= answerOf host . pageRequest
                 let says text = ByteString.isInfixOf text . exchangeBody
-                    -- The page of such a link can’t name an article, but a request with an identifier from another link deletes it.
+                    -- The page of such a link can’t name an article, but a request with an identifier from another link deletes or shares it.
                     unseen = scope == "collection" && "delete" `elem` permissions
-                (permissions, scope, says "can do nothing with it" response) @?= (permissions, scope, says "This link offers no actions on this page." own && not unseen)
+                (choice, says "can do nothing with it" response) @?= (choice, says "This link offers no actions on this page." own && not unseen)
+                (choice, says "<li>create further links" response) @?= (choice, says ">Share this " own || unseen && "delegate inspect revoke" `elem` permissions)
+                (choice, says "<li>add articles" response, says "<li>add at most 3 more articles" response) @?= (choice, says "/add" own && number == "", says "This link can add at most 3 more articles." own)
         , testCase "the page with a new link shows its name as text, of unknown language and direction" . withCollections $ \_ host -> do
             owner <- newCollection host
             let named fields = do
@@ -163,6 +184,18 @@ linkPageTests =
                 forM_ [(chosen, reached) | chosen <- ["", "delegate"], reached <- ["collection", article]] $ \(chosen, reached) ->
                     askForLink host bearer ([("permission", chosen) | chosen /= ""] <> [("scope", reached), ("days", "7")]) >>= assertSameResponse unknown
                 storedGrants owner >>= (@?= before)
+        , testCase "a link that could only pass on additions issues links exactly if these have no limit" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            unknown <- unknownPage host owner
+            let below bearer chosen = askForLink host bearer (map ("permission",) chosen <> [("scope", "collection"), ("days", "7")])
+                contributor number = askForLink host (ownerToken owner) [("permission", "add delegate inspect revoke"), ("scope", "collection"), ("days", "7"), ("additions", number)] >>= newLink (ownerToken owner)
+            unlimited <- contributor ""
+            below unlimited ["add"] >>= (@?= 200) . exchangeStatus
+
+            limited <- contributor "3"
+            before <- storedGrants owner
+            forM_ [[], ["delegate"], ["add"]] $ below limited >=> assertSameResponse unknown
+            storedGrants owner >>= (@?= before)
         , testCase "a link at the last depth issues nothing" . withCollections $ \_ host -> do
             owner <- newCollection host
             let ask bearer = askForLink host bearer [("permission", "read delegate"), ("scope", "collection"), ("days", "7")]
@@ -231,6 +264,7 @@ linkPageTests =
         , [("permission", "read"), ("scope", "collection"), ("days", "7"), ("one-time", "")]
         , [("permission", "read"), ("scope", "collection"), ("days", "7"), ("one-time", "yes"), ("one-time", "yes")]
         ]
+            <> [("permission", "add") : ("scope", "collection") : ("days", "7") : map ("additions",) numbers | numbers <- [["0"], ["1001"], ["-1"], ["1.5"], [" 3"], ["three"], ["18446744073709551617"], ["3", "3"], ["", "3"]]]
             <> [[("permission", "read"), ("scope", "collection"), ("days", days)] | days <- ["", "0", "-1", "1.5", " 7", "7 ", "7 days", "36501", "18446744073709551617"]]
 
 askForLink :: CollectionHost -> Text -> [(ByteString, ByteString)] -> IO Exchange

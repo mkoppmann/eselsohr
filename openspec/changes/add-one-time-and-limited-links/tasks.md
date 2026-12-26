@@ -45,7 +45,7 @@ Tasks 1.1 and 2.1 change the schema, so the stored backup of the tests has to be
   - Goal: a contributor understands when the link is used up, also after a double click.
   - Scope: the number at the add form, and the page of a used-up link.
   - Checks: HTTP tests of the last addition, of a second and an invalid submission after it, and of the same response for a stored and a new URL; screenshots.
-- [ ] 2.4 Offer a limit.
+- [x] 2.4 Offer a limit.
   - Goal: a sender can ask for exactly one article.
   - Scope: the field in the form to share, the words on each page that describes a link, the number in the list, and the denial of useless links; the documents as in 1.5.
   - Checks: `LinkPageTests` for all permissions with and without a limit; HTTP tests of empty and malformed numbers, and of a link that could only pass on AddArticles; screenshots.

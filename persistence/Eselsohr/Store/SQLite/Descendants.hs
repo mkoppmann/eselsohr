@@ -89,7 +89,7 @@ describeLink collection (row :. (permissions, title)) = do
         WholeCollection _ -> pure EveryArticle
         OneArticle _ _ -> SingleArticle <$> traverse fromTitleText title
     deadline <- maybe (Left InvalidValue) Right (grantExpiresAt grant)
-    pure (grant, ListedLink (grantId grant) name (viewPermissions (grantView grant)) target deadline (grantOneTime grant))
+    pure (grant, ListedLink (grantId grant) name (viewPermissions (grantView grant)) target deadline (grantOneTime grant) (grantAdditionsLeft grant))
 
 ------------------------------------------------------------------------
 -- Revoking links

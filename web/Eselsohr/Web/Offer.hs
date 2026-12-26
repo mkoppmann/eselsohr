@@ -37,12 +37,13 @@ module Eselsohr.Web.Offer
     , mayDeleteCollection
     ) where
 
-import Data.Maybe (isNothing)
+import Data.Maybe (isJust, isNothing)
 import Data.Set qualified as Set
 import Eselsohr.Capability (Permission (..), Permissions, Scope (..))
 import Eselsohr.Id (ArticleId)
 import Eselsohr.Link (LinkScope (..))
 import Eselsohr.Store (GrantView (..))
+import Numeric.Natural (Natural)
 
 ------------------------------------------------------------------------
 -- Articles
@@ -82,11 +83,12 @@ permitsOn permissions view article = all (`Set.member` viewPermissions view) per
 -- Links
 ------------------------------------------------------------------------
 
-{- | Whether the grant has Delegate, which a description leaves out at the last depth, and a permission that allows something besides.
-No link below it could do anything otherwise, and useless links would only use up the places of others.
+{- | Whether a link below the grant could do something.
+Useless links would only use up the places of others.
+'viewIssuable' already leaves AddArticles out if the additions of the grant are limited.
 -}
 mayIssueLinks :: GrantView -> Bool
-mayIssueLinks view = Delegate `Set.member` effective (subjectOf (ownScope view)) (viewPermissions view)
+mayIssueLinks view = not . Set.null $ effective (subjectOf (ownScope view)) Nothing (viewIssuable view)
 
 -- | A description leaves InspectLinks out for a grant that can have no links below it.
 mayInspectLinks :: GrantView -> Bool
@@ -100,7 +102,7 @@ mayRevokeLinks view = RevokeLinks `Set.member` viewPermissions view
 A link to the collection without ReadArticles shows no article that could be deleted.
 -}
 shareable :: GrantView -> LinkScope -> Permissions
-shareable view scope = effective subject (if deletable then issuable else Set.delete DeleteArticles issuable)
+shareable view scope = effective subject Nothing (if deletable then issuable else Set.delete DeleteArticles issuable)
   where
     issuable = viewIssuable view
     subject = subjectOf scope
@@ -127,17 +129,19 @@ subjectOf = \case
     LinkToCollection -> TheCollection
     LinkToArticle _ -> TheArticle
 
-{- | The permissions among these that allow something in a link that has them all.
+{- | The permissions among these that allow something in a link that has them all, and maybe a limit of additions.
 'mayIssueLinks' uses this function too, so changing it also changes who is denied.
-If only the permissions about links remain, there are none, because the further links would do nothing either.
+Those about links are missing if the further links could do nothing, for example because they can’t add articles below a link with a limit.
 DeleteArticles always stays, because a request with an identifier from another link succeeds without ReadArticles.
 -}
-effective :: Subject -> Permissions -> Permissions
-effective subject permissions
-    | remaining `Set.isSubsetOf` aboutLinks = Set.empty
+effective :: Subject -> Maybe Natural -> Permissions -> Permissions
+effective subject additions permissions
+    | Set.null passedOn = onArticles
     | otherwise = remaining
   where
     remaining = Set.filter allowsSomething permissions
+    onArticles = remaining `Set.difference` aboutLinks
+    passedOn = if isJust additions then Set.delete AddArticles onArticles else onArticles
     allowsSomething permission
         | permission == AddArticles = subject == TheCollection
         | permission `Set.member` changes = ReadArticles `Set.member` permissions

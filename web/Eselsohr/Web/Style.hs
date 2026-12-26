@@ -99,6 +99,7 @@ stylesheet =
     fieldset { margin: 0 0 .75rem; padding: 0; border: 0; }
     legend { margin-bottom: .5rem; padding: 0; }
     .choice { display: flex; gap: .25rem; }
+    .detail { margin: 0 0 .75rem 2rem; }
     [aria-invalid] { border: 2px solid var(--error); }
     [type=checkbox] {
       display: inline-block; width: 1.5rem; height: 1.5rem; min-height: 0; margin: 0 .25rem 0 0;

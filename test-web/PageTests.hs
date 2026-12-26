@@ -13,6 +13,7 @@ import Data.Either (isRight)
 import Data.List (subsequences)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (isNothing)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -22,13 +23,14 @@ import Eselsohr.Article (ArticleState (..), Change (..), mkTitle, newArticle, pa
 import Eselsohr.Authorization (Operation (..), decide)
 import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Permissions, Scope (..), validateChain)
 import Eselsohr.Id (ArticleId, CollectionId, parseArticleId, parseCapabilityId, parseCollectionId)
-import Eselsohr.Link (LinkRequest (..), LinkScope (..), mkLifetime, renderLinkName)
+import Eselsohr.Link (LinkRequest (..), LinkScope (..), mkAdditionLimit, mkLifetime, renderLinkName)
 import Eselsohr.Listing (Filter (..), unlimited)
-import Eselsohr.Store (Revised (..), Revision (..))
+import Eselsohr.Store (Revised (..), Revision (..), grantView)
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditField (..), EditInput (..), EditProblem (..), RejectedEdit (..), StateInput (..), decodeAddForm, decodeDeleteForm, decodeEditForm, decodeLinkForm, decodeStateForm, validateAdd, validateEdit)
 import Eselsohr.Web.Offer (mayAddArticles, mayChangeReadState, mayChangeTags, mayChangeTitle, mayDeleteArticle, mayInspectLinks, mayIssueLinks, mayRevokeLinks)
 import Eselsohr.Web.Page (PageExtras (..), plainPage)
 import Eselsohr.WebUrl (parseWebUrl)
+import Numeric.Natural (Natural)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
 import WebFixtures
@@ -108,17 +110,18 @@ pageTests =
             assertContains unread ">Mark as read</button>"
             assertContains read' "name=\"unread\" value=\"123e4567-e89b-42d3-a456-426614174002.3\""
             assertContains read' ">Mark as unread</button>"
-        , testCase "the checks for the forms agree with the operation policy, and only useful grants issue links, for all permissions and scopes" $
-            forM_ ((,) <$> map Set.fromList (subsequences [minBound .. maxBound]) <*> [whole, oneArticle]) $ \(permissions, scope) -> do
-                let view = viewOf permissions scope Nothing
+        , testCase "the checks for the forms agree with the operation policy, and only grants that can pass on something useful issue links, for all permissions and scopes" $
+            forM_ [(permissions, scope, additions) | permissions <- map Set.fromList (subsequences [minBound .. maxBound]), scope <- [whole, oneArticle], additions <- Nothing : [Just 3 | AddArticles `Set.member` permissions]] $ \choice@(permissions, scope, additions) -> do
+                let acting = delegated permissions scope additions
+                    view = grantView acting
                     offered = [mayAddArticles view, mayInspectLinks view, mayRevokeLinks view] <> [may view target | target <- [article, otherArticle], may <- [mayChangeTitle, mayChangeTags, mayChangeReadState, mayDeleteArticle]]
                     onArticles = [operation collection target | target <- [article, otherArticle], operation <- [RenameArticle, TagArticle, ChangeArticleReadState, DeleteArticle]]
-                    permitted = permittedBy permissions scope
-                (permissions, scope, offered) @?= (permissions, scope, map permitted ([AddArticle collection, InspectDescendants, RevokeDescendants] <> onArticles))
+                    permitted = permittedBy acting
+                (choice, offered) @?= (choice, map permitted ([AddArticle collection, InspectDescendants, RevokeDescendants] <> onArticles))
 
-                -- A grant that permits nothing about articles could only issue links that do nothing either.
-                let useful = any permitted (ReadArticlesIn scope : AddArticle collection : onArticles)
-                (permissions, scope, mayIssueLinks view) @?= (permissions, scope, permitted (IssueChild (linkBelow permissions scope)) && useful)
+                -- Other grants could only issue links that do nothing, and a limited one can’t pass on AddArticles.
+                let useful = any permitted (ReadArticlesIn scope : [AddArticle collection | isNothing additions] <> onArticles)
+                (choice, mayIssueLinks view) @?= (choice, permitted (IssueChild (linkBelow acting)) && useful)
         , testCase "ReadArticles and DeleteArticles show a deletion form without a revision for each article" $ do
             let html = render (viewOf (Set.fromList [ReadArticles, DeleteArticles]) whole Nothing) [listed]
             assertContains html "action=\"/b/token/delete\""
@@ -199,6 +202,11 @@ pageTests =
             let decode fields = requestedOneTime <$> decodeLinkForm ("scope=collection&days=7" <> fields)
             mapM_ (\(fields, oneTime) -> decode fields @?= Just oneTime) [("", False), ("&one_time=yes&One-time=yes", False), ("&one-time=yes", True)]
             mapM_ (\fields -> (fields, decode fields) @?= (fields, Nothing)) ["&one-time", "&one-time=", "&one-time=no", "&one-time=Yes", "&one-time=yes+", "&one-time=%FF", "&one-time=yes&one-time=yes", "&one-time=yes&one-time="]
+        , testCase "link form decoding reads a limit of additions, which can be missing or empty, but not malformed or repeated" $ do
+            let decode fields = requestedAdditions <$> decodeLinkForm ("scope=collection&days=7" <> fields)
+                limit = Just . valid . mkAdditionLimit
+            mapM_ (\(fields, additions) -> decode fields @?= Just additions) [("", Nothing), ("&additions=", Nothing), ("&Additions=0", Nothing), ("&additions=1", limit 1), ("&additions=1000", limit 1000)]
+            mapM_ (\fields -> (fields, decode fields) @?= (fields, Nothing)) ["&additions=0", "&additions=1001", "&additions=-1", "&additions=+1", "&additions=1+", "&additions=%2B1", "&additions=1.0", "&additions=1e2", "&additions=x", "&additions=%FF", "&additions=" <> Char8.replicate 20 '1', "&additions=1&additions=1", "&additions=&additions=1"]
         , testCase "an edit has one article and revision, and a title, tags, or both, which can be any text" $ do
             let edition = "edition=123e4567-e89b-42d3-a456-426614174002"
                 decoded number = Just . EditInput article (Revision number)
@@ -233,18 +241,17 @@ pageTests =
     listed = Revised (newArticle article (valid (mkTitle "Listed")) (valid (parseWebUrl "https://example.com/")) (day 0)) (Revision 3)
 
 -- | Whether the policy permits an operation to a child of the root grant.
-permittedBy :: Permissions -> Scope -> Operation -> Bool
-permittedBy permissions scope operation = isRight (decide (day 0) chain operation)
+permittedBy :: GrantSnapshot -> Operation -> Bool
+permittedBy child operation = isRight (decide (day 0) chain operation)
   where
-    child = delegated permissions scope
     chain = valid (validateChain (day 0) collection (grantId child) [child, root])
     root = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174004")) Nothing (WholeCollection collection) (Set.fromList [minBound .. maxBound]) Nothing 0 Nothing Nothing
 
-delegated :: Permissions -> Scope -> GrantSnapshot
-delegated permissions scope = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174005")) (Just (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174004"))) scope permissions (Just (day 1)) 1 Nothing Nothing
+delegated :: Permissions -> Scope -> Maybe Natural -> GrantSnapshot
+delegated permissions scope = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174005")) (Just (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174004"))) scope permissions (Just (day 1)) 1 Nothing
 
-linkBelow :: Permissions -> Scope -> GrantSnapshot
-linkBelow permissions scope = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174006")) (Just (grantId (delegated permissions scope))) scope Set.empty (Just (day 1)) 2 Nothing Nothing
+linkBelow :: GrantSnapshot -> GrantSnapshot
+linkBelow parent = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174006")) (Just (grantId parent)) (grantScope parent) Set.empty (Just (day 1)) 2 Nothing Nothing
 
 collection :: CollectionId
 collection = valid (parseCollectionId "123e4567-e89b-42d3-a456-426614174000")

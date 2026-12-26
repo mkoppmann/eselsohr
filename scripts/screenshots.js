@@ -1,6 +1,6 @@
 // Screenshots of the pages of Eselsohr with invented articles, for pull requests and the README.
 // It also fails if a page with extreme articles doesn’t fit a narrow phone, also with text of twice the size, if an article covers another one, if a link or control is covered or too small for a finger, if a line ends inside of a word of a button,
-// if the message about a stored URL doesn’t lead to its article, if a submission loses the place in its list or hides its message, if going back shows another tag or text than the list has, if a deletion or a revocation needs no confirmation, if the form for a link accepts a lifetime beyond the limits, if a new link doesn’t open its article, if a double click or a busy collection costs a one-time link, if a double click on the form of a link for one article loses what was submitted, if a link that only adds shows one, if a deleted collection still opens,
+// if the message about a stored URL doesn’t lead to its article, if a submission loses the place in its list or hides its message, if going back shows another tag or text than the list has, if a deletion or a revocation needs no confirmation, if the form for a link accepts a lifetime beyond the limits, if a new link doesn’t open its article, if a double click or a busy collection costs a one-time link, if a link for one article can’t be created, accepts another one, or loses it after a double click, if a link that only adds shows one, if a deleted collection still opens,
 // or if Chromium reports a problem, such as a style that the policy forbids.
 // Usage: node scripts/screenshots.js DIRECTORY
 // Needs Playwright with Chromium, which the cloud environment provides, and a build of the executable.
@@ -135,6 +135,10 @@ const states = {
     await page.getByRole('button', { name: 'Share this collection' }).click()
     await createOneTimeLink(page, 'Alex')
   },
+  'new-limited-link-': async (page) => {
+    await page.getByRole('button', { name: 'Share this collection' }).click()
+    await createLimitedLink(page, 3)
+  },
   'one-time-': async (page, owner) => {
     await page.goto(await issue(owner, 'Alex', 7, 'read', 'collection', oneTime))
   },
@@ -159,17 +163,17 @@ const states = {
     assert.equal(await page.getByRole('link').count(), 0, 'a link that only adds shows an article or a list')
   },
   // These contributors submit a stored URL too, which counts like a new one.
-  'limited-': async (page, owner, _, collections) => {
-    await page.goto(await issueLimited(owner, collections, 3))
+  'limited-': async (page, owner) => {
+    await page.goto(await issueLimited(owner, 3))
     await page.getByText('This link can add at most 3 more articles.').waitFor()
   },
-  'last-addition-': async (page, owner, _, collections) => {
-    await page.goto(await issueLimited(owner, collections, 1))
+  'last-addition-': async (page, owner) => {
+    await page.goto(await issueLimited(owner, 1))
     await add(page, articles[0])
     await page.getByText('This link can’t add any more articles.').waitFor()
   },
-  'used-up-': async (page, owner, _, collections) => {
-    const link = await issueLimited(owner, collections, 1)
+  'used-up-': async (page, owner) => {
+    const link = await issueLimited(owner, 1)
     await page.goto(link)
     await submitAddition(link, articles[0])
     await add(page, articles[0])
@@ -267,6 +271,14 @@ async function createOneTimeLink(page, name) {
   await createLink(page)
 }
 
+async function createLimitedLink(page, additions) {
+  await page.getByLabel('read all articles').uncheck()
+  await page.getByLabel('add articles', { exact: true }).check()
+  await page.getByLabel('Add at most this many articles').fill(`${additions}`)
+  await page.getByRole('textbox', { name: 'Name, such as “Book club”' }).fill('Potluck')
+  await createLink(page)
+}
+
 const oneTime = { 'one-time': 'yes' }
 const openedNotice = 'Keep the address of this page'
 const usedUp = 'so nothing was added now'
@@ -278,14 +290,8 @@ async function issue(address, name, days, permission, scope = 'collection', choi
   return (await response.text()).match(/http:[^"]+\/b\/[^"]+/)[0]
 }
 
-// Create a link that can add this many articles, which no form offers yet.
-async function issueLimited(owner, collections, additions) {
-  const name = 'Potluck'
-  const address = await issue(owner, name, 7, 'add')
-  const writer = database(owner, collections)
-  writer.prepare('UPDATE capability SET additions_left = ? WHERE petname = ?').run(additions, name)
-  writer.close()
-  return address
+function issueLimited(owner, additions) {
+  return issue(owner, 'Potluck', 7, 'add', 'collection', { additions })
 }
 
 function database(owner, collections) {
@@ -324,7 +330,7 @@ async function addLinks(owner) {
   const phone = await issue(owner, 'Phone', 90, everything)
   await issue(phone, 'Neighbors', 30, 'read state')
   await issue(phone, '', 1, 'read', target)
-  await issue(owner, 'Suggestions from the book club', 14, 'add')
+  await issue(owner, 'Suggestions from the book club', 14, 'add', 'collection', { additions: 3 })
   await openOnce(await issue(owner, 'Sam', 7, 'read', 'collection', oneTime))
   await issue(owner, 'Alex', 7, 'read', 'collection', oneTime)
 }
@@ -583,17 +589,22 @@ async function checkPlace(browser, owner) {
   await page.close()
 }
 
+// The browser submits the form for a link with none of these values, and moves the focus to their field.
+async function checkRefused(page, field, values) {
+  for (const value of values) {
+    await field.fill(value)
+    await page.getByRole('button', { name: 'Create link', exact: true }).click()
+    assert.ok(await field.evaluate((element) => element === document.activeElement && !element.validity.valid), `the browser accepts “${value}”`)
+  }
+}
+
 // The browser only submits a lifetime within the limits. The shown link has to fit the page and to open the article that it was created for.
 async function checkLink(browser, owner) {
   const page = await open(browser, { viewport: { width: 320, height: 640 } })
   await page.goto(owner)
   const title = await shareFirst(page)
   const days = page.getByLabel('Days until the link expires')
-  for (const value of ['', '0', '1.5', '36501']) {
-    await days.fill(value)
-    await page.getByRole('button', { name: 'Create link' }).click()
-    assert.ok(await days.evaluate((field) => field === document.activeElement && !field.validity.valid), `the browser accepts ${value} days`)
-  }
+  await checkRefused(page, days, ['', '0', '1.5', '36501'])
   await days.fill('30')
   await createLink(page)
   await checkLayout(page)
@@ -672,16 +683,25 @@ async function checkOneTimeLink(browser, owner, collections) {
   await page.close()
 }
 
-// After a double click on the form of a link for one article, the browser shows that the link is used up, with the submitted texts.
-async function checkLimitedLink(browser, owner, collections) {
+// A link for one article is created, adds this article, and is used up, which the browser shows after a double click with the submitted texts, and the list too.
+async function checkLimitedLink(browser, owner) {
   const page = await open(browser, { viewport: { width: 320, height: 640 } })
-  const link = await issueLimited(owner, collections, 1)
+  await page.goto(owner)
+  await page.getByRole('button', { name: 'Share this collection' }).click()
+  await checkRefused(page, page.getByLabel('Add at most this many articles'), ['0', '1.5', '1001'])
+  await createLimitedLink(page, 1)
+  await page.getByText('add at most 1 more article').waitFor()
+  await checkBothSizes(page)
+  const link = await page.getByRole('link', { name: new URL(owner).origin }).textContent()
   await page.goto(link)
   await checkBothSizes(page)
   const [submitted] = extremes
   const targets = await clickTwice(page, link, () => enter(page, submitted), usedUp)
   assert.deepEqual(targets, [`${new URL(link).pathname}?added`, undefined], 'a double click has other results')
   assert.deepEqual(await page.locator('input').evaluateAll((fields) => fields.map((field) => field.value)), submitted.slice(0, 2))
+  await checkBothSizes(page)
+  await page.goto(`${owner}/links`)
+  await issued(page, 'Potluck').getByText('add no more articles').waitFor()
   await checkBothSizes(page)
   await page.close()
 }
@@ -752,7 +772,7 @@ async function main(target) {
     await checkShare(browser, extreme)
     await checkLinks(browser, extreme)
     await checkOneTimeLink(browser, unwanted, collections)
-    await checkLimitedLink(browser, extreme, collections)
+    await checkLimitedLink(browser, extreme)
     await addLinks(owner)
     await Promise.all([checkExtremes(browser, extreme), checkPages(browser, owner), checkPlace(browser, owner), checkLink(browser, owner), checkDeletion(browser, unwanted)])
     const reader = await open(browser)
@@ -764,7 +784,7 @@ async function main(target) {
       for (const [name, options] of Object.entries(views)) {
         const page = await open(browser, options)
         await page.goto(owner)
-        await prepare(page, owner, full, collections)
+        await prepare(page, owner, full)
         await page.waitForLoadState()
         await page.screenshot({ path: path.join(target, `${prefix}${name}.png`), fullPage: ['share-', 'links-'].includes(prefix) })
         if (readme.includes(prefix + name)) {

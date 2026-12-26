@@ -374,6 +374,8 @@ data ListedLink = ListedLink
     , linkExpiresAt :: UTCTime
     , linkOneTime :: Maybe OneTime
     -- ^ There is no value for a usual link.
+    , linkAdditionsLeft :: Maybe Natural
+    -- ^ How many articles the link can still add, if there is a limit.
     }
     deriving stock (Eq, Show)
 

@@ -59,7 +59,7 @@ import Data.Text.Read (decimal)
 import Eselsohr.Article (ArticleState (..), Change (..), Title, TitleError (..), mkTitle, parseTags)
 import Eselsohr.Capability (Permission (..))
 import Eselsohr.Id (ArticleId, CapabilityId, parseArticleId, parseCapabilityId, renderArticleId)
-import Eselsohr.Link (Lifetime, LinkName, LinkNameError (..), LinkRequest (..), LinkScope (..), OpeningValue, mkLifetime, mkLinkName, parseOpeningValue)
+import Eselsohr.Link (AdditionLimit, Lifetime, LinkName, LinkNameError (..), LinkRequest (..), LinkScope (..), OpeningValue, mkAdditionLimit, mkLifetime, mkLinkName, parseOpeningValue)
 import Eselsohr.Store (Revision (..))
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)
 import Network.HTTP.Types (SimpleQuery, urlDecode)
@@ -191,7 +191,7 @@ decodeConfirmation = checkedField "confirm"
 
 {- | The request for a link, in which one field can name several permissions, because one checkbox can stand for several.
 The scope and the lifetime have to be there exactly once, because a default, or the first of two values, could give the link more than the holder chose.
-For the same reason, a malformed or repeated choice of a one-time link isn’t ignored.
+For the same reason, a malformed or repeated choice of a one-time link or of a limit of additions isn’t ignored.
 -}
 decodeLinkForm :: ByteString -> Maybe LinkRequest
 decodeLinkForm body = do
@@ -200,7 +200,8 @@ decodeLinkForm body = do
     lifetime <- singleField "days" body >>= parseLifetime
     name <- textFields "name" body >>= parseName
     oneTime <- checkedField "one-time" body
-    pure (LinkRequest (Set.fromList permissions) scope lifetime name oneTime Nothing)
+    additions <- textFields "additions" body >>= parseAdditionLimit
+    pure (LinkRequest (Set.fromList permissions) scope lifetime name oneTime additions)
 
 permissionName :: Permission -> Text
 permissionName = \case
@@ -238,6 +239,14 @@ parseName = \case
         Right name -> Just (Just name)
         Left EmptyLinkName -> Just Nothing
         Left InvalidLinkName -> Nothing
+    _ -> Nothing
+
+-- | The limit of additions, or 'Nothing' inside if it is missing or empty.
+parseAdditionLimit :: [Text] -> Maybe (Maybe AdditionLimit)
+parseAdditionLimit = \case
+    [] -> Just Nothing
+    [""] -> Just Nothing
+    [value] -> parseNumber value >>= either (const Nothing) (Just . Just) . mkAdditionLimit
     _ -> Nothing
 
 -- | Why a permitted request created no link: its article is gone, or the collection has as many links as the holder may fill it up to.
