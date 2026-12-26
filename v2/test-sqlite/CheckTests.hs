@@ -335,6 +335,3 @@ longArticles =
           title = valid (mkTitle ("Article " <> digits <> Text.replicate 200 " é"))
           url = valid (parseWebUrl ("https://example.com/" <> digits))
     ]
-
-storedArticles :: Connection -> IO [StoredArticle]
-storedArticles connection = SQL.query_ connection (selectArticles <> " ORDER BY rowid") >>= mapM (requireRight . fromArticleRow)

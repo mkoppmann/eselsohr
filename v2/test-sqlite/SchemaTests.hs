@@ -10,7 +10,7 @@ import Data.ByteString qualified as ByteString
 import Data.Int (Int64)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Database.SQLite.Simple (Connection, Only (..))
+import Database.SQLite.Simple (Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite3 qualified as SQLite
 import Eselsohr.Article (Article (..))

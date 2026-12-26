@@ -4,7 +4,6 @@ Description : Protected article read tests
 -}
 module ReadTests (readTests) where
 
-import BearerTests (goldenDigest, goldenToken, otherDigest, otherToken, zeroDigest, zeroToken)
 import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (AsyncException (..), MaskingState (..), bracket, bracket_, fromException, getMaskingState, mask_, throwIO, try)
 import Control.Monad (forM_, void)
@@ -18,15 +17,15 @@ import Database.SQLite.Simple (Connection (..), Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite3 qualified as SQLite
 import Database.SQLite3.Direct qualified as Direct
-import Eselsohr.Article (Article (..), parseTags)
+import Eselsohr.Article (Article (..))
 import Eselsohr.Capability
 import Eselsohr.Id
 import Eselsohr.Listing (Filter (..), Listing (..), unlimited)
 import Eselsohr.Store.SQLite.Articles
-import Eselsohr.Store.SQLite.Bearer (Bearer, parseBearer)
+import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Open (withExistingFile)
-import Eselsohr.WebUrl (WebUrl, parseWebUrl)
+import OwnedCollection
 import SqliteFixtures
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
@@ -54,7 +53,7 @@ authorityTests =
             listAt connection bearer >>= assertSame (Right [])
         , testCase "a child reads exactly its article and no list" . withReadDatabase $ \_ connection _ -> do
             insertGrant connection collection readChild
-            bearer <- requireRight (parseBearer zeroToken)
+            bearer <- bearerFor zeroToken
             readAt connection bearer articleIdentifier >>= assertSame (Right (Just articleFixture))
             readAt connection bearer (articleId (storedArticle secondArticle)) >>= assertLeft StoreDenied
             assertAutocommit connection
@@ -79,7 +78,7 @@ authorityTests =
             expected <- requireRight ((,) <$> toArticleRow articleFixture <*> toArticleRow secondArticle)
             assertSame (bimap Just Just expected) result
         , testCase "unknown and add-only bearers deny before any article query" . withReadDatabase $ \_ connection _ -> do
-            bearer <- requireRight (parseBearer zeroToken)
+            bearer <- bearerFor zeroToken
             SQL.execute_ connection "PRAGMA foreign_keys = OFF"
             SQL.execute_ connection "DROP TABLE article"
             SQL.execute_ connection "PRAGMA foreign_keys = ON"
@@ -99,7 +98,7 @@ authorityTests =
             listAt connection bearer >>= assertLeft StoreCorrupt
         , testCase "the clock is sampled inside each transaction with strict expiry" . withReadDatabase $ \_ connection _ -> do
             insertGrant connection collection readChild
-            bearer <- requireRight (parseBearer zeroToken)
+            bearer <- bearerFor zeroToken
             calls <- newIORef (0 :: Int)
 
             forM_ [(fromTimestamp 1999999, True), (deadline, False), (fromTimestamp 2000001, False)] $ \(now, allowed) -> do
@@ -114,7 +113,7 @@ authorityTests =
             readIORef calls >>= (@?= 3)
         , testCase "four delegation edges load and validate successfully" . withReadDatabase $ \_ connection _ -> do
             installChain connection
-            bearer <- requireRight (parseBearer zeroToken)
+            bearer <- bearerFor zeroToken
             listAt connection bearer >>= assertSame (Right [articleFixture, secondArticle])
         , testCase "a sixth grant is not loaded beyond the ancestry bound" . withReadDatabase $ \_ connection _ -> do
             installChain connection
@@ -123,7 +122,7 @@ authorityTests =
             identifier <- requireRight (toCapabilityBytes (chainId 9))
             SQL.execute connection "UPDATE capability SET parent_id = ? WHERE depth = 1 AND id <> ?" (identifier, identifier)
             SQL.execute_ connection "UPDATE capability SET petname = CAST(x'ff' AS TEXT) WHERE parent_id IS NULL"
-            bearer <- requireRight (parseBearer zeroToken)
+            bearer <- bearerFor zeroToken
             await (listAt connection bearer) >>= assertLeft StoreDenied
         , testCase "missing, cyclic, expired, and non-attenuating ancestors deny" $
             forM_ chainCorruptions $ \mutation -> withReadDatabase $ \_ connection _ -> do
@@ -131,17 +130,16 @@ authorityTests =
                 SQL.execute_ connection "PRAGMA foreign_keys = OFF"
                 SQL.execute_ connection mutation
                 SQL.execute_ connection "PRAGMA foreign_keys = ON"
-                bearer <- requireRight (parseBearer zeroToken)
+                bearer <- bearerFor zeroToken
                 await (listAt connection bearer) >>= assertLeft StoreDenied
                 assertAutocommit connection
         , testCase "two files bind repeated article and grant IDs to their own bearer" . withReadDatabase $ \_ first firstBearer ->
             withEmptyDatabaseFor otherCollection $ \_ _ second -> do
                 createSchema second otherCollection
                 let otherArticle = articleFixture{storedRevision = 19}
-                    root = rootFixture{storedGrant = (storedGrant rootFixture){grantScope = WholeCollection otherCollection}, storedTokenHash = otherDigest}
                 insertArticle second otherArticle
-                insertGrant second otherCollection root
-                secondBearer <- requireRight (parseBearer otherToken)
+                insertGrant second otherCollection (ownerFixture otherCollection otherDigest)
+                secondBearer <- bearerFor otherToken
 
                 readAt first firstBearer articleIdentifier >>= assertSame (Right (Just articleFixture))
                 readAt second secondBearer articleIdentifier >>= assertSame (Right (Just otherArticle))
@@ -175,14 +173,14 @@ storageTests =
             SQL.execute_ connection "CREATE TABLE capability AS SELECT * FROM copy"
             SQL.execute connection "INSERT INTO capability SELECT * FROM copy WHERE depth = ?" (Only depth)
             SQL.execute_ connection "PRAGMA foreign_keys = ON"
-            bearer <- requireRight (parseBearer zeroToken)
+            bearer <- bearerFor zeroToken
             listAt connection bearer >>= assertLeft StoreCorrupt
         , testCase "malformed parent permissions and grant fields are corruption" $
             forM_ ["UPDATE capability_permission SET permission = 'unknown' WHERE permission = 'read' AND capability_id = (SELECT id FROM capability WHERE depth = 2)", "UPDATE capability SET petname = CAST(x'ff' AS TEXT) WHERE depth = 2", "UPDATE capability SET depth = 99 WHERE depth = 2"] $ \mutation -> withReadDatabase $ \_ connection _ -> do
                 installChain connection
                 SQL.execute_ connection "PRAGMA ignore_check_constraints = ON"
                 SQL.execute_ connection mutation
-                bearer <- requireRight (parseBearer zeroToken)
+                bearer <- bearerFor zeroToken
                 listAt connection bearer >>= assertLeft StoreCorrupt
                 assertAutocommit connection
         , testCase "an unknown permission beside all known ones is corruption" . forM_ [2, 4 :: Int] $ \depth -> withReadDatabase $ \_ connection _ -> do
@@ -193,7 +191,7 @@ storageTests =
             SQL.execute connection "INSERT INTO capability_permission SELECT (SELECT id FROM capability WHERE depth = ?), permission FROM (SELECT permission FROM capability_permission JOIN capability ON capability_id = id WHERE depth = 0 UNION SELECT 'zzz')" (Only depth)
             [Only count] <- SQL.query connection "SELECT count(*) FROM capability_permission JOIN capability ON capability_id = id WHERE depth = ?" (Only depth)
             count @?= (10 :: Int)
-            bearer <- requireRight (parseBearer zeroToken)
+            bearer <- bearerFor zeroToken
             listAt connection bearer >>= assertLeft StoreCorrupt
         , testCase "duplicate article IDs fail both reads" . withReadDatabase $ \_ connection bearer -> do
             loosenArticles connection
@@ -317,7 +315,7 @@ transactionTests =
             readAt connection bearer articleIdentifier >>= assertSame (Right (Just articleFixture))
         , testCase "a read finishes before a waiting revocation commits; the next read is denied" . withReadDatabase $ \path connection _ -> do
             insertGrant connection collection readChild
-            bearer <- requireRight (parseBearer zeroToken)
+            bearer <- bearerFor zeroToken
             entered <- newEmptyMVar
             resume <- newEmptyMVar
             finished <- newEmptyMVar
@@ -347,7 +345,7 @@ transactionTests =
                         )
 
             readAt connection bearer articleIdentifier >>= assertLeft StoreDenied
-            owner <- requireRight (parseBearer goldenToken)
+            owner <- bearerFor goldenToken
             readAt connection owner articleIdentifier >>= assertSame (Right (Just articleFixture{storedRevision = 42}))
             assertAutocommit connection
         ]
@@ -356,28 +354,11 @@ transactionTests =
 -- Fixtures and database checks
 ------------------------------------------------------------------------
 
-instant, deadline :: UTCTime
-instant = fromTimestamp 1000000
-deadline = fromTimestamp 2000000
-
 readChild :: StoredGrant
 readChild = childFixture{storedGrant = (storedGrant childFixture){grantExpiresAt = Just deadline}, storedTokenHash = zeroDigest}
 
-secondArticle :: StoredArticle
-secondArticle = articleFixture{storedArticle = (storedArticle articleFixture){articleId = identifier, articleUrl = secondUrl, articleTags = tags}, storedRevision = 7}
-  where
-    -- One tag is also on the first article.
-    tags = either (error . show) id (parseTags "haskell, security")
-    identifier = either (error . show) id (parseArticleId "123e4567-e89b-42d3-a456-426614174008")
-
 withReadDatabase :: (FilePath -> Connection -> Bearer -> IO a) -> IO a
-withReadDatabase use = withEmptyDatabase $ \path _ connection -> do
-    createSchema connection collection
-    insertGrant connection collection rootFixture{storedTokenHash = goldenDigest}
-    insertArticle connection articleFixture
-    insertArticle connection secondArticle
-    bearer <- requireRight (parseBearer goldenToken)
-    use path connection bearer
+withReadDatabase = withOwner [articleFixture, secondArticle]
 
 readAt :: Connection -> Bearer -> ArticleId -> IO (Either StoreError (Maybe StoredArticle))
 readAt = readWithClock (pure instant)
@@ -392,7 +373,7 @@ listWithClock :: IO UTCTime -> Connection -> Bearer -> IO (Either StoreError [St
 listWithClock clock connection bearer = fmap listingArticles <$> listArticles connection bearer clock (unlimited Everything 1) Nothing
 
 chainId :: Int -> CapabilityId
-chainId depth = either (error . show) id . parseCapabilityId $ "123e4567-e89b-42d3-a456-42661417401" <> Text.pack (show depth)
+chainId depth = valid . parseCapabilityId $ "123e4567-e89b-42d3-a456-42661417401" <> Text.pack (show depth)
 
 installChain :: Connection -> IO ()
 installChain connection = forM_ [1 .. 4] $ \depth -> do
@@ -416,15 +397,3 @@ chainCorruptions =
     , "UPDATE capability SET expires_at = 1000000 WHERE depth = 4"
     , "UPDATE capability SET scope_article_id = (SELECT id FROM article LIMIT 1) WHERE depth = 2"
     ]
-
-loosenArticles :: Connection -> IO ()
-loosenArticles connection = do
-    SQL.execute_ connection "PRAGMA foreign_keys = OFF"
-    SQL.execute_ connection "CREATE TABLE copy AS SELECT * FROM article"
-    SQL.execute_ connection "DROP TABLE article"
-    SQL.execute_ connection "CREATE TABLE article AS SELECT * FROM copy"
-    SQL.execute_ connection "PRAGMA foreign_keys = ON"
-
--- | Another URL than the one of the first article, because a collection stores each URL once.
-secondUrl :: WebUrl
-secondUrl = either (error . show) id (parseWebUrl "https://example.com/second")

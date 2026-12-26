@@ -196,7 +196,7 @@ serveTests =
             forM_ ["first", "second"] $ \name ->
                 assertBool (Char8.unpack name <> " is missing") (("href=\"https://example.com/" <> name <> "\"") `ByteString.isInfixOf` rawBody page)
             finished @?= ("", "")
-            stored <- SQL.withConnection (directory </> "collections" </> collectionFile owner) $ \connection ->
+            stored <- SQL.withConnection (storedPath directory owner) $ \connection ->
                 SQL.query_ connection "SELECT created_at FROM article ORDER BY url"
             let times = [before] <> map (fromTimestamp . SQL.fromOnly) stored <> [after]
             assertBool (show times) (length times == 4 && and (zipWith (<) times (drop 1 times)))
@@ -240,16 +240,16 @@ serveTests =
             port <- freePort
             let collections = directory </> "collections"
                 elsewhere = directory </> "elsewhere"
-                visit = forM [owner, stranger] $ \bearer -> rawStatus <$> exchange port (request "GET" (ownerPage bearer) [] "")
+                statusOfBoth = mapM (fmap rawStatus . visit port) [owner, stranger]
             (statuses, reported) <- serving [] directory port $ do
-                before <- visit
+                before <- statusOfBoth
                 renameDirectory collections elsewhere
-                removed <- visit
+                removed <- statusOfBoth
                 createDirectory collections
-                replaced <- visit
+                replaced <- statusOfBoth
                 removeDirectory collections
                 renameDirectory elsewhere collections
-                after <- visit
+                after <- statusOfBoth
                 pure [before, removed, replaced, after]
             statuses @?= [[200, 404], [500, 500], [500, 500], [200, 404]]
             let unavailable bearer = "Collection " <> Char8.pack (identifierOf bearer) <> " is unavailable."
@@ -351,7 +351,7 @@ stopTests =
                     added <- exchangeLate port (ownerPage owner <> "/add") (ByteString.length addition) (addition <$ signal sigTERM process)
                     fmap rawStatus added @?= Just 503
                     waitForProcess process >>= (@?= ExitSuccess)
-            SQL.withConnection (directory </> "collections" </> collectionFile owner) $ \connection -> do
+            SQL.withConnection (storedPath directory owner) $ \connection -> do
                 SQL.execute_ connection "BEGIN EXCLUSIVE"
                 servingAfter [] end [] directory port (pure ()) >>= (@?= ((), ("", "")))
         , testCase "an idle connection doesn’t delay the end by more than two seconds" . withData $ \directory -> do
@@ -388,7 +388,7 @@ stopTests =
                     waitForProcess process >>= (@?= ExitSuccess)
             (_, (output, errors)) <- servingWith command{cmdspec = ShellCommand "ulimit -n 64 && exec eselsohr-v2 serve"} (loopback port) [] end (pure ())
             (output, nub (Char8.lines errors)) @?= ("", ["A request failed with an exception of type IOException."])
-            stored <- SQL.withConnection (directory </> "collections" </> collectionFile owner) (`SQL.query_` "SELECT count(*) FROM article")
+            stored <- SQL.withConnection (storedPath directory owner) (`SQL.query_` "SELECT count(*) FROM article")
             stored @?= [SQL.Only (0 :: Int)]
         , testCase "a server that waits for a reader of its messages ends too" . withData $ \directory -> do
             port <- freePort
@@ -493,7 +493,7 @@ backupTests =
             port <- freePort
             _ <- serving [] directory port . forM_ ["a", "b", "c"] $ \round' -> do
                 forM_ ["1", "2"] $ \number -> add port owner (round' <> number) >>= (@?= 303) . rawStatus
-                before <- titles (directory </> "collections" </> collectionFile owner)
+                before <- titles (storedPath directory owner)
                 bytes <- beside [add port owner (round' <> "-" <> Char8.pack (show number)) | number <- [1 :: Int ..]] (backUp directory owner)
 
                 withSystemTempDirectory "eselsohr-backup" $ \other -> do
@@ -511,7 +511,7 @@ backupTests =
                 add port owner "new" >>= (@?= 303) . rawStatus
                 page <- exchange port (request "GET" (ownerPage owner) [] "")
                 rawStatus page @?= 200
-                identifier <- SQL.withConnection (directory </> "collections" </> collectionFile owner) (`SQL.query_` "SELECT lower(hex(id)) FROM article WHERE title = 'new'")
+                identifier <- SQL.withConnection (storedPath directory owner) (`SQL.query_` "SELECT lower(hex(id)) FROM article WHERE title = 'new'")
                 deleted <- case identifier of
                     [SQL.Only digits] -> post port (ownerPage owner <> "/delete") ("article=" <> encodeUtf8 (hyphenated digits))
                     _ -> assertFailure "the article is missing"
@@ -557,7 +557,7 @@ backupTests =
                 ]
                 $ \(changes, message) -> do
                     owner <- createOwner directory
-                    SQL.withConnection (directory </> "collections" </> collectionFile owner) $ \connection ->
+                    SQL.withConnection (storedPath directory owner) $ \connection ->
                         forM_ changes $ \change -> SQL.query_ connection change :: IO [[SQL.SQLData]]
                     refuses (identifierOf owner) message
         ]
@@ -588,7 +588,7 @@ With 17 pages, the command waits when it closes its output, because its last par
 waiting :: FilePath -> Bearer -> (Fd -> Handle -> ProcessHandle -> IO a) -> IO a
 waiting directory owner use = do
     -- This URL doesn’t fit into the page of its index.
-    SQL.withConnection (directory </> "collections" </> collectionFile owner) $ \connection ->
+    SQL.withConnection (storedPath directory owner) $ \connection ->
         SQL.execute_ connection "INSERT INTO article (id, title, title_folded, url, state, created_at) VALUES (x'123e4567e89b42d3a456426614174002', 'long', 'long', printf('https://example.com/%01500d', 0), 'unread', 0)"
     command <- executable [dataDirectory directory, publicOrigin] ["backup", identifierOf owner]
     (readEnd, writeEnd) <- Posix.createPipe
@@ -632,11 +632,11 @@ storedBackupTests =
         , testCase "a problem is an error that names the collection, and the others get a backup" . withBackups $ \directory -> do
             [damaged, interrupted, piped, intact, ahead, stuck] <- replicateM 6 (createOwner directory)
             time <- getCurrentTime
-            SQL.withConnection (directory </> "collections" </> collectionFile damaged) $ \connection -> SQL.execute_ connection "PRAGMA user_version = 2"
-            writeFile (directory </> "collections" </> collectionFile interrupted <> "-journal") "unfinished"
+            SQL.withConnection (storedPath directory damaged) $ \connection -> SQL.execute_ connection "PRAGMA user_version = 2"
+            writeFile (storedPath directory interrupted <> "-journal") "unfinished"
             -- Nobody writes to this pipe, so the command must not wait for it.
-            removeFile (directory </> "collections" </> collectionFile piped)
-            createNamedPipe (directory </> "collections" </> collectionFile piped) ownerModes
+            removeFile (storedPath directory piped)
+            createNamedPipe (storedPath directory piped) ownerModes
             let file number owner = backups directory </> backupFileName (BackupFile (bearerCollection owner) (addUTCTime (number * nominalDay) time) Complete)
                 missing = backups directory </> someCollection <> ".2026-01-01T00-00-00Z.sqlite"
             mapM_ (`writeFile` "") [missing, file 1 ahead]
@@ -663,7 +663,7 @@ storedBackupTests =
         , testCase "the command in the message corrects a deletion with a wrong time" . withBackups $ \directory -> do
             owner <- createOwner directory
             time <- getCurrentTime
-            let file = collectionOf directory owner
+            let file = storedPath directory owner
                 old = backupFileName (BackupFile (bearerCollection owner) (addUTCTime (-(31 * nominalDay)) time) Complete)
             SQL.withConnection file $ \connection ->
                 mapM_ (SQL.execute_ connection) ["DELETE FROM capability_permission", "DELETE FROM capability", "DELETE FROM article"]
@@ -677,15 +677,15 @@ storedBackupTests =
                 listDirectory (backups directory) >>= (@?= [old])
         , testCase "a backup waits for the end of a write, and leaves it out" . withBackups $ \directory -> do
             owner <- createOwner directory
-            SQL.withConnection (collectionOf directory owner) $ \connection -> do
+            SQL.withConnection (storedPath directory owner) $ \connection -> do
                 changing connection
-                finished <- blockedUntil (SQL.execute_ connection "ROLLBACK") (backUpAll directory [])
+                finished <- releasedLate (SQL.execute_ connection "ROLLBACK") (backUpAll directory [])
                 finished @?= Finished ExitSuccess "" ""
             stored <- listDirectory (backups directory)
             mapM (fmap nub . titles . (backups directory </>)) stored >>= (@?= [[SQL.Only "stored"]])
         , testCase "while a collection is locked for a backup, nobody reads an interrupted write" . withData $ \directory -> do
             owner <- createOwner directory
-            let path = collectionOf directory owner
+            let path = storedPath directory owner
             SQL.withConnection path $ \connection -> do
                 changing connection
                 forM_ ["", "-journal"] $ \suffix -> copyFile (path <> suffix) (directory </> "interrupted" <> suffix)
@@ -694,7 +694,7 @@ storedBackupTests =
 
             reader <- openFd path Posix.ReadOnly defaultFileFlags
             lockShared reader >>= (@?= Right ())
-            backup <- blockedUntil (closeFd reader) (backUp directory owner)
+            backup <- releasedLate (closeFd reader) (backUp directory owner)
             ByteString.writeFile (directory </> "backup") backup
             titles (directory </> "backup") >>= (@?= [SQL.Only "stored"]) . nub
         , testCase "a directory that can’t hold the backups, and another number of days than a positive one" . withBackups $ \directory -> do
@@ -720,7 +720,6 @@ storedBackupTests =
     backUpAll directory arguments = run [dataDirectory directory, publicOrigin] ("backup-all" : arguments <> [backups directory])
     parsed files = [(name', file) | name' <- files, Just file <- [parseBackupFileName name']]
     name = encodeUtf8 . renderCollectionId . bearerCollection
-    collectionOf directory owner = directory </> "collections" </> collectionFile owner
 
     -- With so little memory, SQLite writes changed pages to the file before the commit.
     changing connection =
@@ -731,9 +730,6 @@ storedBackupTests =
             , "BEGIN IMMEDIATE"
             , "UPDATE article SET title = 'changed'"
             ]
-
-    -- Release a lock after more time than a request waits.
-    blockedUntil release = bracket (forkIO (threadDelay (ceiling (1.4 * waitSeconds requestWait * 1000000)) >> release)) killThread . const
 
 ------------------------------------------------------------------------
 -- Exporting the articles
@@ -751,16 +747,15 @@ exportTests =
                 forM_ ["first", "%C3%BCber"] $ add port owner >=> (@?= 303) . rawStatus
                 exportOf directory owner
 
-            times <- SQL.withConnection (directory </> "collections" </> collectionFile owner) (`SQL.query_` "SELECT created_at / 1000000 FROM article ORDER BY created_at DESC") :: IO [SQL.Only Int]
+            times <- SQL.withConnection (storedPath directory owner) (`SQL.query_` "SELECT created_at / 1000000 FROM article ORDER BY created_at DESC") :: IO [SQL.Only Int]
             let bookmark (name, title) (SQL.Only seconds) = "<DT><A HREF=\"https://example.com/" <> name <> "\" ADD_DATE=\"" <> Char8.pack (show seconds) <> "\" TOREAD=\"1\">" <> title <> "</A>"
                 bookmarks = zipWith bookmark [("%C3%BCber", encodeUtf8 "\252ber"), ("first", "first")] times
             exported @?= Finished ExitSuccess (document (["<DT><H3>Unread</H3>", "<DL><p>"] <> bookmarks <> ["</DL><p>"])) ""
         , testCase "an export waits longer than a request for a blocked collection" . withData $ \directory -> do
             owner <- createOwner directory
-            SQL.withConnection (directory </> "collections" </> collectionFile owner) $ \connection -> do
+            SQL.withConnection (storedPath directory owner) $ \connection -> do
                 SQL.execute_ connection "BEGIN EXCLUSIVE"
-                let release = threadDelay (ceiling (1.4 * waitSeconds requestWait * 1000000)) >> SQL.execute_ connection "ROLLBACK"
-                exported <- bracket (forkIO release) killThread (const (exportOf directory owner))
+                exported <- releasedLate (SQL.execute_ connection "ROLLBACK") (exportOf directory owner)
                 exported @?= Finished ExitSuccess (document []) ""
         , testCase "an output that accepts nothing is an error" . withData $ \directory -> do
             owner <- createOwner directory
@@ -771,7 +766,7 @@ exportTests =
             let refuses identifier message = run [dataDirectory directory, publicOrigin] ["export", identifier] >>= (@?= Finished (ExitFailure 1) "" ("Nothing was exported. " <> message <> "\n"))
             refuses someCollection "There is no collection with this identifier."
             owner <- createOwner directory
-            SQL.withConnection (directory </> "collections" </> collectionFile owner) $ \connection -> do
+            SQL.withConnection (storedPath directory owner) $ \connection -> do
                 SQL.execute_ connection "INSERT INTO article (id, title, title_folded, url, state, created_at) VALUES (zeroblob(16), 'title', 'title', 'https://example.com/', 'unread', 0)"
                 refuses (identifierOf owner) "The collection is damaged."
                 mapM_ (SQL.execute_ connection) ["DELETE FROM article", "DELETE FROM capability_permission", "DELETE FROM capability"]
@@ -797,7 +792,7 @@ resetTests =
             owner <- createOwner directory
             neighbor <- createOwner directory
             child <- either (assertFailure . show) pure (newBearer (bearerCollection owner) (ByteString.replicate 32 1))
-            SQL.withConnection (directory </> "collections" </> collectionFile owner) $ \connection -> do
+            SQL.withConnection (storedPath directory owner) $ \connection -> do
                 SQL.execute connection "INSERT INTO capability SELECT x'123e4567e89b42d3a456426614174001', ?, id, NULL, 4000000000000000, 1, 'Shared' FROM capability WHERE parent_id IS NULL" (SQL.Only (bearerHash child))
                 SQL.execute_ connection "INSERT INTO capability_permission VALUES (x'123e4567e89b42d3a456426614174001', 'read')"
 
@@ -818,10 +813,9 @@ resetTests =
             length (nub (map renderBearer [owner, renewed, again])) @?= 3
         , testCase "a reset waits longer than a request for a blocked collection" . withData $ \directory -> do
             owner <- createOwner directory
-            SQL.withConnection (directory </> "collections" </> collectionFile owner) $ \connection -> do
+            SQL.withConnection (storedPath directory owner) $ \connection -> do
                 SQL.execute_ connection "BEGIN IMMEDIATE"
-                let release = threadDelay (ceiling (1.4 * waitSeconds requestWait * 1000000)) >> SQL.execute_ connection "ROLLBACK"
-                void . bracket (forkIO release) killThread . const $ resetOwner directory owner
+                void $ releasedLate (SQL.execute_ connection "ROLLBACK") (resetOwner directory owner)
         , testCase "an output that accepts nothing is an error, after which the previous links have ended" . withData $ \directory ->
             forM_ brokenOutputs $ \(name, withOutput) -> do
                 owner <- createOwner directory
@@ -834,7 +828,7 @@ resetTests =
                 (name, statuses) @?= (name, [404, 200])
         , testCase "an error at the end of the commit says that the previous links may have ended" . withData $ \directory -> do
             owner <- createOwner directory
-            let file = directory </> "collections" </> collectionFile owner
+            let file = storedPath directory owner
                 journal = file <> "-journal"
             command <- executable [dataDirectory directory, publicOrigin] ["reset-owner", identifierOf owner]
             finished <- SQL.withConnection file $ \connection -> do
@@ -861,7 +855,7 @@ resetTests =
                 ]
                 $ \(changes, message) -> do
                     owner <- createOwner directory
-                    let file = directory </> "collections" </> collectionFile owner
+                    let file = storedPath directory owner
                     SQL.withConnection file $ \connection ->
                         forM_ changes $ \change -> SQL.query_ connection change :: IO [[SQL.SQLData]]
                     before <- ByteString.readFile file
@@ -893,7 +887,7 @@ restoreTests =
             owner <- createOwner directory
             port <- freePort
             let collection = Char8.pack (identifierOf owner)
-                stored = ByteString.readFile (directory </> "collections" </> collectionFile owner)
+                stored = ByteString.readFile (storedPath directory owner)
             (backup, _) <- serving [] directory port $ do
                 add port owner "kept" >>= (@?= 303) . rawStatus
                 backup <- backUp directory owner
@@ -926,9 +920,9 @@ restoreTests =
         , testCase "a restore that is killed while it reads changes nothing, and the next one succeeds" . withData $ \directory -> do
             owner <- createOwner directory
             backup <- backUp directory owner
-            let stored = ByteString.readFile (directory </> "collections" </> collectionFile owner)
+            let stored = ByteString.readFile (storedPath directory owner)
                 copy = directory </> "collections" </> "restore.tmp"
-            SQL.withConnection (directory </> "collections" </> collectionFile owner) (`SQL.execute_` "UPDATE capability SET petname = 'Owner'")
+            SQL.withConnection (storedPath directory owner) (`SQL.execute_` "UPDATE capability SET petname = 'Owner'")
             before <- stored
 
             command <- executable [dataDirectory directory, publicOrigin] ["restore", "--replace", identifierOf owner]
@@ -947,7 +941,7 @@ restoreTests =
         , testCase "a restore succeeds even if its message can’t be printed" . forM_ brokenOutputs $ \(name, withOutput) -> withData $ \directory -> do
             owner <- createOwner directory
             backup <- backUp directory owner
-            let stored = directory </> "collections" </> collectionFile owner
+            let stored = storedPath directory owner
             SQL.withConnection stored (`SQL.execute_` "UPDATE capability SET petname = 'Owner'")
             finished <- withOutput $ \output -> restoreAs (\command -> command{std_out = UseHandle output}) directory ["--replace", identifierOf owner] backup
             (name, finished) @?= (name, Finished ExitSuccess "" "")
@@ -1006,7 +1000,7 @@ cleanupTests =
             [deleted, other] <- replicateM 2 (createOwner directory)
             let backups = directory </> "backups"
                 backup = backups </> identifierOf deleted <> ".2026-01-01T00-00-00Z.sqlite"
-                file = directory </> "collections" </> collectionFile deleted
+                file = storedPath directory deleted
                 message start end = Finished ExitSuccess (start <> " the file of the deleted collection " <> Char8.pack (identifierOf deleted) <> end <> "\n") ""
                 backUpAll = run [dataDirectory directory, publicOrigin] ["backup-all", backups] >>= (@?= Finished ExitSuccess "" "")
             createDirectory backups
@@ -1034,7 +1028,7 @@ cleanupTests =
             statuses @?= [404, 200]
         , testCase "a problem is an error that names the collection, and the files of the others are removed" . withData $ \directory -> do
             owners@[empty, newer, stuck, _] <- replicateM 4 (createOwner directory)
-            let path owner = directory </> "collections" </> collectionFile owner
+            let path = storedPath directory
             mapM_ (deleteStored . path) owners
             writeFile (path empty) ""
             SQL.withConnection (path newer) (`SQL.execute_` "PRAGMA user_version = 2")
@@ -1052,13 +1046,13 @@ cleanupTests =
             sort files @?= sort (["lock", collectionFile stuck <> "-shm"] <> map collectionFile [empty, newer, stuck])
         , testCase "a missing directory of backups removes nothing" . withData $ \directory -> do
             owner <- createOwner directory
-            deleteStored (directory </> "collections" </> collectionFile owner)
+            deleteStored (storedPath directory owner)
             cleanUp directory ["--backups", directory </> "missing"]
                 >>= (@?= Finished (ExitFailure 1) "" "Nothing was removed, because the directory with the backups cannot be read.\n")
             listDirectory (directory </> "collections") >>= (@?= sort ["lock", collectionFile owner]) . sort
         , testCase "files are removed and a problem is reported even if standard output can’t be written" . forM_ brokenOutputs $ \(name, withOutput) -> withData $ \directory -> do
             [deleted, stuck] <- replicateM 2 (createOwner directory)
-            let path owner = directory </> "collections" </> collectionFile owner
+            let path = storedPath directory
                 cleansUp finished files = do
                     withOutput (\output -> cleanUpAs (\command -> command{std_out = UseHandle output}) directory []) >>= (@?= (name, finished)) . (name,)
                     listDirectory (directory </> "collections") >>= (@?= sort ("lock" : files)) . sort
@@ -1206,6 +1200,13 @@ identifierOf = Text.unpack . renderCollectionId . bearerCollection
 
 collectionFile :: Bearer -> FilePath
 collectionFile owner = identifierOf owner <> ".sqlite"
+
+storedPath :: FilePath -> Bearer -> FilePath
+storedPath directory owner = directory </> "collections" </> collectionFile owner
+
+-- | Run a command while something blocks it, which is released after more time than a request waits.
+releasedLate :: IO () -> IO a -> IO a
+releasedLate release = bracket (forkIO (threadDelay (ceiling (1.4 * waitSeconds requestWait * 1000000)) >> release)) killThread . const
 
 -- | The arguments of every command that opens collections.
 collectionCommands :: [[String]]

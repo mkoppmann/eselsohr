@@ -7,7 +7,6 @@ The clock of the host runs inside the transaction, where cleanup tests throw and
 -}
 module RuntimeTests (runtimeTests) where
 
-import BearerTests (goldenDigest, goldenToken, otherDigest, otherToken, zeroDigest, zeroToken)
 import Bluefin.Eff (Eff, type (<:))
 import Bluefin.IO (runEff)
 import Control.Concurrent (forkFinally, forkIO, killThread, newEmptyMVar, putMVar, readMVar, takeMVar)
@@ -44,6 +43,7 @@ import Eselsohr.Store.SQLite.Create qualified as Create
 import Eselsohr.Store.SQLite.Open (OpenError, withExistingFile)
 import Eselsohr.Store.SQLite.Open qualified as Open
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)
+import OwnedCollection
 import SqliteFixtures
 import System.Directory (listDirectory, renameFile)
 import System.FilePath ((</>))
@@ -111,7 +111,7 @@ operationTests =
         "Operations"
         [ testCase "operations act only on the bearer's collection" . withCollections $ \directory host -> do
             otherTitle <- requireRight (mkTitle "Other collection")
-            createCollection (collectionFile directory otherCollection) otherCollection (ownerGrant otherCollection otherDigest) [retitled otherTitle 0 articleFixture]
+            createCollection (collectionFile directory otherCollection) otherCollection (ownerFixture otherCollection otherDigest) [retitled otherTitle 0 articleFixture]
             let owner = Holder host goldenToken
                 other = Holder host otherToken
             newTitle <- requireRight (mkTitle "Changed in A")
@@ -214,7 +214,7 @@ operationTests =
             assertIssued (owner 4)
             issueWith (owner 5) request >>= assertSame (Right LinkLimitReached)
         , testCase "a deletion reaches only the collection of its bearer and can be repeated" . withCollections $ \directory host -> do
-            createCollection (collectionFile directory otherCollection) otherCollection (ownerGrant otherCollection otherDigest) [articleFixture]
+            createCollection (collectionFile directory otherCollection) otherCollection (ownerFixture otherCollection otherDigest) [articleFixture]
             let owner = Holder host goldenToken
                 other = Holder host otherToken
 
@@ -223,7 +223,7 @@ operationTests =
             listWith owner >>= assertSame (Right [])
             listWith other >>= assertSame (Right [revised articleFixture])
         , testCase "the owner deletes the collection of its bearer and no other" . withCollections $ \directory host -> do
-            createCollection (collectionFile directory otherCollection) otherCollection (ownerGrant otherCollection otherDigest) [articleFixture]
+            createCollection (collectionFile directory otherCollection) otherCollection (ownerFixture otherCollection otherDigest) [articleFixture]
             other <- ByteString.readFile (collectionFile directory otherCollection)
             files <- listDirectory directory
             let owner = Holder host goldenToken
@@ -258,7 +258,7 @@ operationTests =
             listDirectory directory >>= (@?= before)
         , testCase "a symlinked collection file is a fault, not a denial" . withHostDirectory $ \directory host -> do
             let target = directory </> "target.sqlite"
-            createCollection target collection (ownerGrant collection goldenDigest) [articleFixture]
+            createCollection target collection (ownerFixture collection goldenDigest) [articleFixture]
             createSymbolicLink target (collectionFile directory collection)
             let owner = Holder host goldenToken
 
@@ -350,7 +350,7 @@ operationTests =
             let replacement = directory </> "replacement.tmp"
 
             listWith owner >>= assertSame (Right [revised articleFixture])
-            createCollection replacement collection (ownerGrant collection goldenDigest) [retitled replacementTitle 3 articleFixture]
+            createCollection replacement collection (ownerFixture collection goldenDigest) [retitled replacementTitle 3 articleFixture]
             renameFile replacement (collectionFile directory collection)
             listWith owner >>= assertSame (Right [revised (retitled replacementTitle 3 articleFixture)])
         , testCase "the clock and the generator of the host are sampled inside each transaction" . withCollections $ \directory host -> do
@@ -534,7 +534,7 @@ withHostDirectory use = withDirectory $ \directory root -> hostAt instant root >
 -- | Like 'withHostDirectory', but with collection A, its owner grant, and one article.
 withCollections :: (FilePath -> CollectionHost -> IO a) -> IO a
 withCollections use = withHostDirectory $ \directory host -> do
-    createCollection (collectionFile directory collection) collection (ownerGrant collection goldenDigest) [articleFixture]
+    createCollection (collectionFile directory collection) collection (ownerFixture collection goldenDigest) [articleFixture]
     use directory host
 
 createCollection :: FilePath -> CollectionId -> StoredGrant -> [StoredArticle] -> IO ()
@@ -545,9 +545,6 @@ createCollection path owner grant articles = do
         insertGrant connection owner grant
         mapM_ (insertArticle connection) articles
     requireRight created
-
-ownerGrant :: CollectionId -> ByteString.ByteString -> StoredGrant
-ownerGrant owner digest = rootFixture{storedGrant = (storedGrant rootFixture){grantScope = WholeCollection owner}, storedTokenHash = digest}
 
 -- | Delegate read-only access from the owner through a child to the grandchild bearer for 'zeroToken'.
 addDelegatedReader :: FilePath -> IO ()
@@ -585,7 +582,5 @@ retitled title number stored = StoredArticle (rename title (storedArticle stored
 ownerView :: GrantView
 ownerView = GrantView (Set.fromList [minBound .. maxBound]) (WholeCollection collection) Nothing (Set.fromList [minBound .. maxBound])
 
-instant, deadline, afterDeadline :: UTCTime
-instant = fromTimestamp 1000000
-deadline = fromTimestamp 2000000
+afterDeadline :: UTCTime
 afterDeadline = fromTimestamp 2000001

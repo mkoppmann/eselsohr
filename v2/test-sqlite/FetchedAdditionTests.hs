@@ -29,7 +29,7 @@ import Eselsohr.Store.Runtime (Presented (..), present, withHost)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.SQLite.Articles (addArticle)
 import Eselsohr.Store.SQLite.Bearer (Bearer, newBearer, renderBearer)
-import Eselsohr.Store.SQLite.Codec (StoredArticle (..), fromArticleRow)
+import Eselsohr.Store.SQLite.Codec (StoredArticle (..))
 import Eselsohr.Store.SQLite.Delete (deleteCollection)
 import Eselsohr.Store.SQLite.Descendants (revokeLink)
 import Eselsohr.Store.SQLite.Open (mkCollectionDirectory)
@@ -181,9 +181,6 @@ assertArticles connection added = do
     assertSame [articleFixture, otherArticle] before
     [(renderWebUrl (articleUrl article), renderTitle (articleTitle article)) | StoredArticle article _ <- new] @?= [(renderWebUrl url, renderTitle title) | (url, title) <- added]
 
-storedArticles :: Connection -> IO [StoredArticle]
-storedArticles connection = SQL.query_ connection (selectArticles <> " ORDER BY rowid") >>= mapM (requireRight . fromArticleRow)
-
 revoke :: Int -> Connection -> Assertion
 revoke number connection = revokeLink connection (bearerOf 1) (pure instant) (identifierOf number) >>= (@?= Right ())
 
@@ -192,12 +189,12 @@ whole = WholeCollection collection
 
 storedUrl, freshUrl, otherUrl :: WebUrl
 storedUrl = articleUrl (storedArticle articleFixture)
-freshUrl = either (error . show) id (parseWebUrl "https://example.com/fresh")
-otherUrl = either (error . show) id (parseWebUrl "https://example.com/elsewhere")
+freshUrl = valid (parseWebUrl "https://example.com/fresh")
+otherUrl = valid (parseWebUrl "https://example.com/elsewhere")
 
 fetchedTitle, ownTitle :: Title
-fetchedTitle = either (error . show) id (mkTitle "The title of the page")
-ownTitle = either (error . show) id (mkTitle "The title of the owner")
+fetchedTitle = valid (mkTitle "The title of the page")
+ownTitle = valid (mkTitle "The title of the owner")
 
 otherNewIdentifier :: ArticleId
-otherNewIdentifier = either (error . show) id (parseArticleId "123e4567-e89b-42d3-a456-426614174099")
+otherNewIdentifier = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174099")
