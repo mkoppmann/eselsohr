@@ -99,7 +99,7 @@ A requirement in `openspec/specs/` MUST NOT have more than 500 characters before
 - **THEN** `scripts/check.sh specs` fails and names it
 
 ### Requirement: Native Linux continuous integration
-Pull requests and pushes to `rewrite` SHALL build and test the replacement natively on x86-64 Linux with the pinned GHC and Cabal, and in a parallel job check the formatting, the lints, and the specs.
+Pull requests and pushes to the default branch SHALL build and test the replacement natively on x86-64 Linux with the pinned GHC and Cabal, and in a parallel job check the formatting, the lints, and the specs.
 A run MUST NOT succeed if one of these checks fails, or if a test suite selects no tests.
 HLS is not part of these runs.
 
@@ -139,7 +139,7 @@ No key covers the C compiler and libraries of the runner, and no run is known to
 ### Requirement: Scoped legacy jobs
 A change SHALL NOT rebuild the legacy application or its image if it only touches paths that are known not to affect them, such as `v2/` and `README.md`.
 Every other path, also an unknown one, MUST start the legacy checks and the scan of the image, and the required check `gate` MUST NOT stay pending forever or pass without them.
-Not observed yet are legacy checks that pass on a push to `rewrite`, a pull request from a fork, and one whose base changed.
+Not observed yet are legacy checks that pass on a push to the default branch, a pull request from a fork, and one whose base changed.
 
 #### Scenario: Replacement-only change
 - **WHEN** a change touches only files in `v2/`
@@ -163,11 +163,11 @@ They report their findings without failing a run, and scanner coverage MUST rema
 
 ### Requirement: Native macOS continuous verification
 Every night, a workflow SHALL build and test the replacement and run its version command on an Apple Silicon runner with one version of macOS, with native GHCup tools and without Nix, and fail if one of these steps fails.
-It MUST also run when a push to `rewrite` changes the pins, the tool versions, or the workflow, because a branch only finds its own caches and those of the default branch.
+It MUST also run when a push to the default branch changes the pins, the tool versions, or the workflow, because other branches only find their own caches and those of this one.
 
-#### Scenario: Dependency pins change on `rewrite`
-- **WHEN** a push to `rewrite` changes `cabal-v2.project`, its freeze file, or `scripts/versions.env`
-- **THEN** the macOS workflow runs for `rewrite`, and later runs on other branches restore the caches it saved
+#### Scenario: Dependency pins change on the default branch
+- **WHEN** a push to the default branch changes `cabal-v2.project`, its freeze file, or `scripts/versions.env`
+- **THEN** the macOS workflow runs for it, and later runs on other branches restore the caches it saved
 
 ### Requirement: Scheduled workflows
 The nightly workflows SHALL also start manually, and `gate` does not wait for them.

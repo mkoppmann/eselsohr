@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Open and merge pull requests for the branch rewrite.
+# Open and merge pull requests for the default branch.
 #
 #   list                                  show the open pull requests, their gate, and failed nightly runs
 #   macos                                 push this branch and test it on macOS, or show the result
@@ -17,7 +17,6 @@
 set -euo pipefail
 
 repo=mkoppmann/eselsohr
-base=rewrite
 limit=3
 # These workflows start only for some pull requests, and gate doesn’t include them.
 optional="nix release"
@@ -61,8 +60,8 @@ gate() { # COMMIT
     echo "$gate"
 }
 
-# Print the last run on rewrite of each workflow outside of gate if it failed.
-# A pull request from a fork can also come from a branch named rewrite.
+# Print the last run on the default branch of each workflow outside of gate if it failed.
+# A pull request from a fork can also come from a branch with this name.
 nightly() {
     local workflow
     for workflow in advisories macos nix; do
@@ -93,7 +92,7 @@ topic_branch() {
     [ -z "$(git status --porcelain)" ] || die "Commit or remove the remaining changes first."
     branch=$(git symbolic-ref --short HEAD)
     case $branch in
-        rewrite | main | openspec-migration) die "$branch is not the branch of a pull request." ;;
+        "$base" | main | rewrite | openspec-migration) die "$branch is not the branch of a pull request." ;;
     esac
     echo "$branch"
 }
@@ -127,7 +126,7 @@ macos() {
     echo "The run takes about three minutes, or up to 15 after a change of the pins. Schedule a check that calls this command again."
 }
 
-# The images belong to a commit that the branch contains only for a moment, so that rewrite never contains them.
+# The images belong to a commit that the branch contains only for a moment, so that the default branch never contains them.
 # GitHub still serves such a commit, but doesn’t promise for how long.
 images() {
     [ $# -eq 1 ] || usage
@@ -304,6 +303,10 @@ usage() {
 }
 
 case ${1:-} in
-    list | macos | images | open | ready | block | merge) "$@" ;;
+    list | macos | images | open | ready | block | merge)
+        # The author can rename the default branch at any time.
+        base=$(gh api "repos/$repo" --jq .default_branch)
+        "$@"
+        ;;
     *) usage ;;
 esac

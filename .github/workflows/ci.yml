@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [rewrite]
+    branches: [main, rewrite]
   pull_request:
 
 permissions:

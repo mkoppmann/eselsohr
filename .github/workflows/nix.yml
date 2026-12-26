@@ -23,9 +23,9 @@ on:
       - v2/src/Eselsohr/Fetch.hs
       - v2/src/Eselsohr/Fetch/**
       - v2/src/Eselsohr/WebUrl.hs
-  # A branch only finds its own caches and those of rewrite.
+  # A branch only finds its own caches and those of the default branch.
   push:
-    branches: [rewrite]
+    branches: [main, rewrite]
     paths:
       - flake.nix
       - flake.lock

@@ -4,7 +4,7 @@
 
 ## 1. Preparation
 
-- [ ] 1.1 Work with any name of the default branch.
+- [x] 1.1 Work with any name of the default branch.
   - Goal: the author can rename `rewrite` at any time afterward, without a pull request.
   - Scope: the triggers of the workflows, which then name both `main` and `rewrite`; `rewrite.yml`, which becomes `ci.yml`, with its badge and links; `scripts/pull-request.sh`; the address of the flake for users; “default branch” instead of `rewrite` in comments, in `AGENTS.md`, where `main` is only frozen while it isn’t the default branch, and directly in the main specs.
   - Non-goals: the limits in `AGENTS.md`.

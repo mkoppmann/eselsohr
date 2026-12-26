@@ -50,7 +50,7 @@ A list of exceptions, as for `v2/`, would have to grow with each new file in the
 
 ### Any name of the default branch
 
-The workflows will start for both `main` and `rewrite`, `scripts/pull-request.sh` will ask GitHub for the default branch, and texts will call it by this name.
+The workflows start for both `main` and `rewrite`, `scripts/pull-request.sh` asks GitHub for the default branch, and texts call it by this name.
 So the author can rename the branch before or after the last pull request, or never, and the next health pass removes the unused name.
 A pull request with the new name would have to be merged at the same moment instead.
 
@@ -59,10 +59,14 @@ A pull request with the new name would have to be merged at the same moment inst
 1. Set a tag on version 1, at any time:
    `git fetch origin && git tag eselsohr-1 0ea57063ffea77251e83331b81a1fe87cf4294f0 && git push origin eselsohr-1`
 2. Merge the last pull request.
-3. Rename the branch in the settings of the repository, once the tag exists and 1.1 is merged:
-   - Disable both rulesets, because they forbid deleting the branches.
+3. At any time before the renaming, change the setup script of the cloud environment: clone without `--branch rewrite`, and let the rule in `autoMode` allow merges into the default branch, also if this is `main`.
+   Otherwise, new sessions can’t merge after the renaming, and lack the tools once the cache is rebuilt.
+4. Rename the branch in the settings of the repository, once the tag exists and 1.1 is merged:
+   - Wait until no pull request merges automatically, which `scripts/pull-request.sh list` shows, because GitHub may merge it without `gate` while the ruleset is disabled.
+   - Let the ruleset “rewrite: frozen” apply only to `openspec-migration`.
+   - Disable “rewrite: integration”, which forbids the renaming, and let it apply to the default branch.
    - Delete `main`, whose commits `rewrite` contains, and rename `rewrite` to `main`. GitHub changes the base of open pull requests.
-   - Let the ruleset “rewrite: integration” apply to the default branch and “rewrite: frozen” only to `openspec-migration`, and enable both.
+   - Enable “rewrite: integration” again.
 
 A flake that names the branch, as in `github:mkoppmann/eselsohr/rewrite`, then has to leave it out.
 Moving `main` forward to `rewrite` and changing the default branch would work too, but open pull requests would keep the old base.
