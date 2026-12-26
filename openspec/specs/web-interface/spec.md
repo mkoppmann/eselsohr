@@ -181,7 +181,7 @@ Without ReadArticles, the page MUST be the same whether the article exists or no
 - **THEN** the new link shows only this article, and the way back leads to its place in the list
 
 ### Requirement: Requests for links
-A request for a link SHALL name its scope, its lifetime, and each permission, and MAY contain a name.
+A request for a link SHALL name its scope, its lifetime, and each permission, and MAY contain a name, the choice of a one-time link, and a limit of additions.
 If the scope or the lifetime is missing, repeated, or malformed, the name is repeated or malformed, or a permission is unknown, the request MUST receive 400 and store nothing, because a default could give the link more than the holder chose.
 A request without permissions is valid, and its link permits nothing.
 
@@ -190,8 +190,8 @@ A request without permissions is valid, and its link permits nothing.
 - **THEN** the response is 400, and no link is stored
 
 ### Requirement: Response with a new link
-The response to a successful request for a link SHALL be the only one that contains its URL.
-It also shows the scope, the deadline, and the name of the link, and in the words of the form what the link permits, so that the holder can check them before passing it on.
+The response to a successful request for a link SHALL be the only one that shows its URL, but opening a one-time link leads to another one.
+It also shows its scope, deadline, and name, and in the words of the form what it permits, so that the holder can check them before passing it on.
 If the article of the link no longer exists, or the collection has no place for another link, the response is 409 with the holder’s page and this reason, and in the second case the advice to revoke other links.
 
 #### Scenario: Link that permits nothing

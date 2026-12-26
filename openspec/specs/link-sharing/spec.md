@@ -91,6 +91,7 @@ It does not change while the page stays open, and only the deadline decides whet
 ### Requirement: Delegation controls issuance, not copying
 Delegate SHALL control only who can issue new links.
 Copying a bearer URL needs no permission, and the copy grants the same authority.
+A copy of the URL that was sent for a one-time link works until somebody opens it.
 
 #### Scenario: Holder without Delegate
 - **WHEN** a holder without Delegate requests a link
@@ -109,7 +110,7 @@ Inspection MUST NOT reveal a bearer URL or anything about the presented link, it
 ### Requirement: Subtree revocation
 Revoking a link SHALL require RevokeLinks and delete this link and all links below it in one transaction.
 It MUST only reach links below the presented one, and so never the owner link.
-After the commit, every operation of a deleted link MUST be denied, while one that was ordered before may finish, and nothing recalls data that was already delivered.
+After the commit, every operation of a deleted link that reads or changes data MUST be denied, while one that was ordered before may finish, and nothing recalls data that was already delivered.
 All other links stay as they are, and no operation ever changes the parent of a stored link.
 
 #### Scenario: Attempt to revoke an ancestor

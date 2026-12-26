@@ -50,7 +50,7 @@ The limits are part of the address, stay when the holder changes the list or the
 - **THEN** the page is the same as without them
 
 ### Requirement: Manual article addition
-A holder with AddArticles on the whole collection SHALL be able to add an article with a URL and a title, also without ReadArticles.
+Unless its link has a limit of additions and none is left, so that it is used up, a holder with AddArticles on the whole collection SHALL be able to add an article with a URL and a title, also without ReadArticles.
 The new article is unread and has revision zero.
 An addition with a title never fetches the URL.
 
@@ -69,11 +69,11 @@ Without ReadArticles, the response MUST NOT tell which of the two became the tit
 - **THEN** the collection contains a new article with the title `https://example.org/notes`
 
 #### Scenario: Invalid input
-- **WHEN** a holder submits an invalid URL without a title, or a title that breaks a rule, and Eselsohr can fetch titles
+- **WHEN** a holder whose link isn’t used up submits an invalid URL without a title, or a title that breaks a rule, and Eselsohr can fetch titles
 - **THEN** nothing is fetched or stored, and the response names only the invalid field
 
 #### Scenario: Eselsohr can’t fetch titles
-- **WHEN** a holder submits an addition without a title to a server that can’t fetch titles
+- **WHEN** a holder whose link isn’t used up submits an addition without a title to a server that can’t fetch titles
 - **THEN** nothing is stored, and the response names the field for the title
 
 ### Requirement: Duplicate URLs
@@ -109,12 +109,12 @@ The quota never restricts anything else or deletes an article, even if the opera
 
 ### Requirement: Limits of add-only access
 Add-only access SHALL NOT be described as perfect secrecy.
-A holder without ReadArticles can fill the collection, although the owner sees these additions, and so find out how many places were free and which URLs are stored.
-If it knows the quota, it also knows the number of articles, and it can repeat this whenever a place becomes free.
+A holder without ReadArticles can fill the collection if its link can add enough articles, although the owner sees these additions, and so find out how many places were free and which URLs are stored.
+If it knows the quota, it also knows the number of articles, and it can repeat this whenever a place becomes free, as long as its link can add articles.
 The times of many additions also tell it roughly how many articles there are.
 
 #### Scenario: Last free place as a probe
-- **WHEN** a holder with only AddArticles submits a URL to a collection with one free place, and then a second one that is new
+- **WHEN** a holder with only AddArticles and no limit submits a URL to a collection with one free place, and then a second one that is new
 - **THEN** the second response says that the collection is full, unless the first URL was already stored
 
 ### Requirement: Title and tag edits

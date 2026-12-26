@@ -9,7 +9,7 @@ The same value leads to the same secret again, and nobody can choose the secret,
 - **THEN** the first two secrets are equal, and the third one differs from them and from the previous secret
 
 ### Requirement: Value of an opening
-The value from which an opened link’s secret is derived SHALL come from the same cryptographically secure generator as the bearers.
+The value that a page offers for an opening SHALL come from the same cryptographically secure generator as the bearers, but nothing shows whether a submitted one does.
 Like them, it MUST NOT appear in a log, an exception, or an operator message, because it is all that someone who has the previous secret lacks.
 
 #### Scenario: Opening that fails

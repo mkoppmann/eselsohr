@@ -128,7 +128,7 @@ Two submissions at the same moment run one after the other, so only one gets the
 | New article | Yes |
 | Stored URL, without ReadArticles | Yes, because the number would otherwise reveal that the collection contains the URL. |
 | Stored URL, with ReadArticles | No, since the holder is told that nothing was added. |
-| Invalid value, full collection, busy or damaged storage | No |
+| Invalid value, full collection, busy or damaged storage | No, unless a fault is reported although the article was stored |
 | The same submission again, such as a double click, without ReadArticles | Yes, like the first one |
 
 So everything counts that the holder’s page reports as received.
@@ -149,7 +149,7 @@ A link below a limited one can’t have AddArticles, so attenuation treats this 
 | Count an addition for every limited ancestor | The number would then reveal the additions through other links, and not only those through copies of the same one. |
 | Move a part of the number to the new link | It needs a second change of the parent and an answer to what a revocation gives back. |
 
-A limited link that could only pass on AddArticles therefore can’t create links at all, like one that can do nothing.
+The pages therefore refuse every link below a limited one that could only pass on AddArticles, as below one that can do nothing.
 
 ### Stored state and backups
 

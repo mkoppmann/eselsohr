@@ -29,7 +29,7 @@ No test of the format can establish this entropy.
 - **WHEN** the operator creates two collections
 - **THEN** their owner bearers have independently generated secrets
 
-### Requirement: One-time owner URL
+### Requirement: Owner URL shown once
 The command SHALL print the owner URL, which consists of the public origin, `/b/`, and the bearer, once on standard output, with the identifier of the collection, and say that the URL grants full access and can’t be shown again.
 Storage MUST keep only the hash of the secret, so no command or page can show this URL later.
 If the output fails, the command SHALL fail and name the collection, but keep it, because a part of the output may have arrived.

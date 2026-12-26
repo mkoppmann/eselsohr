@@ -6,7 +6,7 @@ Description : Capabilities to use a collection with one presented bearer
 
 Each capability is bound to one presented bearer, and a function can use only those that its caller passes to it.
 So code that receives only an t'ArticleReader' and a t'GrantReader' changes nothing, whatever their bearer permits.
-Holding a capability proves no current authority, because every operation except 'offerOpening' authenticates the bearer and checks what it permits, in the same transaction as its work.
+Holding a capability proves no current authority, because every operation except 'offerOpening' authenticates the bearer, or for 'openedLink' the one that replaced it, and checks what it permits, in the same transaction as its work.
 The type parameter is the scope of the computation that a capability was made for, which keeps cooperating code without unrestricted IO from returning or storing the capability beyond it.
 Application code names no collection, connection, path, or clock, and this module provides no way to bind a bearer.
 

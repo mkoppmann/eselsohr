@@ -407,6 +407,18 @@ titleFormTests =
             assertMissing (formOf "edit" (exchangeBody empty) target) "Second"
             page <- ownerPage host owner
             assertForm page target "1" "Second"
+        , testCase "a link that can’t add any more articles still changes titles, and gives 422 for an invalid one" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            target <- addArticle owner articleA "First" "https://example.com/a" (day 1)
+            editor <- addGrant owner 1 (Set.fromList [ReadArticles, AddArticles, ChangeTitles]) (WholeCollection (collectionIdentifier owner)) later
+            limitGrant owner editor 0
+
+            rejected <- submitEdit host editor (edit target "0" "")
+            exchangeStatus rejected @?= 422
+            assertMessage (exchangeBody rejected) target "The title must contain text"
+            submitEdit host editor (edit target "0" "Second") >>= (@?= 303) . exchangeStatus
+            page <- ownerPage host owner
+            assertForm page target "1" "Second"
         ]
 
 tagsFormTests :: TestTree
