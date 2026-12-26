@@ -45,7 +45,11 @@ pkgs.testers.runNixOSTest {
   nodes.machine =
     { lib, ... }:
     {
-      imports = [ module ];
+      # Several modules of a server can import it.
+      imports = [
+        module
+        module
+      ];
 
       services.eselsohr = {
         enable = true;
