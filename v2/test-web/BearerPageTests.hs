@@ -56,7 +56,7 @@ bearerPageTests =
             _ <- addArticle owner articleA "Older article" "https://example.com/older" (day 1)
             _ <- addArticle owner articleB "Newer article" "https://example.com/newer" (day 2)
 
-            page <- runApplication (application ignoreMessages host) (pageRequest (ownerToken owner))
+            page <- answerOf host (pageRequest (ownerToken owner))
             exchangeStatus page @?= 200
             assertOrder (exchangeBody page) "Newer article" "Older article"
             assertContains (exchangeBody page) ("action=\"/b/" <> encodeUtf8 (ownerToken owner) <> "/add\"")
@@ -80,7 +80,7 @@ bearerPageTests =
             _ <- addArticle owner articleB "Private article" "https://example.com/private" (day 2)
             reader <- addGrant owner 1 (Set.singleton ReadArticles) (OneArticle (collectionIdentifier owner) first') later
 
-            page <- runApplication (application ignoreMessages host) (pageRequest reader)
+            page <- answerOf host (pageRequest reader)
             exchangeStatus page @?= 200
             assertContains (exchangeBody page) "Shared article"
             assertMissing (exchangeBody page) "Private article"
@@ -88,10 +88,10 @@ bearerPageTests =
         , testCase "an add-only contributor sees the add form and nothing about articles" . withCollections $ \_ host -> do
             owner <- newCollection host
             contributor <- addGrant owner 2 (Set.singleton AddArticles) (WholeCollection (collectionIdentifier owner)) later
-            empty <- runApplication (application ignoreMessages host) (pageRequest contributor)
+            empty <- answerOf host (pageRequest contributor)
             _ <- addArticle owner articleA "Hidden article" "https://example.com/hidden" (day 1)
 
-            page <- runApplication (application ignoreMessages host) (pageRequest contributor)
+            page <- answerOf host (pageRequest contributor)
             exchangeStatus page @?= 200
             assertSameResponse empty page
             assertContains (exchangeBody page) ("action=\"/b/" <> encodeUtf8 contributor <> "/add\"")
@@ -102,7 +102,7 @@ bearerPageTests =
             target <- addArticle owner articleA "Target article" "https://example.com/target" (day 1)
             holder <- addGrant owner 3 (Set.singleton DeleteArticles) (OneArticle (collectionIdentifier owner) target) later
 
-            page <- runApplication (application ignoreMessages host) (pageRequest holder)
+            page <- answerOf host (pageRequest holder)
             exchangeStatus page @?= 200
             assertMissing (exchangeBody page) "Target article"
             assertMissing (exchangeBody page) "example.com"
@@ -110,12 +110,12 @@ bearerPageTests =
 
             _ <- submitState host (ownerToken owner) (mark target "0" "read")
             _ <- submitEdit host (ownerToken owner) (edit target "1" "Another title")
-            runApplication (application ignoreMessages host) (pageRequest holder) >>= assertSameResponse page
+            answerOf host (pageRequest holder) >>= assertSameResponse page
         , testCase "whoever may read an article sees its tags, and nobody else learns of any" . withCollections $ \_ host -> do
             owner <- newCollection host
             let collection = collectionIdentifier owner
                 target = articleId (numberedArticle 1)
-                shownTo token = runApplication (application ignoreMessages host) (pageRequest token)
+                shownTo token = answerOf host (pageRequest token)
                 tagsOn page = [map content (elements ["bdi"] [item]) | item <- elements ["li"] (parsePage (exchangeBody page))]
                 others = filter (/= ReadArticles) [minBound .. maxBound]
             addArticles owner (map numberedArticle [1 .. 3])
@@ -137,8 +137,8 @@ bearerPageTests =
             _ <- addArticle first' articleA "First collection" "https://example.com/first" (day 1)
             _ <- addArticle second' articleA "Second collection" "https://example.com/second" (day 1)
 
-            firstPage <- runApplication (application ignoreMessages host) (pageRequest (ownerToken first'))
-            secondPage <- runApplication (application ignoreMessages host) (pageRequest (ownerToken second'))
+            firstPage <- answerOf host (pageRequest (ownerToken first'))
+            secondPage <- answerOf host (pageRequest (ownerToken second'))
             assertContains (exchangeBody firstPage) "First collection"
             assertMissing (exchangeBody firstPage) "Second collection"
             assertContains (exchangeBody secondPage) "Second collection"
@@ -147,15 +147,15 @@ bearerPageTests =
             owner <- newCollection host
             _ <- addArticle owner articleA "Listed article" "https://example.com/listed" (day 1)
 
-            plain <- runApplication (application ignoreMessages host) (pageRequest (ownerToken owner))
-            tracked <- runApplication (application ignoreMessages host) (pageRequest (ownerToken owner)){queryString = [("utm_source", Just "added"), ("_method", Just "DELETE")]}
+            plain <- answerOf host (pageRequest (ownerToken owner))
+            tracked <- answerOf host (pageRequest (ownerToken owner)){queryString = [("utm_source", Just "added"), ("_method", Just "DELETE")]}
             exchangeStatus tracked @?= 200
             assertSameResponse plain tracked
         , testCase "titles and URLs are escaped" . withCollections $ \_ host -> do
             owner <- newCollection host
             _ <- addArticle owner articleA "<script>alert(\"x\")</script> & 'quotes'" "https://example.com/?a=1&b=2" (day 1)
 
-            page <- runApplication (application ignoreMessages host) (pageRequest (ownerToken owner))
+            page <- answerOf host (pageRequest (ownerToken owner))
             assertMissing (exchangeBody page) "<script"
             assertContains (exchangeBody page) "&lt;script&gt;"
             assertContains (exchangeBody page) "href=\"https://example.com/?a=1&amp;b=2\""
@@ -168,10 +168,10 @@ bearerPageTests =
             unknownSecret <- unknownBearer owner
             before <- listDirectory path
 
-            reference <- runApplication (application ignoreMessages host) (pageRequest "v2.malformed")
+            reference <- answerOf host (pageRequest "v2.malformed")
             exchangeStatus reference @?= 404
             forM_ [Text.replicate 1000 "A", unknownCollection, unknownSecret, expired, revoked] $ \token -> do
-                page <- runApplication (application ignoreMessages host) (pageRequest token)
+                page <- answerOf host (pageRequest token)
                 (exchangeStatus page, exchangeBody page) @?= (exchangeStatus reference, exchangeBody reference)
             listDirectory path >>= (@?= before)
         , testCase "a busy collection gives 503 with Retry-After for a valid and an unknown secret, and no operator message" . withCollections $ \_ host -> do
@@ -213,7 +213,7 @@ listTests =
         , testCase "a tag in the query limits both lists, but neither the add form nor the page that deletes the collection" . withCollections $ \_ host -> do
             owner <- newCollection host
             addArticles owner [(if number <= 60 then retag (valid (parseTags "Long reads")) else id) (setReadState (if number == 1 then Read else Unread) (numberedArticle number)) | number <- [1 .. 120]]
-            deletion <- runApplication (application ignoreMessages host) (pageRequest (ownerToken owner)){pathInfo = ["b", ownerToken owner, "delete-collection"], queryString = parseQuery "?tag=unknown"}
+            deletion <- answerOf host (pageRequest (ownerToken owner)){pathInfo = ["b", ownerToken owner, "delete-collection"], queryString = parseQuery "?tag=unknown"}
             assertContains (exchangeBody deletion) "120 articles"
 
             forM_ [("?tag=long+reads", [60, 59 .. 11], 59, 60), ("?all&tag=LONG%20READS&page=2", [10, 9 .. 1], 59, 60), ("?tag=long", [], 0, 0), ("?tag=", [120, 119 .. 71], 119, 120)] $ \(query, numbers, unread, every) -> do
@@ -307,7 +307,7 @@ listTests =
                 queries = ["", "?added", "?all&page=2", "?tag=tag+1", "?search=article", "?article=" <> encodeUtf8 (renderArticleId article)]
                 submissions = [("edit", edit article "0" "New"), ("edit", edit article "7" ""), ("edit", editTags article "0" "new"), ("state", mark article "0" "read"), ("add", [("url", ""), ("title", "")]), ("link", reading "collection"), ("link", reading (renderArticleId article)), ("delete", [("article", renderArticleId article)])]
                 answers = forM holders $ \holder -> do
-                    pages <- sequence [runApplication (application ignoreMessages host) defaultRequest{pathInfo = address, queryString = parseQuery query} | address <- addresses holder, query <- queries]
+                    pages <- sequence [answerOf host defaultRequest{pathInfo = address, queryString = parseQuery query} | address <- addresses holder, query <- queries]
                     (pages <>) <$> sequence [submitForm verb ignoreMessages host holder fields | (verb, fields) <- submissions]
 
             empty <- answers
@@ -316,7 +316,7 @@ listTests =
             zipWithM_ assertSameResponse (concat empty) (concat filled)
         ]
   where
-    pageWithQuery host token query = runApplication (application ignoreMessages host) (pageRequest token){queryString = parseQuery query}
+    pageWithQuery host token query = answerOf host (pageRequest token){queryString = parseQuery query}
     articleTitles page = [content link | link <- elements ["a"] (elements ["li"] (parsePage (exchangeBody page)))]
     pageTitle page = Text.concat (map content (elements ["title"] (parsePage (exchangeBody page))))
     -- Whether a query has only these names without a value, a tag and a searched text without a character that needs an encoding, and a page number in its shortest form, each at most once.
@@ -451,7 +451,7 @@ tagsFormTests =
             editor <- grantFor 1 ChangeTitles
             tagger <- grantFor 2 ChangeTags
 
-            shown <- traverse (runApplication (application ignoreMessages host) . pageRequest) [ownerToken owner, editor, tagger]
+            shown <- traverse (answerOf host . pageRequest) [ownerToken owner, editor, tagger]
             map (fieldsOf . exchangeBody) shown @?= [["title", "tags"], ["title"], ["tags"]]
             withUnchangedPage host owner . forM_ [(editor, titleForm), (tagger, tagsForm)] $ \(token, form) ->
                 assertDenied form host token [editBoth target "1" title tags | title <- ["Title", "New", ""], tags <- ["stored", "new", Text.replicate 51 "a"]]
@@ -617,7 +617,7 @@ sharedFormTests form =
             blind <- addGrant owner 1 (Set.delete ReadArticles everything) whole later
             reader <- addGrant owner 2 (Set.delete (formPermission form) everything) whole later
 
-            let formFor token = flip (formOf (encodeUtf8 (formVerb form))) target . exchangeBody <$> runApplication (application ignoreMessages host) (pageRequest token)
+            let formFor token = flip (formOf (encodeUtf8 (formVerb form))) target . exchangeBody <$> answerOf host (pageRequest token)
             formFor (ownerToken owner) >>= (`assertContains` formOffered form)
             withUnchangedPage host owner . forM_ [blind, reader] $ \token -> do
                 formFor token >>= (`assertMissing` formOffered form)
@@ -763,17 +763,17 @@ deletionFormTests =
                 _ <- addArticle owner articleB "Other" "https://example.com/b" (day 2)
                 holder <- addGrant owner 1 (Set.fromList permissions) (OneArticle (collectionIdentifier owner) target) later
 
-                page <- runApplication (application ignoreMessages host) (pageRequest holder)
+                page <- answerOf host (pageRequest holder)
                 assertContains (formOf "delete" (exchangeBody page) target) "method=\"post\""
                 (logMessage, logged) <- capturingMessages
                 deleted <- submitForm "delete" logMessage host holder [("article", renderArticleId target)]
                 (exchangeStatus deleted, lookup "Location" (exchangeHeaders deleted), exchangeBody deleted) @?= (303, Just "/deleted", "")
                 logged >>= (@?= [])
 
-                notice <- runApplication (application ignoreMessages host) defaultRequest{pathInfo = ["deleted"]}
+                notice <- answerOf host defaultRequest{pathInfo = ["deleted"]}
                 exchangeStatus notice @?= 200
-                reference <- runApplication (application ignoreMessages host) (pageRequest "v2.malformed")
-                runApplication (application ignoreMessages host) (pageRequest holder) >>= assertSameResponse reference
+                reference <- answerOf host (pageRequest "v2.malformed")
+                answerOf host (pageRequest holder) >>= assertSameResponse reference
                 assertDeletionDenied host holder target
                 remaining <- ownerPage host owner
                 assertMissing remaining "Target"
@@ -783,7 +783,7 @@ deletionFormTests =
             target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
             holder <- addGrant owner 1 (Set.singleton DeleteArticles) (WholeCollection (collectionIdentifier owner)) later
 
-            page <- runApplication (application ignoreMessages host) (pageRequest holder)
+            page <- answerOf host (pageRequest holder)
             mapM_ (assertMissing (exchangeBody page)) ["<form", "Target", "example.com"]
             missing <- submitDeletion host holder missingArticle
             stored <- submitDeletion host holder target
@@ -798,7 +798,7 @@ deletionFormTests =
             readers <- sequence [reader 1 (OneArticle (collectionIdentifier owner) target), reader 2 (OneArticle (collectionIdentifier owner) other), reader 3 (WholeCollection (collectionIdentifier owner))]
 
             _ <- submitDeletion host (ownerToken owner) target
-            pages <- mapM (runApplication (application ignoreMessages host) . pageRequest) readers
+            pages <- mapM (answerOf host . pageRequest) readers
             map exchangeStatus pages @?= [404, 200, 200]
         , testCase "method override and redirect fields are ignored" . withCollections $ \_ host -> do
             owner <- newCollection host
@@ -832,7 +832,7 @@ deletionFormTests =
             removeGrant owner revoked
             unknown <- unknownBearer owner
 
-            page <- runApplication (application ignoreMessages host) (pageRequest keeper)
+            page <- answerOf host (pageRequest keeper)
             assertMissing (exchangeBody page) (encodeUtf8 (keeper <> "/delete"))
             let allDenied = forM_ ((,) <$> [keeper, outside, expired, revoked, unknown] <*> [target, missingArticle]) $ uncurry (assertDeletionDenied host)
             withUnchangedPage host owner $ allDenied >> holdWriteLock owner allDenied
@@ -920,12 +920,12 @@ generatedQuery = listOf ((,) <$> oneof [QuickCheck.elements ["all", "tag", "sear
 
 assertDenied :: EditForm -> CollectionHost -> Text -> [[(ByteString, Text)]] -> Assertion
 assertDenied form host token edits = do
-    reference <- runApplication (application ignoreMessages host) (pageRequest "v2.malformed")
+    reference <- answerOf host (pageRequest "v2.malformed")
     forM_ edits $ submitForm (formVerb form) ignoreMessages host token >=> assertSameResponse reference
 
 assertDeletionDenied :: CollectionHost -> Text -> ArticleId -> Assertion
 assertDeletionDenied host token article = do
-    reference <- runApplication (application ignoreMessages host) (pageRequest "v2.malformed")
+    reference <- answerOf host (pageRequest "v2.malformed")
     submitDeletion host token article >>= assertSameResponse reference
 
 assertForm :: ByteString -> ArticleId -> ByteString -> ByteString -> Assertion

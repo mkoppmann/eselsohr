@@ -37,6 +37,7 @@ module WebFixtures
     , application
     , applicationWithTitles
     , runApplication
+    , answerOf
     , pageRequest
     , formRequest
     , ignoreMessages
@@ -309,6 +310,10 @@ runApplication app request = do
         withBody $ \stream -> stream (\chunk -> modifyIORef' chunks (<> chunk)) (pure ())
         LazyByteString.toStrict . toLazyByteString <$> readIORef chunks
 
+-- | The answer of an application whose messages don’t matter.
+answerOf :: CollectionHost -> Request -> IO Exchange
+answerOf = runApplication . application ignoreMessages
+
 pageRequest :: Text -> Request
 pageRequest token = defaultRequest{pathInfo = ["b", token]}
 
@@ -374,7 +379,7 @@ renderedPage extras view grant articles = LazyByteString.toStrict (renderBearerP
         | otherwise = Nothing
 
 ownerPage :: CollectionHost -> Collection -> IO ByteString
-ownerPage host owner = exchangeBody <$> runApplication (application ignoreMessages host) (pageRequest (ownerToken owner)){queryString = [("all", Nothing)]}
+ownerPage host owner = exchangeBody <$> answerOf host (pageRequest (ownerToken owner)){queryString = [("all", Nothing)]}
 
 withUnchangedPage :: CollectionHost -> Collection -> IO a -> IO a
 withUnchangedPage host owner action = do

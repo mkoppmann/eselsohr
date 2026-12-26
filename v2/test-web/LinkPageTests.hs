@@ -41,10 +41,10 @@ linkPageTests =
             assertContains (exchangeBody response) "The link expires in 7 days, on 2026-01-08 at 00:00 UTC."
             link <- newLink (ownerToken owner) response
 
-            page <- exchangeBody <$> runApplication (application ignoreMessages host{hostClock = pure (day 6)}) (pageRequest link)
+            page <- exchangeBody <$> answerOf host{hostClock = pure (day 6)} (pageRequest link)
             mapM_ (assertContains page) [">Shared</a>", "This link expires in 1 day, on 2026-01-08 at 00:00 UTC."]
             mapM_ (assertMissing page) ["Private", "<form", "For a neighbor", encodeUtf8 (ownerToken owner)]
-            expired <- runApplication (application ignoreMessages host{hostClock = pure (day 7)}) (pageRequest link)
+            expired <- answerOf host{hostClock = pure (day 7)} (pageRequest link)
             unknownPage host owner >>= assertSameResponse expired
 
             afterward <- ownerPage host owner
@@ -53,7 +53,7 @@ linkPageTests =
             owner <- newCollection host
             forM_ [([], "This link offers no actions on this page."), (["add"], "action=\"/b/")] $ \(permissions, expected) -> do
                 link <- askForLink host (ownerToken owner) ([("permission", permission) | permission <- permissions] <> [("scope", "collection"), ("days", "1")]) >>= newLink (ownerToken owner)
-                page <- exchangeBody <$> runApplication (application ignoreMessages host) (pageRequest link)
+                page <- exchangeBody <$> answerOf host (pageRequest link)
                 assertContains page expected
                 assertMissing page "No articles yet."
             storedGrants owner >>= (@?= [[], ["add"], ["add", "delegate", "delete", "inspect", "read", "revoke", "state", "tags", "title"]])
@@ -90,7 +90,7 @@ linkPageTests =
             target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Target" "https://example.com/target" (day 0)
             forM_ [(permissions, scope) | permissions <- subsequences ["read", "add", "title", "tags", "state", "delete", "delegate inspect revoke"], scope <- ["collection", encodeUtf8 (renderArticleId target)]] $ \(permissions, scope) -> do
                 response <- askForLink host (ownerToken owner) ([("permission", permission) | permission <- permissions] <> [("scope", scope), ("days", "7")])
-                own <- newLink (ownerToken owner) response >>= runApplication (application ignoreMessages host) . pageRequest
+                own <- newLink (ownerToken owner) response >>= answerOf host . pageRequest
                 let says text = ByteString.isInfixOf text . exchangeBody
                     -- The page of such a link can’t name an article, but a request with an identifier from another link deletes it.
                     unseen = scope == "collection" && "delete" `elem` permissions
@@ -112,7 +112,7 @@ linkPageTests =
             addArticles owner (map numberedArticle [1 .. 120])
             let ask fields = do
                     request <- formRequest (ownerToken owner) "link" (renderSimpleQuery False fields)
-                    runApplication (application ignoreMessages host) request{queryString = [("all", Nothing), ("page", Just "2"), ("goto", Just "https://evil.example")]}
+                    answerOf host request{queryString = [("all", Nothing), ("page", Just "2"), ("goto", Just "https://evil.example")]}
             refused <- ask [("scope", "123e4567-e89b-42d3-a456-426614174009"), ("days", "7")]
             exchangeStatus refused @?= 409
             assertContains (exchangeBody refused) "All articles, page 2 of 3"
@@ -222,7 +222,7 @@ linkPageTests =
             <> [[("permission", "read"), ("scope", "collection"), ("days", days)] | days <- ["", "0", "-1", "1.5", " 7", "7 ", "7 days", "36501", "18446744073709551617"]]
 
 askForLink :: CollectionHost -> Text -> [(ByteString, ByteString)] -> IO Exchange
-askForLink host bearer fields = formRequest bearer "link" (renderSimpleQuery False fields) >>= runApplication (application ignoreMessages host)
+askForLink host bearer fields = formRequest bearer "link" (renderSimpleQuery False fields) >>= answerOf host
 
 -- | The new bearer on the page with a new link, whose only links are the new one and the one back to the page of the presented bearer.
 newLink :: Text -> Exchange -> IO Text
@@ -240,7 +240,7 @@ newLink presented response = do
         links -> assertFailure ("unexpected links: " <> show links)
 
 unknownPage :: CollectionHost -> Collection -> IO Exchange
-unknownPage host owner = unknownBearer owner >>= runApplication (application ignoreMessages host) . pageRequest
+unknownPage host owner = unknownBearer owner >>= answerOf host . pageRequest
 
 secretOf :: Text -> Text
 secretOf = Text.takeWhileEnd (/= '.')

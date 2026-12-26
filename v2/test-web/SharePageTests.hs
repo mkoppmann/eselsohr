@@ -104,14 +104,14 @@ sharePageTests =
             let allBut permission = Set.delete permission (Set.fromList [minBound .. maxBound])
             forM_ [(1, allBut Delegate, WholeCollection (collectionIdentifier owner)), (2, allBut Delegate, OneArticle (collectionIdentifier owner) stored)] $ \(number, permissions, scope) -> do
                 holder <- addGrant owner number permissions scope later
-                own <- runApplication (application ignoreMessages host) (pageRequest holder)
+                own <- answerOf host (pageRequest holder)
                 assertMissing (exchangeBody own) "/link"
                 forM_ [[], [("article", Just (encodeUtf8 (renderArticleId stored)))], [("article", Nothing)]] $ \query -> do
                     answer <- sharing host holder query
                     assertSameResponse own answer
 
             contributor <- addGrant owner 3 (Set.fromList [AddArticles, Delegate]) (WholeCollection (collectionIdentifier owner)) later
-            own <- runApplication (application ignoreMessages host) (pageRequest contributor)
+            own <- answerOf host (pageRequest contributor)
             sharing host contributor [("article", Just (encodeUtf8 (renderArticleId stored)))] >>= assertSameResponse own
         , testCase "an article that is gone, or a malformed identifier, has no form" . withCollections $ \_ host -> do
             owner <- newCollection host
@@ -140,7 +140,7 @@ sharePageTests =
         ]
 
 sharing :: CollectionHost -> Text -> Query -> IO Exchange
-sharing host bearer query = runApplication (application ignoreMessages host) (pageRequest bearer){pathInfo = ["b", bearer, "link"], queryString = query}
+sharing host bearer query = answerOf host (pageRequest bearer){pathInfo = ["b", bearer, "link"], queryString = query}
 
 ------------------------------------------------------------------------
 -- Pages

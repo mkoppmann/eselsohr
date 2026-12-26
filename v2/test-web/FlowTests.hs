@@ -326,7 +326,7 @@ flowTests =
     shareArticle host title page = listed title page >>= send host "Share" [] . ([form | form <- elements ["form"] page, attribute "id" form == Just "share"] <>)
     expiration page = [content note | note <- elements ["p"] page, attribute "class" note == Just "quiet", "This link expires" `Text.isPrefixOf` content note]
     assertInvalid host address = do
-        response <- runApplication (application ignoreMessages host) (requestFor address defaultRequest)
+        response <- answerOf host (requestFor address defaultRequest)
         exchangeStatus response @?= 404
 
 ------------------------------------------------------------------------
@@ -335,7 +335,7 @@ flowTests =
 
 open :: CollectionHost -> Text -> IO [Node]
 open host path = do
-    page <- runApplication (application ignoreMessages host) (requestFor path defaultRequest)
+    page <- answerOf host (requestFor path defaultRequest)
     exchangeStatus page @?= 200
     pure (parsePage (exchangeBody page))
 
@@ -387,7 +387,7 @@ submitExpecting status host button typed page = do
         "post" -> requestFor (formAction form) <$> formRequest "" "" (renderSimpleQuery False fields)
         "get" -> pure (requestFor (formAction form <> decodeUtf8 (renderSimpleQuery True fields)) defaultRequest)
         method -> assertFailure ("a form with the method " <> show method)
-    response <- runApplication (application ignoreMessages host) request
+    response <- answerOf host request
     exchangeStatus response @?= status
     shown <- case lookup "Location" (exchangeHeaders response) of
         Just location -> open host (decodeUtf8 location)
