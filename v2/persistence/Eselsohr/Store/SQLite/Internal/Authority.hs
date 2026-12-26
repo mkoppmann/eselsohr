@@ -2,16 +2,8 @@
 Module      : Eselsohr.Store.SQLite.Internal.Authority
 Description : Stored grant validation inside protected transactions
 
-'authorize' resolves the transaction's bearer to a stored grant and loads that grant's ancestry within the delegation depth limit.
-It checks that the chain ends at the sole stored root, then samples the transaction's clock and checks expiration and operation policy.
-'authorizeAll' does the same for an edit that consists of several operations, all of them at one time.
-'authorizeAt' performs the same checks and also returns the acting grant together with the sampled time, so an operation can describe this grant or record the instant at which it was authorized without sampling the clock again.
-'authorizeChild' authorizes the issuance of a child that depends on both, and returns this child and the time.
-'authorizeChain' returns the whole checked chain, with which the policy can then decide about each link that an operation has loaded.
-'authorizeRevocation' authorizes the revocation of one stored link, whose path it loads only after it has checked that the acting grant can revoke links at all.
-
-The protected operations use these helpers before constructing their sealed requests.
-The connection, bearer, and clock come from the current transaction.
+The functions load the chain of the transaction’s bearer and let the operation policy decide, before the protected operations construct their sealed requests.
+Each samples the clock once, after it has loaded the chain, and some return this time or the checked chain, so that an operation that needs them doesn’t sample the clock again.
 -}
 module Eselsohr.Store.SQLite.Internal.Authority
     ( authorize
@@ -41,19 +33,17 @@ import Eselsohr.Store.SQLite.Internal.Transaction
 authorize :: Operation -> Tx mode tx ()
 authorize = void . authorizeAt
 
--- | Authorize every operation for the one time sample of the check, or fail if the policy denies one of them.
 authorizeAll :: NonEmpty Operation -> Tx mode tx ()
 authorizeAll operations = do
     chain <- loadAuthority
     for_ operations (permit chain)
 
--- | Authorize the operation and return the acting grant at the start of the checked chain and the one time sample of the check.
+-- | Return the acting grant and the time of the check.
 authorizeAt :: Operation -> Tx mode tx (GrantSnapshot, UTCTime)
 authorizeAt operation = do
     chain <- authorizeChain operation
     pure (NonEmpty.head (chainGrants chain), chainCheckedAt chain)
 
--- | Authorize the operation and return the checked chain.
 authorizeChain :: Operation -> Tx mode tx ValidChain
 authorizeChain operation = do
     chain <- loadAuthority
@@ -69,7 +59,7 @@ authorizeChild propose = do
     permit chain (IssueChild child)
     pure (child, instant)
 
--- | Authorize the revocation of a link with its stored path, and return this link, or 'Nothing' if it doesn’t exist.
+-- | Load the link and its path only after checking that the acting grant can revoke links at all, and return 'Nothing' if there is no such link.
 authorizeRevocation :: CapabilityId -> WriteTx tx (Maybe GrantSnapshot)
 authorizeRevocation target = do
     chain <- authorizeChain RevokeDescendants
@@ -89,7 +79,6 @@ permit chain = checked . first failure . decide (chainCheckedAt chain) chain
         TargetChainRejected _ -> StoreCorrupt
         _ -> StoreDenied
 
--- | The chain of the presented grant, validated at the one time sample of the transaction.
 loadAuthority :: Tx mode tx ValidChain
 loadAuthority = do
     TxContext connection bearer clock <- askContext
@@ -104,9 +93,7 @@ loadAuthority = do
     instant <- liftTxIO clock
     checked . first (const StoreDenied) $ validateChain instant (bearerCollection bearer) (grantId leaf) (NonEmpty.toList grants)
 
-{- | Load the chain from a grant up to its root, or fail with the given error if an ancestor is missing or the chain is too long.
-The limit on the number of ancestors also ends a cycle.
--}
+-- | Fail with the given error if an ancestor is missing or the chain is too long, which also ends a cycle.
 loadChain :: StoreError -> Int -> GrantSnapshot -> Tx mode tx (NonEmpty GrantSnapshot)
 loadChain incomplete remaining grant = case grantParentId grant of
     Nothing -> pure (NonEmpty.singleton grant)

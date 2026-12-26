@@ -2,17 +2,15 @@
 Module      : Eselsohr.Store.SQLite.Internal.Transaction
 Description : Read and write transaction actions and runners
 
-t'ReadTx' and t'WriteTx' sequence SQLite actions using a fixed connection, bearer, and trusted clock.
-Their types distinguish read actions from write actions and bind each action to the transaction in which it can run.
+The type of an action says whether it may write and binds it to the transaction in which it can run.
+Nothing stops a 'ReadTx' from writing, but it lacks the settings that make a write durable and overwrite deleted content.
 
-'runReadTransaction' opens a deferred transaction; 'runWriteTransaction' opens an immediate transaction with the required durability settings.
-'runOperatorTransaction' writes in the same way for a command of the operator, which nothing authorizes.
-All runners check connection settings, commit successful results, and roll back failures while preserving unexpected exceptions.
-If another connection blocks the start or the commit, they wait for it with 'whileBlocked' before they fail with 'StoreBusy'.
-If the commit fails for another reason, the result is 'StoreUnconfirmed', because the change can be stored nevertheless.
+The runners commit successful results, and roll back failures while preserving unexpected exceptions.
+The caller must use the connection exclusively and leave its opening callback on failure, so that the connection closes.
+
+If another connection blocks the start or the commit, the runners wait for it for a limited time before they fail with 'StoreBusy'.
 The action runs once, after the wait for the start, so its queries and its clock see the state that the other connection left behind.
 A write holds its locks while its commit waits, which keeps out other writes and new reads, so only the reads in progress delay it.
-The caller must use the connection exclusively and leave its opening callback on failure so the connection closes.
 -}
 module Eselsohr.Store.SQLite.Internal.Transaction
     ( -- * Transaction types
@@ -57,7 +55,7 @@ data StoreError
     | StoreBusy
     | StoreCorrupt
     | StoreFault
-    | -- | The commit failed, but the change can be stored.
+    | -- | The commit failed, but the change can be stored nevertheless.
       StoreUnconfirmed
     | StoreTransactionActive
     | StoreNotFound
@@ -95,19 +93,14 @@ instance Monad (Tx mode tx) where
 -- Running transactions
 ------------------------------------------------------------------------
 
-{- | Run the action in a DEFERRED transaction, committing on success and rolling back on failure.
-The connection, bearer, and trusted clock are fixed for the transaction.
-The caller must use the connection exclusively and leave its opening callback on failure so the connection closes.
--}
 runReadTransaction :: Connection -> Bearer -> IO UTCTime -> (forall tx. ReadTx tx a) -> IO (Either StoreError a)
 runReadTransaction = runPresented ReadMode
 
--- | Run the action in an IMMEDIATE transaction with the same cleanup and caller requirements as runReadTransaction.
 runWriteTransaction :: Connection -> Bearer -> IO UTCTime -> (forall tx. WriteTx tx a) -> IO (Either StoreError a)
 runWriteTransaction = runPresented WriteMode
 
-{- | Run an action without authorization, with the same settings, cleanup, and caller requirements.
-Only its start waits this long, because a waiting commit keeps out new reads.
+{- | Write for a command of the operator, which nothing authorizes.
+Only the start waits this long, because a waiting commit keeps out new reads.
 -}
 runOperatorTransaction :: Wait -> Connection -> IO (Either StoreError a) -> IO (Either StoreError a)
 runOperatorTransaction = runTransaction WriteMode
@@ -213,7 +206,7 @@ validateSettings mode [Only 1] [Only 0] [Only 0] [Only journal]
         WriteMode -> ["delete"]
 validateSettings _ _ _ _ _ = Left StoreFault
 
--- | Run a step that changes nothing while another connection blocks it, and wait for that connection with 'whileBlocked'.
+-- | Repeat a step while another connection blocks it, which must change nothing in this case.
 waitCheck :: Wait -> IO a -> IO (Either StoreError a)
 waitCheck wait = whileBlocked wait (either (== StoreBusy) (const False)) . storeCheck
 

@@ -3,11 +3,9 @@ Module      : Eselsohr.Store.SQLite.Check
 Description : Checking a copy of a collection
 
 'checkCopy' decides whether a file is a complete collection with the schema of a new one, and says which collection it is.
-'checkCopyOf' also refuses the file of another collection than the expected one.
 
 A file from elsewhere can define views, triggers, and virtual tables, which SQLite would run with the queries of the application.
-The first checks therefore read only the header, the schema version, and the definitions, and nothing reads a table before these definitions turned out to be those of a new collection.
-The other checks look for damage, and for the owner’s grant, without which nobody could open the collection.
+So nothing reads a table before the definitions turned out to be those of a new collection.
 
 An accepted copy can still contain articles and grants that don’t decode, because every operation validates the rows that it reads.
 The checks don’t show who made the file either.
@@ -54,15 +52,14 @@ data CopyError
       MisplacedGrant
     deriving stock (Eq, Show)
 
-{- | Check a file through a readable handle and a connection to the same file, and return the identity of its collection.
+{- | Check a file through a readable handle, whose position this moves, and a connection to the same file.
 Nobody else may use the file, and no journal may lie beside it, because SQLite would apply it after the header was checked.
-The check moves the position of the handle.
 The connection has to come from 'Eselsohr.Store.SQLite.Open.withExistingFile', whose settings keep SQLite from trusting a foreign schema.
 -}
 checkCopy :: Handle -> Connection -> IO (Either CopyError CollectionId)
 checkCopy = checkMatching (const True)
 
--- | Check a file that should contain this collection. 'Deleted' then means that its owner deleted this one.
+-- | 'Deleted' means that the owner deleted this collection.
 checkCopyOf :: CollectionId -> Handle -> Connection -> IO (Either CopyError ())
 checkCopyOf expected file connection = void <$> checkMatching (== expected) file connection
 
@@ -79,7 +76,6 @@ checkMatching matches file connection = do
                 Right collection | not (matches collection) -> pure (Left InvalidIdentity)
                 Right collection -> fmap (collection <$) (inOrder [checkIntegrity connection, checkIndexes connection, checkOwner connection, checkDepths connection])
 
--- | Run steps until one of them fails.
 inOrder :: [IO (Either e ())] -> IO (Either e ())
 inOrder [] = pure (Right ())
 inOrder (step : later) = step >>= either (pure . Left) (const (inOrder later))
@@ -95,9 +91,7 @@ checkHeader file = handle (\(_ :: IOException) -> pure (Left Damaged)) $ do
     header <- ByteString.hGet file 100
     pure (validateHeader size header)
 
-{- | Compare the length of the file with the size and the number of its pages in the header.
-SQLite reads missing bytes at the end as zeros, and doesn’t notice them if they belong to a number or to free space.
--}
+-- | SQLite reads missing bytes at the end as zeros, and doesn’t notice them if they belong to a number or to free space.
 validateHeader :: Integer -> ByteString -> Either CopyError ()
 validateHeader size header = do
     unless ("SQLite format 3\0" `ByteString.isPrefixOf` header && ByteString.length header == 100) (Left NotDatabase)
@@ -135,8 +129,7 @@ checkIntegrity connection = databaseCheck $ do
     pure (unless (integrity == [[SQLText "ok"]] && null references) (Left Damaged))
 
 {- | Check that the entries of each index with repeated keys are in ascending order.
-SQLite’s integrity check compares neighbors only in unique indexes and in tables.
-In other indexes, it looks for each row close to the previous one, and so accepts a forged file in which an entry stands where no query finds it.
+SQLite’s integrity check does this only for unique indexes and tables, and so accepts a forged file in which an entry stands where no query finds it.
 Such a file could hide a link from the owner’s list and from a revocation.
 Each statement reads its index from the start to the end and doesn’t sort, because SQLite relies on the order of the index.
 -}

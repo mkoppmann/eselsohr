@@ -2,38 +2,23 @@
 Module      : Eselsohr.Store.SQLite.Articles
 Description : Protected article reads, additions, edits, and deletions
 
-'readArticle', 'listArticles', 'previewAddition', 'addArticle', 'editArticle', 'changeReadState', and 'deleteArticle' operate on an existing collection connection, a presented bearer, and a trusted clock.
-Each operation loads current grants, samples the clock once, and checks permissions inside its transaction.
-The caller supplies the clock: the runtime passes the host clock, and tests pass fixed or controlled ones.
+Each operation loads the current grants, samples the clock once, and checks permissions inside its transaction.
+Each check produces a request that only this module can construct, that retains the exact checked inputs, and whose transaction parameter keeps it from being used in another transaction.
 
-Each check produces a request that only this module can construct and that retains the exact checked inputs.
-Its transaction parameter prevents a request from being used in a different transaction.
+'readArticle' and 'listArticles' validate the stored articles after their transaction has ended, because no other connection can commit a change before.
+One malformed article among those that they return, also one with a malformed tag, fails the whole read, while the tags in use only leave out such a tag.
 
-'listArticles' returns one page of the unread or of all articles within the limits of the view, with its surroundings, as "Eselsohr.Listing" describes them, and requires ReadArticles on the whole collection.
-The database selects and orders the articles, so no others are loaded.
+'addArticle' creates the article at the instant of its authorization truncated to the whole microseconds that storage keeps, and changes nothing if the collection already stores the URL.
+At the quota, it returns 'CollectionFull' without comparing the URL with the stored ones, because different results would reveal them.
+A stored URL gives 'AlreadyStored' only to a grant with ReadArticles, so the result can’t tell an add-only holder whether the URL was new.
+'previewAddition' returns what 'addArticle' would return, after the same authorization but in a read transaction.
 
-Both reads validate the stored articles after their transaction has ended, because no other connection can commit a change before.
-One malformed article among those that they return fails the whole read.
-A malformed tag is missing from the tags in use, so it fails only the pages with its article, like any other malformed value.
+'deleteArticle' removes the article whatever its revision and contents are.
+It returns the same result if no such article exists, because it doesn’t require ReadArticles.
+The schema removes the grants scoped to it with their descendants, which can include the presented grant.
 
-'addArticle' also takes the quota of articles for the collection and a generator of article identifiers, which it samples at most once inside its transaction; the runtime passes 'randomArticleId' with the random generator of the host, and tests pass fixed identifiers.
-It requires AddArticles on the whole collection and inserts a new unread article at revision zero, created at the instant of its authorization truncated to the whole microseconds that storage keeps.
-If the number of stored articles has reached the quota, it inserts nothing and returns 'CollectionFull' to every grant that may add, without comparing the URL with the stored ones, because the difference would name them.
-If the collection already stores the article's canonical URL, it inserts nothing and changes no value.
-It returns 'AlreadyStored' in this case only if the grant that authorized it has ReadArticles, and 'Accepted' otherwise, so the result cannot tell an add-only holder whether the URL was new.
-It still writes the stored URL again, because a commit without a write is so much faster that its time would tell this.
-A generated identifier that already exists is a primary-key collision and fails the transaction.
-
-'previewAddition' returns what 'addArticle' would return for a URL, after the same authorization but in a read transaction.
-Like the addition, it reveals a stored URL only to a grant with ReadArticles, and for any other grant it doesn’t look for the URL.
-
-'deleteArticle' requires DeleteArticles on the article, but not ReadArticles.
-It removes the article whatever its revision and contents are, and the schema removes the grants scoped to it with their descendants, which can include the presented grant.
-It returns the same result if no such article exists, so a success tells a holder without ReadArticles nothing about an identifier.
-
-Results include stored revisions alongside article values.
-'editArticle' changes the title, the tags, or both, and requires the permission for each t'Change' of the edit, so an edit with one that the grant doesn’t permit changes nothing.
-It and 'changeReadState' compare the submitted revision with storage; an edit that changes the article advances it once, while a matching no-op leaves it unchanged.
+An edit with one change that the grant doesn’t permit changes nothing.
+An edit fails at another revision than the stored one, which it advances once, unless the article stays the same.
 -}
 module Eselsohr.Store.SQLite.Articles
     ( StoreError (..)
@@ -118,20 +103,17 @@ checkRead identifier = do
     authorize (ReadArticlesIn (OneArticle (bearerCollection bearer) identifier))
     pure (ReadRequest identifier)
 
--- | Select the row of the checked request’s article, which 'readArticle' validates after the transaction.
 selectArticle :: ReadRequest tx -> ReadTx tx (Maybe ArticleRow)
 selectArticle (ReadRequest identifier) = decoded (toArticleBytes identifier) >>= selectRow
 
--- | The row of an article. This authorizes nothing, so only the functions that execute a checked request call it.
+-- | This authorizes nothing, so only the functions that execute a checked request call it.
 selectRow :: ByteString -> Tx mode tx (Maybe ArticleRow)
 selectRow identifier = do
     TxContext connection _ _ <- askContext
     rows <- liftTxIO (SQL.query connection (articleColumns <> " WHERE id = ? LIMIT 2") (Only identifier))
     checked (atMostOne rows)
 
-{- | The start of a statement that selects t'ArticleRow's from the table of articles.
-The tags are joined like those of 'renderTags', so the decoded article shows whether each of them is valid.
--}
+-- | The tags are joined like those of 'Eselsohr.Article.renderTags', so the decoded article shows whether each of them is valid.
 articleColumns :: SQL.Query
 articleColumns = "SELECT id, title, url, (SELECT coalesce(group_concat(tag, ', ' ORDER BY tag), '') FROM article_tag WHERE article_id = article.id), state, created_at, revision FROM article"
 
@@ -152,7 +134,6 @@ checkList view focus = do
     authorize (ReadArticlesIn (WholeCollection (bearerCollection bearer)))
     pure (ListRequest view focus)
 
--- | Select the rows of the checked request's page, of the articles beside it, and of the article with its URL.
 selectListing :: ListRequest tx -> ReadTx tx (Listing ArticleRow)
 selectListing (ListRequest requested focus) = do
     (view, found) <- case focus of
@@ -168,18 +149,16 @@ selectListing (ListRequest requested focus) = do
     (before, articles, after) <- splitWindow (viewPage existing) <$> selectWindow sizes existing
     pure (Listing existing sizes total tags before articles after found)
 
-{- | The condition that the article in a table of this name is within the limits of the parameters @:tag@ and @:text@, each of which may be NULL.
+{- | The condition that the article in a table of this name is within the limits, each of which may be NULL.
 SQLite looks up the articles with the tag once for each place of the condition in a statement, and not for each row.
 A canonical URL is ASCII, whose letters are all that @lower@ knows, and the length of the searched part bounds the time.
 -}
 within :: SQL.Query -> SQL.Query
 within table = "((:tag IS NULL OR " <> table <> ".id IN (SELECT article_id FROM article_tag WHERE tag = :tag)) AND (:text IS NULL OR instr(" <> table <> ".title_folded, :text) OR instr(lower(substr(" <> table <> ".url, 1, 500)), :text)))"
 
--- | The parameters of a statement with 'within'.
 limitParameters :: Limits -> [NamedParam]
 limitParameters (Limits tag text) = [":tag" := fmap renderTag tag, ":text" := fmap (foldText . renderSearchText) text]
 
--- | The sizes of both lists within the limits, and the number of all articles.
 countArticles :: Limits -> ReadTx tx (Sizes, Int)
 countArticles limits = do
     TxContext connection _ _ <- askContext
@@ -189,7 +168,7 @@ countArticles limits = do
         _ -> Left StoreCorrupt
 
 {- | The most used tags, without malformed ones, whose places among them stay empty.
-They are read as bytes that may be missing, because a damaged file can contain NULL or a text that is not UTF-8, either of which would fail the whole query.
+They are read as bytes that may be missing, because a damaged file can contain NULL or a text that isn’t UTF-8, either of which would fail the whole query.
 -}
 selectTags :: ReadTx tx (Set Tag)
 selectTags = do
@@ -197,7 +176,6 @@ selectTags = do
     rows <- liftTxIO (SQL.query_ connection "SELECT CAST(tag AS BLOB) FROM article_tag GROUP BY tag ORDER BY count(*) DESC, tag LIMIT 200")
     pure (Set.fromList [tag | Only (Just bytes) <- rows, Right text <- [decodeUtf8' bytes], Right tag <- [fromTagText text]])
 
--- | The article with a URL and its page among all articles.
 findArticle :: WebUrl -> ReadTx tx (Maybe (View, ArticleRow))
 findArticle url = do
     TxContext connection _ _ <- askContext
@@ -225,7 +203,6 @@ locateArticle limits identifier = do
             , positionTotal = total
             }
 
--- | The only row of a query that can match one row, if there is one.
 atMostOne :: [row] -> Either StoreError (Maybe row)
 atMostOne = \case
     [] -> Right Nothing
@@ -256,7 +233,6 @@ decodeListing rows = do
 -- Adding articles
 ------------------------------------------------------------------------
 
--- | Whether the result may say that the URL was already stored.
 data Disclosure = Disclosed | Withheld
 
 disclosureTo :: GrantSnapshot -> Disclosure
@@ -305,7 +281,6 @@ checkAdd url title = do
     (acting, instant) <- authorizeAt (AddArticle (bearerCollection bearer))
     pure (AddRequest url title instant (disclosureTo acting))
 
--- | Whether the collection stores as many articles as the quota or more.
 hasReached :: Natural -> Tx mode tx Bool
 hasReached quota = do
     TxContext connection _ _ <- askContext
@@ -314,7 +289,6 @@ hasReached quota = do
         [Only count] -> Right (count >= toInteger quota)
         _ -> Left StoreCorrupt
 
--- | URL, title, creation instant, and disclosure come only from this transaction's checked request.
 writeArticle :: IO ArticleId -> AddRequest tx -> WriteTx tx AddResult
 writeArticle generate (AddRequest url title instant disclosure) = do
     TxContext connection _ _ <- askContext
@@ -326,7 +300,6 @@ writeArticle generate (AddRequest url title instant disclosure) = do
         Disclosed | stored /= [Only (rowArticleId row)] -> AlreadyStored
         _ -> Accepted
 
--- | A UUIDv4 article identifier from the bytes of a random generator.
 randomArticleId :: (Int -> IO ByteString) -> IO ArticleId
 randomArticleId randomBytes = do
     bytes <- randomUuidBytes randomBytes
@@ -353,7 +326,6 @@ checkEdit identifier changes revision = do
         NewTitle _ -> RenameArticle collection identifier
         NewTags _ -> TagArticle collection identifier
 
--- | Target, changes, and expected revision come only from this transaction's checked request.
 writeEdit :: EditRequest tx -> WriteTx tx StoredArticle
 writeEdit (EditRequest identifier changes expected) = storeEdit identifier expected (\article -> foldl' (flip applyChange) article changes)
 
@@ -374,7 +346,6 @@ checkReadStateChange identifier state revision = do
     authorize (ChangeArticleReadState (bearerCollection bearer) identifier)
     pure (ReadStateChangeRequest identifier state revision)
 
--- | Target, state, and expected revision come only from this transaction's checked request.
 writeReadState :: ReadStateChangeRequest tx -> WriteTx tx StoredArticle
 writeReadState (ReadStateChangeRequest identifier state expected) = storeEdit identifier expected (setReadState state)
 
@@ -382,9 +353,7 @@ writeReadState (ReadStateChangeRequest identifier state expected) = storeEdit id
 -- Storing edits
 ------------------------------------------------------------------------
 
-{- | Apply an edit of the title, tags, or read state to an article at the expected revision, and store the result if it differs.
-This authorizes nothing, so only the functions that execute a checked request call it.
--}
+-- | This authorizes nothing, so only the functions that execute a checked request call it.
 storeEdit :: ArticleId -> Integer -> (Article -> Article) -> WriteTx tx StoredArticle
 storeEdit identifier expected edit = do
     checked $ unless (expected >= 0 && expected <= maxRevision) (Left StoreInvalidRevision)
@@ -439,7 +408,6 @@ checkDeletion identifier = do
     authorize (DeleteArticle (bearerCollection bearer) identifier)
     pure (DeletionRequest identifier)
 
--- | The target comes only from this transaction’s checked request, and the schema deletes the grants scoped to it.
 removeArticle :: DeletionRequest tx -> WriteTx tx ()
 removeArticle (DeletionRequest identifier) = do
     TxContext connection _ _ <- askContext

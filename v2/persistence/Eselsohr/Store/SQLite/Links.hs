@@ -2,22 +2,16 @@
 Module      : Eselsohr.Store.SQLite.Links
 Description : Protected issuance of links
 
-'issueLink' stores a child of the presented grant and returns its bearer, which exists nowhere else, because storage keeps only its hash.
-It takes the limits on the number of links, which are 'linkLimits' outside of tests, and a random generator that returns as many bytes as it is asked for.
-Whoever predicts these bytes knows the secret, so outside of tests this must be the generator of the operating system.
+'issueLink' returns the bearer of the new link, which exists nowhere else, because storage keeps only its hash.
+Whoever predicts the bytes of the generator knows the secret, so outside of tests the generator must be the one of the operating system.
 
 The caller chooses only what a t'LinkRequest' contains.
-In one write transaction, 'checkIssuance' completes this to a child of the acting grant with 'proposeChild' and a fresh identifier, lets the operation policy decide about the whole chain with this child, and then draws the secret.
-The t'IssuanceRequest' seals the child and its bearer, so 'writeLink' stores exactly the grant that was checked.
-The clock is sampled once, and the deadline is based on this time without its fraction of a microsecond, which storage can’t represent.
+The operation policy decides about the whole chain with the proposed child, and the t'IssuanceRequest' seals this child and its bearer, so 'writeLink' stores exactly the grant that was checked.
+The deadline is based on the sampled time without its fraction of a microsecond, which storage can’t represent.
 The result contains the same time, since with the exact one, the time left would be a fraction of a microsecond below the requested days.
-If the deadline is that of the parent, the time left is too long by this fraction instead.
 
-If the collection stores as many links as the limit of the holder, including the owner link and expired ones, the result is 'LinkLimitReached'.
-The limit of the owner is higher, so no other holder can keep the owner from issuing links.
-If the article of the new link doesn’t exist, it is 'ArticleMissing'.
-Both store nothing, and only a caller whose request was authorized receives them; the article is looked up last, so a full collection doesn’t tell whether it exists.
-An identifier or secret that is already stored fails the transaction.
+Expired links and the owner link count against the t'LinkLimits', and the owner has a higher limit, so no other holder can keep the owner from issuing links.
+Only a caller whose request was authorized receives 'LinkLimitReached' or 'ArticleMissing', and the article is looked up last, so a full collection doesn’t tell whether it exists.
 -}
 module Eselsohr.Store.SQLite.Links
     ( issueLink
@@ -77,7 +71,6 @@ checkIssuance randomBytes request = do
     generated :: Either e a -> WriteTx tx a
     generated = checked . first (const StoreFault)
 
--- | Whether the collection has reached the limit of the holder who issues this link.
 isFull :: LinkLimits -> IssuanceRequest tx -> WriteTx tx Bool
 isFull limits (IssuanceRequest child _ _) = do
     TxContext connection _ _ <- askContext
@@ -89,7 +82,6 @@ isFull limits (IssuanceRequest child _ _) = do
     -- Only the owner link is at depth zero, so only its children are at depth one.
     limit = if grantDepth (storedGrant child) == 1 then ownerLimit limits else holderLimit limits
 
--- | Store the child of the checked request, unless its article doesn’t exist, and return its bearer.
 writeLink :: IssuanceRequest tx -> WriteTx tx IssueResult
 writeLink (IssuanceRequest child issued instant) = do
     TxContext connection bearer _ <- askContext

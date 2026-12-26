@@ -2,7 +2,7 @@
 Module      : Eselsohr.Store.SQLite.Reset
 Description : Replacing the owner grant of a collection
 
-'resetOwner' replaces all grants of a collection, also malformed ones, by a new owner grant, and returns its bearer.
+'resetOwner' replaces all grants of a collection, also malformed ones, by a new owner grant.
 It asks for no bearer, because only the operator calls it.
 Both changes are committed in one transaction, so a running application denies the previous bearers afterward.
 -}
@@ -30,8 +30,7 @@ data ResetError
       Unopened OpenError
     | -- | The collection doesn’t have exactly one owner grant, because it was deleted or is damaged.
       NoOwnerGrant
-    | -- | The new owner grant can’t be stored.
-      NotStored
+    | NotStored
     | -- | The commit failed. The collection has either all of its previous grants or only the new one.
       Unconfirmed
     deriving stock (Eq, Show)

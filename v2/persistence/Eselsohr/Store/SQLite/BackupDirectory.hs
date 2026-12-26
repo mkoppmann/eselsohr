@@ -3,15 +3,11 @@ Module      : Eselsohr.Store.SQLite.BackupDirectory
 Description : Storing backups of all collections and deleting old ones
 
 'backUpAll' stores a backup of each collection as a file of a directory, while the application may use the collections, and then deletes old backups of the same collection.
-A problem with one collection doesn’t keep it from continuing with the next one.
+Nothing in the directory is changed except files with a name of 'backupFileName'.
+An incomplete file has another extension, so a run that is killed leaves no file that looks like a backup.
+A run deletes it once it is as old as an old backup, but not an empty file that 'withSeparateBackup' can leave.
 
-The name of a file, given by 'backupFileName', says to which collection it belongs and when the backup began, and nothing else in the directory is ever changed.
-An incomplete file has another name, so a run that is killed leaves no file that looks like a backup. A later one deletes the incomplete file, but not an empty one that 'withSeparateBackup' can leave.
-
-'outdated' decides which files are deleted, and keeps some that are old enough, because the clock can be wrong and the deletion of a collection a mistake.
-Nothing is deleted without a new backup, unless the owner deleted the collection.
-
-The application may be compromised and have written anything to the collections directory, so nothing there decides about a path in the other one, and SQLite opens none of its files.
+The application may be compromised and have written anything to the collections directory, so SQLite opens none of its files, and nothing there decides about a path in the other one.
 -}
 module Eselsohr.Store.SQLite.BackupDirectory
     ( BackupProblem (..)
@@ -53,12 +49,11 @@ import System.Posix.Files (getSymbolicLinkStatus, modificationTimeHiRes)
 
 -- | Why a collection has no new backup, or still has all old ones.
 data BackupProblem
-    = -- | There is no backup to store. 'Eselsohr.Store.SQLite.Open.Missing' means that the directory contains earlier ones of a collection without a file.
+    = -- | 'Eselsohr.Store.SQLite.Open.Missing' means that there are earlier backups of a collection without a file.
       NotBackedUp BackupError
     | -- | The new backup can’t be written completely.
       FileNotWritten
-    | -- | A backup is from the future.
-      WrongBackupTime
+    | WrongBackupTime
     | -- | The deletion of the collection doesn’t lie between its last backup and now.
       WrongDeletionTime
     | -- | An old backup can’t be deleted, or the time at which the owner deleted the collection can’t be read.
@@ -66,7 +61,7 @@ data BackupProblem
     deriving stock (Eq, Show)
 
 {- | Back up all collections into the directory at the path, and delete those of their backups that nobody needs to go back this number of days.
-The result is 'Nothing' if one of the two directories can’t be read, and otherwise contains the collections with a problem.
+The result is 'Nothing' if one of the two directories can’t be read, and otherwise contains the collections with a problem, which doesn’t keep the others from being backed up.
 The seconds are those of 'withSeparateBackup' for each collection.
 -}
 backUpAll :: IO UTCTime -> Double -> Natural -> CollectionDirectory -> FilePath -> IO (Maybe [(CollectionId, BackupProblem)])
@@ -101,7 +96,7 @@ backUpAll clock seconds days directory target = do
     deleteOutdated = either (pure . Left) (attempt NotDeleted . removeFiles . map pathOf)
     pathOf = (target </>) . backupFileName
 
--- | The backups in the directory at the path, also incomplete ones.
+-- | Also contains incomplete backups.
 backupFiles :: FilePath -> IO [BackupFile]
 backupFiles target = mapMaybe parseBackupFileName <$> listDirectory target
 
@@ -148,7 +143,6 @@ backupFileName (BackupFile collection time complete) = List.intercalate "." [Tex
         Complete -> "sqlite"
         Incomplete -> "tmp"
 
--- | Accept only names that 'backupFileName' gives.
 parseBackupFileName :: FilePath -> Maybe BackupFile
 parseBackupFileName name = case Text.splitOn "." (Text.pack name) of
     [identifier, time, extension] -> do
@@ -171,7 +165,8 @@ timeFormat = "%Y-%m-%dT%H-%M-%SZ"
 The other time is the one at which the owner deleted the collection, if this happened.
 
 * A complete backup is chosen once the next one, or the deletion after the last one, is older than this number of days. The newest one of a collection that still exists therefore stays, however old it is.
-* At most two of them are chosen, the oldest ones, because all of them look old if the clock is ahead. One wouldn’t be enough to catch up with a lower number of days.
+* At most the two oldest ones are chosen, because all of them look old if the clock is ahead. One wouldn’t be enough to catch up with a lower number of days.
+* An incomplete file is chosen once it is older than this number of days.
 * If a file or the deletion is from the future, or the deletion older than the last backup, the clock is or was wrong, and none is chosen.
 -}
 outdated :: UTCTime -> Natural -> Maybe UTCTime -> [BackupFile] -> Either BackupProblem [BackupFile]

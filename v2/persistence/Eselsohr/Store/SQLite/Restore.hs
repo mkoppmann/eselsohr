@@ -2,20 +2,17 @@
 Module      : Eselsohr.Store.SQLite.Restore
 Description : Replacing a stored collection by a backup
 
-'restoreCollection' reads a backup from a handle, and stores it as the collection that it contains.
-It writes the backup to the file @restore.tmp@ in the collections directory and checks it with 'checkCopy', before it looks at the stored collection.
-A backup that is incomplete, or that Eselsohr can’t have made, therefore changes nothing.
+'restoreCollection' checks a copy of the backup before it looks at the stored collection, so a backup that is incomplete, or that Eselsohr can’t have made, changes nothing.
 
 A collection that already has a file is only replaced if the caller names it.
 Everyone with a link knows the identifier of a collection, so somebody could forge a backup that replaces the collection of someone else.
 The replaced file can be damaged or have another schema version, but it is kept if it contains another collection.
 
-The steps of 'replacementSteps' put the checked file in the place of the stored one.
-If the process ends before or between them, the collection still has its previous contents, or already those of the backup, and the next restore or cleanup removes what is left of the copy.
-A previous collection that is damaged stays damaged until then, and the attempt to recover it can change it.
+If the process ends during a restore, the collection still has its previous contents, or already those of the backup, and the next restore or cleanup removes what is left of the copy.
+A previous collection that is damaged stays damaged until it is replaced, and the attempt to recover it can change it.
 
-No other process may use a collection meanwhile, because it could damage the new file, so both functions take an t'ExclusiveLock'.
-SQLite shows a program that ignores this lock only while it reads or writes.
+No other process may use a collection meanwhile, because it could damage the new file.
+The t'ExclusiveLock' keeps out other commands, but SQLite notices a program that ignores it only while this one reads or writes.
 -}
 module Eselsohr.Store.SQLite.Restore
     ( RestoreError (..)
@@ -41,10 +38,8 @@ import System.IO (Handle, hClose, hFlush)
 data RestoreError
     = -- | The input can’t be read to its end.
       NotRead
-    | -- | The copy of the backup can’t be written.
-      NotWritten
-    | -- | The input isn’t a complete collection.
-      InvalidBackup CopyError
+    | NotWritten
+    | InvalidBackup CopyError
     | -- | The backup contains this collection, which already has a file, and nobody asked to replace it.
       AlreadyStored CollectionId
     | -- | The backup contains this collection and not the one that should be replaced.
@@ -63,9 +58,8 @@ data RestoreError
 -- Restoring
 ------------------------------------------------------------------------
 
-{- | Read a backup up to the end of the input and restore it, and return the identity of its collection.
-The optional identifier permits the replacement of this collection, and refuses the backup of another one.
-It doesn’t require that the collection has a file.
+{- | Restore the backup in the input and return the identity of its collection.
+The optional identifier permits the replacement of this collection, which doesn’t need to have a file, and refuses the backup of another one.
 -}
 restoreCollection :: ExclusiveLock -> Maybe CollectionId -> Handle -> IO (Either RestoreError CollectionId)
 restoreCollection lock replaced input = (`finally` try @IOException (removeFiles (withJournals path))) $ do
@@ -92,7 +86,6 @@ copyPath lock = directoryPath (lockedDirectory lock) </> "restore.tmp"
 -- Copying the backup
 ------------------------------------------------------------------------
 
--- | Write the backup to a new file at the path, check it, and synchronize it.
 copyBackup :: Handle -> FilePath -> IO (Either RestoreError CollectionId)
 copyBackup input path = handle (\(_ :: IOException) -> pure (Left NotWritten)) $ do
     -- An interrupted restore can leave a copy, and SQLite would apply a journal beside it to the new one.
@@ -104,6 +97,7 @@ copyBackup input path = handle (\(_ :: IOException) -> pure (Left NotWritten)) $
             Right () -> join . bimap (const NotWritten) (first InvalidBackup) <$> withExistingFile path (checkCopy file)
     case checked of
         Left err -> pure (Left err)
+        -- Otherwise, a power loss after the renaming could leave an incomplete collection.
         Right collection -> Right collection <$ synchronize path
 
 -- | Only a failure to read is a result, because the caller handles those of the file.
@@ -121,13 +115,13 @@ copyInput input file = do
 
 {- | Put the checked copy in the place of the stored collection. Each step relies on the success of all steps before it.
 
-1. If the collection has a file, SQLite locks it and undoes an interrupted transaction. Without this step, the next one would damage an intact collection. The file also has to contain this collection.
+1. If the collection has a file, SQLite locks it and undoes an interrupted transaction. Without this step, the next one would damage an intact collection.
 2. All journals that are left are removed, because SQLite would apply them to the new file.
 3. The directory is synchronized, because a power loss could otherwise bring them back beside the new file.
 4. The copy gets the name of the collection.
 5. The directory is synchronized again.
 
-The function is separate from 'restoreCollection' so that tests can stop after each step.
+Tests stop after each step.
 -}
 replacementSteps :: ExclusiveLock -> CollectionId -> [IO (Either RestoreError ())]
 replacementSteps lock collection =
@@ -141,9 +135,7 @@ replacementSteps lock collection =
     directory = lockedDirectory lock
     path = collectionPath directory collection
 
-{- | Decide from the identity in the stored file whether it can be replaced.
-It can if it is missing or damaged. Every other error says nothing about its contents.
--}
+-- | A stored file can be replaced if it contains this collection, is missing, or is damaged. Every other error says nothing about its contents.
 replaceable :: CollectionId -> Either OpenError CollectionId -> Either RestoreError ()
 replaceable collection = \case
     Left Missing -> Right ()

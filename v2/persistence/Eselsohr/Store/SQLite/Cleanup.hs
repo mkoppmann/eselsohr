@@ -3,10 +3,10 @@ Module      : Eselsohr.Store.SQLite.Cleanup
 Description : Removing the files of deleted collections
 
 The application only empties a deleted collection, because another request could still use its file.
-'cleanUp' removes such files, for which it takes the t'ExclusiveLock', and everything that interrupted backups and restores left in the collections directory.
+'cleanUp' removes such files, and everything that interrupted backups and restores left in the collections directory.
 
-It opens each collection alone, so that SQLite first undoes an interrupted deletion, and checks it with 'checkCopyOf'.
-Only 'Deleted' leads to a removal, so a damaged file stays, even if no article can be found in it.
+It opens each collection alone, so that SQLite first undoes an interrupted deletion.
+Only the result 'Deleted' of 'checkCopyOf' leads to a removal, so a damaged file stays, even if no article can be found in it.
 If the caller names the directory of the backups, a file also stays as long as this contains one of the collection, because 'Eselsohr.Store.SQLite.BackupDirectory.backUpAll' takes the time of the deletion from the file, and reports backups without one.
 
 If the process ends in between, each file is either removed or complete.
@@ -35,7 +35,6 @@ import Eselsohr.Store.SQLite.Restore (copyPath)
 import System.IO (hClose)
 import System.Posix.IO (OpenMode (..), defaultFileFlags)
 
--- | What happened to the file of a collection that its owner deleted.
 data Cleaned
     = Removed
     | -- | There are still backups of the collection.
@@ -59,9 +58,7 @@ data CleanupError
       NoCollections
     deriving stock (Eq, Show)
 
-{- | Clean up, and return what happened to each collection, except for those that can still be used.
-Collections with a backup in the directory at the path keep their files.
--}
+-- | Remove the files of deleted collections, except those with a backup in the directory at the path, and return what happened to each collection that can’t be used anymore.
 cleanUp :: ExclusiveLock -> Maybe FilePath -> IO (Either CleanupError [(CollectionId, Either CleanupProblem Cleaned)])
 cleanUp lock target =
     try @IOException (maybe (pure []) backupFiles target) >>= \case
@@ -76,13 +73,13 @@ cleanUp lock target =
                     pure (Right (mapMaybe (traverse sequenceA) results))
                 _ -> pure (Left NoCollections)
 
--- | Remove what a restore and a backup leave behind when they are killed. Because of the lock, none of them is running.
+-- | Because of the lock, no restore or backup is running.
 removeLeftovers :: ExclusiveLock -> IO ()
 removeLeftovers lock = do
     empty <- emptyCopies (directoryPath (lockedDirectory lock))
     removeFiles (withJournals (copyPath lock) <> empty)
 
--- | Remove the file of a collection if its owner deleted it and the set doesn’t contain it. A collection that can still be used gives 'Nothing'.
+-- | A collection that can still be used gives 'Nothing', and one in the set keeps its file.
 cleanUpCollection :: ExclusiveLock -> Set CollectionId -> CollectionId -> IO (Either CleanupProblem (Maybe Cleaned))
 cleanUpCollection lock known collection = either (Left . NotOpened) id <$> recoverCollection directory collection checkRecovered
   where

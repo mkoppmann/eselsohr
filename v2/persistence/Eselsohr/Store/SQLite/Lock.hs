@@ -5,20 +5,13 @@ Description : Locking the collections directory between processes
 SQLite orders the transactions of several processes, but it doesn’t notice when one of them replaces or removes the file of a collection.
 Every command therefore locks the empty file @lock@ in the collections directory before it opens a collection.
 
-'holdSharedLock' is for commands that only use transactions or create collections, and any number of them can run at once.
-'holdExclusiveLock' is for commands that replace or remove files, and excludes every other command.
-It returns an t'ExclusiveLock', which nothing else can make, so a function that takes one, and gets the directory from it with 'lockedDirectory', can’t be called without the lock.
+'holdSharedLock' is for commands that only use transactions or create collections, and 'holdExclusiveLock' for those that replace or remove files.
+A function that takes an t'ExclusiveLock' can’t be called without the lock, because only 'holdExclusiveLock' makes one.
 
-'holdSharedLock' returns an action that tells whether the path of the directory still leads to the locked file, for a server that runs while the directory can be removed, replaced, or unmounted.
+Neither function waits, and both hold the lock until the process ends, also by a crash.
+They offer no earlier release, because a request that a stopping server can’t cancel in time can still use a collection until then.
 
-Both hold the lock until the process ends and offer no earlier release.
-When a signal stops the server, a request that it can’t cancel in time can still use a collection until then.
-
-Neither function waits: if another command prevents the lock, the result is 'LockHeld'.
-A directory that belongs to another user is a 'ForeignDirectory' before anything is created there, because this user couldn’t open the new files.
-The operating system releases the lock when the process ends for any reason, so a crash leaves nothing to repair.
-
-The first command creates the file, readable and writable by its owner alone, and none changes or removes it, since a command that then created a new one would hold another lock.
+No command changes or removes the lock file, since one that then created a new one would hold another lock.
 Later versions of Eselsohr have to use the same file and 'hTryLock' too, or they wouldn’t notice this one.
 Other programs, such as the @sqlite3@ shell, ignore the lock.
 -}
@@ -42,11 +35,11 @@ import System.Posix.Files (FileStatus, deviceID, fileID, fileOwner, getFdStatus,
 import System.Posix.IO (OpenFileFlags (..), OpenMode (..), defaultFileFlags)
 import System.Posix.User (getEffectiveUserID)
 
--- | 'ForeignDirectory' reports a directory of another user, 'LockHeld' a lock of another command, and 'LockUnavailable' a file that can’t be opened or locked.
+-- | 'ForeignDirectory' reports a directory of another user, who couldn’t open the files that this command would create there, 'LockHeld' a lock of another command, and 'LockUnavailable' a file that can’t be opened or locked.
 data LockError = ForeignDirectory | LockHeld | LockUnavailable
     deriving stock (Eq, Show)
 
-{- | The action returns 'False' if the path leads to another lock file or to none.
+{- | The action tells whether the path of the directory still leads to the locked file, because the directory can be removed, replaced, or unmounted while the server runs.
 The locked file stays open, so no other file can get its number in the meantime.
 -}
 holdSharedLock :: CollectionDirectory -> IO (Either LockError (IO Bool))
@@ -55,7 +48,6 @@ holdSharedLock directory = fmap isInPlace <$> hold SharedLock ReadOnly directory
     isInPlace locked = either (const False) (sameFile locked) <$> try @IOException (getSymbolicLinkStatus (lockPath directory))
     sameFile one other = deviceID one == deviceID other && fileID one == fileID other
 
--- | A collections directory that no other command uses.
 newtype ExclusiveLock = Locked CollectionDirectory
 
 lockedDirectory :: ExclusiveLock -> CollectionDirectory
@@ -65,7 +57,7 @@ lockedDirectory (Locked directory) = directory
 holdExclusiveLock :: CollectionDirectory -> IO (Either LockError ExclusiveLock)
 holdExclusiveLock directory = fmap (Locked directory <$) (hold ExclusiveLock ReadWrite directory)
 
--- | Return the status of the locked file, and keep its handle reachable forever, because GHC closes a forgotten one, which would release the lock.
+-- | Keep the handle of the locked file reachable forever, because GHC closes a forgotten one, which would release the lock.
 hold :: LockMode -> OpenMode -> CollectionDirectory -> IO (Either LockError FileStatus)
 hold lockMode openMode directory = do
     acquired <- acquire lockMode openMode directory
@@ -92,7 +84,6 @@ acquire lockMode openMode directory = handle (pure . Left . classify) $ do
 lockPath :: CollectionDirectory -> FilePath
 lockPath directory = directoryPath directory </> "lock"
 
--- | Open the lock file, or create it with mode 0600.
 openLockFile :: OpenMode -> FilePath -> IO (FileStatus, Handle)
 openLockFile mode path = do
     (descriptor, file) <- openRegular path mode defaultFileFlags{creat = Just (unionFileModes ownerReadMode ownerWriteMode)}

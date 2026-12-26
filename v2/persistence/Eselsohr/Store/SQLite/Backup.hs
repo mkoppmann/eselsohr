@@ -2,18 +2,11 @@
 Module      : Eselsohr.Store.SQLite.Backup
 Description : Copying a stored collection for a backup or an export
 
-'withCheckedCopy' copies a collection, which the application may use at the same time, and passes a connection to the copy to its callback:
+The functions with a callback copy a collection, which the application may use at the same time, into a file that loses its name before it is filled, so that nothing remains of the copy when the process ends for any reason.
+The callbacks can take their time, because nothing blocks the application anymore.
 
-1. It creates an empty file in the collections directory, opens it, and removes its name, so that nothing remains of the copy when the process ends for any reason.
-2. It locks the stored collection for reading, checks its identity, version, and length, copies it, and closes it.
-3. It checks the copy with 'checkCopyOf'.
-
-'withBackup' also rebuilds this copy, checks the result, and passes the file to its callback, which therefore only gets a file that a restore accepts.
-'withSeparateBackup' does the same for a process that can also write to files that the application must not reach, and only reads the bytes of the stored collection.
-The rebuild leaves behind everything that belongs to no row.
-It comes after a first check, because SQLite would run the definitions of a foreign schema and could repair some damage without a word.
-
-Both callbacks can take their time, because nothing blocks the application anymore.
+'withBackup' and 'withSeparateBackup' also rebuild the copy, which leaves behind everything that belongs to no row, and check it again, so their callbacks only get a file that a restore accepts.
+The first check comes before the rebuild, because SQLite would run the definitions of a foreign schema and could repair some damage without a word.
 The temporary file needs as much space as the collection, and the rebuild as much memory.
 -}
 module Eselsohr.Store.SQLite.Backup
@@ -61,7 +54,7 @@ data BackupError
       Refused CopyError
     deriving stock (Eq, Show)
 
--- | Pass a handle at the start of a rebuilt copy to the callback, which must not keep it. The time is the one of 'withCheckedCopy'.
+-- | Pass a handle at the start of the copy to the callback, which must not keep it. The time is the one of 'withCheckedCopy'.
 withBackup :: Double -> CollectionDirectory -> CollectionId -> (Handle -> IO a) -> IO (Either BackupError a)
 withBackup seconds directory collection =
     rebuiltCopy (directoryPath directory) collection $ \_ -> copyStored seconds directory collection
@@ -76,7 +69,7 @@ withSeparateBackup :: FilePath -> Double -> CollectionDirectory -> CollectionId 
 withSeparateBackup temporary seconds directory collection =
     rebuiltCopy temporary collection $ \file _ -> copyBytes seconds (collectionPath directory collection) file
 
--- | Pass on a file in the directory at the path that the action filled, after a check, a rebuild, and another check.
+-- | Pass on a file that the action filled, after a check, a rebuild, and another check.
 rebuiltCopy :: FilePath -> CollectionId -> (Handle -> Connection -> IO (Either BackupError ())) -> (Handle -> IO a) -> IO (Either BackupError a)
 rebuiltCopy temporary collection fill use = withEmptyFile temporary $ \path file -> do
     made <- copyInto path file collection (fill file) $ \copy -> inOrder [rebuild copy, check file collection copy]
@@ -84,14 +77,13 @@ rebuiltCopy temporary collection fill use = withEmptyFile temporary $ \path file
         Left err -> pure (Left err)
         Right () -> hSeek file AbsoluteSeek 0 >> Right <$> use file
 
-{- | Copy a collection and pass a connection to the copy to the callback, which must not keep it.
+{- | Pass a connection to the copy to the callback, which must not keep it.
 If another connection blocks the collection, repeat opening and copying it for about this many seconds, without a lock in between.
 The pauses stay short, because additions that follow each other closely leave the collection free only for a few milliseconds.
 -}
 withCheckedCopy :: Double -> CollectionDirectory -> CollectionId -> (Connection -> IO (Either BackupError a)) -> IO (Either BackupError a)
 withCheckedCopy seconds directory collection use = withEmptyFile (directoryPath directory) $ \path file -> copyInto path file collection (copyStored seconds directory collection) use
 
--- | Create an empty file with a new name in the directory for the callback, and close it afterward.
 withEmptyFile :: FilePath -> (FilePath -> Handle -> IO (Either BackupError a)) -> IO (Either BackupError a)
 withEmptyFile directory use = bracket create (mapM_ (hClose . snd)) $ \case
     Left _ -> pure (Left NotCopied)
@@ -99,7 +91,7 @@ withEmptyFile directory use = bracket create (mapM_ (hClose . snd)) $ \case
   where
     create = try @IOException (openBinaryTempFile directory "backup.tmp")
 
--- | The files that 'withEmptyFile' created in the directory at the path. A backup leaves one behind if it is killed before it removes the name.
+-- | The files that 'withEmptyFile' created and a killed backup left behind before it removed the name.
 emptyCopies :: FilePath -> IO [FilePath]
 emptyCopies directory = listDirectory directory >>= filterM isEmpty . map (directory </>) . filter named
   where
@@ -108,7 +100,7 @@ emptyCopies directory = listDirectory directory >>= filterM isEmpty . map (direc
         _ -> False
     isEmpty path = (\status -> isRegularFile status && fileSize status == 0) <$> getSymbolicLinkStatus path
 
--- | Remove the name of the empty file with this path and handle, let the action fill it, and use the copy if it is the one of this collection and passes the check.
+-- | Remove the name of the empty file, let the action fill it, and use the copy if it is the one of this collection and passes the check.
 copyInto :: FilePath -> Handle -> CollectionId -> (Connection -> IO (Either BackupError ())) -> (Connection -> IO (Either BackupError a)) -> IO (Either BackupError a)
 copyInto path file collection fill use = do
     used <- withExistingFile path $ \copy -> do
@@ -144,8 +136,7 @@ copyStored seconds directory collection copy = inOrder [avoidJournal copy, patie
 patiently :: Double -> IO (Either BackupError ()) -> IO (Either BackupError ())
 patiently seconds = whileBlocked Wait{waitSeconds = seconds, longestPause = 1000} (== Left (NotOpened Busy))
 
-{- | Refuse a file that lacks its last bytes.
-SQLite would read them as zeros, and the complete copy would hide the damage from 'checkCopyOf'.
+{- | Refuse a file that lacks its last bytes, which SQLite would read as zeros, so that the complete copy would hide the damage.
 A file with a write-ahead log can lack whole pages, which are in the log, and is refused as well.
 A longer file isn’t damaged, because SQLite shortens a file only after a commit.
 -}
@@ -172,7 +163,7 @@ copyPages stored copy = mask_ $ do
                 (Right Direct.BackupDone, Right ()) -> Right ()
                 _ -> Left NotCopied
 
-{- | Copy the file at the path without SQLite, but under the same lock as one of its readers, so that no connection can write to the file meanwhile.
+{- | Copy the file without SQLite, but under the same lock as one of its readers, so that no connection can write to the file meanwhile.
 A journal that starts with something else than a zero then belongs to an interrupted write, because SQLite only begins it like this under its exclusive lock.
 -}
 copyBytes :: Double -> FilePath -> Handle -> IO (Either BackupError ())
@@ -189,7 +180,8 @@ copyBytes seconds path copy = bracket (try @IOException (openStored path)) (mapM
     copied stored = first (const NotCopied) <$> try @IOException (copyRest stored copy)
 
 {- | Lock a file for reading like SQLite, until it is closed.
-The first of the two locks only lasts a moment. A connection that waits for its readers before it writes prevents it, so that new ones don’t keep it waiting.
+The first of the two locks only lasts a moment.
+A connection that waits for readers before it writes prevents this lock, so that new readers don’t keep it waiting.
 A lock of the whole file would do harm, because SQLite takes a lock of the byte between the two for a write in progress, and then reads an interrupted one as if it were complete.
 See <https://www.sqlite.org/lockingv3.html>, and @PENDING_BYTE@ in the source of SQLite.
 -}
