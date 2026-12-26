@@ -352,11 +352,12 @@ pkgs.testers.runNixOSTest {
 
     with subtest("The service can’t make systemd change a directory of root"):
         machine.succeed(
-            "mkdir --mode=700 /srv/private",
+            "mkdir --mode=755 /srv/private",
             f"mv {collections} /var/lib/eselsohr/moved",
             f"ln --symbolic /srv/private {collections}",
             "eselsohr-create-collection",
+            "systemctl start eselsohr.service",
         )
-        assert machine.succeed("stat --format=%U /srv/private").strip() == "root"
+        assert machine.succeed("stat --format='%U %a' /srv/private") == "root 755\n"
   '';
 }
