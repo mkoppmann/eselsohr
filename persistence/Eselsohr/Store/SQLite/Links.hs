@@ -1,6 +1,6 @@
 {- |
 Module      : Eselsohr.Store.SQLite.Links
-Description : Protected issuance of links
+Description : Protected issuance of links and opening of one-time links
 
 'issueLink' returns the bearer of the new link, which exists nowhere else, because storage keeps only its hash.
 Whoever predicts the bytes of the generator knows the secret, so outside of tests the generator must be the one of the operating system.
@@ -12,30 +12,47 @@ The result contains the same time, since with the exact one, the time left would
 
 Expired links and the owner link count against the t'LinkLimits', and the owner has a higher limit, so no other holder can keep the owner from issuing links.
 Only a caller whose request was authorized receives 'LinkLimitReached' or 'ArticleMissing', and the article is looked up last, so a full collection doesn’t tell whether it exists.
+
+'openLink' replaces the hash of the presented one-time link, so it changes the same grant that the policy has checked, and the previous bearer finds none anymore.
+'openedLink' derives the same bearer again and only checks whether it is valid.
 -}
 module Eselsohr.Store.SQLite.Links
-    ( issueLink
+    ( -- * Issuing links
+      issueLink
     , LinkLimits (..)
     , linkLimits
     , checkIssuance
     , writeLink
+
+      -- * Opening one-time links
+    , openLink
+    , openedLink
+    , checkOpening
+    , writeOpening
     ) where
 
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
+import Data.Text (Text)
 import Data.Time (UTCTime)
 import Database.SQLite.Simple (Connection, Only (..))
 import Database.SQLite.Simple qualified as SQL
+import Eselsohr.Authorization (Operation (..))
 import Eselsohr.Capability (GrantSnapshot (..), Scope (..))
-import Eselsohr.Link (LinkRequest (..), proposeChild, renderLinkName)
+import Eselsohr.Id (CapabilityId)
+import Eselsohr.Link (LinkRequest (..), OpeningValue, proposeChild, renderLinkName)
 import Eselsohr.Store (IssueResult (..), IssuedLink (..), grantView)
-import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, newBearer, renderBearer)
-import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromCapabilityBytes, toArticleBytes, toGrantRows, wholeMicroseconds)
-import Eselsohr.Store.SQLite.Internal.Authority (authorizeChild)
+import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, newBearer, openedBearer, renderBearer)
+import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromCapabilityBytes, toArticleBytes, toCapabilityBytes, toGrantRows, wholeMicroseconds)
+import Eselsohr.Store.SQLite.Internal.Authority (authorize, authorizeAt, authorizeChild)
 import Eselsohr.Store.SQLite.Internal.GrantRows (insertGrantRows)
 import Eselsohr.Store.SQLite.Internal.Random (randomUuidBytes)
 import Eselsohr.Store.SQLite.Internal.Transaction
 import Numeric.Natural (Natural)
+
+------------------------------------------------------------------------
+-- Issuing links
+------------------------------------------------------------------------
 
 -- | How many links a collection may store before the owner, or any other holder, can issue no more.
 data LinkLimits = LinkLimits
@@ -61,15 +78,15 @@ issueLink connection bearer clock limits randomBytes request =
 checkIssuance :: (Int -> IO ByteString) -> LinkRequest -> WriteTx tx (IssuanceRequest tx)
 checkIssuance randomBytes request = do
     bearer <- askBearer
-    identifier <- liftTxIO (randomUuidBytes randomBytes) >>= generated . fromCapabilityBytes
+    identifier <- liftTxIO (randomUuidBytes randomBytes) >>= checked . generated . fromCapabilityBytes
     (child, instant) <- authorizeChild $ \sampled acting -> proposeChild (wholeMicroseconds sampled) acting identifier request
 
-    issued <- liftTxIO (randomBytes 32) >>= generated . newBearer (bearerCollection bearer)
+    issued <- liftTxIO (randomBytes 32) >>= checked . generated . newBearer (bearerCollection bearer)
     pure (IssuanceRequest (StoredGrant child (bearerHash issued) (renderLinkName <$> requestedName request)) issued (wholeMicroseconds instant))
-  where
-    -- Only a generator that returns a wrong number of bytes gives malformed values.
-    generated :: Either e a -> WriteTx tx a
-    generated = checked . first (const StoreFault)
+
+-- | Only a generator that returns a wrong number of bytes gives malformed values.
+generated :: Either e a -> Either StoreError a
+generated = first (const StoreFault)
 
 isFull :: LinkLimits -> IssuanceRequest tx -> WriteTx tx Bool
 isFull limits (IssuanceRequest child _ _) = do
@@ -101,3 +118,33 @@ scopeExists = \case
         bytes <- decoded (toArticleBytes article)
         rows <- reading (\connection -> SQL.query connection "SELECT 1 FROM article WHERE id = ? LIMIT 1" (Only bytes)) :: WriteTx tx [Only Int]
         pure (not (null rows))
+
+------------------------------------------------------------------------
+-- Opening one-time links
+------------------------------------------------------------------------
+
+type role OpeningRequest nominal
+
+-- | The grant that may be opened, and the bearer that it gets.
+data OpeningRequest tx = OpeningRequest CapabilityId Bearer
+
+openLink :: Connection -> Bearer -> IO UTCTime -> OpeningValue -> IO (Either StoreError Text)
+openLink connection bearer clock value =
+    runWriteTransaction connection bearer clock $ checkOpening value >>= writeOpening
+
+checkOpening :: OpeningValue -> WriteTx tx (OpeningRequest tx)
+checkOpening value = do
+    bearer <- askBearer
+    (actor, _) <- authorizeAt OpenOwnGrant
+    OpeningRequest (grantId actor) <$> checked (generated (openedBearer bearer value))
+
+writeOpening :: OpeningRequest tx -> WriteTx tx Text
+writeOpening (OpeningRequest target opened) = do
+    identifier <- decoded (toCapabilityBytes target)
+    writing $ \connection -> SQL.execute connection "UPDATE capability SET token_hash = ?, one_time = 'opened' WHERE id = ?" (bearerHash opened, identifier)
+    pure (renderBearer opened)
+
+openedLink :: Connection -> Bearer -> IO UTCTime -> OpeningValue -> IO (Either StoreError Text)
+openedLink connection bearer clock value = case generated (openedBearer bearer value) of
+    Left err -> pure (Left err)
+    Right opened -> runReadTransaction connection opened clock (renderBearer opened <$ authorize DescribeOwnGrant)

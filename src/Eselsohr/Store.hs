@@ -6,7 +6,7 @@ Description : Capabilities to use a collection with one presented bearer
 
 Each capability is bound to one presented bearer, and a function can use only those that its caller passes to it.
 So code that receives only an t'ArticleReader' and a t'GrantReader' changes nothing, whatever their bearer permits.
-Holding a capability proves no current authority, because every operation authenticates the bearer and checks what it permits, in the same transaction as its work.
+Holding a capability proves no current authority, because every operation except 'offerOpening' authenticates the bearer and checks what it permits, in the same transaction as its work.
 The type parameter is the scope of the computation that a capability was made for, which keeps cooperating code without unrestricted IO from returning or storing the capability beyond it.
 Application code names no collection, connection, path, or clock, and this module provides no way to bind a bearer.
 
@@ -63,6 +63,13 @@ module Eselsohr.Store
     , IssuedLink (..)
     , issueLink
 
+      -- * Opening one-time links
+    , OpeningOfferer (..)
+    , offerOpening
+    , LinkOpener (..)
+    , openLink
+    , openedLink
+
       -- * Listing links
     , LinkInspector (..)
     , LinkList (..)
@@ -88,7 +95,7 @@ import Data.Tree (Tree)
 import Eselsohr.Article (Article, ArticleState, Change, Title)
 import Eselsohr.Capability (GrantSnapshot (..), Permissions, Scope, effectivePermissions, issuablePermissions)
 import Eselsohr.Id (ArticleId, CapabilityId)
-import Eselsohr.Link (LinkName, LinkRequest)
+import Eselsohr.Link (LinkName, LinkRequest, OpeningValue)
 import Eselsohr.Listing (Focus, Listing, View)
 import Eselsohr.WebUrl (WebUrl)
 
@@ -278,7 +285,7 @@ data IssuedLink = IssuedLink
     , issuedAt :: UTCTime
     -- ^ The time from which the deadline was computed, in whole microseconds like the deadline itself.
     , issuedGrant :: GrantView
-    -- ^ The deadline can be earlier than requested.
+    -- ^ What a one-time link permits once it is opened. The deadline can be earlier than requested.
     }
     deriving stock (Eq)
 
@@ -288,6 +295,48 @@ Nothing stores the new bearer, so a caller that loses it can’t get it again.
 -}
 issueLink :: (e <: es) => LinkIssuer e -> LinkRequest -> Eff es (Either Failure IssueResult)
 issueLink = issueLinkImpl . mapHandle
+
+------------------------------------------------------------------------
+-- Opening one-time links
+------------------------------------------------------------------------
+
+newtype OpeningOfferer e = OpeningOfferer
+    { offerOpeningImpl :: Eff e OpeningValue
+    }
+    deriving stock (Generic)
+    deriving (Handle) via OneWayCoercibleHandle OpeningOfferer
+
+instance (e <: es) => OneWayCoercible (OpeningOfferer e) (OpeningOfferer es) where
+    oneWayCoercibleImpl = gOneWayCoercible
+
+-- | A new random value for a form that opens the bound link, without checking whether the link can be opened.
+offerOpening :: (e <: es) => OpeningOfferer e -> Eff es OpeningValue
+offerOpening = offerOpeningImpl . mapHandle
+
+data LinkOpener e = LinkOpener
+    { openLinkImpl :: OpeningValue -> Eff e (Either Failure Text)
+    , openedLinkImpl :: OpeningValue -> Eff e (Either Failure Text)
+    }
+    deriving stock (Generic)
+    deriving (Handle) via OneWayCoercibleHandle LinkOpener
+
+instance (e <: es) => OneWayCoercible (LinkOpener e) (LinkOpener es) where
+    oneWayCoercibleImpl = gOneWayCoercible
+
+{- | Open the bound link and return its new bearer, which nothing stores.
+The bound bearer is denied from then on, also for this operation.
+Only a one-time link that nobody has opened can be opened.
+After a fault, it can be open nevertheless, and 'openedLink' then returns its new bearer.
+If that is denied, the link may still be unopened, so the caller has to report the fault.
+-}
+openLink :: (e <: es) => LinkOpener e -> OpeningValue -> Eff es (Either Failure Text)
+openLink = openLinkImpl . mapHandle
+
+{- | The bearer that 'openLink' returned for the same bound bearer and value, as long as it is valid, without changing anything.
+So a submission can be repeated, while another value is denied.
+-}
+openedLink :: (e <: es) => LinkOpener e -> OpeningValue -> Eff es (Either Failure Text)
+openedLink = openedLinkImpl . mapHandle
 
 ------------------------------------------------------------------------
 -- Listing links

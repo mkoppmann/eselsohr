@@ -10,6 +10,9 @@ module LinkTree
       grantTree
     , grantBelow
     , atDepth
+    , treeWith
+    , inState
+    , isNumber
     , identifierOf
     , bearerOf
     , everyPermission
@@ -88,6 +91,16 @@ grantBelow parent number permissions scope seconds =
 atDepth :: Int -> StoredGrant -> StoredGrant
 atDepth depth stored = stored{storedGrant = (storedGrant stored){grantDepth = depth}}
 
+-- | The grants of 'grantTree', of which the one with this number has this state.
+treeWith :: Maybe OneTime -> Int -> [StoredGrant]
+treeWith state number = map (\stored -> if isNumber number stored then inState state stored else stored) (toList grantTree)
+
+inState :: Maybe OneTime -> StoredGrant -> StoredGrant
+inState state stored = stored{storedGrant = (storedGrant stored){grantOneTime = state}}
+
+isNumber :: Int -> StoredGrant -> Bool
+isNumber number stored = grantId (storedGrant stored) == identifierOf number
+
 -- | Identifiers in another order than the numbers 1 to 9.
 identifierOf :: Int -> CapabilityId
 identifierOf number = valid (parseCapabilityId ("123e4567-e89b-42d3-a456-" <> Text.justifyRight 12 '0' (Text.show (number * 7 `mod` 10))))
@@ -144,7 +157,7 @@ storedGrants connection = do
 
 type NamedOperation = (String, Connection -> IO UTCTime -> IO (Either StoreError ()))
 
--- | Every operation except the deletion of the collection, which all succeed for a valid link with every permission on the collection.
+-- | Every operation except the deletion of the collection and the opening of a one-time link, which all succeed for a usable link with every permission on the collection.
 readsOf, everyWriteOf :: Int -> [NamedOperation]
 readsOf number =
     [ ("description", \connection clock -> void <$> describeGrant connection (bearerOf number) clock)

@@ -1,8 +1,15 @@
 ## ADDED Requirements
 
+### Requirement: Values for opening links
+One capability SHALL give application code a new random value for each page that offers an opening, which is stored nowhere and has no text representation besides explicit rendering, and can’t open the link.
+The value comes from the random generator alone, so it proves nothing about the bearer.
+
+#### Scenario: Value for a denied bearer
+- **WHEN** application code asks for a value through a bearer that is denied everything, and then opens the link with it
+- **THEN** it receives a value, but the opening is denied
+
 ### Requirement: Results of opening a link
-One capability SHALL give application code a new random value for each page that offers an opening, which is stored nowhere and has no text representation, and can’t open the link.
-With another capability, opening the bound link with such a value returns the new bearer or a failure.
+With another capability, opening the bound link with such a value SHALL return the new bearer or a failure.
 Its other operation, which changes nothing, returns the same bearer if the link was opened with this value and is still valid, and otherwise a denial.
 Besides these and issuing a link, no operation returns a bearer.
 
@@ -22,6 +29,14 @@ The description of an unopened grant SHALL contain only its expiration and the t
 - **THEN** the result contains neither permissions nor a scope
 
 ## MODIFIED Requirements
+
+### Requirement: Collection opened per operation
+Each operation except offering an opening SHALL open the collection, run in one transaction, and close the connection before it returns or passes on an exception.
+So two operations can see different states of the collection, or another file.
+
+#### Scenario: Collection file replaced between operations
+- **WHEN** the operator replaces a collection file between two operations of one binding
+- **THEN** the second operation opens and checks the new file
 
 ### Requirement: Separate read and write interfaces
 Describing the bound grant, reading articles, writing them, issuing links, offering an opening, opening the bound link, listing links, revoking them, and deleting the collection SHALL be separate capabilities, and a function can use only those that its caller passes.

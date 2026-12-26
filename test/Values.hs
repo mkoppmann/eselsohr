@@ -1,17 +1,18 @@
 {- |
 Module      : Values
-Description : Identifier, title, tag, URL, and lifetime validation tests
+Description : Identifier, title, tag, URL, lifetime, and opening value validation tests
 -}
 module Values (valueTests) where
 
 import Control.Monad (forM_)
+import Data.ByteString qualified as ByteString
 import Data.Char (chr)
 import Data.Either (isLeft, isRight)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Eselsohr.Article
 import Eselsohr.Id
-import Eselsohr.Link (LifetimeError (..), LinkNameError (..), mkLifetime, mkLinkName, renderLinkName)
+import Eselsohr.Link (LifetimeError (..), LinkNameError (..), OpeningValue (..), OpeningValueError (..), mkLifetime, mkLinkName, parseOpeningValue, renderLinkName, renderOpeningValue)
 import Eselsohr.Listing (mkSearchText, renderSearchText)
 import Eselsohr.WebUrl
 import Test.Tasty (TestTree, localOption, testGroup)
@@ -19,6 +20,7 @@ import Test.Tasty.HUnit (assertBool, testCase, (@?=))
 import Test.Tasty.QuickCheck
     ( Gen
     , QuickCheckTests (..)
+    , arbitrary
     , checkCoverage
     , chooseInt
     , cover
@@ -34,7 +36,7 @@ import Test.Tasty.QuickCheck
     )
 
 valueTests :: TestTree
-valueTests = localOption (QuickCheckTests 500) $ testGroup "Values" [idTests, titleTests, tagTests, searchTests, urlTests, lifetimeTests, linkNameTests]
+valueTests = localOption (QuickCheckTests 500) $ testGroup "Values" [idTests, titleTests, tagTests, searchTests, urlTests, lifetimeTests, linkNameTests, openingValueTests]
 
 ------------------------------------------------------------------------
 -- IDs
@@ -298,6 +300,26 @@ linkNameTests =
         , testCase "reject names without a visible character, with control characters, or with more characters" $ do
             mapM_ (\input -> mkLinkName input @?= Left EmptyLinkName) ["", " ", "\x85", "\x200b"]
             mapM_ (\input -> mkLinkName input @?= Left InvalidLinkName) ["a\NUL", "\NUL", Text.replicate 101 "a", Text.replicate 5000 " "]
+        ]
+
+------------------------------------------------------------------------
+-- Values that open one-time links
+------------------------------------------------------------------------
+
+openingValueTests :: TestTree
+openingValueTests =
+    testGroup
+        "Opening value"
+        [ testCase "32 bytes are 64 lowercase hexadecimal digits" $ do
+            let bytes = ByteString.pack ([0 .. 15] <> [0xf0 .. 0xff])
+                digits = "000102030405060708090a0b0c0d0e0ff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
+            renderOpeningValue (OpeningValue bytes) @?= digits
+            (openingBytes <$> parseOpeningValue digits) @?= Right bytes
+        , testCase "reject other lengths, digits, and forms" $
+            forM_ ["", Text.replicate 62 "a", Text.replicate 63 "a", Text.replicate 65 "a", Text.replicate 66 "a", Text.replicate 1000000 "a", Text.replicate 64 "A", "0x" <> Text.replicate 62 "a", Text.replicate 63 "a" <> "g", Text.replicate 63 "a" <> "\n", Text.replicate 64 "٠", Text.replicate 64 "ａ"] $ \input ->
+                (openingBytes <$> parseOpeningValue input) @?= Left InvalidOpeningValue
+        , testProperty "arbitrary bytes round-trip" . forAll (ByteString.pack <$> vectorOf 32 arbitrary) $ \bytes ->
+            (openingBytes <$> parseOpeningValue (renderOpeningValue (OpeningValue bytes))) === Right bytes
         ]
 
 ------------------------------------------------------------------------

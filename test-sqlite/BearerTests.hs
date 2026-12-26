@@ -18,6 +18,7 @@ import Database.SQLite.Simple (Connection)
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Scope (..))
 import Eselsohr.Id (CollectionId)
+import Eselsohr.Link (OpeningValue (..))
 import Eselsohr.Store (GrantView (..))
 import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer
@@ -87,6 +88,20 @@ parserTests =
         , testCase "a built bearer needs a 32-byte secret" $
             forM_ [0, 1, 31, 33, 64] $ \size ->
                 assertLeft InvalidBearer (newBearer collection (ByteString.replicate size 7))
+        , testCase "a bearer and a value always lead to the same opened bearer, which another implementation of HMAC confirms" $
+            forM_ [(goldenToken, "JVvxiBpgUFaI0tt6VEHvLiNSl-PpjcXsc8Wt3lCCOPA"), (otherToken, "nA_muSq5gMswoNXOnW1nsz3eUNFeF-lIbwJEQD5QfYk")] $ \(token, secret) -> do
+                bearer <- bearerFor token
+                opened <- requireRight (openedBearer bearer (OpeningValue (ByteString.pack [0x20 .. 0x3f])))
+                (renderBearer opened, bearerCollection opened) @?= (Text.dropWhileEnd (/= '.') token <> secret, bearerCollection bearer)
+        , testCase "another value or bearer leads to another opened bearer" $ do
+            bearers <- mapM bearerFor [goldenToken, zeroToken, ffToken, otherToken]
+            let values = [OpeningValue (ByteString.replicate 32 byte) | byte <- [0, 1, 0xff]]
+            opened <- requireRight (sequence [openedBearer bearer value | bearer <- bearers, value <- values])
+            Set.size (Set.fromList (map (Text.takeWhileEnd (/= '.') . renderBearer) opened)) @?= 12
+        , testCase "an opened bearer needs a value of 32 bytes" $
+            forM_ [0, 1, 31, 33, 64] $ \size -> do
+                bearer <- bearerFor goldenToken
+                assertLeft InvalidBearer (openedBearer bearer (OpeningValue (ByteString.replicate size 7)))
         , localOption (QuickCheckTests 500) . testProperty "built bearers parse to the same token and hash" . forAll genParts $ \(identifier, secret) ->
             case fromCollectionBytes identifier of
                 Left _ -> False

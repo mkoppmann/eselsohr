@@ -56,7 +56,7 @@ Adding an article without a title takes the longest way:
 6. The response is a redirect to the page of the link, or this page with a message and the submitted values if one of them is invalid or the article can’t be added.
    A denial or a fault of the storage gives an error page instead.
 
-Each call of the Store opens the file of the collection, runs one transaction that checks the link again, and closes the file.
+Each operation on a collection opens its file, runs one transaction that checks the link again, and closes the file.
 So no transaction is open during the fetch, and a link that is revoked meanwhile adds nothing.
 
 ## Storage

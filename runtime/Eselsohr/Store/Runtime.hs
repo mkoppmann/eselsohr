@@ -12,6 +12,7 @@ It opens no file and authorizes nothing, so its result doesn’t reveal whether 
 The web component depends on this library, but not on the storage adapter, so it never sees the bearer type, the bearer parser, or a connection.
 
 Each operation waits for its turn with 'inTurn', opens the collection that the bearer names and no other, and closes the connection before returning.
+Only 'offerOpening' does none of this, because it needs nothing but the generator.
 If the previous operations with the same bearer take too long, the collection counts as busy.
 It does so at once for the lookup of a grant if too many operations wait already, so a request has to start with this lookup.
 A capability holds no checked authority: every operation reloads the bearer’s grants in a fresh transaction, so revocation and expiry apply to the next call.
@@ -36,6 +37,7 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Eselsohr.Article (Article)
 import Eselsohr.Id (CollectionId)
+import Eselsohr.Link (OpeningValue (..))
 import Eselsohr.Store
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.Runtime.Result (editResult, operationResult, revised)
@@ -74,6 +76,8 @@ data Presented e = Presented
     , presentedReader :: ArticleReader e
     , presentedWriter :: ArticleWriter e
     , presentedIssuer :: LinkIssuer e
+    , presentedOfferer :: OpeningOfferer e
+    , presentedOpener :: LinkOpener e
     , presentedInspector :: LinkInspector e
     , presentedRevoker :: LinkRevoker e
     , presentedDeleter :: CollectionDeleter e
@@ -109,6 +113,12 @@ bound io host bearer =
                 }
         , presentedIssuer = LinkIssuer $ \request ->
             operation $ \connection -> Links.issueLink connection bearer clock Links.linkLimits randomBytes request
+        , presentedOfferer = OpeningOfferer (OpeningValue <$> effIO io (randomBytes 32))
+        , presentedOpener =
+            LinkOpener
+                { openLinkImpl = \value -> operation (\connection -> Links.openLink connection bearer clock value)
+                , openedLinkImpl = \value -> operation (\connection -> Links.openedLink connection bearer clock value)
+                }
         , presentedInspector = LinkInspector $ operation $ \connection -> Descendants.listLinks connection bearer clock
         , presentedRevoker = LinkRevoker $ \identifier ->
             operation $ \connection -> Descendants.revokeLink connection bearer clock identifier

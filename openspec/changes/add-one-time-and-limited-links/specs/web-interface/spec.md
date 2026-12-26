@@ -19,6 +19,10 @@ For a busy collection or a fault, the response says to reload and resend the for
 - **WHEN** a browser submits the form of an unopened link twice
 - **THEN** both responses redirect to the same URL
 
+#### Scenario: Busy collection
+- **WHEN** an opening waits too long for another operation, so the link stays unopened
+- **THEN** the response says that the collection is busy, and not that the link is invalid
+
 #### Scenario: Link that can’t be opened
 - **WHEN** a holder submits the form under the bearer of a link that is no one-time link, or of one that was opened from another page
 - **THEN** nothing changes, and it receives the invalid-link response

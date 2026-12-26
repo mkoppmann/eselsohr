@@ -12,7 +12,7 @@ Nobody can create a one-time link before 1.5, so an unfinished slice changes not
   - Scope: the state in `Eselsohr.Capability`, the policy with an operation for the opening, the column, the codec, and the description of an unopened grant, which every page treats as an invalid link until 1.3.
   - Non-goals: opening and creating such links.
   - Checks: properties of the policy and of attenuation over generated trees with unopened grants; an SQLite test that runs every operation of the Store with an unopened grant that has all permissions.
-- [ ] 1.2 Open a one-time link in the Store.
+- [x] 1.2 Open a one-time link in the Store.
   - Goal: exactly one opening succeeds, and only the secret and the state change.
   - Scope: a request for a one-time link, which no form offers yet; the derived secret, and the two capabilities of [design.md](design.md#repeated-submissions); the deadline as [opened-lifetime](../../decisions/opened-lifetime.md) says.
   - Checks: two connections for two openings, and for one beside a revocation or an expiration; every other column and grant unchanged; a used link that stays invalid whatever is opened later.
@@ -20,7 +20,7 @@ Nobody can create a one-time link before 1.5, so an unfinished slice changes not
 - [ ] 1.3 Add the page that opens a link.
   - Goal: a recipient gets the new address with one click, and neither a double click nor a preview costs it.
   - Scope: the page, the route `open`, the redirect with its notice, and the reason on the page for invalid links.
-  - Checks: HTTP tests of the scenarios in the delta for `web-interface`, and all routes with an unopened link; in Chromium, a double click with a response after 400 ms, and a reload after a busy one; screenshots.
+  - Checks: HTTP tests of the scenarios in the delta for `web-interface`, of the operator message of an opening that fails, and of all routes with an unopened link; in Chromium, a double click with a response after 400 ms, and a reload after a busy one; screenshots.
   - Execution: a second reviewer tries to open a link with GET and HEAD requests, or twice.
 - [ ] 1.4 List whether one-time links were opened.
   - Goal: a sender finds out that someone else was faster, and what to do then.
