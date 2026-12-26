@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs EXECUTABLE with the files for systemd, or ARCHIVE of scripts/pack-release.sh, by the commands of the README, and tries the result.
+# Installs EXECUTABLE with the files for systemd, or ARCHIVE of scripts/pack-release.sh, by the commands of the README and OPERATING.md, and tries the result.
 # It needs root and removes nothing afterward, so run it only on a machine that you throw away, such as a runner of CI.
 set -euo pipefail
 
@@ -16,12 +16,12 @@ if id eselsohr >/dev/null 2>&1; then die "This machine already has a user eselso
 origin=https://bookmarks.example.org
 backups=/var/lib/eselsohr-backup
 
-# Print the commands of the README whose first line begins with START.
-commands() { # START
+# Print the commands of the README or OPERATING.md whose first line begins with START.
+commands() { # START [FILE]
     awk -v start="$1" '
         /^```/ { if (found) exit; fence = NR; next }
         NR == fence + 1 && index($0, start) == 1 { found = 1 }
-        found' README.md | grep .
+        found' "${2:-README.md}" | grep .
 }
 
 request() { # PATH [ARGUMENT...]
@@ -74,6 +74,21 @@ as_service eselsohr-v2 restore --replace "$collection" <"$work/backup.sqlite"
 systemctl start eselsohr
 page=$(request "$owner")
 [[ $page == *'Migratory birds'* && $page != *'Freshwater fish'* ]] || die "The page contains: $page"
+
+echo "The commands of OPERATING.md update the service, which then checks and opens the collection"
+update=$(commands 'install -m 755' v2/OPERATING.md)
+directory=$(dirname "$(find "$work" -name eselsohr-v2 -type f)")
+invocation=$(systemctl show --property=InvocationID --value eselsohr)
+rm /usr/local/bin/eselsohr-v2
+echo 'Environment=PREVIOUS=yes' >>/etc/systemd/system/eselsohr-backup.service
+systemctl daemon-reload
+(cd "$directory" && sh -ec "$update")
+[ "$(systemctl show --property=InvocationID --value eselsohr)" != "$invocation" ] || die "The previous version still runs."
+[[ $(systemctl show --property=Environment eselsohr-backup) != *PREVIOUS* ]] || die "systemd still uses the previous files."
+[[ $(request "$owner") == *'Migratory birds'* ]] || die "The article is missing."
+# Two backups of a collection can’t begin in the same second.
+sleep 1
+systemctl start eselsohr-backup.service
 
 echo "Neither the owner URL nor the backup reaches the journal"
 journalctl --sync

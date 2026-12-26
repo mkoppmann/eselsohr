@@ -20,16 +20,20 @@ sockets=$(mktemp -d)
 chmod 777 "$backups"
 chmod 2777 "$sockets"
 clean() {
-    docker rm --force --volumes "$name" "$name-website" || true
+    docker rm --force --volumes "$name" "$name-previous" "$name-website" || true
     docker volume rm --force "$name" || true
     docker network rm --force "$name" || true
 } >/dev/null 2>&1
 trap 'clean; rm -rf "$backup" "$output" "$pages" "$backups" "$sockets"' EXIT
 
-start() {
+start() { # [VOLUMES]
     docker run --detach --name "$name" --read-only --ulimit core=1 \
-        --network "$name" --network-alias "${origin#https://}" --publish 127.0.0.1::6979 --volume "$name:/data" \
+        --network "$name" --network-alias "${origin#https://}" --publish 127.0.0.1::6979 "${1:---volume=$name:/data}" \
         --env ESELSOHR_PUBLIC_ORIGIN="$origin" eselsohr-v2 >/dev/null
+    find_address
+}
+
+find_address() {
     # Any answer will do, but Docker already accepts connections before Eselsohr listens.
     address=http://$(docker port "$name" 6979/tcp) &&
         curl --silent --output /dev/null --retry 20 --retry-delay 1 --retry-all-errors --max-time 5 "$address" ||
@@ -47,6 +51,15 @@ daily=$(sed -n '/^ *docker run/{:a;/\\$/{N;ba};/ backup-all /p}' <<<"$documented
 for command in "$definition" "$daily"; do
     [[ $command == *"$name "*"$backups"* ]] || die "OPERATING.md contains: $command"
 done
+
+# Those for an update, whose first line begins with START.
+update() { # START
+    local commands
+    commands=$(sed -n "/^$1/,/^\`\`\`/p" v2/OPERATING.md | sed '$d' |
+        sed -e "s/eselsohr-previous/$name-previous/g" -e "s/ eselsohr\([ )]\|\$\)/ $name\1/g")
+    [[ $commands == *"$name-previous"* ]] || die "OPERATING.md contains no update that begins with: $1"
+    bash -ec "$commands" >/dev/null
+}
 
 # Runs a command in a second container with the volume of the first one, which can be stopped, and read access to the backups.
 offline() { # COMMAND [ARGUMENT...]
@@ -112,6 +125,21 @@ for signal in INT TERM; do
     start
     [[ $(request "$owner") == *'Freshwater fish'* ]] || die "The article is missing."
 done
+
+echo "An update keeps the previous container, and the way back uses it and its image again"
+image=$(docker inspect --format '{{.Image}}' "$name")
+newer=$(docker commit "$name" eselsohr-v2)
+update 'docker rename eselsohr eselsohr-previous'
+[ "$(docker inspect --format '{{.State.Running}}' "$name-previous")" = false ] || die "Both containers would run."
+start "--volumes-from=$name-previous"
+[ "$(docker inspect --format '{{.Image}}' "$name")" = "$newer" ] || die "The container uses the previous image."
+request "$owner/add" --data-urlencode url=https://example.org/owls --data-urlencode title='Snowy owls'
+update 'docker inspect eselsohr-previous'
+find_address
+[ "$(docker inspect --format '{{.Image}}' "$name")" = "$image" ] || die "The container uses the new image."
+[ "$(docker image inspect --format '{{.Id}}' eselsohr-v2)" = "$image" ] || die "The other commands use the new image."
+[[ $(request "$owner") == *'Snowy owls'* ]] || die "The article is missing."
+docker image rm "$newer" >/dev/null
 
 echo "The running container replaces the owner link, and the new one doesn’t reach the log"
 renewed=$(docker exec "$name" eselsohr-v2 reset-owner "$collection" | grep "^$origin")

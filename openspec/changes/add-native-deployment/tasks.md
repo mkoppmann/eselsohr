@@ -96,7 +96,7 @@ One pull request each, whose checks and reviews follow `AGENTS.md`.
 
 ## 6. Updates
 
-- [ ] 6.1 Document updates, and rehearse all procedures.
+- [x] 6.1 Document updates, and rehearse all procedures.
   - Goal: an update loses no data, and every documented command works.
   - Scope: updates of the module, the container, and the binary in `v2/OPERATING.md`, with a backup first and the way back; a rehearsal.
   - Non-goals: automatic updates.

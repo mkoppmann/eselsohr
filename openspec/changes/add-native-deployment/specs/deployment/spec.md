@@ -203,8 +203,12 @@ Only the author creates such a tag and publishes the draft.
 - **THEN** it builds and tests the executable and creates no draft
 
 ### Requirement: Rehearsed procedures
-The documented commands for the installation, an update, and a restore SHALL be the ones that were run on a test deployment, on NixOS, with the container image, and with the service file.
+The documented commands for the installation, an update, the way back from it, and a restore SHALL be the ones that were run on a test deployment, on NixOS, with the container image, and with the service file.
 
 #### Scenario: Update
 - **WHEN** an operator follows the documented update from one version to a later one with the same format of collections
 - **THEN** an existing owner URL still opens its collection, and requests that were running have ended or were cancelled without a partial change
+
+#### Scenario: Update with another format
+- **WHEN** an operator follows the documented update to a version with another format of collections
+- **THEN** a documented command names the collections that this version can’t use, and the previous version still opens them after the way back
