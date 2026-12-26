@@ -1,6 +1,6 @@
 # Tasks
 
-1.1 is one pull request, and 2.1 to 2.3 are another, which starts once `add-native-deployment` is archived.
+1.1 is one pull request, and 2.1 to 2.3 are another.
 
 ## 1. Preparation
 

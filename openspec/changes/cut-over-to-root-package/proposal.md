@@ -30,7 +30,7 @@ None.
 
 ## Dependencies and approval gates
 
-The move comes after `add-native-deployment` is archived, because its new paths conflict with every other change.
+The move starts when no other open pull request touches `v2/`, because its new paths conflict with them.
 The new name and version are the open decision [name-and-version](../../decisions/name-and-version.md).
 The author merges the last pull request, and [does the rest](design.md#what-only-the-author-can-do) that agents can’t do.
 

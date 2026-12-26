@@ -49,7 +49,7 @@ NixOS in a virtual machine wouldn’t show whether these commands work, because 
 
 ### Binaries for a version
 
-A workflow builds the executable for a tag such as `v2.0.0`, and attaches one archive with it, the files for systemd, and the licenses of all libraries to the draft of a GitHub release.
+A workflow builds the executable for a tag such as `v2.0.0`, and attaches one archive with it, the files for systemd and the reverse proxies, and the licenses of all libraries to the draft of a GitHub release.
 Before that, it installs this archive with the commands of the README, which are the same as for an executable that the operator built, because the archive has the layout of the repository.
 The author raises the version, sets the tag, tries the draft, which nobody else sees, and publishes it.
 Without a tag, it only builds and tests, for a pull request that changes the workflow, these files, or the libraries, and whenever someone starts it.
@@ -256,5 +256,5 @@ Each installation therefore keeps its previous version: on NixOS through the pre
 - [A later version of a proxy logs paths in a new place] → The tests look for the bearer in all logs of the machine, and run again with every update of nixpkgs.
 - [A holder of many links has places for each of them in the order of a collection] → The owner can revoke the link from which they come.
 - [The time of a request tells its holder that somebody else uses the collection at this moment, and how long their operation takes] → This is accepted, because it names neither the link nor the content.
-- [A rehearsal on a test deployment misses what differs on a real server] → The exit review lists what nobody has tried.
+- [A rehearsal on a test deployment misses what differs on a real server] → [tasks.md](tasks.md#7-exit-review) lists what nobody has tried.
 - [Restoring a backup restores revoked authority] → The guide of `add-offline-maintenance` says so.

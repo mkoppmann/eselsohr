@@ -7,6 +7,7 @@ Defines how the server stops and shares its capacity, how a reverse proxy and a 
 ### Requirement: Bounded graceful shutdown
 On SIGTERM or SIGINT, the server SHALL stop accepting connections, close those without a running request, and end with a successful status within 10 seconds.
 A request that ends within 6 seconds receives its response, and the server MUST cancel every other one, roll back its transaction, and close its database.
+If a slow disk delays this, the server still ends in time, and SQLite rolls back once the collection is opened again.
 This also holds if the server is the first process of a container.
 
 #### Scenario: Stop with a request that is about to end
@@ -44,8 +45,8 @@ It MUST need no more descriptors for this than the usual limit of 1,024 allows, 
 ### Requirement: Turns for the requests to one collection
 Within one server, the operations on one collection SHALL run one after another in the order in which they get a place.
 A presented bearer MUST NOT have more than one place, so an operation with a place waits for at most one operation of each other bearer.
-Further ones with it wait for a short, limited time, and new requests not at all if too many are waiting; both then report a busy collection.
-Operations on different collections don’t wait for each other, and those of other processes are not part of this order.
+Further ones with it wait for a short, limited time, and new requests not at all if too many wait; both then report a busy collection.
+Collections don’t wait for each other, and other processes are not part of this order.
 
 #### Scenario: Requests while one link is busy
 - **WHEN** the holder of one link sends requests in many parallel loops, and the holder of another link of the same collection sends one
@@ -53,7 +54,7 @@ Operations on different collections don’t wait for each other, and those of ot
 
 #### Scenario: Too many requests with one link
 - **WHEN** the holder of a link sends more requests at once than may wait, or than the server can answer in this time
-- **THEN** the remaining ones receive the response of a busy collection, and requests with other links are not affected
+- **THEN** the remaining ones receive the response of a busy collection, and a request with another link still gets its turn
 
 #### Scenario: Another collection
 - **WHEN** the operations on one collection take a long time
@@ -69,7 +70,7 @@ The message MUST NOT contain the URL of an article or a bearer.
 
 ### Requirement: Documented reverse proxy
 The documentation SHALL link to a complete configuration of nginx and one of Caddy for the host of the server, which offer HTTPS with HSTS.
-Other hosts MUST reach the server only through this proxy, which applies to the published port of a container too.
+Other hosts MUST reach the server only through this proxy, which applies to the published port of a container too, from version 28 of Docker.
 Tests run both configurations; with another proxy, the operator has to check what the documentation lists.
 
 #### Scenario: Request from another host
@@ -82,7 +83,7 @@ Tests run both configurations; with another proxy, the operator has to check wha
 
 ### Requirement: Reverse proxy on NixOS
 If the operator chooses nginx or Caddy in the NixOS module, the module SHALL configure this proxy for the host of the public origin, with the same properties as the documented configuration.
-The module MUST leave the other websites of this proxy as they are, except that the general log of Caddy shortens their paths from `/b/` on, and configure no proxy unless the operator chooses one.
+The module MUST leave the settings of the other websites as they are, except that the general log of Caddy shortens their paths from `/b/` on, and configure no proxy unless the operator chooses one.
 The operator still opens the firewall and, for nginx, accepts the terms of the certificate authority.
 
 #### Scenario: New website
@@ -98,7 +99,7 @@ The operator still opens the firewall and, for nginx, accepts the terms of the c
 - **THEN** the configuration isn’t built, and the message names the option
 
 ### Requirement: Administration of the reverse proxy
-With the NixOS module and the documented configurations, other users of the server MUST NOT be able to read or change the configuration of the running proxy, unless the operator opens its administration to them.
+With the NixOS module and the documented configurations, other users of the server MUST NOT have access to the administration of the running proxy, unless the operator opens it to them.
 
 #### Scenario: Another user of the server
 - **WHEN** a user who is neither root nor that of Caddy connects to the administration of Caddy
@@ -106,7 +107,7 @@ With the NixOS module and the documented configurations, other users of the serv
 
 ### Requirement: Limits for clients
 The configurations of nginx SHALL limit the connections and requests of each client, which is an address of IPv4 or a network of 64 bits of IPv6.
-The documentation MUST say that Caddy has no such limits without a plugin.
+The documentation MUST say that Caddy has no such limits.
 
 #### Scenario: Client with many requests
 - **WHEN** a client sends more requests than the limit of nginx allows
@@ -120,7 +121,7 @@ The documentation MUST say that Caddy has no such limits without a plugin.
 The documented reverse proxies and those of the NixOS module MUST NOT log the path, the query, or the form of a request, because these contain bearers, tags, and searched texts.
 This includes redirected, failed, and rejected requests.
 For an interrupted response, Caddy MAY log the path without what follows `/b/`.
-It doesn’t cover requests that are malformed or don’t name the host, and, as documented, the level DEBUG and another website of Caddy that handles errors for this host.
+It doesn’t cover requests that are malformed or don’t name the host, and, as documented, the level DEBUG and some settings of other websites and logs of the proxy.
 
 #### Scenario: Request with a bearer URL
 - **WHEN** a client opens a bearer URL with a tag in its query and submits a form of this page through the proxy
@@ -139,7 +140,7 @@ It doesn’t cover requests that are malformed or don’t name the host, and, as
 - **THEN** the logs of the proxy contain no part of the bearer
 
 #### Scenario: Changed log of Caddy
-- **WHEN** the operator changes the general log of Caddy in the NixOS module without the settings that redact it
+- **WHEN** the operator changes `services.caddy.logFormat` on NixOS without the settings that redact the general log
 - **THEN** the configuration isn’t built, and the message contains these settings
 
 ### Requirement: No temporary files with pages

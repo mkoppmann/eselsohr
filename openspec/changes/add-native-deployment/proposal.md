@@ -28,6 +28,8 @@ This change covers milestone M11.
 ### Modified Capabilities
 
 - `runtime-configuration`: unknown `ESELSOHR_` variables fail, the validation receives only variables with this prefix, and the listener can be a Unix socket or one that systemd opens.
+- `nix-packaging`: a changed file for a reverse proxy also starts the Nix workflow.
+- `web-interface`: the documented reverse proxies keep bearers out of their logs, instead of the operator.
 - `application-store`: a missing collections directory is a storage fault instead of a denial, and the bindings of a server share the order of its operations.
 
 ## Non-goals
