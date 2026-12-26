@@ -18,7 +18,8 @@ The outcome of a deletion or a revocation is the same if the article or the link
 A t'Failure' of a Store call ends each function and is passed on, so a revocation between two calls is a denial too, the same as for a missing permission or an unusable bearer.
 -}
 module Eselsohr.Web.Handler
-    ( PageContent (..)
+    ( withGrant
+    , PageContent (..)
     , showPage
     , Reserved (..)
     , showShared
@@ -57,22 +58,14 @@ import Eselsohr.Web.SharePage (Shared (..))
 -- | What the bound grant permits, and what it lets its holder read.
 data PageContent = PageContent DescribedGrant Readable
 
-showPage :: (e1 <: es, e2 <: es) => GrantReader e1 -> ArticleReader e2 -> View -> Maybe Focus -> Eff es (Either Failure PageContent)
-showPage grants reader view focus = withGrant grants $ \own@(DescribedGrant _ grant) ->
+showPage :: (e <: es) => ArticleReader e -> View -> Maybe Focus -> DescribedGrant -> Eff es (Either Failure PageContent)
+showPage reader view focus own@(DescribedGrant _ grant) =
     if ReadArticles `Set.notMember` viewPermissions grant
         then pure (Right (PageContent own NothingReadable))
         else
             fmap (PageContent own) <$> case viewScope grant of
                 WholeCollection _ -> fmap ReadableCollection <$> listArticles reader view focus
                 OneArticle _ identifier -> fmap ReadableArticle <$> readArticle reader identifier
-
-withGrant :: (e <: es) => GrantReader e -> (DescribedGrant -> Eff es (Either Failure a)) -> Eff es (Either Failure a)
-withGrant grants continue = do
-    described <- describeGrant grants
-    case described of
-        Left failure -> pure (Left failure)
-        Right (UnopenedGrant _) -> pure (Left Denied)
-        Right (UsableGrant own) -> continue own
 
 -- | What a page needs that only some holders get, or the page of the bearer for the others.
 data Reserved content
@@ -82,8 +75,8 @@ data Reserved content
 {- | What the page with the forms for links needs, for the article of the bound grant or, if it covers the collection, for the article in the address or, without one, the collection.
 A malformed identifier or an article that is gone never leads to forms for the collection.
 -}
-showShared :: (e1 <: es, e2 <: es) => GrantReader e1 -> ArticleReader e2 -> View -> Maybe (Maybe ArticleId) -> Eff es (Either Failure (Reserved (DescribedGrant, Shared)))
-showShared grants reader view chosen = withGrant grants $ \own@(DescribedGrant _ grant) -> do
+showShared :: (e <: es) => ArticleReader e -> View -> Maybe (Maybe ArticleId) -> DescribedGrant -> Eff es (Either Failure (Reserved (DescribedGrant, Shared)))
+showShared reader view chosen own@(DescribedGrant _ grant) = do
     let target = case (ownScope grant, chosen) of
             (LinkToCollection, Just named) -> LinkToArticle <$> named
             (scope, _) -> Just scope
@@ -91,26 +84,34 @@ showShared grants reader view chosen = withGrant grants $ \own@(DescribedGrant _
         then
             fmap (Reserved . (own,)) <$> case target of
                 Just LinkToCollection -> pure (Right SharedCollection)
-                Just (LinkToArticle identifier) -> article grant identifier
+                Just (LinkToArticle identifier) -> article identifier
                 Nothing -> pure (Right SharedNothing)
-        else fmap OwnPage <$> showPage grants reader view Nothing
+        else fmap OwnPage <$> showPage reader view Nothing own
   where
-    article grant identifier
+    article identifier
         | ReadArticles `Set.notMember` viewPermissions grant = pure (Right (SharedArticle identifier Nothing))
         | otherwise = fmap (maybe SharedNothing (SharedArticle identifier . Just . articleTitle . revisedValue)) <$> readArticle reader identifier
 
-showLinks :: (e1 <: es, e2 <: es, e3 <: es) => GrantReader e1 -> ArticleReader e2 -> LinkInspector e3 -> View -> Eff es (Either Failure (Reserved (GrantView, LinkList)))
-showLinks grants reader inspector view = withGrant grants $ \(DescribedGrant _ grant) ->
-    if mayInspectLinks grant
-        then fmap (Reserved . (grant,)) <$> listLinks inspector
-        else fmap OwnPage <$> showPage grants reader view Nothing
+showLinks :: (e1 <: es, e2 <: es) => ArticleReader e1 -> LinkInspector e2 -> View -> DescribedGrant -> Eff es (Either Failure (Reserved (GrantView, LinkList)))
+showLinks reader inspector view own@(DescribedGrant _ grant)
+    | mayInspectLinks grant = fmap (Reserved . (grant,)) <$> listLinks inspector
+    | otherwise = fmap OwnPage <$> showPage reader view Nothing own
 
-showDeletion :: (e1 <: es, e2 <: es) => GrantReader e1 -> ArticleReader e2 -> View -> Eff es (Either Failure (Reserved Int))
-showDeletion grants reader view = fmap content <$> showPage grants reader view Nothing
+showDeletion :: (e <: es) => ArticleReader e -> View -> DescribedGrant -> Eff es (Either Failure (Reserved Int))
+showDeletion reader view = fmap (fmap content) . showPage reader view Nothing
   where
     content = \case
         PageContent (DescribedGrant _ grant) (ReadableCollection listing) | mayDeleteCollection grant -> Reserved (listingTotal listing)
         page -> OwnPage page
+
+-- | Continue with the bound grant if it is usable.
+withGrant :: (e <: es) => GrantReader e -> (DescribedGrant -> Eff es (Either Failure a)) -> Eff es (Either Failure a)
+withGrant grants continue = do
+    described <- describeGrant grants
+    case described of
+        Left failure -> pure (Left failure)
+        Right (UnopenedGrant _) -> pure (Left Denied)
+        Right (UsableGrant own) -> continue own
 
 -- | Continue if the bound grant permits a submission, with the same denial for a grant that doesn’t and an unusable bearer.
 whenPermitted :: (e <: es) => GrantReader e -> (GrantView -> Bool) -> (GrantView -> Eff es (Either Failure outcome)) -> Eff es (Either Failure outcome)
@@ -135,7 +136,7 @@ submitArticle grants reader writer available view url title =
                 Right AlreadyStored -> reject [StoredUrl] (Just (FindUrl validUrl))
                 Right CollectionFull -> reject [FullCollection] Nothing
   where
-    reject problems focus = fmap (SubmitRejected (AddInput url title problems)) <$> showPage grants reader view focus
+    reject problems focus = fmap (SubmitRejected (AddInput url title problems)) <$> withGrant grants (showPage reader view focus)
 
 data ChangeOutcome
     = Changed
@@ -173,7 +174,7 @@ changeOutcome grants reader view stale = \case
     Left EditRevisionExhausted -> pure (Left (Fault Unavailable))
 
 rejectChange :: (e1 <: es, e2 <: es) => GrantReader e1 -> ArticleReader e2 -> View -> RejectedEdit -> Eff es (Either Failure ChangeOutcome)
-rejectChange grants reader view rejected = fmap (ChangeRejected rejected) <$> showPage grants reader view (Just (ShowArticle (rejectedArticle rejected)))
+rejectChange grants reader view rejected = fmap (ChangeRejected rejected) <$> withGrant grants (showPage reader view (Just (ShowArticle (rejectedArticle rejected))))
 
 -- | Delete an article and return the scope of the bound grant, which ended with the article if this is its scope.
 submitDeletion :: (e1 <: es, e2 <: es) => GrantReader e1 -> ArticleWriter e2 -> ArticleId -> Eff es (Either Failure Scope)
@@ -197,7 +198,7 @@ submitLink grants reader issuer view request =
             Right ArticleMissing -> reject LinkArticleGone
             Right LinkLimitReached -> reject NoPlaceForLink
   where
-    reject problem = fmap (LinkRejected problem) <$> showPage grants reader view Nothing
+    reject problem = fmap (LinkRejected problem) <$> withGrant grants (showPage reader view Nothing)
 
 submitRevocation :: (e1 <: es, e2 <: es) => GrantReader e1 -> LinkRevoker e2 -> CapabilityId -> Eff es (Either Failure ())
 submitRevocation grants revoker identifier = whenPermitted grants mayRevokeLinks (\_ -> revokeLink revoker identifier)
@@ -212,4 +213,4 @@ submitCollectionDeletion grants reader deleter view confirmed =
     whenPermitted grants mayDeleteCollection $ \_ ->
         if confirmed
             then fmap (const CollectionDeleted) <$> deleteCollection deleter
-            else fmap DeletionUnconfirmed <$> showDeletion grants reader view
+            else fmap DeletionUnconfirmed <$> withGrant grants (showDeletion reader view)

@@ -45,11 +45,11 @@ import Eselsohr.Config (PublicOrigin, bearerUrl)
 import Eselsohr.Fetch (PublicWeb)
 import Eselsohr.Id (CollectionId, renderCollectionId)
 import Eselsohr.Listing (Filter, View (..))
-import Eselsohr.Store (Failure (..), GrantView (..), IssuedLink (..), StoreFault (..))
+import Eselsohr.Store (DescribedGrant, Failure (..), GrantView (..), IssuedLink (..), StoreFault (..))
 import Eselsohr.Store.Runtime (Collections, Presented (..), present)
 import Eselsohr.Web.DeletionPage (renderDeletionPage)
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditProblem (..), RejectedEdit (..), decodeAddForm, decodeConfirmation, decodeDeleteForm, decodeEditForm, decodeLinkForm, decodeRevokeForm, decodeStateForm)
-import Eselsohr.Web.Handler (ChangeOutcome (..), DeletionOutcome (..), LinkOutcome (..), PageContent (..), Reserved (..), SubmitOutcome (..), showDeletion, showLinks, showPage, showShared, submitArticle, submitCollectionDeletion, submitDeletion, submitEdit, submitLink, submitRevocation, submitState)
+import Eselsohr.Web.Handler (ChangeOutcome (..), DeletionOutcome (..), LinkOutcome (..), PageContent (..), Reserved (..), SubmitOutcome (..), showDeletion, showLinks, showPage, showShared, submitArticle, submitCollectionDeletion, submitDeletion, submitEdit, submitLink, submitRevocation, submitState, withGrant)
 import Eselsohr.Web.Html (Page (..), renderPage)
 import Eselsohr.Web.LinkPage (renderLinkPage)
 import Eselsohr.Web.LinksPage (linksAddress, renderLinksPage)
@@ -71,14 +71,10 @@ answer origin collections messages available nextChunk request
     | otherwise = case route (requestMethod request) (pathInfo request) of
         Just DeletionNotice -> pure (pageResponse status200 DeletionNoticePage)
         Just CollectionDeletionNotice -> pure (pageResponse status200 CollectionDeletionNoticePage)
-        Just (BearerPage bearer) -> withPresented bearer $ \(Presented collection grants reader _ _ _ _ _ _ _) ->
-            showPage grants reader view Nothing >>= respondWith messages collection (contentResponse status200 bearer page{extrasSubmitted = added})
-        Just (SharePage bearer) -> withPresented bearer $ \(Presented collection grants reader _ _ _ _ _ _ _) ->
-            showShared grants reader view (parseShared (queryString request)) >>= respondWith messages collection (reservedResponse status200 bearer page (uncurry (renderSharePage bearer view)))
-        Just (LinksPage bearer) -> withPresented bearer $ \(Presented collection grants reader _ _ _ _ inspector _ _) ->
-            showLinks grants reader inspector view >>= respondWith messages collection (reservedResponse status200 bearer page (uncurry (renderLinksPage bearer (viewPage view))))
-        Just (DeletionPage bearer) -> withPresented bearer $ \(Presented collection grants reader _ _ _ _ _ _ _) ->
-            showDeletion grants reader view >>= respondWith messages collection (reservedResponse status200 bearer page (renderDeletionPage bearer False))
+        Just (BearerPage bearer) -> showing bearer (\presented -> showPage (presentedReader presented) view Nothing) (contentResponse status200 bearer page{extrasSubmitted = added})
+        Just (SharePage bearer) -> showing bearer (\presented -> showShared (presentedReader presented) view (parseShared (queryString request))) (reservedResponse status200 bearer page (uncurry (renderSharePage bearer view)))
+        Just (LinksPage bearer) -> showing bearer (\presented -> showLinks (presentedReader presented) (presentedInspector presented) view) (reservedResponse status200 bearer page (uncurry (renderLinksPage bearer (viewPage view))))
+        Just (DeletionPage bearer) -> showing bearer (\presented -> showDeletion (presentedReader presented) view) (reservedResponse status200 bearer page (renderDeletionPage bearer False))
         Just (BearerAction bearer action) -> withPresented bearer $ \(Presented collection grants reader writer issuer _ _ _ revoker deleter) -> do
             let submission :: (ByteString -> Maybe form) -> (form -> Eff es (Either Failure outcome)) -> (outcome -> Response) -> Eff es Response
                 submission decode submit result = withForm size nextChunk decode (submit >=> respondWith messages collection result)
@@ -99,6 +95,11 @@ answer origin collections messages available nextChunk request
     added = any ((== "added") . fst) (queryString request)
     page = plainPage{extrasTitleOptional = isJust available}
     withPresented bearer use = maybe (pure invalidLink) use (present collections bearer)
+
+    showing :: Text -> (Presented e1 -> DescribedGrant -> Eff es (Either Failure content)) -> (content -> Response) -> Eff es Response
+    showing bearer content result = withPresented bearer $ \presented ->
+        withGrant (presentedGrant presented) (content presented) >>= respondWith messages (presentedCollection presented) result
+
     tooLarge = \case
         KnownLength declared -> declared > bodyLimit
         ChunkedBody -> False
