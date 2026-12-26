@@ -1035,8 +1035,7 @@ cleanupTests =
         , testCase "a problem is an error that names the collection, and the files of the others are removed" . withData $ \directory -> do
             owners@[empty, newer, stuck, _] <- replicateM 4 (createOwner directory)
             let path owner = directory </> "collections" </> collectionFile owner
-            forM_ owners $ \owner -> SQL.withConnection (path owner) $ \connection ->
-                mapM_ (SQL.execute_ connection) ["DELETE FROM capability_permission", "DELETE FROM capability"]
+            mapM_ (deleteStored . path) owners
             writeFile (path empty) ""
             SQL.withConnection (path newer) (`SQL.execute_` "PRAGMA user_version = 2")
             createDirectory (path stuck <> "-shm")
@@ -1047,20 +1046,34 @@ cleanupTests =
                 @?= sort
                     [ "There is a problem with collection " <> Char8.pack (identifierOf empty) <> ". Its file is not a database. Restore a backup of it. If there is none and the file is empty, which an interrupted create-collection can cause, you can delete it."
                     , "There is a problem with collection " <> Char8.pack (identifierOf newer) <> ". This version of Eselsohr does not support the schema version of the collection."
-                    , "The file of the deleted collection " <> Char8.pack (identifierOf stuck) <> " could not be removed."
+                    , notRemoved stuck
                     ]
             files <- listDirectory (directory </> "collections")
             sort files @?= sort (["lock", collectionFile stuck <> "-shm"] <> map collectionFile [empty, newer, stuck])
         , testCase "a missing directory of backups removes nothing" . withData $ \directory -> do
             owner <- createOwner directory
-            _ <- SQL.withConnection (directory </> "collections" </> collectionFile owner) $ \connection ->
-                mapM_ (SQL.execute_ connection) ["DELETE FROM capability_permission", "DELETE FROM capability"]
+            deleteStored (directory </> "collections" </> collectionFile owner)
             cleanUp directory ["--backups", directory </> "missing"]
                 >>= (@?= Finished (ExitFailure 1) "" "Nothing was removed, because the directory with the backups cannot be read.\n")
             listDirectory (directory </> "collections") >>= (@?= sort ["lock", collectionFile owner]) . sort
+        , testCase "files are removed and a problem is reported even if standard output can’t be written" . forM_ brokenOutputs $ \(name, withOutput) -> withData $ \directory -> do
+            [deleted, stuck] <- replicateM 2 (createOwner directory)
+            let path owner = directory </> "collections" </> collectionFile owner
+                cleansUp finished files = do
+                    withOutput (\output -> cleanUpAs (\command -> command{std_out = UseHandle output}) directory []) >>= (@?= (name, finished)) . (name,)
+                    listDirectory (directory </> "collections") >>= (@?= sort ("lock" : files)) . sort
+            mapM_ (deleteStored . path) [deleted, stuck]
+            createDirectory (path stuck <> "-shm")
+            cleansUp (Finished (ExitFailure 1) "" (notRemoved stuck <> "\n")) [collectionFile stuck, collectionFile stuck <> "-shm"]
+            removeDirectory (path stuck <> "-shm")
+            cleansUp (Finished ExitSuccess "" "") []
         ]
   where
-    cleanUp directory arguments = run [dataDirectory directory, publicOrigin] ("cleanup" : arguments)
+    cleanUp = cleanUpAs id
+    cleanUpAs change directory arguments = runAs change [dataDirectory directory, publicOrigin] ("cleanup" : arguments)
+    deleteStored path = SQL.withConnection path $ \connection ->
+        mapM_ (SQL.execute_ connection) ["DELETE FROM capability_permission", "DELETE FROM capability"]
+    notRemoved owner = "The file of the deleted collection " <> Char8.pack (identifierOf owner) <> " could not be removed."
 
 -- | Supply the inner end of a new terminal.
 withTerminal :: (Handle -> IO a) -> IO a
