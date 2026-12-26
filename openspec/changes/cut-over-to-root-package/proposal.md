@@ -2,7 +2,7 @@
 
 ## Why
 
-Once [remove-version-1](../remove-version-1/proposal.md) has removed the other application, nothing justifies the directory `v2/`, a project file with its own name, and the option `--project-file` in every command.
+Since [version 1 is removed](../archive/2026-12-26-remove-version-1/proposal.md), nothing justifies the directory `v2/`, a project file with its own name, and the option `--project-file` in every command.
 This change covers milestone M10 and completes D1, which started Eselsohr 2 as an independent package.
 
 ## What Changes
@@ -30,8 +30,7 @@ None.
 
 ## Dependencies and approval gates
 
-The branch name depends on the first task of `remove-version-1`.
-The move comes after `remove-version-1` and `add-native-deployment` are archived, because its new paths conflict with every other change.
+The move comes after `add-native-deployment` is archived, because its new paths conflict with every other change.
 The new name and version are the open decision [name-and-version](../../decisions/name-and-version.md).
 The author merges the last pull request, and [does the rest](design.md#what-only-the-author-can-do) that agents can’t do.
 

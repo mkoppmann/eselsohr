@@ -3,7 +3,7 @@
 ## Why
 
 Eselsohr 2 uses nothing of version 1, which no longer builds with the pinned GHC.
-Its workflows still delay every pull request that touches a shared file by half an hour, and its directories `app/`, `src/`, and `test/` occupy the paths to which [cut-over-to-root-package](../cut-over-to-root-package/proposal.md) moves Eselsohr 2.
+Its workflows still delay every pull request that touches a shared file by half an hour, and its directories `app/`, `src/`, and `test/` occupy the paths to which [cut-over-to-root-package](../../cut-over-to-root-package/proposal.md) moves Eselsohr 2.
 
 ## What Changes
 
@@ -29,7 +29,7 @@ None.
 ## Dependencies and approval gates
 
 It depends on no other change.
-Whether something replaces the scan of the image is the open decision [image-scan](../../decisions/image-scan.md).
+Whether something replaces the scan of the image is the open decision [image-scan](../../../decisions/image-scan.md).
 
 ## Impact
 

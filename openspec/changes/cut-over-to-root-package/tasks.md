@@ -1,6 +1,6 @@
 # Tasks
 
-1.1 is one pull request, and 2.1 to 2.3 are another, which starts once `remove-version-1` and `add-native-deployment` are archived.
+1.1 is one pull request, and 2.1 to 2.3 are another, which starts once `add-native-deployment` is archived.
 
 ## 1. Preparation
 
@@ -8,7 +8,6 @@
   - Goal: the author can rename `rewrite` at any time afterward, without a pull request.
   - Scope: the triggers of the workflows, which then name both `main` and `rewrite`; `rewrite.yml`, which becomes `ci.yml`, with its badge and links; `scripts/pull-request.sh`; the address of the flake for users; “default branch” instead of `rewrite` in comments, in `AGENTS.md`, where `main` is only frozen while it isn’t the default branch, and directly in the main specs.
   - Non-goals: the limits in `AGENTS.md`.
-  - Dependencies: 1.1 of `remove-version-1`.
   - Checks: `gate`; `scripts/pull-request.sh list`; a search for `rewrite`.
 
 ## 2. Cutover
