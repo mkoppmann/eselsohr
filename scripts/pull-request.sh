@@ -74,15 +74,20 @@ runs() { # WORKFLOW COMMIT FILTER
     echo "$run"
 }
 
-# Print the last run on the default branch of each workflow outside of gate if it failed.
+# Print the last run on the default branch of each workflow outside of gate if it failed or hit its time limit.
+# GitHub calls such a run cancelled, like one that a newer run replaces, but only a replaced run ends after the newer one was created.
 # A pull request from a fork can also come from a branch with this name.
 nightly() {
     local workflow
     for workflow in advisories macos nix; do
-        gh api "repos/$repo/actions/workflows/$workflow.yml/runs?branch=$base&status=completed&per_page=20" --jq '
-            [.workflow_runs[] | select(.event != "pull_request")][0] // empty
-            | select(.conclusion | IN("success", "cancelled") | not)
-            | "\(.name) on '"$base"': \(.conclusion), \(.html_url)"'
+        gh api "repos/$repo/actions/workflows/$workflow.yml/runs?branch=$base&per_page=20" --jq '
+            [.workflow_runs[] | select(.event != "pull_request")] as $runs
+            | [range($runs | length) as $i | $runs[$i]
+               | select(.status == "completed")
+               | select(.conclusion != "cancelled" or $i == 0 or $runs[$i - 1].created_at > .updated_at)][0] // empty
+            | select(.conclusion != "success")
+            | (if .conclusion == "cancelled" then "out of time or stopped by hand" else .conclusion end) as $result
+            | "\(.name) on '"$base"': \($result), \(.html_url)"'
     done
 }
 
