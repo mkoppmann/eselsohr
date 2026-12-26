@@ -49,10 +49,12 @@ NixOS in a virtual machine wouldn’t show whether these commands work, because 
 
 ### Binaries for a version
 
-A workflow builds the executable for a tag such as `v2.0.0`, runs it with the files for systemd, and attaches all of them to the draft of a GitHub release.
+A workflow builds the executable for a tag such as `v2.0.0`, and attaches one archive with it, the files for systemd, and the licenses of all libraries to the draft of a GitHub release.
+Before that, it installs this archive with the commands of the README, which are the same as for an executable that the operator built, because the archive has the layout of the repository.
 The author raises the version, sets the tag, tries the draft, which nobody else sees, and publishes it.
-Without a tag, it only builds and tests, for a pull request that changes the workflow or these files, and whenever someone starts it.
+Without a tag, it only builds and tests, for a pull request that changes the workflow, these files, or the libraries, and whenever someone starts it.
 Only the job that creates the draft may write to the repository, and it runs no code of the project.
+The build uses no cache, since every other workflow on `rewrite` could change the binary through it, and therefore takes longer.
 
 The binary comes from the runner of `gate`, so it needs the glibc of Ubuntu 24.04 or a later one, which Debian has since version 13.
 A fix in one of its Haskell libraries or in SQLite needs a new version, while the C libraries come from the system.

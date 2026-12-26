@@ -146,14 +146,24 @@ To use the directory `/srv/eselsohr` instead, prepare it with `install -d -m 700
 
 ### Executable
 
-Without NixOS and without a container, build the executable with GHC 9.12.5, Cabal, and the headers of GMP and zlib:
+Without NixOS and without a container, download the archive of a [release](https://github.com/mkoppmann/eselsohr/releases) into an empty directory.
+It contains the executable for x86-64 Linux with the glibc of Ubuntu 24.04, Debian 13, or later.
+No version of the rewrite in `v2/` has been released yet.
+
+```shell
+tar -xzf eselsohr-v2-*.tar.gz
+cd eselsohr-v2-*/
+```
+
+For other systems, build the executable with GHC 9.12.5, Cabal, and the headers of GMP and zlib:
 
 ```shell
 cabal update
 cabal install --project-file=cabal-v2.project --install-method=copy --overwrite-policy=always --installdir=. exe:eselsohr-v2
 ```
 
-On Linux, the executable needs GMP, zlib, and a glibc at least as new as the one it was built with.
+On Linux, it then needs a glibc at least as new as the one it was built with.
+Both executables need GMP and zlib.
 
 On a server with systemd, root installs it with the files in [v2/contrib/systemd](v2/contrib/systemd) by these commands, with the origin under which browsers will reach it:
 
