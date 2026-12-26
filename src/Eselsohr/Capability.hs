@@ -25,6 +25,7 @@ module Eselsohr.Capability
     , isUnopened
     , AttenuationError (..)
     , maxDelegationDepth
+    , hasValidShape
     , attenuates
     , effectivePermissions
     , issuablePermissions
@@ -140,7 +141,7 @@ isExpired AllowExpired _ = False
 
 attenuatesWith :: ExpiryCheck -> GrantSnapshot -> GrantSnapshot -> Either AttenuationError ()
 attenuatesWith expiry parent child
-    | not (validParentShape parent) = Left InvalidParent
+    | not (hasValidShape parent) = Left InvalidParent
     | isExpired expiry (grantExpiresAt parent) = Left ParentExpired
     | isUnopened parent = Left ParentUnopened
     | Delegate `Set.notMember` grantPermissions parent = Left DelegateRequired
@@ -157,8 +158,9 @@ attenuatesWith expiry parent child
         Left ChildOutlivesParent
     | otherwise = Right ()
 
-validParentShape :: GrantSnapshot -> Bool
-validParentShape grant = case grantParentId grant of
+-- | Whether the fields of a grant fit together, so far as this can be told without its parent.
+hasValidShape :: GrantSnapshot -> Bool
+hasValidShape grant = case grantParentId grant of
     Nothing -> validRootShape grant
     Just _ -> validChildShape grant
 

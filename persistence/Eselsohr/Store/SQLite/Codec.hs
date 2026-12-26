@@ -46,7 +46,7 @@ module Eselsohr.Store.SQLite.Codec
     ) where
 
 import Control.Exception (Handler (..), SomeException, catches, fromException, throwIO)
-import Control.Monad (unless, void)
+import Control.Monad (unless)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
@@ -63,7 +63,7 @@ import Data.UUID.Types qualified as UUID
 import Database.SQLite.Simple (FromRow (..), ResultError, ToRow (..), field)
 import Database.SQLite.Simple.Ok (ManyErrors (..))
 import Eselsohr.Article
-import Eselsohr.Capability (GrantSnapshot (..), OneTime (..), Permission (..), Scope (..), maxDelegationDepth, validateGrantStructure)
+import Eselsohr.Capability (GrantSnapshot (..), OneTime (..), Permission (..), Scope (..), hasValidShape, maxDelegationDepth)
 import Eselsohr.Id
 import Eselsohr.Link (LinkName, mkLinkName, renderLinkName)
 import Eselsohr.WebUrl (parseWebUrl, renderWebUrl)
@@ -184,8 +184,7 @@ toGrantRows collection StoredGrant{storedGrant = grant@GrantSnapshot{..}, ..} = 
         WholeCollection owner | owner == collection -> Right Nothing
         OneArticle owner identifier | owner == collection -> Just <$> toUuidBytes (renderArticleId identifier)
         _ -> Left CollectionMismatch
-    validateLocalGrant collection grant
-    unless (ByteString.length storedTokenHash == 32) (Left InvalidValue)
+    unless (hasValidShape grant && ByteString.length storedTokenHash == 32) (Left InvalidValue)
 
     identifier <- toUuidBytes (renderCapabilityId grantId)
     parent <- traverse (toUuidBytes . renderCapabilityId) grantParentId
@@ -210,18 +209,12 @@ fromGrantRows collection GrantRow{..} rows = do
 
     let permissionSet = Set.fromList permissions
         grant = GrantSnapshot identifier parent scope permissionSet (fromTimestamp <$> rowExpiresAt) (fromIntegral rowDepth) oneTime
-    unless (Set.size permissionSet == length permissions) (Left InvalidValue)
-    validateLocalGrant collection grant
+    unless (Set.size permissionSet == length permissions && hasValidShape grant) (Left InvalidValue)
     pure (StoredGrant grant rowTokenHash rowPetname)
   where
     readPermission PermissionRow{..} = do
         unless (rowPermissionGrantId == rowGrantId) (Left InvalidValue)
         maybe (Left InvalidValue) Right (lookup rowPermission [(permissionText p, p) | p <- [minBound .. maxBound]])
-
-validateLocalGrant :: CollectionId -> GrantSnapshot -> Either CodecError ()
-validateLocalGrant collection grant@GrantSnapshot{..} = case grantParentId of
-    Nothing -> void . first (const InvalidValue) $ validateGrantStructure collection grantId [grant]
-    Just parent -> unless (parent /= grantId && isJust grantExpiresAt && grantDepth >= 1 && grantDepth <= maxDelegationDepth) (Left InvalidValue)
 
 stateText :: ArticleState -> Text
 stateText Unread = "unread"
