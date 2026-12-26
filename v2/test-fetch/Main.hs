@@ -2,11 +2,9 @@
 Module      : Main
 Description : Test suite entry point for fetching
 
-The Tasty suite checks the network actions of the operating system, and the connections and requests to invented websites on this machine, whose certificates it issues itself.
-It needs neither a name server nor another host.
-
-It runs one test at a time, because some tests count the open descriptors of the process.
-The variable @SSLKEYLOGFILE@ is set before the first test, since the TLS library reads it only once, and the ones for proxies are set for all tests.
+The tests need neither a name server nor another host.
+They run one at a time, because some of them count the open descriptors of the process.
+The variable @SSLKEYLOGFILE@ is set before the first test, since the TLS library reads it only once.
 -}
 module Main (main) where
 

@@ -2,12 +2,8 @@
 Module      : Authorization
 Description : Operation permissions and target relationship tests
 
-'authorizationTests' compares operation decisions with an independent permission table across every permission set and representative scopes.
-Examples and generated grant trees cover child issuance, owner operations, descendant management, and expiration at the supplied decision time.
-Generated trees also check that every ancestor may perform the article, collection, and management operations allowed to its descendants.
-Requests for links are generated for them too, with the expected decision from the permissions, the scope, and the depth of the acting grant.
+The decisions are compared with a permission table that doesn’t use the policy helpers of the production code.
 A grant without its ineffective permissions must get the same decisions as the whole one, which shows that a description may leave them out.
-The links that 'inspectBelow' arranges must be the subtrees of the acting grant, and any other grant among them denies the whole result.
 -}
 module Authorization (authorizationTests) where
 
@@ -67,7 +63,6 @@ permissionTable f =
     allRights = map Set.fromList (subsequences [minBound .. maxBound])
     scopes = [WholeCollection (collectionA f), OneArticle (collectionA f) (articleA f), OneArticle (collectionA f) (articleB f)]
 
--- The expected table uses membership and explicit target comparisons, not the production policy helpers.
 cases :: Fixtures -> NonEmpty GrantSnapshot -> [(Operation, Bool)]
 cases f path =
     [ (DescribeOwnGrant, True)
@@ -438,7 +433,6 @@ policy instant path operation = checked instant path >>= \chain -> decide instan
 inspected :: UTCTime -> NonEmpty GrantSnapshot -> [GrantSnapshot] -> Either PolicyError [Tree GrantSnapshot]
 inspected instant path links = checked instant path >>= \chain -> inspectBelow chain id links
 
--- Article and collection operations on both fixture collections and articles.
 fixtureOperations :: Fixtures -> [Operation]
 fixtureOperations f =
     concat
@@ -512,11 +506,9 @@ standardTree f = build Nothing 0 (identifiers f)
 treePaths :: Tree a -> [NonEmpty a]
 treePaths (Node value children) = (value :| []) : [path <> (value :| []) | child <- children, path <- treePaths child]
 
--- | Every node with what is below it, in the order of 'treePaths'.
 subtrees :: Tree a -> [Tree a]
 subtrees tree = tree : concatMap subtrees (subForest tree)
 
--- | A tree with all siblings in the opposite order.
 mirrored :: Tree a -> Tree a
 mirrored (Node value children) = Node value (map mirrored (reverse children))
 

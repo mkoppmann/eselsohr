@@ -1,9 +1,6 @@
 {- |
 Module      : Capabilities
 Description : Permission and scope inclusion tests
-
-'capabilityTests' checks permission inclusion against membership across all 512 permission sets.
-Scope tests compare representative collections and articles by the targets they contain, including repeated article IDs in different collections.
 -}
 module Capabilities (capabilityTests) where
 
@@ -117,7 +114,7 @@ scopeTests =
                         assertBool (show (child, middle, parent)) (not (scopeSubsetOf child middle && scopeSubsetOf middle parent) || scopeSubsetOf child parent)
         ]
 
--- Compare scopes by the collection/article pairs they include, independently of the implementation's pattern matching.
+-- Compare scopes by the pairs of collection and article that they include, independently of the implementation’s pattern matching.
 scopeFixtures :: IO [(Scope, [(CollectionId, ArticleId)])]
 scopeFixtures = do
     collections <- traverse (rightOrFail . parseCollectionId) ["123e4567-e89b-42d3-a456-426614174000", "123e4567-e89b-42d3-a456-426614174001"]

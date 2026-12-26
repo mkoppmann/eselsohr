@@ -1,9 +1,6 @@
 {- |
 Module      : Values
 Description : Identifier, title, tag, URL, and lifetime validation tests
-
-'valueTests' covers accepted input, normalization, rejection, and rendering for identifiers, titles, tags, and bookmark URLs, a URL as a title, the host of a URL, references that are resolved against one, the bounds of a lifetime, names of links, and searched texts.
-Examples exercise format and length boundaries; generated inputs check round trips and stable normalization.
 -}
 module Values (valueTests) where
 
@@ -399,7 +396,6 @@ invalidUrls =
     , "https://" <> Text.intercalate "." (replicate 4 (Text.replicate 63 "a")) <> "/"
     ]
 
--- | References and the URLs that they mean on the page of the test.
 references :: [(Text, Text)]
 references =
     [ ("", "https://example.com/a/b?q=1")
@@ -480,14 +476,12 @@ genUrl = do
     suffix <- Text.concat <$> resize 30 (listOf (elements ["a", "字", "😀", "%2f", "%26", "/", "?", "=", "&", "+"]))
     pure (scheme <> host <> "/" <> suffix <> "#fragment")
 
--- | URLs with unusual hosts, paths, or lengths, some of them invalid.
 genAnyUrl :: Gen Text
 genAnyUrl = do
     start <- oneof [("https://" <>) <$> genHost, genUrl]
     count <- frequency [(1, pure 0), (1, chooseInt (400, 600)), (1, chooseInt (4000, 8200))]
     pure (start <> "/" <> Text.replicate count "a")
 
--- | Names from parts of which some are invalid, names around the limits of their length, and addresses.
 genHost :: Gen Text
 genHost =
     frequency

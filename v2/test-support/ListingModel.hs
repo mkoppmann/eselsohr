@@ -4,8 +4,7 @@ Description : The listings that the Store should return
 
 'listingOf' computes a t'Listing' from all articles of a collection by filtering, sorting, and splitting lists, without the arithmetic of "Eselsohr.Listing".
 The storage tests compare the Store with it, and the web tests render its listings, so both rely on the same definition.
-The first argument returns the article in a value, such as one with a revision.
-'isFoundIn' decides which articles a search finds, without the folded titles that storage keeps.
+'isFoundIn' does without the folded titles that storage keeps.
 -}
 module ListingModel (listingOf, isFoundIn, newestFirst) where
 
@@ -57,13 +56,10 @@ listingOf article collection requested focus =
             pure (place, stored)
         _ -> Nothing
 
-    -- The page of an article in the first of these lists that contains it.
     firstPlace identifier lists = listToMaybe [View selected limited (index `div` 50 + 1) | (selected, limited) <- lists, Just index <- [elemIndex identifier (map (articleId . article) (list selected limited))]]
 
--- | Whether a title or the first 500 characters of a URL contain a text, whose letters can have another case.
 isFoundIn :: Text -> Article -> Bool
 isFoundIn text article = any (Text.isInfixOf (Text.toCaseFold text) . Text.toCaseFold) [renderTitle (articleTitle article), Text.take 500 (renderWebUrl (articleUrl article))]
 
--- | Newest first, and by identifier for the same time.
 newestFirst :: (stored -> Article) -> [stored] -> [stored]
 newestFirst article = sortOn ((\value -> (Down (articleCreatedAt value), articleId value)) . article)

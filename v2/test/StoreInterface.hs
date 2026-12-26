@@ -3,10 +3,8 @@ Module      : StoreInterface
 Description : External consumer checks of the application-facing Store interface
 
 This suite depends on the public library only, not on the private SQLite or runtime libraries, so it uses "Eselsohr.Store" as application code would.
-'storeInterfaceTests' checks that revisions stay outside article values and that failure values render without data.
-'_titlesOf' is a read-only application function whose type admits no write operation and no IO, and '_mayAdd' uses only the grant description; both only need to compile.
-
-The absence of connections, opening functions, SQL, data paths, clocks, and binding constructors rests on this suite's dependencies and a review of the exports; no negative compilation test runs.
+'_titlesOf' and '_mayAdd' only need to compile, with no other capabilities than those in their types.
+No test checks that the module exports no connection, opening function, SQL, data path, clock, or binding constructor.
 -}
 module StoreInterface (storeInterfaceTests) where
 
@@ -38,7 +36,6 @@ storeInterfaceTests =
                 @?= ["OperationFailed Denied", "EditNotFound", "EditConflict", "EditInvalidRevision", "EditRevisionExhausted"]
         ]
 
--- | Whether the bound grant may add articles to its whole collection, using only the grant description.
 _mayAdd :: (e <: es) => GrantReader e -> Eff es (Either Failure Bool)
 _mayAdd grants = fmap (allowed . describedGrant) <$> describeGrant grants
   where
@@ -47,7 +44,6 @@ _mayAdd grants = fmap (allowed . describedGrant) <$> describeGrant grants
         WholeCollection _ -> True
         OneArticle _ _ -> False
 
--- | Titles on the first page of the bound collection, using only the capability to read.
 _titlesOf :: (e <: es) => ArticleReader e -> Eff es (Either Failure [Title])
 _titlesOf reader = fmap (map (articleTitle . revisedValue) . listingArticles) <$> listArticles reader (unlimited Everything 1) Nothing
 

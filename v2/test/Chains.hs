@@ -2,9 +2,7 @@
 Module      : Chains
 Description : Bounded grant ancestry tests
 
-'chainTests' covers complete paths from a grant to its root, including missing ancestors, repeated identifiers, cycles, expiration, and delegation limits.
-Generated trees provide valid paths and paths made invalid by removing or changing an ancestor.
-Oversized and undefined inputs check that traversal stops at the ancestry bound.
+Oversized and undefined inputs check that the validation stops at the greatest depth.
 -}
 module Chains (chainTests) where
 

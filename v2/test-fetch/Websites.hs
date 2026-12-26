@@ -2,16 +2,10 @@
 Module      : Websites
 Description : Invented websites on local ports
 
-'withListener' runs a function for each connection to a port on 127.0.0.1, one after the other, for which 'unencrypted', 'encrypted', and 'encryptedAsking' make one from a t'Conversation'.
-'withWebsite' and 'withTlsWebsite' send a greeting to each connection, and 'withPages' and 'withTlsPages' answer requests and record them.
-'withTlsWebsite' also records the server names that its clients ask for.
-
-No test can start a listener with a public address, so in an 'internet', every connection to a public address leads to the port of such a website, and lookups are answered from a table.
+No test can start a listener with a public address, so in an 'internet', every connection to a public address leads to the port of an invented website, and lookups are answered from a table.
 Everything between the lookup and the connection is the code that production uses.
-'recording' adds a record of the addresses that were connected to, which also works for the network of the system.
 
-'openDescriptors' counts the open descriptors of the process, which only makes sense while no other test runs.
-'waitUntil' repeats a check until it succeeds, without a limit of its own.
+'openDescriptors' only makes sense while no other test runs, and 'waitUntil' has no limit of its own.
 -}
 module Websites
     ( -- * Websites
@@ -59,7 +53,7 @@ import System.Directory (listDirectory)
 greeting :: ByteString
 greeting = "welcome"
 
--- | An error of a connection, for example because the client closed it, only ends this connection.
+-- | Serve one connection after the other. The error of one, for example because the client closed it, only ends this connection.
 withListener :: (Socket -> IO ()) -> (PortNumber -> IO a) -> IO a
 withListener handler use =
     bracket (socket AF_INET Stream defaultProtocol) close $ \listener -> do
@@ -83,7 +77,7 @@ withTlsWebsite credential use = do
     let record name = atomicModifyIORef' names (\seen -> (name : seen, ()))
     withListener (encrypted credential record (\_ send -> send greeting)) (\port -> use port (reverse <$> readIORef names))
 
--- | What a website does with the actions that receive and send a chunk.
+-- | What a website does, given the actions that receive and send a chunk.
 type Conversation = IO ByteString -> (ByteString -> IO ()) -> IO ()
 
 unencrypted :: Conversation -> Socket -> IO ()
@@ -93,7 +87,6 @@ unencrypted talk connection = talk (recv connection 4096) (sendAll connection)
 encrypted :: TLS.Credential -> (Maybe String -> IO ()) -> Conversation -> Socket -> IO ()
 encrypted = encryptedWith id
 
--- | Like 'encrypted', but ask the client for a certificate, and accept that it has none.
 encryptedAsking :: TLS.Credential -> (Maybe String -> IO ()) -> Conversation -> Socket -> IO ()
 encryptedAsking = encryptedWith $ \parameters ->
     parameters
@@ -115,7 +108,6 @@ encryptedWith change credential named talk connection = do
             , TLS.serverDebug = TLS.defaultDebugParams{TLS.debugKeyLogger = const (pure ())}
             }
 
--- | Answer each request with the chunks that a function returns for it, and record the requests.
 withPages :: (ByteString -> [ByteString]) -> (PortNumber -> IO [ByteString] -> IO a) -> IO a
 withPages = answering unencrypted
 
@@ -149,7 +141,6 @@ internet answers port =
         , openConnection = \_ _ -> openAddress (IPv4 127 0 0 1) port
         }
 
--- | The network and an action that returns the addresses and ports to which connections were attempted, in their order.
 recording :: Network -> IO (Network, IO [(Address, PortNumber)])
 recording network = do
     attempts <- newIORef []

@@ -2,8 +2,7 @@
 Module      : SuiteTests
 Description : Tests for the entry point of the suites
 
-'suiteTests' checks that 'suiteIngredients' fail a tree without tests and a pattern without matches.
-Every run of a suite shows that they pass on a selection with tests.
+Every run of a suite shows that 'suiteIngredients' pass on a selection with tests.
 -}
 module SuiteTests (suiteTests) where
 

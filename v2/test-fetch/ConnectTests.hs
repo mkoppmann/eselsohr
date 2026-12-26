@@ -1,10 +1,6 @@
 {- |
 Module      : ConnectTests
 Description : Tests of the connections to websites
-
-'connectTests' open connections with 'withConnection'.
-Those of forbidden destinations use the actions of the operating system, and a record shows that they attempt no connection.
-All others reach a website of "Websites" through an invented internet.
 -}
 module ConnectTests (connectTests) where
 
@@ -235,7 +231,6 @@ connectTests keyLog =
                     asked <- newIORef (0 :: Int)
                     let slow host = do
                             atomicModifyIORef' asked (\number -> (number + 1, ()))
-                            -- Like a foreign call, this wait can’t be interrupted.
                             uninterruptibleMask_ (readMVar answered)
                             resolveHost (internet names port) host
                     connector <- newConnector (internet names port){resolveHost = slow} authority (pure issued) (pure ())
@@ -285,7 +280,7 @@ connectTests keyLog =
             ]
         ]
 
--- | Connect at a time when the certificates are valid, and return the first bytes that the website sends.
+-- | Connect while the certificates are valid, and return the first bytes that the website sends.
 connect :: Network -> Visit -> IO (Either ConnectFailure ByteString)
 connect = connectAt issued
 
@@ -294,7 +289,6 @@ connectAt now network visit = do
     connector <- newConnector network authority (pure now) (pure ())
     withConnection connector 65536 visit (const . connectionRead)
 
--- | Check that a visit of @https://site.example/@ fails without a connection, except for one that TLS ends.
 refused :: ConnectFailure -> Network -> Assertion
 refused expected network = do
     (recorder, attempts) <- recording network
@@ -305,7 +299,7 @@ refused expected network = do
 visitTo :: Text -> Visit
 visitTo = visitBeside "eselsohr.example"
 
--- | Visit a URL while Eselsohr itself has the given host.
+-- | The first argument is the host of Eselsohr itself.
 visitBeside :: Text -> Text -> Visit
 visitBeside own url = valid (startVisit (valid (parseOwnHost own)) (valid (parseWebUrl url)))
   where
@@ -324,7 +318,6 @@ names =
     , eselsohr
     ]
 
--- | The address of the public origin, which isn’t one of the websites.
 eselsohr :: (Text, [Address])
 eselsohr = ("eselsohr.example", [IPv4 192 0 2 1])
 
