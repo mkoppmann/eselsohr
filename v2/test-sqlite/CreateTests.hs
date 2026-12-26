@@ -22,12 +22,13 @@ import Eselsohr.Id (CollectionId, renderCollectionId)
 import Eselsohr.Listing (Filter (..), Listing (..), Sizes (..), unlimited)
 import Eselsohr.Store (listArticles)
 import Eselsohr.Store.Runtime (Presented (..))
+import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, newBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromTimestamp)
 import Eselsohr.Store.SQLite.Create
-import Eselsohr.Store.SQLite.Open (CollectionDirectory, collectionPath, withExistingCollection)
+import Eselsohr.Store.SQLite.Open (CollectionDirectory, collectionPath, mkCollectionDirectory, withExistingCollection)
 import SqliteFixtures
-import System.Directory (doesPathExist, listDirectory)
+import System.Directory (createDirectory, createDirectoryIfMissing, doesPathExist, listDirectory, removeDirectory)
 import System.FilePath ((</>))
 import System.Posix.Files (createSymbolicLink, fileMode, getFileStatus)
 import Test.Tasty (TestTree, testGroup)
@@ -94,6 +95,17 @@ createTests =
             createSymbolicLink target linked
             createCollectionWith root otherCollection (validRoot otherCollection) >>= (@?= Left CollectionExists)
             ByteString.readFile target >>= (@?= "target")
+        , testCase "a missing directory is unavailable" . withDirectory $ \directory _ -> do
+            createDirectory (directory </> "gone")
+            root <- requireRight =<< mkCollectionDirectory (directory </> "gone")
+            removeDirectory (directory </> "gone")
+            createCollectionWith root collection (validRoot collection) >>= (@?= Left CreateUnavailable)
+        , testCase "a path that is too long for SQLite leaves no file" . withDirectory $ \directory _ -> do
+            let deep = foldl (</>) directory (replicate 3 (replicate 200 'd'))
+            createDirectoryIfMissing True deep
+            root <- requireRight =<< mkCollectionDirectory deep
+            createCollectionWith root collection (validRoot collection) >>= (@?= Left CreateUnavailable)
+            listDirectory deep >>= (@?= [])
         , testCase "a failure inside the creation transaction leaves no file" . withDirectory $ \directory root ->
             forM_ invalidRoots $ \invalid -> do
                 createCollectionWith root collection invalid >>= (@?= Left CreateFault)
@@ -104,6 +116,28 @@ createTests =
             outcome <- try (createCollectionWith root collection (validRoot collection){storedTokenHash = throw ThreadKilled})
             outcome @?= Left ThreadKilled
             listDirectory directory >>= (@?= [])
+        , testCase "a collection without an owner doesn’t get one" . withDatabase $ \connection -> do
+            storeCollection connection collection (validRoot collection) >>= (@?= Left StoreFault)
+            grantRows connection >>= (@?= ([], [Only 0]))
+        , testCase "a full disk stores nothing, and a retry succeeds" . withEmptyDatabase $ \_ _ connection -> do
+            SQL.query_ connection "PRAGMA max_page_count = 3" >>= (@?= [Only (3 :: Int)])
+            storeCollection connection collection (validRoot collection) >>= (@?= Left StoreFault)
+            assertEmpty connection
+
+            SQL.query_ connection "PRAGMA max_page_count = 1000" >>= (@?= [Only (1000 :: Int)])
+            storeCollection connection collection (validRoot collection) >>= (@?= Right ())
+        , testCase "a commit that a read blocks stores nothing, and a retry succeeds" . withEmptyDatabase $ \path _ connection -> do
+            SQL.execute_ connection "CREATE TABLE scratch (value INTEGER)"
+            SQL.execute_ connection "DROP TABLE scratch"
+
+            SQL.withConnection path $ \reader -> do
+                SQL.execute_ reader "BEGIN"
+                SQL.query_ reader "SELECT count(*) FROM sqlite_schema" >>= (@?= [Only (0 :: Int)])
+                await (storeCollection connection collection (validRoot collection)) >>= (@?= Left StoreBusy)
+                assertEmpty connection
+                SQL.execute_ reader "ROLLBACK"
+
+            storeCollection connection collection (validRoot collection) >>= (@?= Right ())
         ]
   where
     invalidRoots =

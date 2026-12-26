@@ -26,7 +26,6 @@ import Eselsohr.Store.SQLite.Articles
 import Eselsohr.Store.SQLite.Bearer (Bearer, parseBearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Open (withExistingFile)
-import Eselsohr.Store.SQLite.Schema (initializeSchema)
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)
 import SqliteFixtures
 import Test.Tasty (TestTree, testGroup)
@@ -137,7 +136,7 @@ authorityTests =
                 assertAutocommit connection
         , testCase "two files bind repeated article and grant IDs to their own bearer" . withReadDatabase $ \_ first firstBearer ->
             withEmptyDatabaseFor otherCollection $ \_ _ second -> do
-                requireRight =<< initializeSchema second otherCollection
+                createSchema second otherCollection
                 let otherArticle = articleFixture{storedRevision = 19}
                     root = rootFixture{storedGrant = (storedGrant rootFixture){grantScope = WholeCollection otherCollection}, storedTokenHash = otherDigest}
                 insertArticle second otherArticle
@@ -373,7 +372,7 @@ secondArticle = articleFixture{storedArticle = (storedArticle articleFixture){ar
 
 withReadDatabase :: (FilePath -> Connection -> Bearer -> IO a) -> IO a
 withReadDatabase use = withEmptyDatabase $ \path _ connection -> do
-    requireRight =<< initializeSchema connection collection
+    createSchema connection collection
     insertGrant connection collection rootFixture{storedTokenHash = goldenDigest}
     insertArticle connection articleFixture
     insertArticle connection secondArticle

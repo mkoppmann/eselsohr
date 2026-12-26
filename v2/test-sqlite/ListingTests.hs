@@ -23,7 +23,6 @@ import Eselsohr.Listing
 import Eselsohr.Store.SQLite.Articles
 import Eselsohr.Store.SQLite.Bearer (Bearer, parseBearer)
 import Eselsohr.Store.SQLite.Codec
-import Eselsohr.Store.SQLite.Schema (initializeSchema)
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)
 import ListingModel (isFoundIn, listingOf, newestFirst)
 import SqliteFixtures
@@ -339,7 +338,7 @@ withCollection :: [StoredArticle] -> (Connection -> Bearer -> IO a) -> IO a
 withCollection articles use = withEmptyDatabase $ \_ _ connection -> do
     -- The properties create many collections, which don’t have to survive a power loss.
     SQL.execute_ connection "PRAGMA synchronous = OFF"
-    requireRight =<< initializeSchema connection collection
+    createSchema connection collection
     insertGrant connection collection rootFixture{storedTokenHash = goldenDigest}
     SQL.withTransaction connection $ mapM_ (insertArticle connection) articles
     bearer <- requireRight (parseBearer goldenToken)

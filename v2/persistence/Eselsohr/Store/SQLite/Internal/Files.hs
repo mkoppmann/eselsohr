@@ -15,7 +15,7 @@ module Eselsohr.Store.SQLite.Internal.Files
     , synchronizeDirectory
     ) where
 
-import Control.Exception (bracket, catch, onException, throwIO, try)
+import Control.Exception (bracket, catch, finally, onException, throwIO, try)
 import Control.Monad (unless)
 import GHC.IO.Exception (IOErrorType (..), IOException (..))
 import System.Directory (removeFile)
@@ -36,7 +36,9 @@ openRegular path mode flags = do
 
 -- | Create a file that only its owner can read and write, and fail if something is at the path.
 createPrivate :: FilePath -> IO Handle
-createPrivate path = openFd path ReadWrite flags >>= fdToHandle
+createPrivate path = do
+    descriptor <- openFd path ReadWrite flags
+    fdToHandle descriptor `onException` (removeFile path `finally` closeFd descriptor)
   where
     flags = defaultFileFlags{exclusive = True, creat = Just (unionFileModes ownerReadMode ownerWriteMode)}
 

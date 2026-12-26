@@ -27,6 +27,7 @@ module SqliteFixtures
     , withEmptyDatabase
     , withEmptyDatabaseFor
     , withDatabase
+    , createSchema
     , insertArticle
     , selectArticles
     , insertGrant
@@ -44,6 +45,7 @@ module SqliteFixtures
     , assertLeft
     , await
     , assertAutocommit
+    , assertEmpty
     , CallbackFailure (..)
     , failingOnSecondUse
     , unexpectedCallback
@@ -80,7 +82,7 @@ import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.Runtime.Turns (newTurns)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Open
-import Eselsohr.Store.SQLite.Schema
+import Eselsohr.Store.SQLite.Schema (installSchema)
 import Eselsohr.WebUrl (parseWebUrl)
 import GHC.Conc (BlockReason (..), ThreadStatus (..), threadStatus)
 import System.FilePath ((</>))
@@ -154,8 +156,12 @@ withEmptyDatabaseFor owner use = withDirectory $ \directory root -> do
 
 withDatabase :: (Connection -> IO a) -> IO a
 withDatabase use = withEmptyDatabase $ \_ _ connection -> do
-    requireRight =<< initializeSchema connection collection
+    createSchema connection collection
     use connection
+
+-- | Give an empty database the schema and the identity of a collection, but no grant.
+createSchema :: Connection -> CollectionId -> IO ()
+createSchema connection owner = SQL.withImmediateTransaction connection $ requireRight =<< installSchema connection owner
 
 -- | Store an article with its tags in one commit, because each one waits for the disk.
 insertArticle :: Connection -> StoredArticle -> IO ()
@@ -220,6 +226,13 @@ await action = timeout 2000000 action >>= maybe (assertFailure "timed out") pure
 
 assertAutocommit :: Connection -> Assertion
 assertAutocommit connection = Direct.getAutoCommit (connectionHandle connection) >>= (@?= True)
+
+-- | Nothing was stored, and no transaction is open.
+assertEmpty :: Connection -> Assertion
+assertEmpty connection = do
+    assertAutocommit connection
+    SQL.query_ connection "PRAGMA user_version" >>= (@?= [SQL.Only (0 :: Int)])
+    SQL.query_ connection "SELECT count(*) FROM sqlite_schema" >>= (@?= [SQL.Only (0 :: Int)])
 
 data CallbackFailure = CallbackFailure deriving stock (Eq, Show)
 instance Exception CallbackFailure
