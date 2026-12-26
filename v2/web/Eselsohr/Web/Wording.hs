@@ -13,11 +13,7 @@ Each text names what it is about, because any of them can be the first of a list
 It rounds this time down, because a link that ends earlier than announced is worse than one that lasts longer.
 -}
 module Eselsohr.Web.Wording
-    ( Subject (..)
-    , subjectOf
-    , effective
-    , aboutLinks
-    , permissionTexts
+    ( permissionTexts
     , withoutReading
     , expiration
     ) where
@@ -27,38 +23,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime, defaultTimeLocale, diffUTCTime, formatTime)
 import Eselsohr.Capability (Permission (..), Permissions)
-import Eselsohr.Link (LinkScope (..))
-
--- | What a link is about.
-data Subject = TheCollection | TheArticle
-    deriving stock (Eq, Show)
-
-subjectOf :: LinkScope -> Subject
-subjectOf = \case
-    LinkToCollection -> TheCollection
-    LinkToArticle _ -> TheArticle
-
-{- | The permissions among these that allow something in a link that has them all.
-'mayIssueLinks' uses this function too, so changing it also changes who is denied.
-If only the permissions about links remain, there are none, because the further links would do nothing either.
-DeleteArticles always stays, because a request with an identifier from another link succeeds without ReadArticles.
--}
-effective :: Subject -> Permissions -> Permissions
-effective subject permissions
-    | remaining `Set.isSubsetOf` aboutLinks = Set.empty
-    | otherwise = remaining
-  where
-    remaining = Set.filter allowsSomething permissions
-    allowsSomething permission
-        | permission == AddArticles = subject == TheCollection
-        | permission `Set.member` changes = ReadArticles `Set.member` permissions
-        | otherwise = True
-
-aboutLinks :: Permissions
-aboutLinks = Set.fromList [Delegate, InspectLinks, RevokeLinks]
-
-changes :: Permissions
-changes = Set.fromList [ChangeTitles, ChangeTags, ChangeReadState]
+import Eselsohr.Web.Offer (Subject (..), aboutLinks, effective)
 
 -- | The texts for the effective ones of these permissions, each with those that it stands for.
 permissionTexts :: Subject -> Permissions -> [(Permissions, Text)]

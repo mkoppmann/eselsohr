@@ -31,10 +31,10 @@ import Eselsohr.Listing (View)
 import Eselsohr.Store (DescribedGrant (..), GrantView (..))
 import Eselsohr.Web.Form (permissionName, scopeName)
 import Eselsohr.Web.Html (backLink, describedBy, document, unknownLanguage)
-import Eselsohr.Web.Offer (isOwner, shareable)
+import Eselsohr.Web.Offer (aboutLinks, isOwner, shareable, subjectOf)
 import Eselsohr.Web.Page (returnAddress)
 import Eselsohr.Web.View (renderShared)
-import Eselsohr.Web.Wording (aboutLinks, expiration, permissionTexts, subjectOf, withoutReading)
+import Eselsohr.Web.Wording (expiration, permissionTexts, withoutReading)
 import Lucid
 
 data Shared
