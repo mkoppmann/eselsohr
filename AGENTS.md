@@ -9,7 +9,7 @@ Eselsohr 2 should stay small enough for one developer to understand the complete
 - [OPERATING.md](OPERATING.md) and `contrib/` are for operators, and tests run their commands and files.
 - [openspec/specs/](openspec/specs/) describes what Eselsohr 2 does now, and its limits.
 - [openspec/changes/](openspec/changes/) contains one change per milestone, with its design and tasks. Finished ones are in `archive/`.
-- [openspec/decisions/](openspec/decisions/) contains the questions that are open for the author.
+- `openspec/decisions/` contains the questions that are open for the author, if there are any.
 - [openspec/config.yaml](openspec/config.yaml) contains the approved decisions and the rules for writing specs and changes.
 
 `openspec list` shows the changes, `openspec list --specs` the specs, and `openspec show NAME` one of them.

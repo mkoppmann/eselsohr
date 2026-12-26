@@ -29,7 +29,7 @@ None.
 ## Dependencies and approval gates
 
 It depends on no other change.
-Whether something replaces the scan of the image is the open decision [image-scan](../../../decisions/image-scan.md).
+The author decided that [nothing replaces the scan of the image](design.md#no-scan-of-the-new-image).
 
 ## Impact
 
