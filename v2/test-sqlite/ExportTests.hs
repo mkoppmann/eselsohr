@@ -2,8 +2,7 @@
 Module      : ExportTests
 Description : Tests of reading all articles of a collection for an export
 
-The tests compare the articles that 'allArticles' returns with the stored rows.
-How the command writes them, and what a server can do meanwhile, is tested with the executable, in @ExecutableTests@ of the web suite.
+How the command writes the articles, and what a server can do meanwhile, is tested in @ExecutableTests@ of the web suite.
 -}
 module ExportTests (exportTests) where
 
@@ -64,7 +63,7 @@ exportTests =
                     allArticles 0 root collection >>= refusal MalformedArticle
         ]
   where
-    -- The check of the copy accepts these, because it doesn’t decode the articles.
+    -- The check of the copy accepts these.
     malformations =
         [ "UPDATE article SET title = ' ' WHERE title LIKE 'Filler 30 %'"
         , "UPDATE article SET title = CAST(x'FF' AS TEXT) WHERE title LIKE 'Filler 30 %'"

@@ -2,8 +2,7 @@
 Module      : TurnTests
 Description : Tests of the order of operations
 
-'turnTests' starts operations that end only when the test lets them, and starts the next one only when the previous one waits, so their order doesn’t depend on a clock.
-They check in which order the operations run, that none of them runs beside another one on the same collection, that a bearer never has a second place, when a request doesn’t wait for the first one, and that a failed or cancelled operation gives back its place and its turn.
+The tests start operations that end only when the test lets them, and start the next one only when the previous one waits, so their order doesn’t depend on a clock.
 -}
 module TurnTests (turnTests) where
 
@@ -122,7 +121,7 @@ startWaitingAs step turns holder operation = do
     await (awaitWaiting thread)
     pure (Operation thread ended)
 
--- | Run an action while an operation of the bearer holds the turn, and wait for its end afterward.
+-- | Run an action while an operation of the bearer holds the turn.
 whileRunning :: Turns -> Bearer -> (Operation -> IO a) -> IO a
 whileRunning turns holder use = do
     release <- newEmptyMVar

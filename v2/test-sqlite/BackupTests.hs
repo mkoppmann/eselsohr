@@ -2,8 +2,7 @@
 Module      : BackupTests
 Description : Tests of copying a collection for a backup
 
-The tests compare the bytes that 'withBackup' and 'withSeparateBackup' pass on with the stored collection, and look at the collections directory while they do and afterward.
-How the command writes a backup, what a server can do meanwhile, and the lock of 'withSeparateBackup', which has no effect inside of one process, are tested with the executable, in @ExecutableTests@ of the web suite.
+How the command writes a backup, what a server can do meanwhile, and the lock of 'withSeparateBackup', which has no effect within one process, are tested in @ExecutableTests@ of the web suite.
 -}
 module BackupTests
     ( backupTests
@@ -50,8 +49,8 @@ copyTests =
     testGroup
         "The copy"
         [ testCase "it contains every row, passes the check, and leaves all files as they were" . withStored $ \directory root stored -> do
-            -- Rows that are gone leave gaps in the numbers by which SQLite orders the others.
             fill stored
+            -- Without gaps in the row numbers, nobody would notice that the rebuild changes them.
             SQL.execute_ stored "DELETE FROM article WHERE rowid % 3 = 0"
             copyFile (collectionPath root collection) (collectionPath root otherCollection)
             before <- contents directory
@@ -94,7 +93,7 @@ copyTests =
         , testCase "a separate one contains every row too, and changes neither directory" . withStored $ \directory root stored -> do
             fill stored
             expected <- rows stored
-            -- A write that ended before it changed anything can leave such a journal.
+            -- A write that was interrupted before it changed the file can leave such a journal.
             forM_ ["", ByteString.replicate 512 0] $ \journal -> withSystemTempDirectory "eselsohr-separate" $ \temporary -> do
                 ByteString.writeFile (collectionPath root collection <> "-journal") journal
                 before <- contents directory
@@ -122,7 +121,6 @@ lockingTests =
     testGroup
         "Locking"
         [ testCase "nothing locks the collection while the copy is used, not even for another backup" . withStored $ \directory root stored -> do
-            -- An empty file is all that a killed backup can leave behind.
             ByteString.writeFile (directory </> "backup1-0.tmp") ""
             before <- contents directory
             result <- withBackup 0 root collection $ \first -> do
@@ -172,7 +170,7 @@ refusalTests =
                 contents directory >>= assertSame before
                 withSystemTempDirectory "eselsohr-separate" $ \temporary ->
                     withSeparateBackup temporary 0 root collection unexpected >>= (@?= Left (Refused WrongLength))
-        , -- The file is then shorter than the collection, which isn’t the reason for the refusal.
+        , -- The refusal has another reason than the length of the file, which is shorter than the collection here.
           testCase "a write-ahead log that contains the newest pages" . withStored $ \_ root stored -> do
             _ <- SQL.query_ stored "PRAGMA journal_mode = WAL" :: IO [[SQLData]]
             fill stored
@@ -213,7 +211,6 @@ refusalTests =
             listDirectory temporary >>= (@?= [])
         contents directory >>= assertSame before
 
-    -- A separate backup only looks at the version and the identity in the copy.
     inCopy = \case
         NotOpened InvalidMetadata -> Refused InvalidIdentity
         NotOpened UnsupportedSchema -> Refused UnsupportedVersion
@@ -226,14 +223,13 @@ refusalTests =
 -- Stored collections
 ------------------------------------------------------------------------
 
--- | Supply a directory with one collection, first with its path, and a connection to this collection.
 withStored :: (FilePath -> CollectionDirectory -> Connection -> IO a) -> IO a
 withStored use = withTreeFile $ \path stored -> do
     let directory = takeDirectory path
     root <- requireRight =<< mkCollectionDirectory directory
     use directory root stored
 
--- | The same without a connection, which would hide the changes of others behind its lock.
+-- | Like 'withStored', but without a connection, whose lock would hide the changes of others.
 withStoredFile :: (FilePath -> CollectionDirectory -> IO a) -> IO a
 withStoredFile use = do
     bytes <- withStored $ \_ root _ -> ByteString.readFile (collectionPath root collection)
@@ -261,7 +257,7 @@ withInterruptedWrite directory root stored use = do
     assertBool "the write changed nothing yet" (changed /= original)
     use interrupted other
 
--- | Add enough valid articles for several pages, in another order than the one of their identifiers.
+-- | Add articles for several pages, in another order than the one of their identifiers.
 fill :: Connection -> IO ()
 fill stored =
     SQL.execute_ stored $
@@ -294,7 +290,6 @@ contents directory = do
                 if isFile then (\bytes -> [(path, bytes)]) <$> ByteString.readFile path else pure []
             )
 
--- | Write bytes to a file in a directory of its own.
 withFile :: ByteString -> (FilePath -> IO a) -> IO a
 withFile bytes use = withDirectory $ \directory _ -> do
     let path = directory </> "copy.sqlite"

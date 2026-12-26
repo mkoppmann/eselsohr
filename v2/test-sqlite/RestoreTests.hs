@@ -2,9 +2,7 @@
 Module      : RestoreTests
 Description : Tests of replacing a collection by a backup
 
-The tests restore a backup over collections that have changed since then, were interrupted during a write, or are damaged, and compare the rows and files afterward.
-'interruptionTests' stop after each of the 'replacementSteps' and look at what the end of the process would leave behind.
-How the command reads a backup, and that a running server prevents it, is tested with the executable, in @ExecutableTests@ of the web suite.
+How the command reads a backup, and that a running server prevents it, is tested in @ExecutableTests@ of the web suite.
 -}
 module RestoreTests (restoreTests) where
 
@@ -102,7 +100,7 @@ resultTests =
 -- Interruptions
 ------------------------------------------------------------------------
 
-{- | For each state in which a collection can be, stop after each step.
+{- | For each state in which a collection can be, stop after each of the 'replacementSteps'.
 A copy of the directory then has to open with the previous rows, or from the fourth step on with those of the backup.
 In the directory itself, the next restore has to succeed.
 -}
@@ -134,11 +132,10 @@ interruptionTests =
         | (name, state) <- states
         ]
 
--- | What can be expected of a file before it is replaced.
 data Expected = Contains [[[SQLData]]] | NoFile | Anything
     deriving stock (Eq)
 
--- | The files of a collection, named by what follows its path, and what they contain.
+-- | The files of a collection, named by the end of their path.
 states :: [(String, IO (Expected, [(String, ByteString)]))]
 states =
     [ ("an empty directory", pure (NoFile, []))
@@ -171,14 +168,14 @@ needed = do
     assertBool "the write changed nothing yet" (take 1 files /= intact)
     pure result
 
--- | A journal of a write that was interrupted before it changed the file. It starts with zeros.
+-- | A journal, which starts with zeros, of a write that was interrupted before it changed the file.
 ignored :: IO (Expected, [(String, ByteString)])
 ignored = do
     result@(_, files) <- interrupted ["", "-journal"] "UPDATE article SET state = 'read' WHERE rowid = 1"
     fmap (ByteString.take 8) (lookup "-journal" files) @?= Just (ByteString.replicate 8 0)
     pure result
 
--- | The files during a transaction, before which the collection had these rows.
+-- | The files during a transaction, and the rows before it.
 interrupted :: [String] -> SQL.Query -> IO (Expected, [(String, ByteString)])
 interrupted suffixes statement = withPresent $ \path stored -> do
     before <- rows stored
@@ -190,7 +187,6 @@ interrupted suffixes statement = withPresent $ \path stored -> do
     SQL.execute_ stored "ROLLBACK"
     pure (Contains before, files)
 
--- | A collection with other rows than the backup.
 withPresent :: (FilePath -> Connection -> IO a) -> IO a
 withPresent use = withStored $ \_ root stored -> fill stored >> use (pathIn root) stored
 
@@ -208,7 +204,6 @@ openedElsewhere directory = withDirectory $ \copy root -> do
         Left Missing -> NoFile
         Left _ -> Anything
 
--- | The rows in the bytes of a collection.
 openedAs :: CollectionId -> ByteString -> IO [[[SQLData]]]
 openedAs identity bytes = withDirectory $ \_ root -> do
     ByteString.writeFile (collectionPath root identity) bytes
@@ -309,7 +304,6 @@ refusalTests =
         SQL.withConnection (pathIn root) $ \connection -> forM_ statements $ \statement -> SQL.query_ connection statement :: IO [[SQLData]]
         ByteString.readFile (pathIn root)
 
--- | Restore the backup in a directory prepared by the action, and expect this error and unchanged files.
 refuses :: RestoreError -> Maybe CollectionId -> ByteString -> (CollectionDirectory -> IO ()) -> Assertion
 refuses expected replaced backup prepare = withDirectory $ \directory root -> do
     prepare root

@@ -2,20 +2,8 @@
 Module      : RuntimeTests
 Description : Presented bearer, capability, and result translation tests
 
-'runtimeTests' checks every row of the translation from opening errors and protected-operation results to the application-facing read and edit results.
-Missing collections and denied bearers must become denials, and every other storage failure a fault.
-
-Operation tests present bearers for real collection files in a temporary directory to hosts with controlled clocks and random generators.
-They check that each operation acts only on the bearer's collection, reloads authority on every call, samples the clock inside its transaction, and opens the collection anew each time.
-An addition also draws its identifier there, and the tests compare its time and identifier with those that the host supplies.
-An operation waits for the turn of its collection.
-An issued link is presented like any other, and the tests fill a collection with links up to the limits of its holders.
-The owner finds an issued link in the list of links, while its holder sees nothing of the owner’s, and can revoke it.
-They also describe the presented grant and name its collection.
-Presented-bearer tests check that 'present' accepts a created owner bearer and rejects malformed and oversized text.
-'retitleArticle' is shaped like an application function: it receives only a reader and a writer, and the tests run it with the ones that the production code makes for a presented bearer.
-
-Cleanup tests throw from and cancel at the clock of the host, while the write transaction holds the collection's write lock, and check that nothing changes, the lock is released, and the exception propagates.
+The tests present bearers for real collection files to hosts with controlled clocks and random generators.
+The clock of the host runs inside the transaction, where cleanup tests throw and cancel.
 -}
 module RuntimeTests (runtimeTests) where
 
@@ -99,7 +87,7 @@ openingRows =
     , (Open.DatabaseFault, Fault Unavailable)
     ]
 
--- Only an edit can report absence, revision, or conflict errors, so those become faults for every other operation.
+-- Only an edit can report absence, revision, or conflict errors, so they become faults for every other operation.
 operationRows :: [(StoreError, Failure, EditFailure)]
 operationRows =
     [ (StoreDenied, Denied, OperationFailed Denied)
@@ -433,14 +421,14 @@ applicationTests =
             withPresented owner (readOnlyRoute . presentedReader) >>= assertSame (Right [articleTitle (storedArticle articleFixture)])
         ]
 
--- | A route that receives only the reader, which admits no write, whatever the bearer permits.
+-- | A route that receives only the reader can’t write, whatever the bearer permits.
 readOnlyRoute :: (e <: es) => ArticleReader e -> Eff es (Either Failure [Title])
 readOnlyRoute reader = fmap (map (articleTitle . revisedValue) . listingArticles) <$> listArticles reader (unlimited Everything 1) Nothing
 
 data RetitleFailure = ReadFailed Failure | NothingToRetitle | EditFailed EditFailure
     deriving stock (Eq, Show)
 
--- | Read one article and change its title at the revision just read.
+-- | Shaped like an application function, which receives only a reader and a writer.
 retitleArticle :: (e1 <: es, e2 <: es) => ArticleReader e1 -> ArticleWriter e2 -> ArticleId -> Title -> Eff es (Either RetitleFailure (Revised Article))
 retitleArticle reader writer identifier title = do
     stored <- readArticle reader identifier
@@ -489,7 +477,7 @@ cleanupTests =
             assertUnchangedAndReleased directory host
         ]
 
--- | The article keeps its title and revision, and another connection can take the write lock.
+-- | The article is unchanged, and another connection can take the write lock.
 assertUnchangedAndReleased :: FilePath -> CollectionHost -> Assertion
 assertUnchangedAndReleased directory host = do
     let owner = Holder host goldenToken
@@ -505,7 +493,6 @@ assertUnchangedAndReleased directory host = do
 readWith :: Holder -> ArticleId -> IO (Either Failure (Maybe (Revised Article)))
 readWith holder identifier = withPresented holder $ \presented -> readArticle (presentedReader presented) identifier
 
--- | The first page of all articles.
 listWith :: Holder -> IO (Either Failure [Revised Article])
 listWith holder = withPresented holder $ \presented ->
     fmap listingArticles <$> listArticles (presentedReader presented) (unlimited Everything 1) Nothing
@@ -542,11 +529,10 @@ deleteCollectionWith holder = withPresented holder $ \presented -> deleteCollect
 assertRevision :: Integer -> Either EditFailure (Revised Article) -> Assertion
 assertRevision expected result = fmap revision result @?= Right (Revision expected)
 
--- | An empty collections directory, and a host for it.
 withHostDirectory :: (FilePath -> CollectionHost -> IO a) -> IO a
 withHostDirectory use = withDirectory $ \directory root -> hostAt instant root >>= use directory
 
--- | The same with collection A, its owner grant, and one article.
+-- | Like 'withHostDirectory', but with collection A, its owner grant, and one article.
 withCollections :: (FilePath -> CollectionHost -> IO a) -> IO a
 withCollections use = withHostDirectory $ \directory host -> do
     createCollection (collectionFile directory collection) collection (ownerGrant collection goldenDigest) [articleFixture]
@@ -574,7 +560,7 @@ addDelegatedReader path = do
         insertGrant connection collection (delegated grandchild childIdentifier [ReadArticles] 2 zeroDigest)
     requireRight inserted
 
--- | Add as many links without permissions below the owner link, in one transaction.
+-- | Add links without permissions below the owner link, in one transaction.
 addLinks :: FilePath -> Int -> IO ()
 addLinks path count = do
     parent <- requireRight (toCapabilityBytes rootIdentifier)

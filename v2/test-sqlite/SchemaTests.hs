@@ -1,9 +1,6 @@
 {- |
 Module      : SchemaTests
 Description : Schema installation and constraint tests
-
-'schemaTests' checks initial installation, collection identity, schema versions, and database constraints, including the uniqueness of article URLs and the indexes of foreign keys.
-Transaction cases cover existing transactions, contention, failed initialization, rollback, cancellation, and the caller's exception masking state.
 -}
 module SchemaTests (schemaTests) where
 

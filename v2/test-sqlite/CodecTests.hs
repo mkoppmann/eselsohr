@@ -1,9 +1,6 @@
 {- |
 Module      : CodecTests
 Description : Stored value and SQL row conversion tests
-
-'codecTests' checks article and grant conversions, UUID byte order, exact timestamp encoding, and revision bounds.
-Database cases exercise the SQL row instances and check that malformed values and conversion exceptions are handled without exposing stored data.
 -}
 module CodecTests (codecTests) where
 
@@ -251,7 +248,6 @@ sqlTests =
                 Right _ -> assertFailure "SQL exception was swallowed"
         ]
 
--- | The columns of a selected article.
 selected :: ArticleRow -> [SQL.SQLData]
 selected row = SQL.toRow (rowArticleId row, rowTitle row, rowUrl row, rowTags row, rowState row, rowCreatedAt row, rowRevision row)
 

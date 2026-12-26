@@ -1,9 +1,6 @@
 {- |
 Module      : GrantTests
 Description : Protected grant description tests
-
-'grantTests' checks that the description returns exactly the permissions, scope, and expiration of the presented grant, for the owner, a delegated one-article reader with a petname, and an add-only contributor.
-Unknown, expired, and revoked bearers are denied, and the clock is sampled once inside the read transaction.
 -}
 module GrantTests (grantTests) where
 

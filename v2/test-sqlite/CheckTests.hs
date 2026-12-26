@@ -2,9 +2,7 @@
 Module      : CheckTests
 Description : Tests of the check that backup and restore share
 
-The tests change a filled collection in one way each and compare the reason of the refusal.
-They write most changes with SQL and turn off what would prevent them, such as the constraints or the protection of the schema table.
-A trace of the statements shows that nothing reads a table of a file with a foreign schema.
+The tests change a filled collection in one way each, mostly with SQL, after turning off what would prevent the change.
 
 'storedBackup' is a collection of schema version 1 that belongs to the source code.
 Its test fails when the schema changes, and says what to do.
@@ -85,7 +83,7 @@ acceptedTests =
         change changes path
         check path >>= (@?= Right collection)
 
--- | The path from the directory of the package, where Cabal starts the tests.
+-- | Cabal starts the tests in the directory of the package.
 storedBackup :: FilePath
 storedBackup = "test-sqlite" </> "backup-1.sqlite"
 
@@ -155,7 +153,6 @@ schemaTests =
             check path >>= (@?= Left ForeignSchema)
         ]
 
--- | Another table takes over the rows, so that the view shows the same articles.
 viewForArticles :: [SQL.Query]
 viewForArticles = ["CREATE TABLE hidden AS SELECT * FROM article", "DROP TABLE article", "CREATE VIEW article AS SELECT * FROM hidden"]
 
@@ -174,7 +171,6 @@ contentTests =
             roots <- SQL.withConnection path (`SQL.query_` "SELECT name, rootpage FROM sqlite_schema") :: IO [(Text, Int)]
             bytes <- ByteString.readFile path
             results <- forM roots $ \(name, page) -> do
-                -- The end of a page belongs to its first row or key.
                 (name,) <$> checkBytes (replaceAt (page * 4096 - 1) [0xff] bytes)
             results @?= [(name, Left Damaged) | (name, _) <- roots]
         , refused "a row that violates a constraint" Damaged ["PRAGMA ignore_check_constraints = ON", "UPDATE article SET state = 'other'"]
@@ -224,8 +220,7 @@ indexTests =
 The statement stores rows with the same key, numbered from its first parameter to its second.
 The keys belong to the rows before the entry, to the entry while it has its right place, to the row after it, and to the entry when it is misplaced.
 
-SQLite’s integrity check looks for each row of the table in the index, and stays on the last page of the index if the first key there isn’t greater than the wanted one.
-If the misplaced entry is this first key, the check finds it, but a search from the root doesn’t.
+SQLite’s integrity check finds a misplaced entry that is the first key on the last page of the index, and so accepts it, while a search from the root doesn’t find it.
 Among many numbers of rows before the entry, some put it there.
 -}
 misplaced :: String -> SQL.Query -> (ByteString, ByteString, ByteString, ByteString) -> TestTree
@@ -264,7 +259,6 @@ orderTests =
     testGroup
         "Order"
         [ testCase "a foreign schema stops the check before it reads a table" $ do
-            -- An accepted file shows that the trace contains each of them.
             readsAfter [] >>= (@?= readsOfTables)
             readsAfter ["PRAGMA user_version = 2"] >>= (@?= [])
             readsAfter viewForArticles >>= (@?= [])
@@ -300,14 +294,12 @@ refused name reason changes = testCase name . withFilled $ \path -> do
     change changes path
     check path >>= (@?= Left reason)
 
--- | Run statements one after the other, without foreign keys, and close the file.
 change :: [SQL.Query] -> FilePath -> IO ()
 change changes path = SQL.withConnection path $ \connection -> forM_ changes $ \statement ->
     SQL.query_ connection statement :: IO [[SQLData]]
 
 check :: FilePath -> IO (Either CopyError CollectionId)
 check path = withBinaryFile path ReadMode $ \file -> do
-    -- The check doesn’t depend on the position of the handle.
     void (ByteString.hGet file 1)
     withExistingFile path (checkCopy file) >>= requireRight
 
@@ -320,14 +312,13 @@ checkBytes bytes = withDirectory $ \directory _ -> do
 assertRefused :: CopyError -> ByteString -> Assertion
 assertRefused reason bytes = checkBytes bytes >>= (@?= Left reason)
 
--- | A file with a 'filledCollection'.
 withFilled :: (FilePath -> IO a) -> IO a
 withFilled use = withDirectory $ \directory _ -> do
     let path = directory </> "copy.sqlite"
     filledCollection >>= ByteString.writeFile path
     use path
 
--- | The bytes of a collection with every kind of grant and several pages of articles, whose last page belongs to an article.
+-- | The bytes of a collection with every kind of grant and several pages of articles, where the last page of the file belongs to an article.
 filledCollection :: IO ByteString
 filledCollection = withTreeFile $ \path connection -> do
     SQL.withTransaction connection (mapM_ (insertArticle connection) longArticles)
@@ -336,7 +327,6 @@ filledCollection = withTreeFile $ \path connection -> do
 replaceAt :: Int -> [Word8] -> ByteString -> ByteString
 replaceAt offset new bytes = ByteString.take offset bytes <> ByteString.pack new <> ByteString.drop (offset + length new) bytes
 
--- | Articles in the order of 'storedArticles', after the two of 'withTreeFile'.
 longArticles :: [StoredArticle]
 longArticles =
     [ StoredArticle (setReadState state (newArticle identifier title url (later (toInteger number)))) (toInteger number)

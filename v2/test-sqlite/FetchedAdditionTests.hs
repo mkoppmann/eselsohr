@@ -2,12 +2,9 @@
 Module      : FetchedAdditionTests
 Description : Tests of additions with a fetched title
 
-'fetchedAdditionTests' run 'addWithFetchedTitle' for bearers of a real collection file, with a t'PublicWeb' that records every requested URL and answers in place of a website.
-An addition must cause no request if its holder may not add or if its result is already certain.
-A stored URL must cause the same request and the same result as a new one for a holder without ReadArticles.
-
-The website can also act before it answers, for example revoke the link of the holder through another connection.
-Such an event has to commit at once, which it can’t while the addition has a transaction open, and the addition must take it into account.
+The tests use a t'PublicWeb' that records every requested URL and answers in place of a website.
+It can also act before it answers, for example revoke the link of the holder through another connection.
+Such an event has to commit at once, which it can’t while the addition has a transaction open.
 -}
 module FetchedAdditionTests (fetchedAdditionTests) where
 
@@ -72,7 +69,6 @@ requestTests =
             forM_ [[AddArticles], [minBound .. maxBound]] $ \permissions -> withHolder permissions whole $ \_ host ->
                 forM_ [freshUrl, storedUrl] $ add host{hostQuota = 2} holder titled >=> (@?= (Right CollectionFull, []))
         , testCase "a busy and a corrupt collection cause no request" . withHolder [AddArticles] whole $ \connection host -> do
-            -- The Store reports a busy collection without knowing the bearer.
             SQL.execute_ connection "BEGIN EXCLUSIVE"
             forM_ [holder, bearerOf 8] $ \bearer -> add host bearer titled freshUrl >>= (@?= (Left (Fault Busy), []))
             SQL.execute_ connection "ROLLBACK"
@@ -114,7 +110,6 @@ eventTests =
                 assertArticles connection [(freshUrl, ownTitle)]
         ]
   where
-    -- Each event happens during two requests, one that finds a title and one that finds none.
     event name act expected remaining = testCase name . forM_ [(Just fetchedTitle, fetchedTitle), (Nothing, urlTitle freshUrl)] $ \(answer, title) -> withHolder [AddArticles] whole $ \connection host -> do
         now <- newIORef instant
         add host{hostClock = readIORef now} holder (answer <$ act connection (writeIORef now (later 60))) freshUrl >>= (@?= (expected, [renderWebUrl freshUrl]))
@@ -163,7 +158,7 @@ withHolder permissions scope use = withGrants grants $ \path connection -> do
 holder :: Bearer
 holder = bearerOf 3
 
--- | Add a URL with the title that the website answers, and return the result with all requested URLs.
+-- | Add a URL while the website answers with this title, and return the result with all requested URLs.
 add :: CollectionHost -> Bearer -> IO (Maybe Title) -> WebUrl -> IO (Either Failure AddResult, [Text])
 add host bearer answer url = do
     requests <- newIORef []
@@ -176,22 +171,19 @@ add host bearer answer url = do
     website :: IOE e -> IORef [Text] -> PublicWeb e
     website io requests = PublicWeb $ \requested -> effIO io (modifyIORef' requests (renderWebUrl requested :) >> answer)
 
--- | The answer of a website whose page has a title.
 titled :: IO (Maybe Title)
 titled = pure (Just fetchedTitle)
 
--- | The collection contains the two articles of 'withHolder' unchanged, and then articles with these URLs and titles.
+-- | The collection contains the two articles of 'withHolder' unchanged, and then these.
 assertArticles :: Connection -> [(WebUrl, Title)] -> Assertion
 assertArticles connection added = do
     (before, new) <- splitAt 2 <$> storedArticles connection
     assertSame [articleFixture, otherArticle] before
     [(renderWebUrl (articleUrl article), renderTitle (articleTitle article)) | StoredArticle article _ <- new] @?= [(renderWebUrl url, renderTitle title) | (url, title) <- added]
 
--- | Every article in the order of insertion.
 storedArticles :: Connection -> IO [StoredArticle]
 storedArticles connection = SQL.query_ connection (selectArticles <> " ORDER BY rowid") >>= mapM (requireRight . fromArticleRow)
 
--- | The owner revokes the link with this number.
 revoke :: Int -> Connection -> Assertion
 revoke number connection = revokeLink connection (bearerOf 1) (pure instant) (identifierOf number) >>= (@?= Right ())
 

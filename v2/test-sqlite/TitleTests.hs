@@ -1,12 +1,6 @@
 {- |
 Module      : TitleTests
 Description : Tests of the protected edits of titles, tags, and read states
-
-'titleTests' covers stored authority, sealed request inputs, and edits of the title and tags with expected revisions.
-Cases check conflicts, matching no-ops, counter exhaustion, and preservation of other article fields.
-'stateTests' checks the same rules for read-state edits, which share the storage of edits and the transaction runner with title edits.
-
-Concurrency and failure tests check writer ordering, revocation, rollback after an earlier update, cancellation, and the caller's exception masking state.
 -}
 module TitleTests (titleTests, stateTests) where
 
@@ -793,7 +787,6 @@ installChild connection = do
     insertGrant connection collection titleChild
     requireRight (parseBearer zeroToken)
 
--- | Install a grant with the permissions on the first article.
 installState :: Connection -> [Permission] -> IO Bearer
 installState connection permissions = do
     insertGrant connection collection titleChild{storedGrant = (storedGrant titleChild){grantPermissions = Set.fromList permissions}}
@@ -814,7 +807,6 @@ writeAt = writeWithClock (pure instant)
 writeWithClock :: IO UTCTime -> Connection -> Bearer -> ArticleId -> Title -> Integer -> IO (Either StoreError StoredArticle)
 writeWithClock clock connection bearer identifier = editArticle connection bearer clock identifier . titled
 
--- | The tags of both articles.
 storedTags :: Tags
 storedTags = articleTags (storedArticle articleFixture)
 
@@ -856,7 +848,6 @@ loosenArticles connection = do
     SQL.execute_ connection "CREATE TABLE article AS SELECT * FROM copy"
     SQL.execute_ connection "PRAGMA foreign_keys = ON"
 
--- | Supply a connection with a read in progress and one that has not read yet.
 withReader :: FilePath -> (Connection -> Connection -> IO ()) -> IO ()
 withReader path use = SQL.withConnection path $ \reader -> SQL.withConnection path $ \newcomer -> do
     SQL.execute_ reader "BEGIN DEFERRED"
@@ -875,6 +866,6 @@ heldWrite connection bearer use = do
         await (takeMVar entered)
         use (putMVar resume ()) (await (takeMVar finished) >>= either throwIO pure)
 
--- | A URL distinct from the first article's, because a collection stores each URL once.
+-- | Another URL than the one of the first article, because a collection stores each URL once.
 secondUrl :: WebUrl
 secondUrl = either (error . show) id (parseWebUrl "https://example.com/second")

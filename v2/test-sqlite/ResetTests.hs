@@ -2,7 +2,6 @@
 Module      : ResetTests
 Description : Tests of replacing the owner grant of a collection
 
-The tests reset the collection of 'grantTree' and compare its grants, articles, and bearers from before with those afterward.
 A generator that waits, throws, or removes the journal stops a reset in the middle of its transaction.
 -}
 module ResetTests (resetTests) where
@@ -160,7 +159,7 @@ failureTests =
                 resetOwner (\count -> fixedBytes (if count == short then count - 1 else count)) 0 root collection >>= assertRefused NotStored
                 contents directory >>= assertSame before
         , testCase "an error at the end of the commit leaves only the new grant, and another reset succeeds" . withStored $ \_ root stored -> do
-            -- SQLite can’t remove the journal then, which is the last step of a commit.
+            -- Removing the journal is the last step of a commit.
             let withoutJournal count = do
                     when (count == 32) $ removeFile (collectionPath root collection <> "-journal")
                     fixedBytes count
@@ -211,14 +210,12 @@ failureTests =
 -- Assertions
 ------------------------------------------------------------------------
 
--- | Bearers can’t be shown, so that no message contains one.
 requireReset :: Either ResetError Bearer -> IO Bearer
 requireReset = requireRight
 
 assertRefused :: ResetError -> Either ResetError Bearer -> Assertion
 assertRefused = assertLeft
 
--- | The only grant is the one of a new owner with this bearer, and the file is intact.
 assertReplaced :: Connection -> Bearer -> Assertion
 assertReplaced stored bearer = do
     bearerCollection bearer @?= collection
@@ -232,7 +229,6 @@ assertReplaced stored bearer = do
     SQL.query_ stored "PRAGMA foreign_key_check" >>= (@?= ([] :: [[SQLData]]))
     assertAutocommit stored
 
--- | What the holder of a link could do.
 operationsOf :: Bearer -> [(String, Connection -> IO UTCTime -> IO (Either StoreError ()))]
 operationsOf bearer =
     [ ("description", \connection clock -> void <$> describeGrant connection bearer clock)

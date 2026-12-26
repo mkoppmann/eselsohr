@@ -1,11 +1,6 @@
 {- |
 Module      : BearerTests
 Description : Bearer parsing and digest lookup tests
-
-'bearerTests' checks canonical token encoding, bearers built from their parts, and grant lookup in real SQLite transactions.
-The lookup cases cover collection binding, missing and malformed grants, lock contention, and the caller's transaction lifetime.
-
-The exported token and digest fixtures provide shared inputs for the protected article tests.
 -}
 module BearerTests
     ( bearerTests
@@ -303,7 +298,7 @@ otherToken = "v2.Ej5FZ-ibQtOkVkJmFBdAAQ.AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwd
 zeroToken = "v2.Ej5FZ-ibQtOkVkJmFBdAAA.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 ffToken = "v2.Ej5FZ-ibQtOkVkJmFBdAAA.__________________________________________8"
 
--- | Independent SHA-256 fixtures over the specified prefix, UUID bytes, and secret.
+-- | Computed without this code, over the specified prefix, the UUID bytes, and the secret.
 goldenDigest, otherDigest, zeroDigest, ffDigest :: ByteString
 goldenDigest = ByteString.pack [107, 18, 10, 209, 193, 206, 169, 58, 156, 28, 56, 130, 52, 91, 113, 24, 71, 105, 1, 75, 47, 246, 12, 29, 171, 181, 115, 70, 240, 171, 136, 81]
 otherDigest = ByteString.pack [68, 17, 238, 58, 238, 223, 67, 57, 53, 76, 93, 21, 167, 221, 77, 146, 248, 60, 220, 130, 19, 170, 32, 30, 50, 4, 145, 0, 102, 197, 181, 188]
