@@ -5,9 +5,10 @@ Description : Application functions behind the web routes
 Each function receives only the capabilities that it needs, and those of the Store are bound to the presented bearer, so a function that shows a page can’t change anything.
 The grant decides what 'showPage' reads, and a t'View' changes nothing there for a grant limited to one article or without ReadArticles.
 A page that only some holders get is replaced by the page of the bearer for all others.
-A one-time link that nobody has opened is denied everywhere, like an invalid one.
+Each request for a page starts with 'showUsable', so a one-time link that nobody has opened gets the same offer to open it everywhere.
+Its submissions are denied like those of an invalid link, except for 'submitOpening'.
 
-Each submission is first checked against the bound grant with "Eselsohr.Web.Offer", so a grant that doesn’t permit it is denied for every input and never starts a write transaction or a fetch.
+Each submission except the opening is first checked against the bound grant with "Eselsohr.Web.Offer", so a grant that doesn’t permit it is denied for every input and never starts a write transaction or a fetch.
 This check grants nothing, because the protected operation authorizes the submission again.
 Only 'mayIssueLinks' denies more than this operation, namely links below one that can do nothing.
 
@@ -15,10 +16,11 @@ A rejected submission comes with the current page, where the holder can correct 
 Without ReadArticles, the outcome of an addition is the same for a new and a stored URL.
 The outcome of a deletion or a revocation is the same if the article or the link doesn’t exist.
 
-A t'Failure' of a Store call ends each function and is passed on, so a revocation between two calls is a denial too, the same as for a missing permission or an unusable bearer.
+A t'Failure' of a Store call ends each function except 'submitOpening' and is passed on, so a revocation between two calls is a denial too, the same as for a missing permission or an unusable bearer.
 -}
 module Eselsohr.Web.Handler
-    ( withGrant
+    ( Shown (..)
+    , showUsable
     , PageContent (..)
     , showPage
     , Reserved (..)
@@ -34,6 +36,7 @@ module Eselsohr.Web.Handler
     , LinkOutcome (..)
     , submitLink
     , submitRevocation
+    , submitOpening
     , DeletionOutcome (..)
     , submitCollectionDeletion
     ) where
@@ -47,13 +50,27 @@ import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Fetch (PublicWeb)
 import Eselsohr.Fetch.Addition (addWithFetchedTitle)
 import Eselsohr.Id (ArticleId, CapabilityId)
-import Eselsohr.Link (LinkName, LinkRequest (..), LinkScope (..))
+import Eselsohr.Link (LinkName, LinkRequest (..), LinkScope (..), OpeningValue)
 import Eselsohr.Listing (Focus (..), Listing (..), View)
 import Eselsohr.Store
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditField (..), EditInput (..), EditProblem (..), LinkProblem (..), RejectedEdit (..), StateInput (..), rejectedArticle, validateAdd, validateEdit)
 import Eselsohr.Web.Offer
 import Eselsohr.Web.Page (Readable (..))
 import Eselsohr.Web.SharePage (Shared (..))
+
+-- | The content of a page, or what the page of a one-time link needs that nobody has opened.
+data Shown content
+    = Shown content
+    | OpeningOffered DescribedUnopened OpeningValue
+
+-- | Continue with the bound grant if it is usable.
+showUsable :: (e1 <: es, e2 <: es) => GrantReader e1 -> OpeningOfferer e2 -> (DescribedGrant -> Eff es (Either Failure content)) -> Eff es (Either Failure (Shown content))
+showUsable grants offerer continue = do
+    described <- describeGrant grants
+    case described of
+        Left failure -> pure (Left failure)
+        Right (UnopenedGrant unopened) -> Right . OpeningOffered unopened <$> offerOpening offerer
+        Right (UsableGrant own) -> fmap Shown <$> continue own
 
 -- | What the bound grant permits, and what it lets its holder read.
 data PageContent = PageContent DescribedGrant Readable
@@ -104,7 +121,7 @@ showDeletion reader view = fmap (fmap content) . showPage reader view Nothing
         PageContent (DescribedGrant _ grant) (ReadableCollection listing) | mayDeleteCollection grant -> Reserved (listingTotal listing)
         page -> OwnPage page
 
--- | Continue with the bound grant if it is usable.
+-- | Continue with the bound grant for a submission, which an unopened one never permits.
 withGrant :: (e <: es) => GrantReader e -> (DescribedGrant -> Eff es (Either Failure a)) -> Eff es (Either Failure a)
 withGrant grants continue = do
     described <- describeGrant grants
@@ -202,6 +219,24 @@ submitLink grants reader issuer view request =
 
 submitRevocation :: (e1 <: es, e2 <: es) => GrantReader e1 -> LinkRevoker e2 -> CapabilityId -> Eff es (Either Failure ())
 submitRevocation grants revoker identifier = whenPermitted grants mayRevokeLinks (\_ -> revokeLink revoker identifier)
+
+{- | Open the bound link if nobody has, and return its new bearer, also for a repetition of the submission that opened it.
+The description comes first, so an invalid bearer never waits until it could write.
+If neither returns a bearer, a fault wins over a denial, because the link may still be unopened.
+-}
+submitOpening :: (e1 <: es, e2 <: es) => GrantReader e1 -> LinkOpener e2 -> OpeningValue -> Eff es (Either Failure Text)
+submitOpening grants opener value = do
+    described <- describeGrant grants
+    case described of
+        Left Denied -> openedLink opener value
+        Left (Fault fault) -> pure (Left (Fault fault))
+        Right (UsableGrant _) -> pure (Left Denied)
+        Right (UnopenedGrant _) -> do
+            result <- openLink opener value
+            case result of
+                Right bearer -> pure (Right bearer)
+                Left Denied -> openedLink opener value
+                Left (Fault fault) -> either (const (Left (Fault fault))) Right <$> openedLink opener value
 
 data DeletionOutcome
     = CollectionDeleted

@@ -58,21 +58,24 @@ data Readable
     | ReadableCollection (Listing (Revised Article))
     | ReadableArticle (Maybe (Revised Article))
 
--- | Whether the title of a new article may stay empty, and what a submission led to: the notice about an addition, or the values that were not applied.
+-- | Whether the title of a new article may stay empty, and what a submission led to: the notice about an addition or an opened link, or the values that were not applied.
 data PageExtras = PageExtras
     { extrasTitleOptional :: Bool
     , extrasSubmitted :: Bool
+    , extrasOpened :: Bool
     , extrasInput :: AddInput
     , extrasRejected :: Maybe RejectedEdit
     , extrasLink :: Maybe LinkProblem
     }
 
 plainPage :: PageExtras
-plainPage = PageExtras False False emptyAddInput Nothing Nothing
+plainPage = PageExtras False False False emptyAddInput Nothing Nothing
 
 renderBearerPage :: Text -> PageExtras -> DescribedGrant -> Readable -> LazyByteString
 renderBearerPage presented extras (DescribedGrant instant view) readable = renderBS . document title heading $ do
     when (extrasSubmitted extras) $ p_ [class_ "notice"] "Your article was submitted."
+    -- A bookmark can contain the address with this notice, so it is also true later.
+    when (extrasOpened extras) $ p_ [class_ "notice"] "Keep the address of this page, for example as a bookmark. The one-time link that you opened no longer works."
     when missing $ p_ [class_ "error"] "The article you edited no longer exists."
     mapM_ (p_ [class_ "error"] . linkProblemText) (extrasLink extras)
     mapM_ (staleState presented (listingView <$> listing)) stale

@@ -71,6 +71,19 @@ flowTests =
             receipt <- submit host "Delete collection" [("confirm", "yes")] unconfirmed
             map content (elements ["h1"] receipt) @?= ["Collection deleted"]
             mapM_ (assertInvalid host) ["/b/" <> ownerToken owner, shared]
+        , testCase "a recipient opens a one-time link, marks an article as read at the new address, and finds nothing at the old one" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            addArticles owner (map numberedArticle [1 .. 2])
+            sent <- addGrant owner 1 (Set.fromList [ReadArticles, ChangeReadState, Delegate]) (WholeCollection (collectionIdentifier owner)) later
+            closeGrant owner sent
+
+            opened <- open host ("/b/" <> sent) >>= submit host "Open the link" []
+            [content notice | notice <- elements ["p"] opened, attribute "class" notice == Just "notice"] @?= ["Keep the address of this page, for example as a bookmark. The one-time link that you opened no longer works."]
+            read' <- listed "Article 2" opened >>= submit host "Mark as read" []
+            (map snd (links read'), filter ((== Just "notice") . attribute "class") (elements ["p"] read')) @?= (["Article 1"], [])
+            shared <- send host "Share this collection" [] read' >>= send host "Create link" [] >>= newLink
+            _ <- open host shared
+            assertInvalid host ("/b/" <> sent)
         , testCase "a reader goes through all pages of a collection and back" . withCollections $ \_ host -> do
             owner <- newCollection host
             reader <- addGrant owner 1 (Set.singleton ReadArticles) (WholeCollection (collectionIdentifier owner)) later

@@ -28,6 +28,7 @@ module WebFixtures
     , holdExclusive
     , holdWriteLock
     , holdAfterFirstTransaction
+    , overtakenAt
 
       -- * Times
     , day
@@ -210,8 +211,10 @@ exhaustRevision collection identifier = do
     withDatabase collection $ \connection ->
         SQL.execute connection "UPDATE article SET revision = 9223372036854775807 WHERE id = ?" (Only bytes)
 
+-- | Run a statement that may also break the constraints of the schema.
 damage :: Collection -> SQL.Query -> IO ()
-damage collection statement = withDatabase collection (`SQL.execute_` statement)
+damage collection statement = withDatabase collection $ \connection ->
+    mapM_ (SQL.execute_ connection) ["PRAGMA ignore_check_constraints = ON", statement]
 
 -- | Delete the grant of a bearer, as a revocation does.
 removeGrant :: Collection -> Text -> IO ()
@@ -254,6 +257,27 @@ holdAfterFirstTransaction collection host action = do
     path = pathOf collection
     locked = path <> ".locked"
     replace = doesFileExist locked >>= flip when (renameFile locked path)
+
+{- | Run two actions, the second of which begins with the state from before the first one.
+Its host gets the state that the first one left when the transaction with this number samples the clock, which therefore still works on the previous file.
+-}
+overtakenAt :: Int -> Collection -> CollectionHost -> IO a -> (CollectionHost -> IO b) -> IO (a, b)
+overtakenAt number collection host first' second' = do
+    copyFile path before
+    result <- first'
+    renameFile path after
+    renameFile before path
+
+    samples <- newIORef 1
+    let clock = do
+            sample <- atomicModifyIORef' samples (\n -> (n + 1, n))
+            when (sample == number) (renameFile after path)
+            hostClock host
+    (result,) <$> second' host{hostClock = clock}
+  where
+    path = pathOf collection
+    before = path <> ".before"
+    after = path <> ".after"
 
 holdTransaction :: SQL.Query -> Collection -> IO a -> IO a
 holdTransaction begin collection action =

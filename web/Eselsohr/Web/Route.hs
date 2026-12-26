@@ -16,6 +16,7 @@ Description : The route table of the web interface
 > POST /b/<bearer>/link               BearerAction IssueLink
 > POST /b/<bearer>/links              BearerAction RevokeLink
 > POST /b/<bearer>/delete-collection  BearerAction DeleteCollection
+> POST /b/<bearer>/open               BearerAction OpenLink
 > GET  /deleted                       DeletionNotice
 > GET  /deleted/collection            CollectionDeletionNotice
 
@@ -47,7 +48,7 @@ data Route
     | CollectionDeletionNotice
     deriving stock (Eq, Show)
 
-data Action = AddArticle | EditArticle | ChangeReadState | DeleteArticle | IssueLink | RevokeLink | DeleteCollection
+data Action = AddArticle | EditArticle | ChangeReadState | DeleteArticle | IssueLink | RevokeLink | DeleteCollection | OpenLink
     deriving stock (Eq, Show)
 
 route :: Method -> [Text] -> Maybe Route
@@ -76,4 +77,5 @@ action = \case
     "link" -> Just IssueLink
     "links" -> Just RevokeLink
     "delete-collection" -> Just DeleteCollection
+    "open" -> Just OpenLink
     _ -> Nothing

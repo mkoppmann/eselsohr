@@ -5,6 +5,7 @@ Description : Document frame, common markup, and fixed pages
 No t'Page' takes request data, so none can echo a bearer, a path, or submitted text.
 'InvalidLinkPage' answers an unknown route, an unusable bearer, and a submission that the grant doesn’t permit, without saying which.
 The two notices are for holders whose bearer ended with what they deleted.
+'BusyOpeningPage' and 'FailedOpeningPage' answer the submission that opens a one-time link, because the link may be open already, and then only the same form leads to its new address.
 
 Nobody records the language or the direction of a title or of the name of a link, so every element that shows one has the attributes of 'unknownLanguage'.
 -}
@@ -44,13 +45,15 @@ data Page
     | BodyTooLargePage
     | BusyPage
     | ServerErrorPage
+    | BusyOpeningPage
+    | FailedOpeningPage
     deriving stock (Eq, Show, Enum, Bounded)
 
 renderPage :: Page -> LazyByteString
 renderPage =
     renderBS . \case
         InvalidLinkPage ->
-            layout "Link not valid" "This link does not lead to a collection. It may be mistyped, expired, or revoked, or what it led to was deleted."
+            layout "Link not valid" "This link does not lead to a collection. It may be mistyped, expired, or revoked, or what it led to was deleted. A one-time link works only once, so if you opened it before, use the address that you saved."
         DeletionNoticePage ->
             layout "Article deleted" "The article was deleted. The link you used was limited to this article and no longer works."
         CollectionDeletionNoticePage ->
@@ -63,6 +66,10 @@ renderPage =
             layout "Busy" "The collection is busy. Please try again in a moment."
         ServerErrorPage ->
             layout "Server error" "The request could not be completed. Please try again later."
+        BusyOpeningPage ->
+            layout "Busy" "The collection is busy. Reload this page in a moment and let the browser send the form again, because the link may be open already, and only this form leads to its new address."
+        FailedOpeningPage ->
+            layout "Server error" "The request could not be completed. Reload this page later and let the browser send the form again, because the link may be open already, and only this form leads to its new address."
 
 layout :: Text -> Text -> Html ()
 layout heading = document heading heading . p_ . toHtml
