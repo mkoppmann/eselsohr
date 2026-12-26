@@ -145,7 +145,7 @@ echo ESELSOHR_PUBLIC_ORIGIN=https://bookmarks.example.org > /etc/eselsohr.conf
 systemctl enable --now eselsohr
 ```
 
-`systemctl status eselsohr` shows whether it runs, or why not.
+`journalctl --unit eselsohr` shows whether it runs, or why not.
 As on NixOS, it stores the collections in `/var/lib/eselsohr`, can’t write anywhere else, and listens on the Unix socket `/run/eselsohr/socket` for root and the group `eselsohr`.
 For a port instead, which is open to every user of the server, run `systemctl edit eselsohr.socket`, set `ListenStream` in the section `[Socket]` first to nothing and then to an address such as `127.0.0.1:6979`, and run `systemctl restart eselsohr`.
 
