@@ -39,7 +39,7 @@ fetchTitleTests =
             "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>First</title></head></html>" `hasTitle` "First"
             "<p>1 < 2 <3 << </ p><body><title>First</title>" `hasTitle` "First"
         , testCase "a tag is recognized in each form that HTML allows" $
-            for_ ["<title>", "<TITLE>", "<Title\n>", "<title/ >", "<title lang=en>", "<title a='>' b=\">\" c = '\"' d>", "<title a=b\"c>", "<title \"a>", "<title a=>", "<title =a>", "<title =\">"] $ \start ->
+            for_ ["<title>", "<TITLE>", "<Title\n>", "<title/ >", "<title lang=en>", "<title a='>' b=\">\" c = '\"' d>", "<title a=b\"c>", "<title a=b=\"c>", "<title \"a>", "<title a=>", "<title =a>", "<title =\">"] $ \start ->
                 for_ ["</title>", "</TITLE>", "</title >", "</title\t>", "</title/>", "</title a=\"b\">", "</title "] $ \end ->
                     (start <> "First" <> end) `hasTitle` "First"
         , testCase "the text of a title contains no tags, but can look like some" $ do

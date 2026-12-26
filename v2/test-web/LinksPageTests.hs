@@ -103,7 +103,7 @@ renderedTests =
                 size = LazyByteString.length (renderLinksPage bearer 1 owner (LinkList (day 0) (concat [chain [number .. number + 3] | number <- [1, 5 .. 97]])))
             assertBool (show size <> " bytes") (size < 100000)
         , testCase "a form at each link names the links that end, and returns to the next one that remains, or to the one before" $
-            forM_ [[Node (link 1) []], branches 2, branches 17, branches 18, branches 40] $ \trees -> do
+            forM_ ([[Node (link number) [] | number <- [1 .. amount]] | amount <- [1, 51]] <> map branches [2, 13, 17, 18, 40]) $ \trees -> do
                 let ordered = concatMap subtrees trees
                 forM_ (zip [0 ..] ordered) $ \(index, revoked) -> do
                     let page = renderedFor owner (index `div` 50 + 1) trees

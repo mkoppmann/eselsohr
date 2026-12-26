@@ -621,11 +621,11 @@ storedBackupTests =
             forM_ (parsed files) $ \(path, file) -> do
                 titles (backups directory </> path) >>= (@?= [SQL.Only "stored"])
                 assertBool path (addUTCTime (-1) before < begun file && begun file <= after)
-        , testCase "backups are deleted after 30 days, or another number of days" . forM_ [([], [31, 29]), (["--days", "28"], [29])] $ \(arguments, left) -> withBackups $ \directory -> do
+        , testCase "backups are deleted after 30 days, or another number of days" . forM_ [([], [32, 31, 29], [31, 29]), ([], [32, 30.5, 29], [30.5, 29]), (["--days", "28"], [32, 31, 29], [29])] $ \(arguments, ages, left) -> withBackups $ \directory -> do
             owner <- createOwner directory
             time <- getCurrentTime
             let old number = backupFileName (BackupFile (bearerCollection owner) (addUTCTime (negate (number * nominalDay)) time) Complete)
-            forM_ [32, 31, 29] $ \number -> writeFile (backups directory </> old number) ""
+            forM_ ages $ \number -> writeFile (backups directory </> old number) ""
             backUpAll directory arguments >>= (@?= Finished ExitSuccess "" "")
             files <- listDirectory (backups directory)
             (length files, all ((`elem` files) . old) left) @?= (length left + 1, True)

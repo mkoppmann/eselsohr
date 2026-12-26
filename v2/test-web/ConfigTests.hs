@@ -9,6 +9,7 @@ module ConfigTests (configTests) where
 
 import Bluefin.Eff (runPureEff)
 import Bluefin.IO (effIO, runEff)
+import Data.Either (isRight)
 import Data.Text qualified as Text
 import Eselsohr.Config
 import Eselsohr.Fetch.Visit (parseOwnHost)
@@ -74,6 +75,12 @@ listenerTests =
                     , PortListener "localhost" 1
                     , PortListener "Example.ORG" 65535
                     ]
+        , testCase "a host name has at most 253 characters, and each of its parts at most 63" $ do
+            let accepted host = isRight (parseListener (host <> ":80"))
+                named lengths = Text.intercalate "." [Text.replicate size "a" | size <- lengths]
+            map (accepted . named) [[63], [64], [63, 63, 63, 61], [63, 63, 63, 62]] @?= [True, False, True, False]
+        , testCase "only the last part of a host name can’t be a number" $
+            map parseListener ["1.host2:80", "host.2:80"] @?= [Right (PortListener "1.host2" 80), Left (MalformedValue ListenVariable)]
         , testCase "accepted paths of sockets" $
             mapM_
                 (\input -> (input, parseListener (Text.pack input)) @?= (input, Right (SocketListener input)))

@@ -75,10 +75,11 @@ holderTests =
                 exchangeStatus page @?= 200
                 offered page @?= []
                 answerOf host (deletionRequest bearer) >>= assertSameResponse page
-        , testCase "the page is the same for each list and page number, and opening it deletes nothing" . withCollections $ \_ host -> do
+        , testCase "the page is the same for each list and page number, and opening it deletes nothing and reports no problem" . withCollections $ \_ host -> do
             owner <- newCollection host
             addArticles owner (map numberedArticle [1 .. 60])
             plain <- answerOf host (deletionRequest (ownerToken owner))
+            assertMissing (exchangeBody plain) "Nothing was deleted"
             withUnchangedPage host owner . forM_ [[("page", Just "2")], [("all", Nothing), ("page", Just "9")], [("confirm", Just "yes")]] $ \query ->
                 answerOf host (deletionRequest (ownerToken owner)){queryString = query} >>= assertSameResponse plain
         ]

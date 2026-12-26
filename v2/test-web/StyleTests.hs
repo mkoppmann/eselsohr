@@ -51,18 +51,22 @@ styleTests =
             lookup "select" rules @?= Just [("contain", "paint")]
         , testCase "it names no other resource" $
             [text | text <- ["url(", "@import", "src(", "image-set("], text `Text.isInfixOf` Text.toLower stylesheet] @?= []
+        , testCase "every page is laid out for the width of the screen" . withCollections $ \_ host -> do
+            bearerPage <- newCollection host >>= ownerPage host
+            forM_ (bearerPage : fixedPages) (`assertContains` "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
         , testCase "the policy allows the style element of every page and nothing else" . withCollections $ \_ host -> do
             owner <- newCollection host
             _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Listed" "https://example.com/" (day 0)
             bearerPage <- ownerPage host owner
 
-            forM_ (bearerPage : map (LazyByteString.toStrict . renderPage) [minBound .. maxBound]) $ \html -> do
+            forM_ (bearerPage : fixedPages) $ \html -> do
                 style <- onlyStyle html
                 let policy = "default-src 'none'; style-src 'sha256-" <> Base64.encode (SHA256.hash style) <> "'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
                 lookup "Content-Security-Policy" securityHeaders @?= Just policy
                 assertMissing html "style="
         ]
   where
+    fixedPages = map (LazyByteString.toStrict . renderPage) [minBound .. maxBound]
     light = declarationsOf ":root"
     dark = declarationsOf "@media (prefers-color-scheme: dark) { :root"
     declarationsOf selector = fromMaybe [] (lookup selector rules)
