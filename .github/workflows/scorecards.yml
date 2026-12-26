@@ -37,8 +37,6 @@ jobs:
         with:
           results_file: results.sarif
           results_format: sarif
-          # The usual token can read rulesets, but not the older kind of branch protection, which main has.
-          repo_token: ${{ secrets.SCORECARD_READ_TOKEN }}
 
           # The badge in the README needs this.
           publish_results: true
