@@ -10,46 +10,25 @@ context: |
   Version 1, last at https://github.com/mkoppmann/eselsohr/tree/0ea57063ffea77251e83331b81a1fe87cf4294f0, is evidence of requirements and experiments, not an architecture to preserve.
   Its data and URLs do not have to keep working.
 
+  Follow AGENTS.md, above all its sections “Code”, “Writing”, and “Security intent”.
+
   Approved decisions:
-  D2: the first usable version supports manually entered URLs and titles; automatic metadata fetching does not block it.
   D3: protected operations seal their exact inputs in private, operation-specific requests that execute only in the transaction that checked them; no generic authorized-action framework or dispatcher.
   D4: use the SQLite engine bundled with `direct-sqlite`, with `systemlib` disabled.
   D5: deleting a collection removes all its articles and grants in one transaction; an intact collection without both is deleted, and an offline cleanup removes its file.
   Do not reopen these without new evidence: single-set permissions, add-only access, bounded recursive delegation, hash-only bearer storage, operator collection creation, descendant management, owner deletion, offline migrations, the use of Bluefin, and object-capability rules for modules.
 
   Constraints:
-  Persistence ignorance: domain values and transitions do not depend on revision metadata, storage formats, or database limits.
-  Delegation must not increase permissions, target scope, or lifetime; an invalid, expired, or revoked ancestor denies descendant access.
-  Bind authorization to the collection, object, operation, and current state inside the transaction that uses it.
-  Add-only access must not reveal other articles or mint read authority.
-  Whole-collection deletion is owner-only and cannot be delegated.
-  Do not log bearer tokens or make stored hashes recoverable sharing links.
-  Public-web fetching must not grant arbitrary network access to application code.
-  Importing a module gives no authority: a function is pure or receives its authority as an argument, `IO` and `IOE` stand for all authority of the process, and only the executable chooses the clock, the random generator, the network, the trusted certificates, the environment, the directories, and where operator messages go.
-  Effects, private constructors, and separate collection files are not a sandbox or operating-system isolation.
   Parse untrusted input totally, and bound input, query results, and database work.
   Protected operations use short transactions, read back important connection settings, and make no network requests while holding a transaction.
   Dependencies and abstractions must earn their complexity.
-  Do not record unresolved alternatives as decisions or treat examples as approval.
   Native GHCup and Cabal are the contributor path that always works on Linux and macOS, and what `gate` uses.
-  For those who have Nix, a flake with the same dependencies becomes the main way to run, develop, and deploy Eselsohr; nothing requires Nix or a container.
+  For those who have Nix, a flake with the same dependencies is the main way to run and deploy Eselsohr; nothing requires Nix or a container.
 
-  Writing:
-  Write one sentence per line in every artifact, without hard wrapping to a fixed column.
-  Follow the Writing section of AGENTS.md.
-  Replace obsolete statements instead of appending history; Git and archived changes record past states.
-
-  Verification vocabulary, run from the repository root:
-  Build: `cabal build all`
-  Test: `cabal test all --test-show-details=direct`
-  Version: `cabal run eselsohr -- --version`
-  Offline: Build and Test with `--offline` after dependency caches are populated.
-  Quality: `rg --files -g '*.hs' -0 | xargs -0 fourmolu-0.20.1.0 --mode check`, `rg --files -g '*.hs' -0 | xargs -0 hlint-3.10`, `markdownlint-cli2`, and the second run of HLint in `scripts/check.sh` with the restrictions of `scripts/module-rules.yaml`; unversioned `fourmolu` and `hlint` are fine when their `--version` matches.
-  HLS: `rg --files -g '*.hs' -0 | xargs -0 haskell-language-server-wrapper -j 2`, after `ghcup compile hls --source-dist 2.15.0.0 --ghc 9.12.5`, because no release of HLS contains a build for this GHC.
-  Diff checks: `git status --short --untracked-files=all`, `git diff --check`, and inspection of every changed and untracked file; for staged work also `git diff --cached --check` and `git diff --cached --stat`.
+  Verification:
+  The section “Commands” of AGENTS.md lists the checks.
   A focused test filter needs the name of its suite instead of `all`, since a suite fails if the filter selects none of its tests.
-  Environment version checks and offline solver diagnostics are separate evidence from executed builds and tests.
-  Specs: `openspec validate --all --strict`
+  HLS: `rg --files -g '*.hs' -0 | xargs -0 haskell-language-server-wrapper -j 2`, after `ghcup compile hls --source-dist 2.15.0.0 --ghc 9.12.5`, because no release of HLS contains a build for this GHC.
 
 rules:
   proposal:
@@ -60,7 +39,6 @@ rules:
     - Name the data and checks directly; keep library choices, module layout, and type signatures in design.md.
     - State what a holder, an operator, or a calling component can rely on, and leave details that a test already shows, such as SQL, row limits, error constructors, and the order of checks, to this test.
     - State the limits of each property honestly, including what a check does not establish.
-    - Cite the test module that verifies an implemented requirement where that helps a reviewer.
   design:
     - Record the alternatives considered, each with the reason against it in one sentence.
     - Put evidence from version 1 here, and link to the files it concerns at its last commit.
@@ -75,7 +53,6 @@ operations:
   apply:
     guidance:
       - Work on one change at a time and keep unrelated changes intact.
-      - Keep substantive decisions in pure functions and sequence effects in short, named steps.
       - Report what stays unverified and the remaining approval gates.
       - Commit, push, and merge as described under Autonomous work in AGENTS.md.
   archive:
