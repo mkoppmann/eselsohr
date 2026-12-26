@@ -15,7 +15,7 @@ Each operation waits for its turn with 'inTurn', opens the collection that the b
 Only 'offerOpening' does none of this, because it needs nothing but the generator.
 If the previous operations with the same bearer take too long, the collection counts as busy.
 It does so at once for the lookup of a grant if too many operations wait already, so a request has to start with this lookup.
-A capability holds no checked authority: every operation reloads the bearer’s grants in a fresh transaction, so revocation and expiry apply to the next call.
+A capability holds no checked authority: every operation except 'offerOpening' reloads the grants of its bearer in a fresh transaction, so revocation and expiry apply to the next call.
 Unexpected exceptions and cancellation propagate after an open transaction is rolled back and the connection closed, but a cancelled change can already be stored.
 A missing collection file and a denied bearer give the same denial, unless the whole directory is gone, which is a fault.
 -}

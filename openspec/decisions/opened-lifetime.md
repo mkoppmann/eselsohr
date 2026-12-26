@@ -9,6 +9,6 @@ Assumption: no.
 The sender chooses and sees one deadline, and one that depends on the opening would tell when the link was opened.
 The address in the chat already stops working with the opening, and a sender who wants a short access can choose one day.
 
-Changing it later costs a line in the operation that opens a link, two requirements, and the words on three pages.
+Changing it later costs a line in the operation that opens a link, three requirements, and the words on three pages.
 
 Relied on by: [add-one-time-and-limited-links](../changes/add-one-time-and-limited-links/design.md#one-deadline), from task 1.2.

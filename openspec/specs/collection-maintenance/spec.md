@@ -254,7 +254,7 @@ It MUST also refuse one in which a link isn’t one level deeper than the one it
 ### Requirement: Move to another server
 A restore SHALL create the file of a collection that the data directory doesn’t contain.
 The links keep their secrets, permissions, and deadlines, and work with the public origin of the new server.
-Operator guidance SHALL state that the old server accepts these links, also after a revocation on the new one, until the file is out of its collections directory, and keep the old application stopped from the backup until then.
+Operator guidance SHALL state that the old server accepts these links, also after a revocation or an opening on the new one, until the file is out of its collections directory, and keep the old application stopped from the backup until then.
 
 #### Scenario: Restore on another server
 - **WHEN** the operator restores a backup on another server and opens the owner URL with the public origin of this server

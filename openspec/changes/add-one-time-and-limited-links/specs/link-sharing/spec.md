@@ -26,7 +26,7 @@ A program that also submits forms opens the link.
 - **THEN** the recipient can still open the link
 
 ### Requirement: Competing and repeated openings
-If a one-time link is opened from several requested pages, exactly one of them SHALL lead to a new URL that works.
+If a one-time link is opened from several requested pages, exactly one of them SHALL lead to a new URL that works, or none if the link ends before or the storage fails.
 A repetition of the successful submission MUST lead to the same URL again, for example after a double click or a lost response, as long as this URL is valid.
 A recipient who can’t repeat it has lost the access, and the sender has to revoke the link and create another.
 
@@ -56,13 +56,14 @@ Nothing stores when a link was opened, but whoever has the sent URL or can inspe
 A link with AddArticles MAY be limited to a number of articles from 1 to 1,000 that it can add, and nobody can increase this number later.
 A link below it MUST NOT have AddArticles, because it could add more.
 If a request names a number but not AddArticles, the link can’t add anything, and the number is not stored.
+For a link to one article, which can’t add anything either, the number has no other effect, and no page shows it.
 
 #### Scenario: Link for one article
 - **WHEN** a holder issues a link that can add one article, and its holder adds one and then submits another
 - **THEN** only the first one is stored
 
 ### Requirement: Counted additions
-Every addition that the holder’s page reports as received SHALL count, in the transaction that stores the article, and no other submission.
+Every successful addition SHALL count, also if a fault hides the success, in the transaction that stores the article, and no other submission.
 Without ReadArticles, this includes one with a stored URL, because the number would otherwise reveal that it is stored, and so a repeated submission.
 A deleted article gives no addition back.
 Everyone who has the link sees the number, and so when others use it.

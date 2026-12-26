@@ -98,7 +98,7 @@ No response SHALL set a cookie.
 
 ### Requirement: Page with the forms for links
 The page SHALL say whether the link is about the collection or one article, that it works for everyone who has it, unless it is one-time, and when the holder’s own link expires, which it can’t outlive.
-It offers a lifetime, a name, and only permissions that it could use, and says what each allows, and that readers see the tags.
+It offers a lifetime, a name, and only permissions that a page can use, and says what each allows, and that readers see the tags.
 For the collection, the owner gets a second form for a device.
 Each form MUST start with the defaults of the [link-sharing spec](../link-sharing/spec.md) and show them.
 

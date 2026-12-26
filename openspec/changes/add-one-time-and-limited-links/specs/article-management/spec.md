@@ -13,7 +13,7 @@ The submitted URL and title stand in read-only fields, so they can’t pass for 
 
 ### Requirement: Rejected submissions
 A permitted addition or edit that is rejected SHALL change nothing and receive the holder’s page with a message about the reason.
-The status is 409 if the link is used up, otherwise 422 if a value is invalid, whose field the message names, and otherwise 409 if the collection is full, a holder with ReadArticles adds a stored URL, or the edited article has changed or is gone.
+The status is 409 for any addition by a used-up link, otherwise 422 if a value is invalid, whose field the message names, and otherwise 409 if the collection is full, a holder with ReadArticles adds a stored URL, or the edited article has changed or is gone.
 Unless the article is gone, the submitted texts MUST appear again, escaped and in their form if there is one.
 
 #### Scenario: Invalid title

@@ -2,7 +2,8 @@
 
 ### Requirement: Opening a link
 The opening of a one-time link SHALL check the presented grant and replace its hash in one transaction, so that only one of several openings succeeds.
-It MUST change no other grant and no other field than the hash and the state of the one-time link.
+A repetition checks the grant of the new bearer instead, and changes nothing.
+The opening MUST change no other grant and no other field than the hash and the state of the one-time link.
 
 #### Scenario: Two openings at once
 - **WHEN** two connections open the same link with different values
@@ -28,7 +29,7 @@ A preview reports the same, but decreases nothing.
 ## MODIFIED Requirements
 
 ### Requirement: Adding an article
-Unless no addition is left, an authorized one to a full collection SHALL store nothing and report that it is full, before the URL is compared with the stored ones.
+Unless no addition is left, an authorized one SHALL store nothing in a full collection and report that it is full, before the URL is compared with the stored ones.
 Below the quota, it inserts an unread article at revision zero with a random identifier, or changes no stored article if one has the same canonical URL.
 Without ReadArticles, the result MUST NOT tell which of the two happened, and both write to the file, because a commit without a write is so fast that it reveals a stored URL.
 

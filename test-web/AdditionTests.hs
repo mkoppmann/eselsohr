@@ -119,7 +119,7 @@ formTests =
                 mapM_ (assertContains (exchangeBody receipt)) ["Your article was submitted.", "add any more articles.</p>"]
                 mapM_ (assertMissing (exchangeBody receipt)) [urlField, "nothing was added"]
 
-                withUnchangedPage host owner . forM_ [(url, title) | url <- ["https://example.com/unseen", "https://example.com/stored", "\"><i>", ""], title <- ["\"><b>", ""]] $ \(url, title) -> do
+                withUnchangedPage host owner . forM_ [(url, title) | url <- ["https://example.com/new", "https://example.com/unseen", "https://example.com/stored", "\"><i>", ""], title <- ["New", "\"><b>", ""]] $ \(url, title) -> do
                     (rejected, requests) <- submitFinding (Just "Found") host holder [("url", url), ("title", title)]
                     (exchangeStatus rejected, requests) @?= (409, [])
                     assertContains (exchangeBody rejected) "add any more articles, so nothing was added now. If you clicked twice,"

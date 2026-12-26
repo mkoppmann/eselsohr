@@ -31,7 +31,7 @@ Every decision SHALL first validate the acting chain again at the supplied time.
 
 ### Requirement: Issuing a child
 Issuance SHALL require Delegate and a valid chain with the proposed child in front.
-The child MUST NOT reuse the identifier of an ancestor.
+A one-time child MUST be unopened, and no child may reuse the identifier of an ancestor.
 Whether the article exists and whether another grant has the identifier is left to the transaction.
 
 #### Scenario: An add-only grant cannot mint Read

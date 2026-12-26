@@ -97,9 +97,9 @@ Without ReadArticles, the result MUST NOT tell which of the two happened, and bo
 
 ### Requirement: Previewing an addition
 A preview SHALL be authorized like an addition, before the articles are counted, and return what this addition would return now, without writing anything.
-It MUST compare the URL with the stored ones only if the collection is not full and the grant has ReadArticles, because its time would otherwise reveal a stored URL.
-Like that of an addition, its time depends on the number of articles.
-It promises nothing, because the addition checks everything again and can also fail to write.
+It MUST compare the URL with the stored ones only if a place and an addition are left and the grant has ReadArticles, because its time would otherwise reveal a stored URL.
+If an addition is left, its time depends on the number of articles, like that of an addition.
+It promises nothing, because the addition checks everything again and can fail.
 
 #### Scenario: Preview of a stored URL
 - **WHEN** a grant with only AddArticles previews a new URL and then a stored one

@@ -12,6 +12,13 @@ Until then, every other operation except describing itself MUST be denied, whate
 - **WHEN** a grant that is opened already, or was never one-time, requests to be opened
 - **THEN** the decision denies it
 
+### Requirement: Number of additions left
+The number of additions left SHALL NOT change the decision about an addition, even if it is zero, so whoever stores the article has to check it.
+
+#### Scenario: Grant that has none left
+- **WHEN** a grant that can’t add any more articles requests to add one
+- **THEN** the decision allows it, but the transaction that would store the article refuses it
+
 ## MODIFIED Requirements
 
 ### Requirement: Monotone policy

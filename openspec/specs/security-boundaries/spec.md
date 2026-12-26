@@ -14,7 +14,7 @@ A collection identifier only locates a file and MUST NOT authorize anything.
 - **THEN** it receives no access to that collection
 
 ### Requirement: Indirect authority is explicit
-A grant SHALL have one set of permissions for use and for delegation, so whoever can issue links with a permission is described as having it.
+A grant SHALL have one set of permissions for use and for delegation, except that limited additions can’t be passed on, so whoever can issue links with a permission is described as having it.
 Delegate MUST allow issuing only a subset of the holder’s own rights.
 
 #### Scenario: Issuance without a right

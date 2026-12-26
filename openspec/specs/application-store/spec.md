@@ -7,9 +7,9 @@ The [protected-article-operations spec](../protected-article-operations/spec.md)
 ## Requirements
 
 ### Requirement: Bindings for one presented bearer
-A Store binding SHALL hold one presented bearer and what its operations need: the collections directory, the clock, the random generator, the quota of articles, and the order in which the operations on a collection take turns, which all bindings of a server share.
-Its operations MUST act only on the collection that the bearer names, so application code never names a collection.
-A binding proves no authority, because every operation authorizes the bearer again.
+A Store binding SHALL hold one presented bearer, the collections directory, the clock, the random generator, the quota of articles, and the order in which operations on a collection take turns, which all bindings of a server share.
+Its operations MUST act only on the collection that the bearer names, so application code never names one.
+A binding proves no authority, because every operation on the collection authorizes the bearer again, or for a repeated opening the one that replaced it.
 
 #### Scenario: Two collections with the same article
 - **WHEN** a binding for a bearer of collection A changes an article whose identifier also exists in collection B
@@ -56,7 +56,7 @@ This clock can hold up a write transaction, so only trusted code may construct a
 
 #### Scenario: Clock sampled inside the transaction
 - **WHEN** a clock records whether a transaction is active when it is asked
-- **THEN** each successful operation asks it once, inside of its transaction
+- **THEN** each successful operation except offering an opening asks it once, inside of its transaction
 
 ### Requirement: Separate read and write interfaces
 Describing the bound grant, reading articles, writing them, issuing links, listing them, revoking them, and deleting the collection SHALL be separate capabilities, and a function can use only those that its caller passes.
@@ -87,7 +87,7 @@ Additions and deletions neither take a revision nor return one or an article.
 - **THEN** the change succeeds and returns the article with its revision incremented once
 
 ### Requirement: Expected failures as small result types
-Every operation SHALL report a denial, or a fault that says whether the collection is busy, corrupt, or unavailable.
+Every operation except offering an opening SHALL report a denial, or a fault that says whether the collection is busy, corrupt, or unavailable.
 Edits also report a missing article, a conflict, and an invalid or exhausted revision.
 A denial doesn’t tell its reason, and no failure contains submitted or stored data.
 A fault MUST NOT be reported as a denial, and an unexpected exception MUST NOT become a result.

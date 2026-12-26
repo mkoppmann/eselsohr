@@ -38,8 +38,8 @@ A caller SHALL pass a function only the capabilities that the function uses.
 After routing, the code that answers a GET or HEAD request MUST NOT receive a capability that changes articles or grants.
 
 #### Scenario: Showing a bearer page
-- **WHEN** someone reviews the function that builds a bearer page for a GET request
-- **THEN** it receives the capabilities to describe the grant and to read articles, but none to write
+- **WHEN** someone reviews the functions that build a bearer page for a GET request
+- **THEN** they receive the capabilities to describe the grant, to offer an opening, and to read articles, but none to write
 
 ### Requirement: Narrow exports
 A module SHALL export only what other modules or tests use.
