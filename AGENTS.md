@@ -53,7 +53,7 @@ Each task gets its own branch from the default branch, with a short kebab-case n
 2. Let a subagent with a fresh context review the diff. It gets the spec and this file, but not the reasoning behind the change.
 3. For authorization, grants, bearers, storage, or fetching, a second subagent tries to break the property that the change should guarantee. Every hole it finds becomes a failing test first.
 4. Fold each fix into the commit it belongs to, since the rebase merge keeps every commit.
-5. Run `scripts/pull-request.sh macos` if the change depends on the platform, for example on files, sockets, or native dependencies, or touches the pins, `scripts/versions.env`, `scripts/check.sh`, `build.yml`, or `macos.yml`. Repeat it after later changes of this kind, because `gate` doesn’t include it.
+5. Run `scripts/pull-request.sh macos` if the change depends on the platform, for example on files, sockets, or native dependencies, or touches the pins, `scripts/versions.env`, `scripts/check.sh`, `build.yml`, or `macos.yml`. Repeat it after later changes of this kind.
 6. Open the pull request with `scripts/pull-request.sh open` after the reviews, and use the same command for later pushes. Only if nothing but CI can test the change, open it as a draft before them.
 7. GitHub then merges it once `gate` is green. If it starts the workflow `nix` or `release`, call `scripts/pull-request.sh merge` once this one is green too, also if another thread opened it. A pull request that isn’t ready, or that only the author may merge, is a draft or blocked.
 
@@ -75,10 +75,10 @@ After the answer, move the decision into the `design.md` of its change, delete t
 ### Failures and waiting
 
 - Read the error and fix its cause. Repeating the same command more than twice is not a fix.
-- Note what failed or cost time in the project memory. Whatever is there for the second time gets its own pull request before the next task: a script, a cache, a clearer instruction, or a faster check.
+- Note what failed or cost time in the project memory, in one sentence. Whatever is there twice gets its own pull request before the next task, preferably with a script or a check.
 - Run long builds in the background with a log file and a timeout. `scripts/check.sh` builds a copy, so you can go on editing. While CI runs, do something else or end the turn.
-- Put `timeout 60` before any short command that could wait, such as a server or a `cat` with a variable, and quote its variables.
-- Push unfinished work to its branch regularly, since a cloud sandbox can disappear between turns.
+- Put `timeout 60` before any short command that could wait, such as a server, `ghc` in a pipe, or a `cat` with a variable, and quote its variables.
+- Push unfinished work regularly, since a cloud sandbox can disappear between turns.
 - `scripts/cloud-setup.sh` prepares the cloud environment and takes effect when the environment’s cache is rebuilt. Only the author can change domains and environment variables, so record them as a decision.
 
 ### Limits
