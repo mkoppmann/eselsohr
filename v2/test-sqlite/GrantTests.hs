@@ -4,21 +4,19 @@ Description : Protected grant description tests
 -}
 module GrantTests (grantTests) where
 
-import BearerTests (goldenDigest, goldenToken, zeroDigest, zeroToken)
 import Data.ByteString qualified as ByteString
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Set qualified as Set
-import Data.Text (Text)
-import Data.Time (UTCTime)
 import Database.SQLite.Simple (Connection (..), Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Capability
 import Eselsohr.Store (DescribedGrant (..), GrantView (..))
 import Eselsohr.Store.SQLite.Articles (StoreError (..))
-import Eselsohr.Store.SQLite.Bearer (Bearer, newBearer, parseBearer)
+import Eselsohr.Store.SQLite.Bearer (newBearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Grants (describeGrant)
+import OwnedCollection
 import SqliteFixtures
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
@@ -70,15 +68,5 @@ grantTests =
             , storedPetname = Just "contributor"
             }
 
-instant, deadline :: UTCTime
-instant = fromTimestamp 1000000
-deadline = fromTimestamp 2000000
-
 withGrantDatabase :: (Connection -> IO a) -> IO a
-withGrantDatabase use = withDatabase $ \connection -> do
-    insertGrant connection collection rootFixture{storedTokenHash = goldenDigest}
-    insertArticle connection articleFixture
-    use connection
-
-bearerFor :: Text -> IO Bearer
-bearerFor = requireRight . parseBearer
+withGrantDatabase use = withOwner [articleFixture] $ \_ connection _ -> use connection

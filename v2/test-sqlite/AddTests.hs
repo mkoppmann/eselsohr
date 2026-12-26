@@ -6,7 +6,6 @@ Where one test covers many sets of permissions, a single database serves all of 
 -}
 module AddTests (addTests, quotaTests, previewTests, deletionTests) where
 
-import BearerTests (goldenDigest, goldenToken, zeroDigest, zeroToken)
 import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (AsyncException (..), ErrorCall (..), bracket, fromException, throwIO, try)
 import Control.Monad (filterM, forM, forM_, (>=>))
@@ -26,11 +25,12 @@ import Eselsohr.Capability
 import Eselsohr.Id (ArticleId, CapabilityId, parseArticleId, parseCapabilityId)
 import Eselsohr.Store (AddResult (..))
 import Eselsohr.Store.SQLite.Articles
-import Eselsohr.Store.SQLite.Bearer (Bearer, parseBearer)
+import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Open (withExistingFile)
 import Eselsohr.WebUrl (WebUrl, parseWebUrl, renderWebUrl)
 import Numeric.Natural (Natural)
+import OwnedCollection
 import SqliteFixtures
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, testCase, (@?=))
@@ -394,27 +394,27 @@ deletionTests =
 ------------------------------------------------------------------------
 
 newIdentifier, missingIdentifier :: ArticleId
-missingIdentifier = either (error . show) id (parseArticleId "123e4567-e89b-42d3-a456-426614174099")
-newIdentifier = either (error . show) id (parseArticleId "123e4567-e89b-42d3-a456-426614174010")
+missingIdentifier = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174099")
+newIdentifier = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174010")
 
 newUrl, storedUrl, freshUrl, lastUrl :: WebUrl
-newUrl = either (error . show) id (parseWebUrl "https://example.com/new")
-freshUrl = either (error . show) id (parseWebUrl "https://example.com/fresh")
-lastUrl = either (error . show) id (parseWebUrl "https://example.com/last")
+newUrl = valid (parseWebUrl "https://example.com/new")
+freshUrl = valid (parseWebUrl "https://example.com/fresh")
+lastUrl = valid (parseWebUrl "https://example.com/last")
 storedUrl = articleUrl (storedArticle articleFixture)
 
 newTitle :: Title
-newTitle = either (error . show) id (mkTitle "A new article")
+newTitle = valid (mkTitle "A new article")
 
 -- | A second article, with the identifier and URL that additions use.
 otherArticle :: StoredArticle
 otherArticle = articleFixture{storedArticle = setReadState Read (storedArticle articleFixture){articleId = newIdentifier, articleUrl = newUrl}, storedRevision = 7}
 
 wholeGrant, scopedGrant, scopedChild, otherGrant :: CapabilityId
-wholeGrant = either (error . show) id (parseCapabilityId "123e4567-e89b-42d3-a456-426614174021")
-scopedGrant = either (error . show) id (parseCapabilityId "123e4567-e89b-42d3-a456-426614174022")
-scopedChild = either (error . show) id (parseCapabilityId "123e4567-e89b-42d3-a456-426614174023")
-otherGrant = either (error . show) id (parseCapabilityId "123e4567-e89b-42d3-a456-426614174024")
+wholeGrant = valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174021")
+scopedGrant = valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174022")
+scopedChild = valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174023")
+otherGrant = valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174024")
 
 -- | Every set of the permissions that change neither whether an addition is allowed nor what it returns, without ChangeTags.
 otherPermissionSets :: [[Permission]]
@@ -427,23 +427,11 @@ withAndWithoutTags name check = testGroup name [testCase "without ChangeTags" (c
 quota :: Natural
 quota = 5000
 
-instant, deadline :: UTCTime
-instant = fromTimestamp 1000000
-deadline = fromTimestamp 2000000
-
 withAddDatabase :: (Connection -> Bearer -> IO a) -> IO a
-withAddDatabase use = withEmptyDatabase $ \_ _ connection -> do
-    createSchema connection collection
-    insertGrant connection collection rootFixture{storedTokenHash = goldenDigest}
-    owner <- bearerFor goldenToken
-    use connection owner
+withAddDatabase = withOwner [] . const
 
 withDeletionDatabase :: (FilePath -> Connection -> Bearer -> IO a) -> IO a
-withDeletionDatabase use = withEmptyDatabase $ \path _ connection -> do
-    createSchema connection collection
-    insertGrant connection collection rootFixture{storedTokenHash = goldenDigest}
-    mapM_ (insertArticle connection) [articleFixture, otherArticle]
-    bearerFor goldenToken >>= use path connection
+withDeletionDatabase = withOwner [articleFixture, otherArticle]
 
 installHolder :: Connection -> [Permission] -> Scope -> IO Bearer
 installHolder connection permissions scope = do
@@ -470,15 +458,3 @@ storedGrants :: Connection -> IO [CapabilityId]
 storedGrants connection = do
     rows <- SQL.query_ connection "SELECT id FROM capability ORDER BY id" :: IO [Only ByteString]
     traverse (\(Only bytes) -> requireRight (fromCapabilityBytes bytes)) rows
-
-bearerFor :: Text -> IO Bearer
-bearerFor = requireRight . parseBearer
-
--- | A value that changes when another connection has written to the file.
-dataVersion :: Connection -> IO [Only Int64]
-dataVersion connection = SQL.query_ connection "PRAGMA data_version"
-
-storedArticles :: Connection -> IO [StoredArticle]
-storedArticles connection = do
-    rows <- SQL.query_ connection (selectArticles <> " ORDER BY id")
-    traverse (requireRight . fromArticleRow) rows

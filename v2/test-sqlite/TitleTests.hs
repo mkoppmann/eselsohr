@@ -4,7 +4,6 @@ Description : Tests of the protected edits of titles, tags, and read states
 -}
 module TitleTests (titleTests, stateTests) where
 
-import BearerTests (goldenDigest, goldenToken, otherDigest, otherToken, zeroDigest, zeroToken)
 import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (AsyncException (..), MaskingState (..), bracket, bracket_, fromException, getMaskingState, mask_, throwIO, try)
 import Control.Monad (filterM, foldM_, forM_, void, when, (>=>))
@@ -24,10 +23,10 @@ import Eselsohr.Article
 import Eselsohr.Capability
 import Eselsohr.Id
 import Eselsohr.Store.SQLite.Articles
-import Eselsohr.Store.SQLite.Bearer (Bearer, parseBearer)
+import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Open (withExistingFile)
-import Eselsohr.WebUrl (WebUrl, parseWebUrl)
+import OwnedCollection
 import SqliteFixtures
 import System.Timeout (timeout)
 import Test.Tasty (TestTree, testGroup)
@@ -65,7 +64,7 @@ authorityTests =
                 withTitleDatabase $ \_ connection _ -> do
                     let grant = titleChild{storedGrant = (storedGrant titleChild){grantPermissions = Set.fromList permissions}}
                     insertGrant connection collection grant
-                    bearer <- requireRight (parseBearer zeroToken)
+                    bearer <- bearerFor zeroToken
 
                     forM_ [articleTitle (storedArticle articleFixture), newTitle] $ \title -> do
                         result <- writeAt connection bearer articleIdentifier title 0
@@ -78,7 +77,7 @@ authorityTests =
             writeAt connection bearer secondIdentifier newTitle 7 >>= assertLeft StoreDenied
             assertStored connection secondArticle
         , testCase "unknown and add-only bearers deny before article reads and revision checks" . withTitleDatabase $ \_ connection _ -> do
-            bearer <- requireRight (parseBearer zeroToken)
+            bearer <- bearerFor zeroToken
             SQL.execute_ connection "PRAGMA foreign_keys = OFF"
             SQL.execute_ connection "DROP TABLE article"
             SQL.execute_ connection "PRAGMA foreign_keys = ON"
@@ -159,7 +158,7 @@ authorityTests =
                         child = titleChild{storedGrant = (storedGrant titleChild){grantId = grandchildIdentifier, grantParentId = Just childIdentifier, grantDepth = 2}}
                     insertGrant connection collection parent
                     insertGrant connection collection child
-                    bearer <- requireRight (parseBearer zeroToken)
+                    bearer <- bearerFor zeroToken
                     SQL.execute_ connection mutation
 
                     writeAt connection bearer articleIdentifier newTitle 0 >>= assertLeft StoreDenied
@@ -174,8 +173,8 @@ authorityTests =
             withEmptyDatabaseFor otherCollection $ \_ _ second -> do
                 createSchema second otherCollection
                 insertArticle second articleFixture{storedRevision = 19}
-                insertGrant second otherCollection rootFixture{storedGrant = (storedGrant rootFixture){grantScope = WholeCollection otherCollection}, storedTokenHash = otherDigest}
-                secondBearer <- requireRight (parseBearer otherToken)
+                insertGrant second otherCollection (ownerFixture otherCollection otherDigest)
+                secondBearer <- bearerFor otherToken
 
                 writeAt second firstBearer articleIdentifier newTitle 19 >>= assertLeft StoreCorrupt
                 writeAt first secondBearer articleIdentifier newTitle 0 >>= assertLeft StoreCorrupt
@@ -319,7 +318,7 @@ tagTests =
             assertSame (Right (tagged (tagsFrom "first") 1 articleFixture, tagged (tagsFrom "second") 8 secondArticle)) result
             mapM_ (assertStored connection) [tagged (tagsFrom "first") 1 articleFixture, tagged (tagsFrom "second") 8 secondArticle]
         , testCase "a conflict changes no tags, also for those that are stored" . withTitleDatabase $ \_ connection bearer -> do
-            forM_ ((,) <$> [6, 8] <*> [storedTags, tagsFrom "new", noTags]) $ \(revision, tags) ->
+            forM_ ((,) <$> [6, 8] <*> [articleTags (storedArticle secondArticle), tagsFrom "new", noTags]) $ \(revision, tags) ->
                 tagAt connection bearer secondIdentifier tags revision >>= assertLeft StoreConflict
             assertStored connection secondArticle
         , testCase "the last revision admits only stored tags, for which nothing is written" . withTitleDatabase $ \_ connection bearer -> do
@@ -340,12 +339,7 @@ tagTests =
             assertStored connection articleFixture
             assertAutocommit connection
         , testCase "an exception after a change of the tags restores them" . withTitleDatabase $ \_ connection bearer -> do
-            calls <- newIORef (0 :: Int)
-            let clock = do
-                    modifyIORef' calls (+ 1)
-                    count <- readIORef calls
-                    when (count == 2) (throwIO CallbackFailure)
-                    pure instant
+            clock <- failingOnSecondUse instant (throwIO CallbackFailure)
             result <-
                 try @CallbackFailure $
                     runWriteTransaction connection bearer clock $ do
@@ -432,12 +426,7 @@ transactionTests =
             check Unmasked 0 newTitle
             mask_ (check MaskedInterruptible 1 otherTitle)
         , testCase "unexpected exception after an UPDATE propagates after rollback" . withTitleDatabase $ \_ connection bearer -> do
-            calls <- newIORef (0 :: Int)
-            let clock = do
-                    modifyIORef' calls (+ 1)
-                    count <- readIORef calls
-                    when (count == 2) (throwIO CallbackFailure)
-                    pure instant
+            clock <- failingOnSecondUse instant (throwIO CallbackFailure)
 
             result <-
                 try @CallbackFailure $
@@ -459,13 +448,8 @@ transactionTests =
             entered <- newEmptyMVar
             blocked <- newEmptyMVar @()
             finished <- newEmptyMVar
-            calls <- newIORef (0 :: Int)
-            let clock = do
-                    modifyIORef' calls (+ 1)
-                    count <- readIORef calls
-                    when (count == 2) (putMVar entered () >> takeMVar blocked)
-                    pure instant
-                action =
+            clock <- failingOnSecondUse instant (putMVar entered () >> takeMVar blocked)
+            let action =
                     runWriteTransaction
                         connection
                         bearer
@@ -725,35 +709,28 @@ stateTests =
 -- Fixtures and database checks
 ------------------------------------------------------------------------
 
-instant, deadline :: UTCTime
-instant = fromTimestamp 1000000
-deadline = fromTimestamp 2000000
-
 limit :: Integer
 limit = toInteger (maxBound :: Int64)
 
 newTitle, otherTitle :: Title
-newTitle = either (error . show) id (mkTitle "Changed title")
-otherTitle = either (error . show) id (mkTitle "Other title")
+newTitle = valid (mkTitle "Changed title")
+otherTitle = valid (mkTitle "Other title")
 
 secondIdentifier, missingIdentifier :: ArticleId
-secondIdentifier = either (error . show) id (parseArticleId "123e4567-e89b-42d3-a456-426614174008")
-missingIdentifier = either (error . show) id (parseArticleId "123e4567-e89b-42d3-a456-426614174099")
+secondIdentifier = articleId (storedArticle secondArticle)
+missingIdentifier = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174099")
 
 grandchildIdentifier :: CapabilityId
-grandchildIdentifier = either (error . show) id (parseCapabilityId "123e4567-e89b-42d3-a456-426614174009")
+grandchildIdentifier = valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174009")
 
 articleBytes :: ByteString
-articleBytes = either (error . show) id (toArticleBytes articleIdentifier)
-
-secondArticle :: StoredArticle
-secondArticle = articleFixture{storedArticle = (storedArticle articleFixture){articleId = secondIdentifier, articleUrl = secondUrl}, storedRevision = 7}
+articleBytes = valid (toArticleBytes articleIdentifier)
 
 titleChild :: StoredGrant
 titleChild = childFixture{storedGrant = (storedGrant childFixture){grantExpiresAt = Just deadline, grantPermissions = Set.fromList [ReadArticles, ChangeTitles]}, storedTokenHash = zeroDigest}
 
 tagsFrom :: Text -> Tags
-tagsFrom = either (error . show) id . parseTags
+tagsFrom = valid . parseTags
 
 tagged :: Tags -> Integer -> StoredArticle -> StoredArticle
 tagged tags revision current = StoredArticle (retag tags (storedArticle current)) revision
@@ -773,29 +750,23 @@ marked :: ArticleState -> Integer -> StoredArticle -> StoredArticle
 marked state revision current = StoredArticle (setReadState state (storedArticle current)) revision
 
 withTitleDatabase :: (FilePath -> Connection -> Bearer -> IO a) -> IO a
-withTitleDatabase use = withEmptyDatabase $ \path _ connection -> do
-    createSchema connection collection
-    insertGrant connection collection rootFixture{storedTokenHash = goldenDigest}
-    insertArticle connection articleFixture
-    insertArticle connection secondArticle
-    bearer <- requireRight (parseBearer goldenToken)
-    use path connection bearer
+withTitleDatabase = withOwner [articleFixture, secondArticle]
 
 installChild :: Connection -> IO Bearer
 installChild connection = do
     insertGrant connection collection titleChild
-    requireRight (parseBearer zeroToken)
+    bearerFor zeroToken
 
 installState :: Connection -> [Permission] -> IO Bearer
 installState connection permissions = do
     insertGrant connection collection titleChild{storedGrant = (storedGrant titleChild){grantPermissions = Set.fromList permissions}}
-    requireRight (parseBearer zeroToken)
+    bearerFor zeroToken
 
 installGrandchild :: Connection -> IO Bearer
 installGrandchild connection = do
     insertGrant connection collection titleChild{storedGrant = (storedGrant titleChild){grantScope = WholeCollection collection, grantPermissions = Set.fromList [ReadArticles, ChangeTitles, Delegate]}, storedTokenHash = otherDigest}
     insertGrant connection collection titleChild{storedGrant = (storedGrant titleChild){grantId = grandchildIdentifier, grantParentId = Just childIdentifier, grantDepth = 2}}
-    requireRight (parseBearer zeroToken)
+    bearerFor zeroToken
 
 revokeAncestor :: Connection -> IO ()
 revokeAncestor connection = SQL.execute connection "DELETE FROM capability WHERE id = ?" . Only =<< requireRight (toCapabilityBytes childIdentifier)
@@ -839,14 +810,6 @@ settings connection = do
 totalChanges :: Connection -> IO [Only Int64]
 totalChanges connection = SQL.query_ connection "SELECT total_changes()"
 
-loosenArticles :: Connection -> IO ()
-loosenArticles connection = do
-    SQL.execute_ connection "PRAGMA foreign_keys = OFF"
-    SQL.execute_ connection "CREATE TABLE copy AS SELECT * FROM article"
-    SQL.execute_ connection "DROP TABLE article"
-    SQL.execute_ connection "CREATE TABLE article AS SELECT * FROM copy"
-    SQL.execute_ connection "PRAGMA foreign_keys = ON"
-
 withReader :: FilePath -> (Connection -> Connection -> IO ()) -> IO ()
 withReader path use = SQL.withConnection path $ \reader -> SQL.withConnection path $ \newcomer -> do
     SQL.execute_ reader "BEGIN DEFERRED"
@@ -864,7 +827,3 @@ heldWrite connection bearer use = do
     bracket (forkFinally action (putMVar finished)) killThread $ \_ -> do
         await (takeMVar entered)
         use (putMVar resume ()) (await (takeMVar finished) >>= either throwIO pure)
-
--- | Another URL than the one of the first article, because a collection stores each URL once.
-secondUrl :: WebUrl
-secondUrl = either (error . show) id (parseWebUrl "https://example.com/second")

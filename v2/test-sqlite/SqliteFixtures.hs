@@ -18,6 +18,7 @@ module SqliteFixtures
     , childFixture
     , readRequest
     , fixedBytes
+    , ascendingBytes
     , valid
     , replaceByte
 
@@ -30,6 +31,8 @@ module SqliteFixtures
     , createSchema
     , insertArticle
     , selectArticles
+    , storedArticles
+    , dataVersion
     , insertGrant
     , insertGrants
 
@@ -64,6 +67,7 @@ import Control.Exception (Exception, bracket, throwIO, try)
 import Control.Monad (forM_, unless, when)
 import Data.ByteString qualified as ByteString
 import Data.IORef (atomicModifyIORef', newIORef)
+import Data.Int (Int64)
 import Data.Set qualified as Set
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
@@ -123,6 +127,12 @@ readRequest = LinkRequest (Set.singleton ReadArticles) LinkToCollection (valid (
 fixedBytes :: Int -> IO ByteString.ByteString
 fixedBytes count = pure . ByteString.pack $ take count [0x20 ..]
 
+-- | A generator whose bytes continue where the previous ones ended, so that a test recognizes each use.
+ascendingBytes :: Word8 -> IO (Int -> IO ByteString.ByteString)
+ascendingBytes initial = do
+    next <- newIORef initial
+    pure $ \count -> atomicModifyIORef' next (\start -> (start + fromIntegral count, ByteString.pack (take count (iterate (+ 1) start))))
+
 -- | A value that a test can’t do without.
 valid :: (Show e) => Either e a -> a
 valid = either (error . show) id
@@ -174,6 +184,14 @@ insertArticle connection article = SQL.withSavepoint connection $ do
 -- | The start of a statement for t'ArticleRow's, which the tests write on their own instead of taking it from the Store.
 selectArticles :: SQL.Query
 selectArticles = "SELECT id, title, url, coalesce((SELECT group_concat(tag, ', ' ORDER BY tag) FROM article_tag WHERE article_id = article.id), ''), state, created_at, revision FROM article"
+
+-- | Every article, in the order in which they were stored.
+storedArticles :: Connection -> IO [StoredArticle]
+storedArticles connection = SQL.query_ connection (selectArticles <> " ORDER BY rowid") >>= mapM (requireRight . fromArticleRow)
+
+-- | A value that changes when another connection has written to the file.
+dataVersion :: Connection -> IO [SQL.Only Int64]
+dataVersion connection = SQL.query_ connection "PRAGMA data_version"
 
 insertGrant :: Connection -> CollectionId -> StoredGrant -> IO ()
 insertGrant connection owner grant = insertGrants connection owner [grant]

@@ -2,17 +2,7 @@
 Module      : BearerTests
 Description : Tests of parsing bearers and finding their grants
 -}
-module BearerTests
-    ( bearerTests
-
-      -- * Token fixtures
-    , goldenToken
-    , goldenDigest
-    , zeroToken
-    , zeroDigest
-    , otherToken
-    , otherDigest
-    ) where
+module BearerTests (bearerTests) where
 
 import Control.Exception (evaluate)
 import Control.Monad (forM_, (>=>))
@@ -33,6 +23,7 @@ import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Grants (describeGrant)
+import OwnedCollection
 import SqliteFixtures
 import Test.Tasty (TestTree, localOption, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
@@ -50,7 +41,7 @@ parserTests =
     testGroup
         "Canonical format"
         [ testCase "golden token exposes its collection and renders unchanged" $ do
-            bearer <- requireRight (parseBearer goldenToken)
+            bearer <- bearerFor goldenToken
             bearerCollection bearer @?= collection
             renderBearer bearer @?= goldenToken
             Text.length goldenToken @?= 69
@@ -126,9 +117,9 @@ lookupTests =
                 forM_ (filter (/= token) [goldenToken, zeroToken, ffToken]) $ present connection >=> (@?= Left StoreDenied)
         , testCase "two grants of one collection are told apart" . withBearerDatabase collection goldenDigest $ \connection -> do
             insertArticle connection articleFixture
-            insertGrant connection collection childFixture{storedGrant = (storedGrant childFixture){grantExpiresAt = Just deadline}, storedTokenHash = zeroDigest}
+            insertGrant connection collection childFixture{storedGrant = (storedGrant childFixture){grantExpiresAt = Just expiry}, storedTokenHash = zeroDigest}
             present connection goldenToken >>= (@?= Right ownerView)
-            present connection zeroToken >>= (@?= Right (GrantView (Set.singleton ReadArticles) (OneArticle collection articleIdentifier) (Just deadline) Set.empty))
+            present connection zeroToken >>= (@?= Right (GrantView (Set.singleton ReadArticles) (OneArticle collection articleIdentifier) (Just expiry) Set.empty))
         , testCase "an unknown bearer is denied before any permission is loaded" . withBearerDatabase collection goldenDigest $ \connection -> do
             SQL.execute_ connection "DROP TABLE capability_permission"
             present connection zeroToken >>= (@?= Left StoreDenied)
@@ -172,7 +163,7 @@ lookupTests =
         (mutation, result) @?= (mutation, Left StoreCorrupt)
     ownerView = GrantView everyPermission (WholeCollection collection) Nothing everyPermission
     everyPermission = Set.fromList [minBound .. maxBound]
-    deadline = fromTimestamp 1
+    expiry = fromTimestamp 1
 
 ------------------------------------------------------------------------
 -- Fixtures and database checks
@@ -181,7 +172,7 @@ lookupTests =
 -- | What the grant of this bearer permits at the time zero.
 present :: Connection -> Text -> IO (Either StoreError GrantView)
 present connection token = do
-    bearer <- requireRight (parseBearer token)
+    bearer <- bearerFor token
     fmap describedGrant <$> describeGrant connection bearer (pure (fromTimestamp 0))
 
 withBearerDatabase :: CollectionId -> ByteString -> (Connection -> IO a) -> IO a
@@ -203,11 +194,8 @@ withLooseDatabase use = withBearerDatabase collection goldenDigest $ \connection
 
     use connection
 
-ownerFixture :: CollectionId -> ByteString -> StoredGrant
-ownerFixture owner digest = rootFixture{storedGrant = (storedGrant rootFixture){grantScope = WholeCollection owner}, storedTokenHash = digest}
-
 ------------------------------------------------------------------------
--- Token fixtures
+-- Generated and changed tokens
 ------------------------------------------------------------------------
 
 genParts :: Gen (ByteString, ByteString)
@@ -224,16 +212,3 @@ encodeToken identifier secret = "v2." <> encode identifier <> "." <> encode secr
 
 replaceCharacter :: Int -> Char -> Text -> Text
 replaceCharacter index char input = Text.take index input <> Text.singleton char <> Text.drop (index + 1) input
-
-goldenToken, otherToken, zeroToken, ffToken :: Text
-goldenToken = "v2.Ej5FZ-ibQtOkVkJmFBdAAA.AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
-otherToken = "v2.Ej5FZ-ibQtOkVkJmFBdAAQ.AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
-zeroToken = "v2.Ej5FZ-ibQtOkVkJmFBdAAA.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-ffToken = "v2.Ej5FZ-ibQtOkVkJmFBdAAA.__________________________________________8"
-
--- | Computed without this code, over the specified prefix, the UUID bytes, and the secret.
-goldenDigest, otherDigest, zeroDigest, ffDigest :: ByteString
-goldenDigest = ByteString.pack [107, 18, 10, 209, 193, 206, 169, 58, 156, 28, 56, 130, 52, 91, 113, 24, 71, 105, 1, 75, 47, 246, 12, 29, 171, 181, 115, 70, 240, 171, 136, 81]
-otherDigest = ByteString.pack [68, 17, 238, 58, 238, 223, 67, 57, 53, 76, 93, 21, 167, 221, 77, 146, 248, 60, 220, 130, 19, 170, 32, 30, 50, 4, 145, 0, 102, 197, 181, 188]
-zeroDigest = ByteString.pack [221, 171, 236, 24, 2, 110, 188, 13, 113, 55, 73, 62, 88, 216, 148, 63, 237, 66, 5, 33, 25, 216, 86, 240, 157, 237, 79, 97, 141, 151, 237, 91]
-ffDigest = ByteString.pack [152, 126, 107, 251, 119, 15, 135, 73, 219, 201, 150, 210, 135, 177, 27, 63, 34, 33, 14, 98, 162, 155, 214, 211, 252, 70, 28, 174, 244, 49, 34, 200]

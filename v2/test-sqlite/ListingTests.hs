@@ -7,7 +7,6 @@ Many of the generated articles were added at the same time, and their number is 
 -}
 module ListingTests (listingTests) where
 
-import BearerTests (goldenDigest, goldenToken, zeroDigest, zeroToken)
 import Control.Monad (forM, forM_, (>=>))
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -21,10 +20,11 @@ import Eselsohr.Capability
 import Eselsohr.Id
 import Eselsohr.Listing
 import Eselsohr.Store.SQLite.Articles
-import Eselsohr.Store.SQLite.Bearer (Bearer, parseBearer)
+import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)
 import ListingModel (isFoundIn, listingOf, newestFirst)
+import OwnedCollection
 import SqliteFixtures
 import Test.Tasty (DependencyType (..), TestTree, localOption, sequentialTestGroup, testGroup)
 import Test.Tasty.HUnit (assertBool, testCase, (@?=))
@@ -175,7 +175,7 @@ authorityTests =
             forM_ [([ReadArticles], WholeCollection collection, True), (filter (/= ReadArticles) [minBound .. maxBound], WholeCollection collection, False), ([minBound .. maxBound], OneArticle collection articleIdentifier, False)] $ \(permissions, scope, allowed) ->
                 forM_ ["article", "article_tag"] $ \table -> withCollection [articleFixture] $ \connection _ -> do
                     insertGrant connection collection (childOf permissions scope)
-                    bearer <- requireRight (parseBearer zeroToken)
+                    bearer <- bearerFor zeroToken
                     -- Without the table, a query on it would be a fault.
                     SQL.execute_ connection "PRAGMA foreign_keys = OFF"
                     SQL.execute_ connection ("ALTER TABLE " <> table <> " RENAME TO hidden")
@@ -183,7 +183,7 @@ authorityTests =
                     forM_ ((,) <$> [noLimits, only (tag "haskell"), search "article"] <*> [Nothing, Just (ShowArticle articleIdentifier), Just (FindUrl (articleUrl (storedArticle articleFixture)))]) $ \(limit, focus) ->
                         list connection bearer (View Everything limit 1) focus >>= assertLeft (if allowed then StoreFault else StoreDenied)
         , testCase "an unknown bearer and an expired grant are denied" . withCollection [articleFixture] $ \connection _ -> do
-            bearer <- requireRight (parseBearer zeroToken)
+            bearer <- bearerFor zeroToken
             list connection bearer (unlimited Everything 1) Nothing >>= assertLeft StoreDenied
             insertGrant connection collection (childOf [ReadArticles] (WholeCollection collection))
             listAt deadline connection bearer (unlimited Everything 1) Nothing >>= assertLeft StoreDenied
@@ -201,7 +201,7 @@ authorityTests =
                             other <- checkList (View OnlyUnread (only (tag "haskell")) 1) Nothing
                             (,) <$> selectListing one <*> selectListing other
                         )
-            (listingView first, fmap (rowArticleId . snd) (listingFound first)) @?= (unlimited Everything 3, Just (fixture (toArticleBytes (articleId (storedArticle (numbered 7))))))
+            (listingView first, fmap (rowArticleId . snd) (listingFound first)) @?= (unlimited Everything 3, Just (valid (toArticleBytes (articleId (storedArticle (numbered 7))))))
             (listingView second, null (listingFound second)) @?= (View OnlyUnread (only (tag "haskell")) 1, True)
         ]
 
@@ -278,7 +278,7 @@ collections = do
     states <- elements [[Unread], [Unread, Read], [Read]]
     identifiers <- shuffle [1 .. count]
     changes <- vectorOf count ((,,,,) <$> elements states <*> choose (0, 2) <*> elements ["", "haskell", "haskell, security", "functional programming, haskell"] <*> elements ["Article", "Über Straßen", "ΟΔΟΣ", "100% [a]*"] <*> elements ["", "Path/"])
-    pure [stored{storedArticle = (setReadState state (retag (fixture (parseTags tags)) (storedArticle stored))){articleCreatedAt = fromTimestamp time}} | (number, (state, time, tags, title, path)) <- zip identifiers changes, let stored = titled title (addressed ("https://example.com/" <> path <> Text.show number) (numbered number))]
+    pure [stored{storedArticle = (setReadState state (retag (valid (parseTags tags)) (storedArticle stored))){articleCreatedAt = fromTimestamp time}} | (number, (state, time, tags, title, path)) <- zip identifiers changes, let stored = titled title (addressed ("https://example.com/" <> path <> Text.show number) (numbered number))]
 
 limited :: Gen (Limits, [StoredArticle])
 limited = (,) <$> oneof [pure noLimits, Limits <$> elements [Nothing, Just (tag "haskell"), Just (tag "security")] <*> oneof [pure Nothing, Just . searched <$> elements texts]] <*> collections
@@ -295,20 +295,16 @@ summary (limit, articles) = show (limit, [(articleId article, articleTitle artic
 -- Fixtures
 ------------------------------------------------------------------------
 
-instant, deadline :: UTCTime
-instant = fromTimestamp 1000000
-deadline = fromTimestamp 2000000
-
 -- | An unread article whose identifier, URL, and revision contain its number, and which is newer than those with smaller numbers.
 numbered :: Int -> StoredArticle
 numbered number = StoredArticle (newArticle identifier title url (fromTimestamp (fromIntegral number))) (toInteger number)
   where
-    identifier = fixture (parseArticleId ("123e4567-e89b-42d3-a456-" <> Text.justifyRight 12 '0' (Text.show number)))
-    title = fixture (mkTitle ("Article " <> Text.show number))
-    url = fixture (parseWebUrl ("https://example.com/" <> Text.show number)) :: WebUrl
+    identifier = valid (parseArticleId ("123e4567-e89b-42d3-a456-" <> Text.justifyRight 12 '0' (Text.show number)))
+    title = valid (mkTitle ("Article " <> Text.show number))
+    url = valid (parseWebUrl ("https://example.com/" <> Text.show number)) :: WebUrl
 
 tag :: Text -> Tag
-tag = fixture . mkTag
+tag = valid . mkTag
 
 only :: Tag -> Limits
 only name = Limits (Just name) Nothing
@@ -317,19 +313,16 @@ search :: Text -> Limits
 search text = Limits Nothing (Just (searched text))
 
 searched :: Text -> SearchText
-searched = fixture . mkSearchText
+searched = valid . mkSearchText
 
 titled :: Text -> StoredArticle -> StoredArticle
-titled title stored = stored{storedArticle = rename (fixture (mkTitle title)) (storedArticle stored)}
+titled title stored = stored{storedArticle = rename (valid (mkTitle title)) (storedArticle stored)}
 
 addressed :: Text -> StoredArticle -> StoredArticle
-addressed url stored = stored{storedArticle = (storedArticle stored){articleUrl = fixture (parseWebUrl url)}}
+addressed url stored = stored{storedArticle = (storedArticle stored){articleUrl = valid (parseWebUrl url)}}
 
 tagged :: Text -> StoredArticle -> StoredArticle
-tagged tags stored = stored{storedArticle = retag (fixture (parseTags tags)) (storedArticle stored)}
-
-fixture :: (Show e) => Either e a -> a
-fixture = either (error . show) id
+tagged tags stored = stored{storedArticle = retag (valid (parseTags tags)) (storedArticle stored)}
 
 childOf :: [Permission] -> Scope -> StoredGrant
 childOf permissions scope = childFixture{storedGrant = (storedGrant childFixture){grantPermissions = Set.fromList permissions, grantScope = scope, grantExpiresAt = Just deadline}, storedTokenHash = zeroDigest}
@@ -339,10 +332,9 @@ withCollection articles use = withEmptyDatabase $ \_ _ connection -> do
     -- The properties create many collections, which don’t have to survive a power loss.
     SQL.execute_ connection "PRAGMA synchronous = OFF"
     createSchema connection collection
-    insertGrant connection collection rootFixture{storedTokenHash = goldenDigest}
+    insertGrant connection collection (ownerFixture collection goldenDigest)
     SQL.withTransaction connection $ mapM_ (insertArticle connection) articles
-    bearer <- requireRight (parseBearer goldenToken)
-    use connection bearer
+    bearerFor goldenToken >>= use connection
 
 -- | Replace the articles by the result of a query, without the constraints and indexes of the table.
 replaceArticles :: Connection -> SQL.Query -> IO ()

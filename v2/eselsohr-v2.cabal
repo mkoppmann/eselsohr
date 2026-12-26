@@ -282,6 +282,7 @@ test-suite eselsohr-v2-sqlite-test
         ListingTests
         LockTests
         OpenTests
+        OwnedCollection
         ReadTests
         ResetTests
         RestoreTests
