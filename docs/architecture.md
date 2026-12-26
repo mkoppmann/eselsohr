@@ -34,10 +34,10 @@ Importing a module gives no authority, so a function gets everything that it may
 For example, this function from [`Eselsohr.Web.Handler`](../web/Eselsohr/Web/Handler.hs) collects the content of a page:
 
 ```haskell
-showPage :: (e1 <: es, e2 <: es) => GrantReader e1 -> ArticleReader e2 -> View -> Maybe Focus -> Eff es (Either Failure PageContent)
+showPage :: (e <: es) => ArticleReader e -> View -> Maybe Focus -> DescribedGrant -> Eff es (Either Failure PageContent)
 ```
 
-It can ask what the presented link permits and read articles, but it can’t change anything, open a file, or use the network.
+It knows what the presented link permits and can read articles, but it can’t change anything, open a file, or use the network.
 The type `Eff` comes from the library [Bluefin](https://hackage.haskell.org/package/bluefin), and keeps a capability from being used after the request for which it was made.
 
 Only [`Main`](../app/Main.hs) chooses the clock, the random generator, the network, and the directories, and passes them on.
