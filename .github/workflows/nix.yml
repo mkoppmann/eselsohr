@@ -134,7 +134,9 @@ jobs:
           path: ~/dependencies
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
+      # A test in virtual machines waits 15 minutes for something that never happens, but the whole step takes up to 5.
       - name: Build and test Eselsohr, the NixOS module, and the fetching of titles, and check the generated files
+        timeout-minutes: 10
         run: nix flake check --print-build-logs
 
       - name: Run the container image with Docker
