@@ -211,7 +211,7 @@ parallelTests =
                 reader seed scope = addGrant owner seed (Set.singleton ReadArticles) scope later
             -- The first or the last of them arrives last. It reads one article, so a request that gets its rights by mistake fails.
             bearers <- sequence [reader 1 (OneArticle collection first'), pure (ownerToken owner), reader 2 (WholeCollection collection), reader 3 (OneArticle collection second')]
-            alone <- mapM (fmap exchangeBody . runApplication (application ignoreMessages host) . pageRequest) bearers
+            alone <- mapM (fmap exchangeBody . answerOf host . pageRequest) bearers
             length (nub alone) @?= length bearers
 
             together <- withQueueingServer host (length bearers) $ \send ->
@@ -367,7 +367,7 @@ headerTests =
     outcome host headers known served = withStored $ \collections owner -> do
         bearer <- if known then pure (ownerToken owner) else unknownBearer owner
         reader <- addGrant owner 2 (Set.singleton ReadArticles) (WholeCollection (collectionIdentifier owner)) later
-        let readerPage = exchangeBody <$> runApplication (application ignoreMessages collections) (pageRequest reader)
+        let readerPage = exchangeBody <$> answerOf collections (pageRequest reader)
             hide = encodeUtf8 . Text.replace (Text.dropWhileEnd (/= '.') reader) "COLLECTION." . Text.replace reader "READER" . Text.replace (ownerToken owner) "OWNER" . decodeUtf8
             comparable reply = reply{rawHeaders = [hide <$> field | field <- rawHeaders reply, fst field /= "Date"], rawBody = hide (rawBody reply)}
 

@@ -44,7 +44,7 @@ formTests =
             exchangeStatus response @?= 303
             lookup "Location" (exchangeHeaders response) @?= Just ("/b/" <> encodeUtf8 (ownerToken owner) <> "?added")
 
-            page <- runApplication (application ignoreMessages host) (pageRequest (ownerToken owner)){queryString = [("added", Nothing)]}
+            page <- answerOf host (pageRequest (ownerToken owner)){queryString = [("added", Nothing)]}
             assertContains (exchangeBody page) "Your article was submitted."
             assertContains (exchangeBody page) "A new article"
             plain <- ownerPage host owner
@@ -73,7 +73,7 @@ formTests =
             exchangeStatus stored @?= 303
             assertSameResponse stored fresh
 
-            receipt <- runApplication (application ignoreMessages host) (pageRequest contributor){queryString = [("added", Nothing)]}
+            receipt <- answerOf host (pageRequest contributor){queryString = [("added", Nothing)]}
             assertContains (exchangeBody receipt) "Your article was submitted."
             mapM_ (assertMissing (exchangeBody receipt)) ["Stored article", "Fresh", "example.com", encodeUtf8 (ownerToken owner)]
             assertSingleBearer (exchangeBody receipt) contributor
@@ -166,9 +166,9 @@ formTests =
         , testCase "an undecodable body gives 400 and an oversized one 413" . withCollections $ \_ host -> do
             owner <- newCollection host
             undecodable <- formRequest (ownerToken owner) "add" "url=%FF&title=x"
-            runApplication (application ignoreMessages host) undecodable >>= (@?= 400) . exchangeStatus
+            answerOf host undecodable >>= (@?= 400) . exchangeStatus
             oversized <- formRequest (ownerToken owner) "add" (ByteString.replicate (160 * 1024 + 1) 0x61)
-            runApplication (application ignoreMessages host) oversized >>= (@?= 413) . exchangeStatus
+            answerOf host oversized >>= (@?= 413) . exchangeStatus
         , testCase "the longest input within the limits of both fields is validated" . withCollections $ \_ host -> do
             owner <- newCollection host
             let fourBytes count = encodeUtf8 (Text.replicate count "\x1F434")
@@ -194,7 +194,7 @@ formTests =
 
             forM_ [(ChunkedBody, 411), (KnownLength (size + 1), 400), (KnownLength (size - 1), 400)] $ \(declared, status) -> do
                 form <- formRequest (ownerToken owner) "add" body
-                response <- runApplication (application ignoreMessages host) form{requestBodyLength = declared}
+                response <- answerOf host form{requestBodyLength = declared}
                 (show declared, exchangeStatus response) @?= (show declared, status)
 
             page <- ownerPage host owner
@@ -264,14 +264,14 @@ titleTests =
             revoked <- addGrant owner 4 (Set.singleton AddArticles) whole later
             removeGrant owner revoked
             unknown <- unknownBearer owner
-            reference <- runApplication (application ignoreMessages host) (pageRequest "v2.malformed")
+            reference <- answerOf host (pageRequest "v2.malformed")
             withUnchangedPage host owner . forM_ ((,) <$> [single, reader, expired, revoked, unknown, "v2.malformed"] <*> ["https://example.com/new", "https://example.com/target", ""]) $ \(holder, url) -> do
                 (response, requests) <- submitFinding (Just "Found") host holder [("url", url)]
                 assertSameResponse reference response
                 requests @?= []
         , testCase "a link that is revoked during the request gets the invalid-link page" . withCollections $ \_ host -> forM_ [Just "Found", Nothing] $ \found -> do
             owner <- newCollection host
-            reference <- runApplication (application ignoreMessages host) (pageRequest "v2.malformed")
+            reference <- answerOf host (pageRequest "v2.malformed")
             holder <- addGrant owner 1 (Set.fromList [ReadArticles, AddArticles]) (WholeCollection (collectionIdentifier owner)) later
             withUnchangedPage host owner $
                 submitWith (\_ -> foundTitle found <$ removeGrant owner holder) host holder [("url", "https://example.com/new")] >>= assertSameResponse reference
@@ -345,7 +345,7 @@ invalidAddition = [("url", ""), ("title", "")]
 
 assertDenied :: CollectionHost -> Text -> [[(ByteString, ByteString)]] -> Assertion
 assertDenied host token additions = do
-    reference <- runApplication (application ignoreMessages host) (pageRequest "v2.malformed")
+    reference <- answerOf host (pageRequest "v2.malformed")
     forM_ additions $ submit host token >=> assertSameResponse reference
 
 -- | The page contains no bearer path other than that of the given bearer.

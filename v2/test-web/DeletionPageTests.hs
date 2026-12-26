@@ -65,22 +65,22 @@ holderTests =
             owner <- newCollection host
             addArticles owner (map (setReadState state . numberedArticle) [1 .. 60])
             delegates <- holders owner
-            ownerPage' <- send host (pageRequest (ownerToken owner))
+            ownerPage' <- answerOf host (pageRequest (ownerToken owner))
             offered ownerPage' @?= ["/b/" <> ownerToken owner <> "/delete-collection"]
-            deletion <- send host (deletionRequest (ownerToken owner))
+            deletion <- answerOf host (deletionRequest (ownerToken owner))
             (exchangeStatus deletion, map content (elements ["h1"] (parsePage (exchangeBody deletion)))) @?= (200, ["Delete this collection"])
             assertContains (exchangeBody deletion) "This collection contains 60 articles."
             forM_ delegates $ \bearer -> do
-                page <- send host (pageRequest bearer)
+                page <- answerOf host (pageRequest bearer)
                 exchangeStatus page @?= 200
                 offered page @?= []
-                send host (deletionRequest bearer) >>= assertSameResponse page
+                answerOf host (deletionRequest bearer) >>= assertSameResponse page
         , testCase "the page is the same for each list and page number, and opening it deletes nothing" . withCollections $ \_ host -> do
             owner <- newCollection host
             addArticles owner (map numberedArticle [1 .. 60])
-            plain <- send host (deletionRequest (ownerToken owner))
+            plain <- answerOf host (deletionRequest (ownerToken owner))
             withUnchangedPage host owner . forM_ [[("page", Just "2")], [("all", Nothing), ("page", Just "9")], [("confirm", Just "yes")]] $ \query ->
-                send host (deletionRequest (ownerToken owner)){queryString = query} >>= assertSameResponse plain
+                answerOf host (deletionRequest (ownerToken owner)){queryString = query} >>= assertSameResponse plain
         ]
 
 submissionTests :: TestTree
@@ -93,19 +93,19 @@ submissionTests =
             delegates <- holders owner
             neighbor <- newCollection host
             addArticles neighbor (map numberedArticle [1 .. 3])
-            reference <- send host (pageRequest "v2.malformed")
+            reference <- answerOf host (pageRequest "v2.malformed")
 
             withUnchangedPage host neighbor $ do
                 deleted <- submit ignoreMessages host (ownerToken owner) "confirm=yes"
                 (exchangeStatus deleted, lookup "Location" (exchangeHeaders deleted), exchangeBody deleted) @?= (303, Just "/deleted/collection", "")
-            receipt <- send host defaultRequest{pathInfo = ["deleted", "collection"]}
+            receipt <- answerOf host defaultRequest{pathInfo = ["deleted", "collection"]}
             assertContains (exchangeBody receipt) "Backups of the server can still contain it."
             assertContains (exchangeBody reference) "or what it led to was deleted."
             forM_ (ownerToken owner : delegates) $ \bearer -> do
                 forM_ [[], ["link"], ["links"], ["delete-collection"]] $ \segments ->
-                    send host defaultRequest{pathInfo = ["b", bearer] <> segments} >>= assertSameResponse reference
+                    answerOf host defaultRequest{pathInfo = ["b", bearer] <> segments} >>= assertSameResponse reference
                 forM_ [("add", "url=https%3A%2F%2Fexample.com%2F&title=New"), ("link", "permission=read&scope=collection&days=7"), ("delete-collection", "confirm=yes"), ("delete-collection", "")] $ \(action, body) ->
-                    (formRequest bearer action body >>= send host) >>= assertSameResponse reference
+                    (formRequest bearer action body >>= answerOf host) >>= assertSameResponse reference
         , testCase "a missing confirmation gives 422 with the page and a message, and deletes nothing" . withCollections $ \_ host -> do
             owner <- newCollection host
             addArticles owner (map numberedArticle [1 .. 3])
@@ -124,12 +124,12 @@ submissionTests =
             delegates <- holders owner
             unknown <- unknownBearer owner
             expired <- addGrant owner 9 everything (WholeCollection (collectionIdentifier owner)) (day 0)
-            reference <- send host (pageRequest "v2.malformed")
+            reference <- answerOf host (pageRequest "v2.malformed")
             withUnchangedPage host owner . forM_ ((,) <$> (unknown : expired : delegates) <*> ["confirm=yes", ""]) $ \(bearer, body) ->
                 submit ignoreMessages host bearer body >>= assertSameResponse reference
             holdWriteLock owner . forM_ (unknown : expired : delegates) $ \bearer ->
                 submit ignoreMessages host bearer "confirm=yes" >>= assertSameResponse reference
-            mapM_ (\bearer -> send host (pageRequest bearer) >>= (@?= 200) . exchangeStatus) delegates
+            mapM_ (\bearer -> answerOf host (pageRequest bearer) >>= (@?= 200) . exchangeStatus) delegates
         , testCase "a busy, read-only, or corrupt collection gives 503 or 500, and nothing is deleted" . withCollections $ \_ host -> do
             owner <- newCollection host
             addArticles owner (map numberedArticle [1 .. 3])
@@ -149,10 +149,10 @@ submissionTests =
         , testCase "a damaged article prevents the page with the number, but not a confirmed submission" . withCollections $ \_ host -> do
             owner <- newCollection host
             corruptArticle owner "123e4567-e89b-42d3-a456-426614174002" (day 1)
-            send host (deletionRequest (ownerToken owner)) >>= (@?= 500) . exchangeStatus
+            answerOf host (deletionRequest (ownerToken owner)) >>= (@?= 500) . exchangeStatus
             submit ignoreMessages host (ownerToken owner) "" >>= (@?= 500) . exchangeStatus
             submit ignoreMessages host (ownerToken owner) "confirm=yes" >>= (@?= 303) . exchangeStatus
-            send host (pageRequest (ownerToken owner)) >>= (@?= 404) . exchangeStatus
+            answerOf host (pageRequest (ownerToken owner)) >>= (@?= 404) . exchangeStatus
         ]
 
 everything :: Set.Set Permission
@@ -175,9 +175,6 @@ offered = filter ("/delete-collection" `Text.isInfixOf`) . mapMaybe (attribute "
 
 deletionRequest :: Text -> Request
 deletionRequest bearer = (pageRequest bearer){pathInfo = ["b", bearer, "delete-collection"]}
-
-send :: CollectionHost -> Request -> IO Exchange
-send host = runApplication (application ignoreMessages host)
 
 submit :: (Text -> IO ()) -> CollectionHost -> Text -> ByteString -> IO Exchange
 submit logMessage host bearer body = formRequest bearer "delete-collection" body >>= runApplication (application logMessage host)

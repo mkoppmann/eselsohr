@@ -190,7 +190,7 @@ holderTests =
         , testCase "a holder who can’t inspect links gets its own page, and one with an expired link the invalid-link page" . withCollections $ \_ host -> do
             owner <- newCollection host
             _ <- issue host (ownerToken owner) "Neighbor" [] "collection"
-            let open bearer = runApplication (application ignoreMessages host) (pageRequest bearer)
+            let open bearer = answerOf host (pageRequest bearer)
             open (ownerToken owner) >>= (@?= ["/b/" <> ownerToken owner <> "/links"]) . offered
             let whole = WholeCollection (collectionIdentifier owner)
                 allBut permission = Set.delete permission (Set.fromList [minBound .. maxBound])
@@ -217,7 +217,7 @@ holderTests =
             owner <- newCollection host
             addLinks owner 60
             let page number = do
-                    response <- runApplication (application ignoreMessages host) (pageRequest (ownerToken owner)){pathInfo = ["b", ownerToken owner, "links"], queryString = [("page", Just number)]}
+                    response <- answerOf host (pageRequest (ownerToken owner)){pathInfo = ["b", ownerToken owner, "links"], queryString = [("page", Just number)]}
                     exchangeStatus response @?= 200
                     pure (map (attribute "id") (listed (parsePage (exchangeBody response))))
             pages <- mapM page ["1", "2"]
@@ -227,7 +227,7 @@ holderTests =
         , testCase "a link that can only manage others which do nothing doesn’t offer the list" . withCollections $ \_ host -> do
             owner <- newCollection host
             manager <- issue host (ownerToken owner) "Manager" ["delegate", "inspect", "revoke"] "collection"
-            page <- runApplication (application ignoreMessages host) (pageRequest manager)
+            page <- answerOf host (pageRequest manager)
             assertContains (exchangeBody page) "This link offers no actions on this page."
             offered page @?= []
         , testCase "a list without links says so" . withCollections $ \_ host -> do
@@ -250,7 +250,7 @@ revocationTests =
             tablet <- issue host (ownerToken owner) "Tablet" ["read", "delegate"] "collection"
             guest <- issue host tablet "Guest" ["read"] "collection"
             other <- issue host (ownerToken owner) "Other" ["read"] "collection"
-            let open bearer = runApplication (application ignoreMessages host) (pageRequest bearer)
+            let open bearer = answerOf host (pageRequest bearer)
             unknown <- unknownBearer owner >>= open
             before <- mapM open [other, ownerToken owner]
 
@@ -299,7 +299,7 @@ revocationTests =
             blind <- issue host (ownerToken owner) "Blind" ["delegate", "revoke"] "collection"
             forM_ [blind, ownerToken owner] $ \bearer -> do
                 request <- formRequest bearer "links" "link=123e4567-e89b-42d3-a456-426614174099&page=7"
-                response <- runApplication (application ignoreMessages host) request{queryString = [("all", Nothing), ("page", Just "3"), ("goto", Just "https://evil.example")]}
+                response <- answerOf host request{queryString = [("all", Nothing), ("page", Just "3"), ("goto", Just "https://evil.example")]}
                 (exchangeStatus response, lookup "Location" (exchangeHeaders response)) @?= (303, Just ("/b/" <> encodeUtf8 bearer <> "/links?page=3"))
         , testCase "a busy collection gives 503 and keeps the link" . withCollections $ \_ host -> do
             owner <- newCollection host
@@ -313,7 +313,7 @@ revocationTests =
             _ <- issue host (ownerToken owner) "Oldest" [] "collection"
             links <- parsedItems <$> linksPage host (ownerToken owner)
             addLinks owner 998
-            let another = formRequest (ownerToken owner) "link" "scope=collection&days=7&name=Newest" >>= runApplication (application ignoreMessages host)
+            let another = formRequest (ownerToken owner) "link" "scope=collection&days=7&name=Newest" >>= answerOf host
             full <- another
             exchangeStatus full @?= 409
             revoke host (ownerToken owner) [("link", identifier) | (_, identifier) <- links] >>= (@?= 303) . exchangeStatus
@@ -325,10 +325,10 @@ revocationTests =
     parsedItems response = [(Text.concat (map content (elements ["h2"] [item])), identifier) | item <- listed (parsePage (exchangeBody response)), Just identifier <- [attribute "id" item]]
 
 revoke :: CollectionHost -> Text -> [(ByteString, Text)] -> IO Exchange
-revoke host bearer fields = formRequest bearer "links" (renderSimpleQuery False (map (fmap encodeUtf8) fields)) >>= runApplication (application ignoreMessages host)
+revoke host bearer fields = formRequest bearer "links" (renderSimpleQuery False (map (fmap encodeUtf8) fields)) >>= answerOf host
 
 linksPage :: CollectionHost -> Text -> IO Exchange
-linksPage host bearer = runApplication (application ignoreMessages host) (pageRequest bearer){pathInfo = ["b", bearer, "links"]}
+linksPage host bearer = answerOf host (pageRequest bearer){pathInfo = ["b", bearer, "links"]}
 
 issue :: CollectionHost -> Text -> ByteString -> [ByteString] -> ByteString -> IO Text
 issue host bearer name permissions scope = do
@@ -338,7 +338,7 @@ issue host bearer name permissions scope = do
         [] -> assertFailure "no link was issued"
 
 requestLink :: CollectionHost -> Text -> ByteString -> [ByteString] -> ByteString -> IO Exchange
-requestLink host bearer name permissions scope = formRequest bearer "link" (renderSimpleQuery False fields) >>= runApplication (application ignoreMessages host)
+requestLink host bearer name permissions scope = formRequest bearer "link" (renderSimpleQuery False fields) >>= answerOf host
   where
     fields = [("permission", permission) | permission <- permissions] <> [("scope", scope), ("days", "7"), ("name", name)]
 
