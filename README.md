@@ -11,6 +11,14 @@ There are no user accounts: whoever has a link has its access.
 The owner URL of a collection allows everything, so keep it as safe as a password.
 With it, you can create links that allow less, for example only reading for a week, and revoke them again.
 
+These screenshots show the page of an owner, the form for a new link, and what this link opens on a phone with dark colors:
+
+<p>
+<img src="docs/screenshots/phone-light.webp" width="32%" alt="A collection with a search, unread articles, and buttons to mark each one as read, to share it, and to edit it">
+<img src="docs/screenshots/share-phone-light.webp" width="32%" alt="A form with a checkbox for each permission, of which only reading is checked, and with a field for the days until the link expires">
+<img src="docs/screenshots/shared-phone-dark.webp" width="32%" alt="The same collection with the date on which the link expires, and without any button to change an article">
+</p>
+
 This page describes Eselsohr 2, a rewrite that can’t open the collections of version 1.
 [Version 1](https://github.com/mkoppmann/eselsohr/tree/0ea57063ffea77251e83331b81a1fe87cf4294f0) shows the code base before LLMs touched it.
 
