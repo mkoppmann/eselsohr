@@ -2,11 +2,9 @@
 Module      : SharePageTests
 Description : Tests of the page with the forms for links
 
-The tests of the pure page compare the choices that each grant gets, for a collection and for one article, with a table, and check the structure of the page on every combination of permissions.
-Every choice has to be one that the operation policy accepts, which "LinkPageTests" checks for the requests.
-
-The other tests send requests to the application in process: a holder without forms receives its own page, and an address with the identifier of no existing article never leads to a form for the collection.
-"FlowTests" submits the forms.
+The tests of the pure page compare the choices that each grant gets with a table, and check the structure of the page on every combination of permissions.
+The other tests send requests to the application, where an address with the identifier of no existing article never leads to a form for the collection.
+"FlowTests" submits the forms, and "LinkPageTests" checks that the operation policy accepts every choice.
 -}
 module SharePageTests (sharePageTests) where
 
@@ -141,7 +139,6 @@ sharePageTests =
             mapM_ (`assertContains` "value=\"123e4567-e89b-42d3-a456-426614174002\"") pages
         ]
 
--- | The page with the forms for links at this query.
 sharing :: CollectionHost -> Text -> Query -> IO Exchange
 sharing host bearer query = runApplication (application ignoreMessages host) (pageRequest bearer){pathInfo = ["b", bearer, "link"], queryString = query}
 

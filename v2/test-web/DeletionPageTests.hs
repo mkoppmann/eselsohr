@@ -2,8 +2,7 @@
 Module      : DeletionPageTests
 Description : Tests of the page on which the owner deletes the collection
 
-The pure tests read the rendered page as a tree of elements.
-The other tests use real collections: who sees the page, which submissions delete the collection, what every link receives afterward, and that nothing else is deleted.
+The pure tests read the rendered page as a tree of elements, and the other ones use real collections.
 "FlowTests" submits the form as the page shows it.
 -}
 module DeletionPageTests (deletionPageTests) where
@@ -171,7 +170,6 @@ holders owner = forM (zip [1 ..] grants) $ \(seed, (permissions, scope)) -> addG
         , (everything, OneArticle (collectionIdentifier owner) (articleId (numberedArticle 1)))
         ]
 
--- | The addresses of the page that deletes the collection on another page.
 offered :: Exchange -> [Text]
 offered = filter ("/delete-collection" `Text.isInfixOf`) . mapMaybe (attribute "href") . elements ["a"] . parsePage . exchangeBody
 

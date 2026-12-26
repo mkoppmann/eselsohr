@@ -2,9 +2,7 @@
 Module      : FlowTests
 Description : Whole flows through the forms that the pages offer
 
-Each flow starts at a bearer URL and takes every other request from the page it has received, like a browser without scripts.
-It fills in the visible fields of a form, chooses from the options that it offers, submits them with the hidden ones and the button to the action of the form, and follows the redirect, or it opens a link to another list or page.
-Like a browser, it keeps the fragment of the action, which a redirect lacks, and continues at the article that this fragment names.
+Each flow starts at a bearer URL and behaves like a browser without scripts: it takes every other request from the page it has received, and continues at the article that the fragment of a form’s action names.
 The flows know no route, query, or hidden field, so they fail if a page and the route of its form or link disagree.
 -}
 module FlowTests (flowTests) where
@@ -325,7 +323,6 @@ flowTests =
         ]
   where
     at time host = host{hostClock = pure (day time)}
-    -- The buttons of the articles belong to a form outside of the list.
     shareArticle host title page = listed title page >>= send host "Share" [] . ([form | form <- elements ["form"] page, attribute "id" form == Just "share"] <>)
     expiration page = [content note | note <- elements ["p"] page, attribute "class" note == Just "quiet", "This link expires" `Text.isPrefixOf` content note]
     assertInvalid host address = do
@@ -336,7 +333,6 @@ flowTests =
 -- Requests
 ------------------------------------------------------------------------
 
--- | The page at a path of the application.
 open :: CollectionHost -> Text -> IO [Node]
 open host path = do
     page <- runApplication (application ignoreMessages host) (requestFor path defaultRequest)
@@ -358,7 +354,6 @@ pagesToward host text = go (10 :: Int)
         | steps == 0 = assertFailure ("the link " <> show text <> " never ends")
         | otherwise = (page :) <$> (follow host text page >>= go (steps - 1))
 
--- | The path of the new link that a page shows.
 newLink :: [Node] -> IO Text
 newLink page = case [path | (address, shown) <- addresses (elements ["main"] page), address == shown, Just path <- [Text.stripPrefix "https://eselsohr.example" address]] of
     [path] -> pure path
@@ -376,9 +371,7 @@ submit host button typed = fmap snd . submitAt host button typed
 submitAt :: CollectionHost -> Text -> [(ByteString, Text)] -> [Node] -> IO (Maybe Text, [Node])
 submitAt = submitExpecting 303
 
-{- | Submit a form and return the page of the response with this status, or the page to which it redirects.
-The typed values replace those of the text fields and switch the checkboxes with these values, like a click on each of them.
--}
+-- | The typed values replace those of the text fields and switch the checkboxes with these values, like a click on each of them.
 submitExpecting :: Int -> CollectionHost -> Text -> [(ByteString, Text)] -> [Node] -> IO (Maybe Text, [Node])
 submitExpecting status host button typed page = do
     form <- case filter ((== button) . formButton) (forms page) of
@@ -401,13 +394,12 @@ submitExpecting status host button typed page = do
         Nothing -> pure (parsePage (exchangeBody response))
     pure (targetOf (formAction form) shown, shown)
 
--- | The title of the article that the fragment of an address names on a page.
 targetOf :: Text -> [Node] -> Maybe Text
 targetOf address page = listToMaybe [Text.concat (map content (elements ["h2"] [item])) | item <- elements ["li"] page, attribute "id" item == Just place]
   where
     place = Text.drop 1 (Text.dropWhile (/= '#') address)
 
--- | Change the target of a request to an address, whose fragment a browser doesn’t send.
+-- | A browser doesn’t send the fragment of an address.
 requestFor :: Text -> Request -> Request
 requestFor address request = request{pathInfo = segments, queryString = query}
   where
@@ -435,7 +427,6 @@ data Field = Field
 -- | A checkbox with whether it is chosen at first, a list with the values of its options, or another field.
 data Kind = Hidden | Typed | Box Bool | Choice [Text]
 
--- | Whether a holder who types this value into a field with this name, or switches the checkbox with both, means this field.
 fills :: (ByteString, Text) -> Field -> Bool
 fills (name, text) field =
     name == fieldName field && case fieldKind field of
@@ -462,36 +453,29 @@ forms page =
             (_, Just "hidden") -> Field name (value "value" input) Hidden
             (_, Just "checkbox") -> Field name (value "value" input) (Box (isJust (attribute "checked" input)))
             _ -> Field name (value "value" input) Typed
-    -- The value of each option, which is its text unless it has another one, and whether it is chosen at first.
     options select = [(fromMaybe (content option) (attribute "value" option), isJust (attribute "selected" option)) | option <- elements ["option"] [select]]
 
--- | The part of the page that shows the article with this title.
 listed :: Text -> [Node] -> IO [Node]
 listed title page = case [item | item <- elements ["li"] page, title `elem` map content (elements ["h2"] [item])] of
     [item] -> pure [item]
     found -> assertFailure ("found " <> show (length found) <> " articles with the title " <> show title)
 
--- | The number of the page, if its list has several.
 shownPage :: [Node] -> [Text]
 shownPage page = map content (elements ["span"] (elements ["nav"] page))
 
--- | Each text on the page, in its order.
 texts :: [Node] -> [Text]
 texts = concatMap $ \case
     Element _ _ children -> texts children
     Content text -> [Text.strip text | not (Text.null (Text.strip text))]
 
--- | The address and the text of the link to each article.
 links :: [Node] -> [(Text, Text)]
 links = addresses . elements ["li"]
 
--- | The address and the text of each link to another list or page.
 navigation :: [Node] -> [(Text, Text)]
 navigation page = addresses (elements ["nav"] page <> [part | part <- elements ["div"] page, attribute "class" part == Just "actions"])
 
 addresses :: [Node] -> [(Text, Text)]
 addresses nodes = [(value "href" link, content link) | link <- elements ["a"] nodes]
 
--- | The value of an attribute, or empty text if it is missing.
 value :: Text -> Node -> Text
 value name = fromMaybe "" . attribute name

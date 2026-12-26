@@ -6,7 +6,7 @@ The tests read the colors of both schemes and the rules that use them from the s
 A text color counts against the plain background color of its own rule, or else of the page, and borders and outlines count against the page.
 The tests see neither a color that an element inherits from another rule nor a gradient, so those need a look in a browser.
 
-They also compare the style element of each fixed page and of a bearer page with the digest in the content security policy, and expect the whole policy, so that it can’t allow anything else.
+They also expect the whole content security policy, so that it can’t allow anything except the style element of the pages.
 -}
 module StyleTests (styleTests) where
 
@@ -67,7 +67,6 @@ styleTests =
     dark = declarationsOf "@media (prefers-color-scheme: dark) { :root"
     declarationsOf selector = fromMaybe [] (lookup selector rules)
 
--- | The content of the only style element of a page.
 onlyStyle :: ByteString -> IO ByteString
 onlyStyle html = case Text.splitOn "<style" (decodeUtf8 html) of
     [_, rest] | Just content <- Text.stripPrefix ">" rest -> pure (encodeUtf8 (fst (Text.breakOn "</style>" content)))
@@ -77,7 +76,7 @@ onlyStyle html = case Text.splitOn "<style" (decodeUtf8 html) of
 -- Rules
 ------------------------------------------------------------------------
 
--- | The rules of the stylesheet with their declarations; the selector of a nested rule starts with the one around it.
+-- | The rules with their declarations; the selector of a nested rule starts with the one around it.
 rules :: [(Text, [(Text, Text)])]
 rules =
     [ (Text.unwords (Text.words (Text.dropEnd 1 selector)), mapMaybe declaration (Text.splitOn ";" body))
@@ -105,7 +104,6 @@ pairs =
         Just value | [color] <- variables value, value == "var(" <> color <> ")" -> color
         _ -> "--back"
 
--- | The custom properties that a text uses.
 variables :: Text -> [Text]
 variables = map (Text.takeWhile (/= ')')) . drop 1 . Text.splitOn "var("
 
@@ -113,11 +111,10 @@ variables = map (Text.takeWhile (/= ')')) . drop 1 . Text.splitOn "var("
 -- Contrast
 ------------------------------------------------------------------------
 
--- | The contrast ratio of two luminances, from 1 to 21.
 contrast :: Double -> Double -> Double
 contrast a b = (max a b + 0.05) / (min a b + 0.05)
 
--- | The relative luminance of a color such as @#fff@ or @#1a1a1a@ in a scheme.
+-- | The relative luminance of a color such as @#fff@ or @#1a1a1a@.
 luminance :: [(Text, Text)] -> Text -> IO Double
 luminance scheme name = case Text.unpack <$> lookup name scheme of
     Just ('#' : digits) | all isHexDigit digits, Just channels <- split (map digitToInt digits) -> pure (sum (zipWith (*) [0.2126, 0.7152, 0.0722] (map linear channels)))

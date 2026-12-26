@@ -2,7 +2,6 @@
 Module      : WordingTests
 Description : Unit tests of the words for the time left
 
-The tests compare the text on both sides of each change of unit and of the deadline.
 "SharePageTests" and "LinkPageTests" compare the words for permissions.
 -}
 module WordingTests (wordingTests) where

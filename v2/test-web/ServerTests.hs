@@ -2,15 +2,13 @@
 Module      : ServerTests
 Description : HTTP tests of the application and the Warp settings
 
-Most tests start the application under Warp on an ephemeral port for the duration of the test and talk to it with raw requests; the body limit, the bearer boundary, and the operator messages of parallel requests are also checked by calling the application directly.
-Each test serves temporary collections directories of its own.
-The tests check the security headers on page and error responses, HEAD without a body, the declared body length and its limit, that a connection ends with the first response, and that presented text on bearer routes creates no file.
-The tests of parallel requests present several bearers at once, for separate collections and for the same one, and hold the requests until all of them are inside a transaction or, for the same collection, wait for their turn.
-One of them makes these requests fail and checks that each operator message is written at once, since parts could mix with those of another request.
+Most tests talk to the application under Warp with raw requests, and each has temporary collections of its own.
+
+The tests of parallel requests hold them until all are inside a transaction or, for the same collection, wait for their turn.
+One of them checks that each operator message is written at once, since parts could mix with those of another request.
 Client and server run in the same process, whose single capability is checked here, because it shows that "Main" runs one test at a time.
 
-The tests of links send the requests of 'servedRequests', which cover every served route.
-'secrecyTests' make them fail at each step from the bearer to the write, together with requests that match no route or that Warp rejects, and check that the secret reaches neither the reply nor standard error of the process.
+'secrecyTests' make 'servedRequests' fail at each step from the bearer to the write, together with requests that match no route or that Warp rejects, and check that the secret of the bearer reaches neither the reply nor standard error of the process.
 'headerTests' repeat them with headers that name another origin or carry a cookie, and expect the same replies and the same effect.
 -}
 module ServerTests (serverTests) where
@@ -170,7 +168,6 @@ boundaryTests =
         , defaultRequest{requestMethod = "POST", pathInfo = ["b", presented, "add"], requestBodyLength = KnownLength 0}
         ]
 
--- | Arbitrary text, text shaped like a bearer with wrong field lengths, and oversized text.
 presentedText :: Gen Text
 presentedText =
     oneof
@@ -182,7 +179,6 @@ presentedText =
     base64 low high = choose (low, high) >>= fmap Text.pack . flip vectorOf (elements alphabet)
     alphabet = ['A' .. 'Z'] <> ['a' .. 'z'] <> ['0' .. '9'] <> "-_"
 
--- | The status of the response that the application gives directly, without a listener.
 statusOf :: Application -> Request -> IO Int
 statusOf app = fmap exchangeStatus . runApplication app
 
@@ -244,9 +240,7 @@ parallelTests =
     shown = Char8.pack . show @Int
     titlesIn page = [title number size | number <- numbers, size <- rounds, (title number size <> "</a>") `ByteString.isInfixOf` rawBody page]
 
-{- | Serve a host for requests to one collection, whose operations take turns, and let them alternate.
-The first operation of the first request ends only when the given number of requests have arrived and the others wait for their turn, or after two seconds.
--}
+-- | Let requests to one collection, whose operations take turns, alternate: the first operation ends only when this many requests have arrived and the others wait for their turn, or after two seconds.
 withQueueingServer :: CollectionHost -> Int -> ((ByteString -> IO RawResponse) -> IO a) -> IO a
 withQueueingServer host parties action = do
     arrived <- newIORef []
@@ -282,7 +276,7 @@ inParallel actions = do
         pure result
     mapM (takeMVar >=> either throwIO pure) results
 
--- | An action that returns as soon as the given number of threads wait in it, or after two seconds, so that a test with fewer requests than expected fails with their responses.
+-- | An action that returns as soon as this many threads wait in it, or after two seconds, so that a test with fewer requests than expected fails with their responses.
 newBarrier :: Int -> IO (IO ())
 newBarrier parties = do
     waiting <- newMVar []
@@ -369,7 +363,7 @@ headerTests =
             ]
         ]
   where
-    -- The reply to the owner or to an unknown bearer and the page of a reader afterward, without the bearers, the collection identifier in the bearer of a new link, and the date.
+    -- The reply to the owner or to an unknown bearer and the page of a reader afterward, without what differs between two collections.
     outcome host headers known served = withStored $ \collections owner -> do
         bearer <- if known then pure (ownerToken owner) else unknownBearer owner
         reader <- addGrant owner 2 (Set.singleton ReadArticles) (WholeCollection (collectionIdentifier owner)) later
@@ -418,7 +412,7 @@ serveTests =
             length (Char8.lines written) @?= 1
         ]
 
--- | Serve a host with operator messages on standard error, use its port and an action that stops it, and return once it has ended.
+-- | Serve a host with operator messages on standard error, and return once the server has ended.
 serving :: CollectionHost -> (PortNumber -> IO () -> IO a) -> IO a
 serving host use = do
     (port, reserved) <- openFreePort
@@ -438,7 +432,6 @@ serving host use = do
         within 10 "the server did not end within ten seconds" (takeMVar ended) >>= either throwIO pure
         pure result
 
--- | Headers in which a proxy or a client can name another origin.
 foreignOrigin :: [ByteString]
 foreignOrigin = ["X-Forwarded-Host: evil.example", "X-Forwarded-Proto: http", "X-Forwarded-Prefix: /evil", "Forwarded: host=evil.example;proto=http"]
 
@@ -453,7 +446,7 @@ data Served = Served
 
 {- | The requests of an owner to each served route of a bearer, one for each kind of reply.
 A request with the status 303 has to change what a reader sees, also after the ones before it, so each edit that succeeds has an article of its own, and the deletions come last.
-The tests of links send these requests, and one of them fails if a served action is missing here.
+A test fails if a served action is missing here.
 -}
 servedRequests :: [Served]
 servedRequests =
@@ -502,7 +495,7 @@ storedArticle, otherStoredArticle :: Text
 storedArticle = "123e4567-e89b-42d3-a456-426614174002"
 otherStoredArticle = "123e4567-e89b-42d3-a456-426614174003"
 
-{- | Send a request that presents the bearer, and check the status of the reply, if there is one, and all that reaches standard error.
+{- | Check the status of the reply, if there is one, and all that reaches standard error.
 The secret of the bearer may appear in neither, and the reply may not name the origin of 'foreignOrigin'.
 -}
 assertSecret :: CollectionHost -> Text -> ByteString -> Maybe Int -> ByteString -> Assertion
@@ -521,7 +514,6 @@ assertSecret host bearer sent status written = do
 wellFormed :: Text
 wellFormed = "v2.Ej5FZ-ibQtOkVkJmFBdAAA.AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
 
--- | A path segment that looks like a bearer but isn’t one.
 bearerShaped :: ByteString
 bearerShaped = "v2.AAAAAAAAAAAAAAAAAAAAAA.secretsecretsecretsecretsecretsecretsecr"
 
@@ -537,7 +529,7 @@ serveApplication app action =
         action (exchange (fromIntegral port))
 
 {- | Serve one connection with the operator messages on standard error, as in production, and return the reply, if there is one, and all that reaches standard error.
-Warp calls its exception hook after the reply and in some cases after it closed the connection, so the result is complete once the thread of the connection has ended.
+Warp can call its exception hook after it closed the connection, so the result is complete once the thread of the connection has ended.
 An exception that ends this thread fails the test, since GHC would print its text.
 -}
 serveLogged :: CollectionHost -> ByteString -> IO (Maybe RawResponse, ByteString)
@@ -559,7 +551,6 @@ assertPageHeaders response = do
     assertCommonHeaders response
     header "Content-Type" response @?= ["text/html; charset=utf-8"]
 
--- | The security headers that every reply carries, and no cookie.
 assertCommonHeaders :: RawResponse -> Assertion
 assertCommonHeaders response = do
     mapM_ (\(name, value) -> (name, header name response) @?= (name, [value])) securityHeaders

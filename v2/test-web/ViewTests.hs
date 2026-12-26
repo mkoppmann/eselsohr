@@ -2,8 +2,6 @@
 Module      : ViewTests
 Description : Tests of the view of a list, its query, and the neighbors on its page
 
-A table states the view of typical and malformed queries.
-Properties over generated queries, views, and collections check that a rendered view is parsed again, that every query gives a possible page number, and that the neighbor of an article takes its place when it leaves the list.
 The generated collections have few different creation times, so that many articles share one.
 -}
 module ViewTests (viewTests) where
@@ -100,13 +98,11 @@ tags = oneof [elements ["c++ & co", "a=b#c?d%20", "\x1f392", "<br>", "all"], Tex
 texts :: Gen SearchText
 texts = oneof [elements ["c++ & Co", "a=b#c?d%20", "100%", "\"><script>", "\x1f392", "İ", Text.replicate 100 "é"], Text.pack <$> arbitrary] `suchThatMap` (either (const Nothing) Just . mkSearchText)
 
--- | Queries of names and values that a view uses, and of similar ones.
 generatedQuery :: Gen Query
 generatedQuery = listOf ((,) <$> elements ["all", "tag", "search", "page", "added", "PAGE", ""] <*> value)
   where
     value = oneof [pure Nothing, Just <$> elements ["", "0", "-1", "x", "9999999999999999999999"], Just . encodeUtf8 . Text.show <$> choose (1, 5 :: Int)]
 
--- | Up to 170 articles in no particular order, which were added at three different times.
 collections :: Gen [Article]
 collections = do
     count <- choose (0, 170)

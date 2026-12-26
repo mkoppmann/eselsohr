@@ -2,9 +2,8 @@
 Module      : ConfigTests
 Description : Tests for parsing configuration values
 
-The tests supply lists of variables and check unknown variables, required values, the defaults of the listener and the quota, the formats of the listener, the public origin with its host, and the quota, the loopback rule for plain HTTP, and the operator messages for each error.
-Loading tests check that the data and collections directories must exist, mostly with a function that names the existing ones.
-With @doesDirectoryExist@, which the executable passes, regular files in a temporary directory count as missing.
+Most tests of loading name the existing directories in a function.
+With @doesDirectoryExist@, which the executable passes, regular files count as missing.
 -}
 module ConfigTests (configTests) where
 

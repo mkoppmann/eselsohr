@@ -2,21 +2,11 @@
 Module      : ExecutableTests
 Description : Tests that start the built executable
 
-Only the executable chooses the clock, the random generator, the streams, the exit status, and the check of the directories, and passes the configured quota to the Store, so these tests run it as an operator does, with arguments, temporary data directories, and an environment with only the variables of the test.
+Only the executable chooses the clock, the random generator, the streams, the exit status, and the check of the directories, and passes the quota on, so these tests run it as an operator does, with an environment that has only the variables of the test.
 Cabal builds it for this suite and puts it into the search path, so the suite has to be started through Cabal.
 
-'commandTests' check what a run prints without a command that can start, and that it leaves the data directory as it was.
-'creationTests' do the same for @create-collection@, also when it fails or nobody can read its output.
-'serveTests' add articles to a created collection through the running server, also up to a configured quota, and without a title, take its collections directory away, take all of its connections, start it with ports and Unix sockets that are free, abandoned, or occupied, and pass it sockets as systemd does.
-Their only trusted authority is one of this module, so that the result doesn’t depend on the certificates of the system.
-'stopTests' send signals to a running server while requests wait for their body, connections are idle or wait, no descriptor is free, or nobody reads its messages.
-'backupTests' back up a collection beside a running server, and try outputs and collections that make this fail.
-'storedBackupTests' store backups of all collections beside a running server, and look at the messages about collections with a problem.
-'exportTests' export the articles of a collection beside a running server, and try the same.
-'resetTests' replace the owner link of a collection beside a running server, and try the same.
-'restoreTests' restore such a backup in the same and in another data directory, and try inputs that are no backup.
-'cleanupTests' delete a collection like its owner, and clean up beside a server and after it has ended.
-'lockTests' try which commands go together, where this process takes the exclusive lock, because no command holds it for long.
+The server trusts only an authority of this module, so that the result doesn’t depend on the certificates of the system.
+In 'lockTests', this process takes the exclusive lock, because no command holds it for long.
 Every run ends after 'limit' at the latest.
 -}
 module ExecutableTests (executableTests) where
@@ -126,7 +116,6 @@ commandTests =
             listDirectory (directory </> "collections") >>= (@?= [])
         ]
   where
-    -- Every path below this one, and the content of each file.
     contents path = do
         isDirectory <- doesDirectoryExist path
         if isDirectory
@@ -175,7 +164,7 @@ creationTests =
   where
     secret = Text.takeWhileEnd (/= '.') . renderBearer
 
--- | Outputs that accept no text. macOS has no device that behaves like a full disk.
+-- | macOS has no device that behaves like a full disk.
 brokenOutputs :: [(String, (Handle -> IO Finished) -> IO Finished)]
 brokenOutputs = ("a closed pipe", (closedPipe >>=)) : [("a full disk", (openFile "/dev/full" WriteMode >>=)) | os == "linux"]
   where
@@ -341,13 +330,13 @@ stopTests =
         [ testCase "a running request gets its response, and the next server opens its collection" . withData $ \directory -> do
             owner <- createOwner directory
             port <- freePort
-            -- The later signals change nothing.
             forM_ [("first", sigTERM, sigINT), ("second", sigINT, sigTERM)] $ \(name, one, other) -> do
                 let addition = additionOf name
                     end process = do
                         added <- exchangeLate port (ownerPage owner <> "/add") (ByteString.length addition) $ do
                             signal one process
                             awaitRefusal port
+                            -- The later signals change nothing.
                             addition <$ mapM_ (`signal` process) [one, other]
                         fmap rawStatus added @?= Just 303
                         waitForProcess process >>= (@?= ExitSuccess)
@@ -424,7 +413,7 @@ stopTests =
         connected <- tryJust (guard . isDoesNotExistError) (connecting port >>= close)
         either (\() -> threadDelay 1000 >> awaitListener port) pure connected
 
-    -- Wait until the server accepts no more connections. It resets one that waits for this at the stop.
+    -- The server resets a connection that waits to be accepted at the stop.
     awaitRefusal port = do
         connected <- tryJust (\err -> guard (isDoesNotExistError err || isResourceVanishedError err)) (connecting port >>= close)
         forM_ connected $ \() -> threadDelay 1000 >> awaitRefusal port
@@ -437,15 +426,12 @@ connecting :: PortNumber -> IO Socket
 connecting port = bracketOnError (socket AF_INET Stream defaultProtocol) close $ \client ->
     client <$ connect client (SockAddrInet port (tupleToHostAddress (127, 0, 0, 1)))
 
--- | Ask the server to stop, and expect a success.
 stop :: ProcessHandle -> IO ()
 stop process = terminateProcess process >> waitForProcess process >>= (@?= ExitSuccess)
 
--- | The path of the owner’s page.
 ownerPage :: Bearer -> ByteString
 ownerPage owner = "/b/" <> encodeUtf8 (renderBearer owner)
 
--- | Add an article whose title and URL contain this name.
 add :: PortNumber -> Bearer -> ByteString -> IO RawResponse
 add port owner = post port (ownerPage owner <> "/add") . additionOf
 
@@ -455,7 +441,7 @@ additionOf name = "url=https%3A%2F%2Fexample.com%2F" <> name <> "&title=" <> nam
 post :: PortNumber -> ByteString -> ByteString -> IO RawResponse
 post port target body = exchange port (request "POST" target ["Content-Length: " <> Char8.pack (show (ByteString.length body))] body)
 
--- | Start the server with these additional variables, use it, and return what it wrote to standard output and standard error after its start message.
+-- | Start the server with these additional variables, use it, and return what it wrote to standard output and, after its start message, to standard error.
 serving :: [(String, String)] -> FilePath -> PortNumber -> IO a -> IO (a, (ByteString, ByteString))
 serving = servingAfter [] stop
 
@@ -469,7 +455,6 @@ servingAt address reports end variables directory use = do
     command <- executable ([dataDirectory directory, publicOrigin, listener address, authority directory] <> variables) ["serve"]
     servingWith command address reports end use
 
--- | The same with a process that starts the server.
 servingWith :: CreateProcess -> String -> [ByteString] -> (ProcessHandle -> IO ()) -> IO a -> IO (a, (ByteString, ByteString))
 servingWith command address reports end use =
     within "the server did not end in time" . withCreateProcess command $ \_ output errors process -> case (output, errors) of
@@ -591,7 +576,6 @@ backupTests =
 titles :: FilePath -> IO [SQL.Only Text.Text]
 titles file = SQL.withConnection file (`SQL.query_` "SELECT title FROM article")
 
--- | Back up a collection with the command.
 backUp :: FilePath -> Bearer -> IO ByteString
 backUp directory owner = do
     finished <- run [dataDirectory directory, publicOrigin] ["backup", identifierOf owner]
@@ -673,7 +657,6 @@ storedBackupTests =
             files <- listDirectory (backups directory)
             sort (nub (map (backedUp . snd) (parsed files))) @?= sort (map bearerCollection [intact, ahead, stuck] <> either (const []) pure (parseCollectionId (Text.pack someCollection)))
 
-            -- A backup of only this collection undoes the change.
             run [dataDirectory directory, publicOrigin] ["backup", identifierOf interrupted] >>= (@?= ExitSuccess) . finishedStatus
             again <- backUpAll directory []
             filter (name interrupted `Char8.isInfixOf`) (Char8.lines (finishedErrors again)) @?= []
@@ -739,7 +722,7 @@ storedBackupTests =
     name = encodeUtf8 . renderCollectionId . bearerCollection
     collectionOf directory owner = directory </> "collections" </> collectionFile owner
 
-    -- Store articles and begin to change them. With so little memory, SQLite writes changed pages to the file before the commit.
+    -- With so little memory, SQLite writes changed pages to the file before the commit.
     changing connection =
         mapM_
             (SQL.execute_ connection)
@@ -886,7 +869,6 @@ resetTests =
                     ByteString.readFile file >>= (@?= before)
         ]
 
--- | Reset the owner of a collection with the command and return the bearer in the new URL.
 resetOwner :: FilePath -> Bearer -> IO Bearer
 resetOwner directory owner = do
     finished <- run [dataDirectory directory, publicOrigin] ["reset-owner", identifierOf owner]
@@ -896,7 +878,6 @@ resetOwner directory owner = do
     identifierOf bearer @?= identifierOf owner
     pure bearer
 
--- | Open the page of a bearer.
 visit :: PortNumber -> Bearer -> IO RawResponse
 visit port bearer = exchange port (request "GET" (ownerPage bearer) [] "")
 
@@ -1009,7 +990,6 @@ restoreTests =
         input <- openFile (other </> "backup") ReadMode
         runAs (\command -> change command{std_in = UseHandle input}) [dataDirectory directory, publicOrigin] ("restore" : arguments)
 
-    -- The status of the owner’s page, and whether it shows each of the two articles.
     shown directory port owner = do
         (page, _) <- serving [] directory port (exchange port (request "GET" (ownerPage owner) [] ""))
         pure (rawStatus page, [("https://example.com/" <> name) `ByteString.isInfixOf` rawBody page | name <- ["kept", "newer"]])
@@ -1131,7 +1111,7 @@ lockTests =
             listDirectory (directory </> "collections") >>= (@?= ["lock"])
         ]
   where
-    -- The files of the collections. While this process holds the lock, it can’t read the lock file.
+    -- While this process holds the lock, it can’t read the lock file.
     stored directory = do
         files <- filter (/= "lock") . sort <$> listDirectory (directory </> "collections")
         forM files $ \file -> (file,) <$> ByteString.readFile (directory </> "collections" </> file)
@@ -1159,11 +1139,10 @@ data Finished = Finished
     }
     deriving stock (Eq, Show)
 
--- | Run the executable to its end with these environment variables and arguments.
 run :: [(String, String)] -> [String] -> IO Finished
 run = runAs id
 
--- | Run the executable with other streams. Only what it writes to a pipe created here is returned.
+-- | Run the executable with other streams, and return only what it writes to a pipe created here.
 runAs :: (CreateProcess -> CreateProcess) -> [(String, String)] -> [String] -> IO Finished
 runAs change environment arguments = do
     command <- change <$> executable environment arguments
@@ -1174,14 +1153,12 @@ runAs change environment arguments = do
         status <- waitForProcess process
         pure (Finished status printed reported)
 
--- | The process of the built executable, whose standard streams are pipes.
 executable :: [(String, String)] -> [String] -> IO CreateProcess
 executable environment arguments = do
     found <- findExecutable "eselsohr-v2"
     path <- maybe (assertFailure "The executable isn’t in the search path; start this suite with cabal test.") pure found
     pure (proc path arguments){env = Just environment, std_in = CreatePipe, std_out = CreatePipe, std_err = CreatePipe}
 
--- | Fail with this message if the action takes longer than 'limit'.
 within :: String -> IO a -> IO a
 within message action = timeout limit action >>= maybe (assertFailure message) pure
 
@@ -1196,7 +1173,6 @@ withData use = withSystemTempDirectory "eselsohr-executable" $ \directory -> do
     writeFile (snd (authority directory)) testAuthority
     use directory
 
--- | Create a collection with the command and return the bearer in the owner URL that it prints.
 createOwner :: FilePath -> IO Bearer
 createOwner directory = do
     finished <- run [dataDirectory directory, publicOrigin] ["create-collection"]
@@ -1205,7 +1181,6 @@ createOwner directory = do
     introduction @?= "Created collection " <> Char8.pack (identifierOf owner) <> ". Its owner URL grants full access to it and cannot be shown again:"
     pure owner
 
--- | The introduction of an owner URL and the bearer in it, which are all that a command printed.
 printedOwner :: Finished -> IO (ByteString, Bearer)
 printedOwner finished = case Char8.lines (finishedOutput finished) of
     [introduction, "", url]
@@ -1213,7 +1188,6 @@ printedOwner finished = case Char8.lines (finishedOutput finished) of
             (introduction,) <$> either (assertFailure . show) pure (parseBearer (Text.pack (Char8.unpack bearer)))
     _ -> assertFailure (show finished)
 
--- | The identifier of the collection that a bearer belongs to, as the commands take it.
 identifierOf :: Bearer -> String
 identifierOf = Text.unpack . renderCollectionId . bearerCollection
 
@@ -1243,7 +1217,6 @@ listener = ("ESELSOHR_LISTEN",)
 loopback :: PortNumber -> String
 loopback port = "127.0.0.1:" <> show port
 
--- | The file with the only certificate that the server trusts.
 authority :: FilePath -> (String, String)
 authority directory = ("SSL_CERT_FILE", directory </> "authority.pem")
 

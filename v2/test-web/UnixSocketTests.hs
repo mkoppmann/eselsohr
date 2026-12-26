@@ -2,7 +2,6 @@
 Module      : UnixSocketTests
 Description : Tests for what the path of a Unix socket can lead to
 
-The tests put different files at a path, listen there, and check that only an abandoned socket is replaced.
 "ExecutableTests" checks the mode of the socket and the messages of the server.
 -}
 module UnixSocketTests (unixSocketTests) where
@@ -50,7 +49,6 @@ unixSocketTests =
 withPath :: (FilePath -> IO a) -> IO a
 withPath use = withSystemTempDirectory "eselsohr-socket" (use . (</> "socket"))
 
--- | Fail to listen at the path, and check that the same file is still there.
 staysAt :: FilePath -> Assertion
 staysAt path = do
     before <- identity
@@ -73,7 +71,6 @@ isRefused err = fmap Errno (ioe_errno err) == Just eCONNREFUSED
 abandon :: FilePath -> IO ()
 abandon path = withListener path 1 (const (pure ()))
 
--- | Listen at the path without accepting a connection.
 withListener :: FilePath -> Int -> (Socket -> IO a) -> IO a
 withListener path waiting use =
     bracket (socket AF_UNIX Stream defaultProtocol) close $ \listener ->

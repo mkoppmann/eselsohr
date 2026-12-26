@@ -2,10 +2,9 @@
 Module      : LinkPageTests
 Description : Tests of requests for links through the whole application
 
-Each test sends requests for links to the application in process, with real collections in a temporary directory, and opens the new links that the responses show.
-The page with a new link must contain exactly two bearers, the new one with the public origin and the one that was presented, and the page of the presented one may not contain the new one afterward.
+The tests send requests to the application in process, with real collections, and open the new links that the responses show.
 A request beyond the presenting link, or below one that can do nothing, must receive the same response as an unknown bearer and store no grant, also while another connection writes.
-A request without exactly one valid scope and lifetime, with an unknown permission, or with a malformed or repeated name must be rejected, instead of being completed with a default.
+A request without exactly one valid scope and lifetime must be rejected, instead of being completed with a default.
 -}
 module LinkPageTests (linkPageTests) where
 
@@ -93,7 +92,7 @@ linkPageTests =
                 response <- askForLink host (ownerToken owner) ([("permission", permission) | permission <- permissions] <> [("scope", scope), ("days", "7")])
                 own <- newLink (ownerToken owner) response >>= runApplication (application ignoreMessages host) . pageRequest
                 let says text = ByteString.isInfixOf text . exchangeBody
-                    -- The page of such a link can't name an article, but a request with an identifier from another link deletes it.
+                    -- The page of such a link can’t name an article, but a request with an identifier from another link deletes it.
                     unseen = scope == "collection" && "delete" `elem` permissions
                 (permissions, scope, says "can do nothing with it" response) @?= (permissions, scope, says "This link offers no actions on this page." own && not unseen)
         , testCase "the page with a new link shows its name as text, of unknown language and direction" . withCollections $ \_ host -> do

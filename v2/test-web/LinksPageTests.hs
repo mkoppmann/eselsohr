@@ -2,12 +2,9 @@
 Module      : LinksPageTests
 Description : Tests of the page that lists the links below the presented one
 
-The pure tests render invented trees and read the pages as trees of elements: every link stands on exactly one page, before those created with it, and a reference to another link leads to its place.
-One of them limits the size of a page.
-
-The other tests create links through the application, as a holder does, and compare what each holder sees.
+The pure tests render invented trees and read the pages as trees of elements.
+The other tests create links through the application, as a holder does, and compare what each holder sees and can revoke.
 No page may contain a bearer except the presented one, or anything about the presented link, one above, or one beside it.
-The same holders then try to revoke links, and nobody can end one that isn’t below its own.
 -}
 module LinksPageTests (linksPageTests) where
 
@@ -333,7 +330,6 @@ revoke host bearer fields = formRequest bearer "links" (renderSimpleQuery False 
 linksPage :: CollectionHost -> Text -> IO Exchange
 linksPage host bearer = runApplication (application ignoreMessages host) (pageRequest bearer){pathInfo = ["b", bearer, "links"]}
 
--- | Issue a link through the application and return its bearer.
 issue :: CollectionHost -> Text -> ByteString -> [ByteString] -> ByteString -> IO Text
 issue host bearer name permissions scope = do
     response <- requestLink host bearer name permissions scope
@@ -346,7 +342,6 @@ requestLink host bearer name permissions scope = formRequest bearer "link" (rend
   where
     fields = [("permission", permission) | permission <- permissions] <> [("scope", scope), ("days", "7"), ("name", name)]
 
--- | The addresses of the list on a page.
 offered :: Exchange -> [Text]
 offered = filter ("/links" `Text.isSuffixOf`) . mapMaybe (attribute "href") . elements ["a"] . parsePage . exchangeBody
 

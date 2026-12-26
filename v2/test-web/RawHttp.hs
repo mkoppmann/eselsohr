@@ -2,17 +2,13 @@
 Module      : RawHttp
 Description : Raw HTTP exchanges with a local test listener
 
-'exchange' connects to a port on 127.0.0.1, sends the given bytes unchanged, closes its sending side, and reads the reply until its @Content-Length@ is complete, the server closes the connection, or five seconds pass.
-Because the bytes are sent unchanged, tests can send malformed request lines that no HTTP client library would produce.
+'exchange' connects to a port on 127.0.0.1, sends the given bytes unchanged, so that tests can send malformed requests, closes its sending side, and reads the reply for at most five seconds.
 Reading ends at the declared length, because a server that closes the connection before it has read the whole request can reset it.
 Requests don’t ask to close the connection, like those of a reverse proxy.
 
-The reply is split into its status code, its headers with case-insensitive names, and the bytes after the header block.
 'exchangeMaybe' returns 'Nothing' when the server closes without answering, and 'exchangeBytes' returns the raw reply, which is empty then.
 'exchangeAll' sends bytes that may hold several requests, reads until the server closes the connection, and returns the status codes of all replies.
 'exchangeThrough' is 'exchange' for the path of a Unix socket.
-'exchangeLate' runs an action in the middle of a request, keeps its sending side open, and returns 'Nothing' like 'exchangeMaybe'.
-'withConnection' only connects.
 -}
 module RawHttp
     ( RawResponse (..)
@@ -46,11 +42,9 @@ data RawResponse = RawResponse
     }
     deriving stock (Eq, Show)
 
--- | A well-formed request with a method, path, extra header lines, and body.
 request :: ByteString -> ByteString -> [ByteString] -> ByteString -> ByteString
 request = requestTo "localhost"
 
--- | A request whose @Host@ header names the given host.
 requestTo :: ByteString -> ByteString -> ByteString -> [ByteString] -> ByteString -> ByteString
 requestTo host method path headers body =
     ByteString.concat
@@ -81,9 +75,8 @@ exchangeAll port bytes = statuses <$> exchangeUntil (const False) AF_INET (loopb
         (_, "") -> []
         (_, reply) -> maybe [] (\(code, rest) -> code : statuses rest) (Char8.readInt (ByteString.drop 9 reply))
 
-{- | Post a body of this size to a path, where the action returns the body once the application waits for it.
-Warp reports this with the status 100, for which the request asks.
-The reply ends when the server closes the connection, which can take six seconds after a stop.
+{- | Post a body of this size to a path, where the action returns the body once the application waits for it, which Warp reports with the status 100.
+The sending side stays open, and the reply ends when the server closes the connection, which can take six seconds after a stop.
 -}
 exchangeLate :: PortNumber -> ByteString -> Int -> IO ByteString -> IO (Maybe RawResponse)
 exchangeLate port path size body = do
@@ -94,7 +87,7 @@ exchangeLate port path size body = do
         receiveUntil (const False) socket'
     maybe (fail "the server did not close the connection within ten seconds") parseReply reply
 
--- | Send the bytes and read until the predicate holds for what was received or the server closes the connection.
+-- | Read until the predicate holds for what was received or the server closes the connection.
 exchangeUntil :: (ByteString -> Bool) -> Family -> SockAddr -> ByteString -> IO ByteString
 exchangeUntil enough family address bytes = do
     reply <- timeout 5000000 . withConnection family address $ \socket' -> do
@@ -123,7 +116,6 @@ receiveUntil enough socket' = receive ""
 loopback :: PortNumber -> SockAddr
 loopback port = SockAddrInet port (tupleToHostAddress (127, 0, 0, 1))
 
--- | Whether a reply holds its header block and as many body bytes as its @Content-Length@ declares.
 complete :: ByteString -> Bool
 complete received = case parseResponse received of
     Right response
@@ -133,7 +125,6 @@ complete received = case parseResponse received of
             ByteString.length (rawBody response) >= size
     _ -> False
 
--- | Parse a reply, unless the server closed the connection without one.
 parseReply :: ByteString -> IO (Maybe RawResponse)
 parseReply reply = if ByteString.null reply then pure Nothing else Just <$> either fail pure (parseResponse reply)
 
@@ -152,6 +143,5 @@ parseResponse reply = do
         let (name, value) = Char8.break (== ':') line
          in (CI.mk name, Char8.dropWhile (== ' ') (ByteString.drop 1 value))
 
--- | Every value of a header in a response.
 header :: CI ByteString -> RawResponse -> [ByteString]
 header name = map snd . filter ((== name) . fst) . rawHeaders
