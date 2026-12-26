@@ -521,6 +521,8 @@ pkgs.testers.runNixOSTest {
             t.assertIn(" 502 ", send("GET /ornithology HTTP/1.1\\r\\nHost: [links.example.org]\\r\\n\\r\\n", 443, "links.example.org"))
             # Without the log of another website, Caddy handles its messages differently.
             server.succeed(f"${lib.getExe pkgs.caddy} reload --adapter caddyfile --address unix/{administration} --config ${alone}")
+            # Caddy now gets a new certificate for this host, which a client rejects while its clock is behind.
+            client.wait_until_succeeds(curl(origin), timeout=datetime.timedelta(seconds=60))
             t.assertEqual(status(f"--output /dev/null '{owner}?tag=ornithology' {origin}/ornithology"), "502 502")
             server.succeed("systemctl reload caddy.service")
 
