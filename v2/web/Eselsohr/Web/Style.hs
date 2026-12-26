@@ -4,12 +4,9 @@
 Module      : Eselsohr.Web.Style
 Description : The stylesheet of the pages and its place in the content security policy
 
-'stylesheet' is the whole design of the pages: one narrow column in the font of the system, with light or dark colors as the reader’s system asks for.
-It is a constant that refers to no other resource and contains no data of a request or a collection.
-Its colors are custom properties, declared once for each scheme, and the rules refer to them by name.
-
-"Eselsohr.Web.Html" embeds it in every page, and 'styleSource' allows this text, and no other style, in the @style-src@ directive of the policy.
-The digest doesn’t cover @style@ attributes, so browsers ignore them.
+"Eselsohr.Web.Html" embeds the stylesheet in every page.
+It is a constant without data of a request or a collection, and it refers to no other resource.
+'styleSource' allows this text and no other style in the content security policy, so browsers ignore @style@ attributes.
 -}
 module Eselsohr.Web.Style
     ( stylesheet
@@ -22,16 +19,16 @@ import Data.ByteString.Base64 qualified as Base64
 import Data.Text (Text)
 import Data.Text.Encoding (encodeUtf8)
 
--- | The source expression that allows a @style@ element with exactly this stylesheet.
+-- | The source expression for @style-src@.
 styleSource :: ByteString
 styleSource = "'sha256-" <> Base64.encode (SHA256.hash (encodeUtf8 stylesheet)) <> "'"
 
--- Safari on a phone zooms in when a form field with a font below 16 pixels gets the focus, so fields inherit the font of the page.
+-- Safari on a phone zooms in when a field with a font below 16 pixels gets the focus, so fields inherit the font of the page.
 -- A font can draw a title or a tag far outside its lines, for example one with many accents on a letter, and a browser can’t break one that counts as a single character, so the block around each cuts off what leaves it.
--- A browser may break a line on either side of such a block, also between a tag and the comma behind it, unless the element around both forbids it.
--- WebKit places the bottom of such a block, and not its text, on the baseline of the line, so the block aligns with the bottom of its line instead, where the comma behind a tag of several lines belongs too.
+-- A line can break on either side of such a block, also between a tag and its comma, unless the element around both forbids it.
+-- WebKit places the bottom of such a block, and not its text, on the baseline, so the block aligns with the bottom of its line, where the comma behind a tag of several lines belongs too.
 -- WebKit adds the text that a select cuts off to the width of the page, unless the select contains what it paints.
--- WebKit lets the Tab key stop at a hidden field if a rule gives it a box, so the rule for fields only covers those in a label.
+-- WebKit lets the Tab key stop at a hidden field that has a box, so the rule for fields only covers those in a label.
 stylesheet :: Text
 stylesheet =
     """

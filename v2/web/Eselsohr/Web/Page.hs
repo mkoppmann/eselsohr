@@ -2,56 +2,21 @@
 Module      : Eselsohr.Web.Page
 Description : The page of a presented bearer
 
-'renderBearerPage' renders the one page of a bearer from the description of its grant and what this grant lets its holder read, as t'Readable'.
-It is a pure function: the page shows only what the grant permits, and every link and form target is built from the presented bearer text.
-Its heading names the grant's scope, a collection or an article.
+'renderBearerPage' shows only what the grant permits, as "Eselsohr.Web.Offer" decides, and builds every address except the URLs of articles from the presented bearer, the t'View', and identifiers.
+With DeleteArticles but without ReadArticles, a grant limited to one article sees only a form to delete it, while one for the whole collection sees none, because its page can’t name an article.
 
-A grant with ReadArticles sees its articles, each with its title as a heading that links to its URL, its read state, the host of the URL, the day it was added, and its tags; titles, URLs, and tags are escaped text.
-A title also has a block of its own, because the effect of characters that reverse the direction ends only with a block; one title could otherwise reverse the text after it.
-Tags share a line, and the message about a search is a sentence, so the stylesheet gives each tag and the searched text such a block inside of them, the element @bdi@, which leaves its direction open without an attribute.
+Titles, URLs, tags, and submitted values are escaped text.
+The effect of characters that reverse the direction ends only with a block, so each title has one of its own, and the stylesheet turns the @bdi@ element of each tag and of the searched text into one.
 
-If this grant covers the whole collection, the page shows the t'Listing' that was read for it, which is one page of the unread or of all articles, with links to both lists and to the neighboring pages.
-A form above them limits both lists to the articles whose title or URL contains a text and to those with one of the tags in use, and has no field for tags while there are none.
-An empty collection has no such form, unless a limit stands in the address.
-The links and the actions of the forms contain nothing except the t'View' of this listing and the bearer.
-The page of any other grant has no lists, counts, or page numbers.
-
-The action of each form on this page contains the view as its query, so that the response shows the same list and page number again.
+The action of each form that posts contains the view as its query, so that the response shows the same list and page number again.
 Its fragment names the article at which the holder continues, because browsers keep it when a redirect has none.
 This is the article of the form or, if the submission removes it from the list, its neighbor as 'withNeighbors' defines it.
-The fragment is the last group of digits of the article’s identifier, which is enough to tell the articles of a page apart, and short, because each article repeats it.
-After a rejected read state, the list contains no target for this fragment, because the browser would skip the message at the top of the page.
 The add form has no fragment, since a new article is the first of the list.
 
-A grant with AddArticles on the whole collection, as 'mayAddArticles' decides, sees the add form, which posts to @/b/\<bearer\>/add@.
-A grant that may change the read state of a listed article, as 'mayChangeReadState' decides, sees a button for the opposite state, which posts the identifier, the stored revision, and this state to @/b/\<bearer\>/state@.
-A grant that may change the title or the tags of a listed article, as 'mayChangeTitle' and 'mayChangeTags' decide, sees a form with the fields that it may change, which posts them with the article’s identifier and its stored revision to @/b/\<bearer\>/edit@.
-A grant that may delete a listed article, as 'mayDeleteArticle' decides, sees a deletion form, which posts the identifier to @/b/\<bearer\>/delete@.
-Its checkbox makes the browser ask for a confirmation, which the server never receives.
-Without ReadArticles, a grant limited to one article sees this form on a page without the title or URL, while one for the whole collection can’t name an article and sees no form.
-A grant that permits none of this sees a page without articles or forms.
-A grant that may issue a link that allows something, as 'mayShare' decides, sees a button that opens the page with the forms for links to its scope.
-In the list of a collection, another button at each article opens this page for the article.
-All of these buttons belong to one form, whose request changes nothing and which contains the view for the way back, because a link at each article would repeat the bearer.
-If such a grant may see the links below it, as 'mayInspectLinks' decides, it also sees a link to the page that lists them.
-Without the button there is no such link either, because the grant can create no links, or only for articles that its page doesn’t show.
-Below the list, the owner, whom 'mayDeleteCollection' recognizes, sees a link to the page that deletes the collection.
-
-The forms that edit or delete a listed article are folded, and so is the add form if the holder may read the articles of the collection and there are some, whether the list contains any of them or not.
 Every control in the list refers to the title of its article, because its own text is the same for each of them.
 
-t'PageExtras' adds whether the server can find a title, which makes the one in the add form optional, and what a submission led to: the fixed notice that an article was submitted, after the redirect of an addition, or the submitted values with a message for each problem, after a submission that was not applied.
-The title of the page then starts by saying that nothing was saved, and a field refers to the message about it.
-The message about a full collection stands above the fields of the add form, because it is about neither of them.
-The submitted values appear only as escaped text in the form they came from, which is unfolded.
-The message about a stored URL contains the title of the article that the listing found, with a link to the place of this article in the list of all articles.
-A rejected edit is shown at the form of its article, and a rejected read state in a message with a link to the article.
-If the page doesn’t contain the article, a notice says that it no longer exists, because a listing for a rejected edit is the page of its article.
-After a stale edit the form carries the stored revision, so submitting it again replaces what the page now shows, and no field counts as invalid.
-After an invalid title or invalid tags it keeps the submitted revision, so an article that changed in the meantime still conflicts.
-The reason why a request for a link created none stands at the top of the page.
-
-An expiring grant also shows its deadline and the time left, as 'expiration' writes them.
+After a stale edit, the form carries the stored revision, so submitting it again replaces what the page now shows.
+After an invalid title or invalid tags, it keeps the submitted revision, so an article that changed in the meantime still conflicts.
 -}
 module Eselsohr.Web.Page
     ( Readable (..)
@@ -87,14 +52,13 @@ import Eselsohr.WebUrl (renderWebUrl, urlHost)
 import Lucid
 import Lucid.Base (makeAttribute)
 
--- | What a grant lets its holder read of its scope.
 data Readable
     = -- | The grant has no ReadArticles.
       NothingReadable
     | ReadableCollection (Listing (Revised Article))
     | ReadableArticle (Maybe (Revised Article))
 
--- | Whether the title of a new article may stay empty, whether the page shows a submission notice, and the input of a submission that was not applied.
+-- | Whether the title of a new article may stay empty, and what a submission led to: the notice about an addition, or the values that were not applied.
 data PageExtras = PageExtras
     { extrasTitleOptional :: Bool
     , extrasSubmitted :: Bool
@@ -103,7 +67,6 @@ data PageExtras = PageExtras
     , extrasLink :: Maybe LinkProblem
     }
 
--- | A page that requires a title, without a notice or submitted values.
 plainPage :: PageExtras
 plainPage = PageExtras False False emptyAddInput Nothing Nothing
 
@@ -117,6 +80,7 @@ renderBearerPage presented extras (DescribedGrant instant view) readable = rende
     when mayAdd (addForm presented (extrasTitleOptional extras) (extrasInput extras) listing)
     when (mayShare view (ownScope view)) . div_ [class_ "actions"] $ do
         shareButton presented view (listingView <$> listing)
+        -- A grant without the button needs no list, because it can create no links, or only for articles that this page doesn’t show.
         when (mayInspectLinks view) (a_ [href_ ("/b/" <> presented <> "/links")] "Created links")
     case readable of
         ReadableCollection shown -> do
@@ -136,6 +100,7 @@ renderBearerPage presented extras (DescribedGrant instant view) readable = rende
         ReadableCollection shown -> listingArticles shown
         ReadableArticle article -> toList article
     stale = [article | Just (StaleState identifier) <- [extrasRejected extras], Revised article _ <- articles, articleId article == identifier]
+    -- The listing for a rejected edit is the page of its article, unless this no longer exists.
     missing = any (\rejected -> not (any (concerns rejected) articles)) (extrasRejected extras)
     unsaved = isJust (extrasRejected extras) || isJust (extrasLink extras) || not (null (inputProblems (extrasInput extras)))
     heading = if coversCollection view then "Collection" else "Article"
@@ -150,13 +115,12 @@ linkProblemText = \case
 -- Sharing
 ------------------------------------------------------------------------
 
--- | The form that opens the page with the forms for links, whose identifier the buttons at the articles of a list name.
+-- | The form for all buttons that open the page with the forms for links, because a link at each article would repeat the bearer.
 shareButton :: Text -> GrantView -> Maybe View -> Html ()
 shareButton presented view listed = form_ [id_ "share", method_ "get", action_ ("/b/" <> presented <> "/link")] $ do
     mapM_ hiddenView listed
     button_ (if coversCollection view then "Share this collection" else "Share this article")
 
--- | The fields with which a form sends a view as its query.
 hiddenView :: View -> Html ()
 hiddenView view = forM_ (viewFields view) $ \(name, value) -> input_ [type_ "hidden", name_ name, value_ value]
 
@@ -164,7 +128,7 @@ hiddenView view = forM_ (viewFields view) $ \(name, value) -> input_ [type_ "hid
 -- Adding articles
 ------------------------------------------------------------------------
 
--- | The add form beside a listing with the input of a rejected addition, folded unless it has a message or the holder sees no articles in the collection.
+-- | The add form, folded unless it has a message or the holder sees no articles in the collection.
 addForm :: Text -> Bool -> AddInput -> Maybe (Listing (Revised Article)) -> Html ()
 addForm presented titleOptional input listing
     | maybe 0 listingTotal listing == 0 = section_ $ do
@@ -204,7 +168,6 @@ problemText = \case
 -- Listed articles
 ------------------------------------------------------------------------
 
--- | The search in both lists of a collection, the links to them, one page of the selected list, and the links to its other pages.
 collectionList :: Text -> Maybe RejectedEdit -> GrantView -> Listing (Revised Article) -> Html ()
 collectionList presented rejected view listing = do
     when (listingTotal listing > 0 || limits /= noLimits) (searchForm presented shown (listingTags listing))
@@ -218,10 +181,10 @@ collectionList presented rejected view listing = do
   where
     shown@(View chosen limits page) = listingView listing
     sizes = listingSizes listing
+    -- After a rejected read state, the browser would skip the message at the top of the page if it found the target of the fragment.
     isTarget = case rejected of
         Just (StaleState _) -> False
         _ -> True
-    -- Another read state removes an article from the unread list, and a deletion removes it from both.
     places article neighbor = Places{isTarget, afterEdit = same, afterState = if chosen == OnlyUnread then next else same, afterDeletion = next}
       where
         same = placeOf article
@@ -230,10 +193,10 @@ collectionList presented rejected view listing = do
     listLink list name size =
         a_ (href_ (listAddress presented shown{viewFilter = list, viewPage = 1}) : [makeAttribute "aria-current" "true" | list == chosen]) (name <> " (" <> toHtml (Text.show size) <> ")")
 
-{- | The form that limits both lists to the articles that contain a text or have a tag, and the limits that are in effect.
+{- | The form that limits both lists, and the limits that are in effect.
 When the holder goes back to a page, a browser would show the last input again beside a list with other limits, unless the form has @autocomplete="off"@.
 The page also states the limits as text, for browsers that ignore this and for holders who changed a field without sending it.
-The form offers the current tag even if it is not among the given ones, because it would otherwise choose another limit.
+The form offers the current tag even if it isn’t among the given ones, because it would otherwise choose another limit.
 -}
 searchForm :: Text -> View -> Set Tag -> Html ()
 searchForm presented shown@(View _ limits@(Limits limit text) _) tags = do
@@ -260,7 +223,7 @@ searchForm presented shown@(View _ limits@(Limits limit text) _) tags = do
     offered = maybe id Set.insert limit tags
     unsearched = shown{viewLimits = noLimits, viewPage = 1}
 
-{- | The name of the selected list, the page if it has more than one, and the text and the tag that limit it.
+{- | The name of the selected list with its page and limits.
 Only the name of the application follows the tag, because nothing in a title could keep its characters from changing the direction of the text after it.
 For the same reason, the searched text can change how the tag is shown.
 -}
@@ -272,37 +235,31 @@ listTitle listing = pageTitle name page (listingPages listing) <> foldMap ((", s
         OnlyUnread -> "Unread articles"
         Everything -> "All articles"
 
--- | The path and query of a view on the page of a bearer.
 listAddress :: Text -> View -> Text
 listAddress presented view = "/b/" <> presented <> renderView view
 
--- | The page of the bearer for the way back to a view and, if it is a list, to the place of this article.
+-- | The way back to a view and, if it is a list, to the place of this article.
 returnAddress :: Text -> View -> GrantView -> Maybe ArticleId -> Text
 returnAddress presented listed view = \case
     Just identifier | ReadArticles `Set.member` viewPermissions view && coversCollection view -> "/b/" <> presented <> articlePlace listed identifier
     _ -> listAddress presented listed
 
--- | The query of a view and the fragment of an article that it lists.
 articlePlace :: View -> ArticleId -> Text
 articlePlace view identifier = renderView view <> "#" <> articleAnchor identifier
 
--- | The identifier of an element, for the listed article with this identifier.
+-- | The last digits of the identifier, which tell the articles of a page apart and are short, because each article repeats them.
 articleAnchor :: ArticleId -> Text
 articleAnchor = Text.takeEnd 12 . renderArticleId
 
--- | The title of an article in a message, as a link to its place in a list.
 articleLink :: Text -> View -> Article -> Html ()
 articleLink presented view article = p_ $ a_ (unknownLanguage <> [href_ ("/b/" <> presented <> articlePlace view (articleId article))]) (toHtml (renderTitle (articleTitle article)))
 
--- | The message about a read state that was not saved, with a link to the article unless the page has no list.
 staleState :: Text -> Maybe View -> Article -> Html ()
 staleState presented shown article = div_ [class_ "error"] $ do
     "The article below changed after you opened the page, so your last change was not saved. It is now marked as " <> toHtml (Text.toLower (stateText (articleState article))) <> "."
     mapM_ (\view -> articleLink presented view article) shown
 
-{- | Whether the element of an article is the target of its fragment, and what follows the path in the action of each of its forms.
-This is the query of the list and the fragment of the article at which the holder continues.
--}
+-- | Whether the element of an article is the target of its fragment, and the query and the fragment in the action of each of its forms.
 data Places = Places
     { isTarget :: Bool
     , afterEdit :: Text
@@ -310,7 +267,6 @@ data Places = Places
     , afterDeletion :: Text
     }
 
--- | The places on a page without a list.
 noPlaces :: Places
 noPlaces = Places False "" "" ""
 
@@ -324,23 +280,20 @@ articleList presented rejected view = \case
         Just (RejectedInput input problem) | editedArticle input == articleId (revisedValue listed) -> Just (input, problem)
         _ -> Nothing
 
--- | Tags with commas between them, each in an element with its comma, so that the stylesheet can keep both on one line.
+-- | Each tag is in an element with its comma, so that the stylesheet can keep both on one line.
 tagLine :: [Tag] -> Html ()
 tagLine = \case
     [] -> mempty
     [tag] -> isolated (renderTag tag)
     tag : others -> span_ (isolated (renderTag tag) <> ",") <> " " <> tagLine others
 
--- | A tag or a quoted text inside of a line, as text of unknown language and direction.
 isolated :: Text -> Html ()
 isolated text = term "bdi" [lang_ ""] (toHtml text)
 
 concerns :: RejectedEdit -> Revised Article -> Bool
 concerns rejected listed = rejectedArticle rejected == articleId (revisedValue listed)
 
-{- | A listed article with the forms that the grant permits, and its rejected edit if there is one.
-Its title gets the given identifier, which is short because many controls refer to it.
--}
+-- | A listed article, whose title gets the given identifier, which is short because many controls refer to it.
 articleItem :: Text -> Places -> Maybe (EditInput, EditProblem) -> GrantView -> Text -> Revised Article -> Html ()
 articleItem presented places rejected view heading listed@(Revised article _) = li_ ([id_ (articleAnchor identifier) | isTarget places] <> [class_ "unread" | articleState article == Unread]) $ do
     h2_ $ a_ (id_ heading : unknownLanguage <> [href_ (renderWebUrl (articleUrl article)), rel_ "noreferrer"]) (toHtml (renderTitle (articleTitle article)))
@@ -368,7 +321,6 @@ stateText = \case
     Unread -> "Unread"
     Read -> "Read"
 
--- | The form that offers the opposite read state of a listed article.
 stateForm :: Text -> Text -> Text -> Revised Article -> Html ()
 stateForm presented place heading (Revised article stored) =
     articleForm presented "state" place (submitButton opposite (renderEdition (articleId article) stored) [heading] [] label)
@@ -377,7 +329,6 @@ stateForm presented place heading (Revised article stored) =
         Unread -> ("read", "Mark as read")
         Read -> ("unread", "Mark as unread")
 
--- | The form for what the grant may change of a listed article, its title, its tags, or both, showing the rejected values again if there are any.
 editForm :: Text -> Text -> Maybe (EditInput, EditProblem) -> GrantView -> Text -> Revised Article -> Html ()
 editForm presented place rejected view heading (Revised article stored) = articleForm presented "edit" place $ do
     when stale $
@@ -402,13 +353,12 @@ editForm presented place rejected view heading (Revised article stored) = articl
 -- Forms of one article
 ------------------------------------------------------------------------
 
--- | The section for an article that the holder may delete but not read, without its title or URL.
 unseenArticle :: Text -> ArticleId -> Html ()
 unseenArticle presented identifier = section_ $ do
     p_ "This link lets you delete one article, but not see it."
     deleteForm presented (afterDeletion noPlaces) [] identifier
 
--- | The deletion form, whose controls refer to the elements with the given identifiers; its checkbox has no name, so the browser only checks it.
+-- | The checkbox has no name, so only the browser asks for this confirmation.
 deleteForm :: Text -> Text -> [Text] -> ArticleId -> Html ()
 deleteForm presented place context identifier = articleForm presented "delete" place $ do
     label_ $ do
@@ -416,11 +366,11 @@ deleteForm presented place context identifier = articleForm presented "delete" p
         " Delete this article permanently"
     submitButton "article" (renderArticleId identifier) context [] "Delete"
 
--- | A form that posts to an action of the bearer, whose path is followed by the place, and which a 'submitButton' submits.
+-- | A form that posts to an action of the bearer, and whose 'submitButton' names the article.
 articleForm :: Text -> Text -> Text -> Html () -> Html ()
 articleForm presented verb place = form_ [class_ verb, method_ "post", action_ ("/b/" <> presented <> "/" <> verb <> place)]
 
--- | The button of a form about an article, which sends a field with this name and value and refers to the elements with these identifiers.
+-- | A button that sends a field with this name and value, and refers to the elements with these identifiers.
 submitButton :: Text -> Text -> [Text] -> [Attribute] -> Html () -> Html ()
 submitButton name value context attributes = button_ (attributes <> [name_ name, value_ value] <> describedBy context)
 
@@ -428,9 +378,7 @@ submitButton name value context attributes = button_ (attributes <> [name_ name,
 -- Fields
 ------------------------------------------------------------------------
 
-{- | A text field after the message about its submitted value, if there is one.
-The field refers to this message, which gets the first identifier, and to the elements with the other identifiers.
--}
+-- | A text field with the message about its submitted value, which gets the first identifier, and with references to it and to the other identifiers.
 textField :: Text -> Maybe (Html ()) -> [Text] -> Html () -> [Attribute] -> Html ()
 textField problem message context label attributes = do
     mapM_ (div_ [id_ problem, class_ "error"]) message
@@ -439,10 +387,9 @@ textField problem message context label attributes = do
         " "
         input_ (attributes <> describedBy ([problem | isJust message] <> context))
 
--- | The attributes of a field for a title.
 titleField :: Text -> [Attribute]
 titleField title = [name_ "title"] <> unknownLanguage <> [maxlength_ "4096", value_ title]
 
--- | The attributes of a field for tags, without @maxlength@, because every article would repeat it for a text that hardly anyone pastes.
+-- | Without @maxlength@, because every article would repeat it for a text that hardly anyone pastes.
 tagsField :: Text -> [Attribute]
 tagsField tags = [name_ "tags"] <> unknownLanguage <> [value_ tags]

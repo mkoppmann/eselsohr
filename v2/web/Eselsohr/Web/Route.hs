@@ -2,7 +2,7 @@
 Module      : Eselsohr.Web.Route
 Description : The route table of the web interface
 
-'route' maps a request method and the decoded path segments to a t'Route', or to 'Nothing' for every request outside the table:
+'route' maps a method and the decoded path segments to a t'Route', or to 'Nothing' for every request outside of this table:
 
 > GET  /b/<bearer>                    BearerPage
 > GET  /b/<bearer>/<action>           BearerPage, except for the pages below
@@ -20,10 +20,9 @@ Description : The route table of the web interface
 > GET  /deleted/collection            CollectionDeletionNotice
 
 HEAD matches wherever GET does.
-A browser keeps the target of a form as the address of a response that is no redirect, such as that to a rejected submission, so a GET request for this address shows the page of the bearer and submits nothing.
-The targets of the forms for links, of a revocation, and of the form that deletes the collection are also the pages with these forms, so there the browser returns to them.
-Each path has exactly one form, so a trailing slash, which WAI decodes as a final empty segment, or an extra segment matches nothing.
-The bearer segment stays raw text; callers parse it before opening any collection, and a request that matches nothing receives the invalid-link page.
+A browser keeps the target of a form as the address of a response that is no redirect, such as the one to a rejected submission, so a GET request for this address submits nothing and shows the page with the form, or the page of the bearer if the grant doesn’t permit it.
+A trailing slash, which WAI decodes as a final empty segment, matches nothing.
+The bearer stays raw text, which callers parse before they open a collection.
 -}
 module Eselsohr.Web.Route
     ( Route (..)
@@ -48,7 +47,6 @@ data Route
     | CollectionDeletionNotice
     deriving stock (Eq, Show)
 
--- | A mutation submitted to a bearer through an explicit POST route.
 data Action = AddArticle | EditArticle | ChangeReadState | DeleteArticle | IssueLink | RevokeLink | DeleteCollection
     deriving stock (Eq, Show)
 

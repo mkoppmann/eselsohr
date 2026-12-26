@@ -2,11 +2,8 @@
 Module      : Eselsohr.Web.DeletionPage
 Description : The page on which the owner deletes the collection
 
-'renderDeletionPage' says what a deletion ends and what it doesn’t reach, and contains the form that posts to @/b/\<bearer\>/delete-collection@.
-It shows the number of articles, because a collection has no name by which an owner of several could recognize it.
-
+The page shows the number of articles, because a collection has no name by which an owner of several could recognize it.
 The checkbox has a name, so the server receives it and doesn’t depend on the browser to ask for a confirmation.
-After a submission without it, the page says that nothing was deleted.
 -}
 module Eselsohr.Web.DeletionPage (renderDeletionPage) where
 
@@ -16,7 +13,7 @@ import Data.Text qualified as Text
 import Eselsohr.Web.Html (backLink, describedBy, document, invalidValue)
 import Lucid
 
--- | The page for the presented bearer after a submission without a confirmation, or before any, with the number of articles.
+-- | The page for the presented bearer, after a submission without a confirmation or before any, with the number of articles.
 renderDeletionPage :: Text -> Bool -> Int -> LazyByteString
 renderDeletionPage presented unconfirmed count = renderBS . document title heading $ do
     p_ ("This collection contains " <> articles <> ".")
