@@ -97,7 +97,7 @@ Some chat applications open links in a browser of their own, from which the new 
 The page of the unopened link therefore says that its address changes, and advises to open it in the browser where the recipient wants to use it.
 It doesn’t say what the link permits, because a preview would show this to everyone in the chat.
 
-An opened link gets the same page as every other invalid one, which also names this reason, because keeping the old hash only for another page isn’t worth a second lookup.
+An opened link gets the same page as every other invalid one, which also names this reason and asks to tell the sender if somebody else was faster, because keeping the old hash only for another page isn’t worth a second lookup.
 
 #### One deadline
 
