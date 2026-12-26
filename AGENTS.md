@@ -112,7 +112,7 @@ These rules apply to all of them:
 - Write for a reader who knows Haskell and web security, and leave out what this reader expects or can infer.
 - Start with the purpose or the reason. Say each thing once, without announcing or summarizing it.
 - Leave out how the work was done, what was tried, and measurements, unless the reader has to act on them.
-- Docs, specs, and comments describe the current state.
+- Docs, specs, active changes, and comments describe the current state.
 - Join related facts into one sentence instead of a row of short ones with the same subject.
 - Delete words that claim quality or importance, such as “robust”, “seamless”, or “crucial”.
 - Keep a hedge that states real doubt, and use it once.
