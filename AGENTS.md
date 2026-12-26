@@ -147,6 +147,7 @@ cabal run eselsohr -- --version
 The [development-workflow spec](openspec/specs/development-workflow/spec.md) describes the tools, the pins, and the workflows.
 
 After a change of `eselsohr.cabal`, `cabal.project`, `cabal.project.freeze`, or `flake.lock`, run `scripts/update-nix.sh` and `nix flake check`.
+After a change of a Nix file, run `nix fmt` and `nix build .#checks.x86_64-linux.lints`.
 After a change of the code that fetches titles, `nix build .#checks.x86_64-linux.fetch` runs only its test in virtual machines.
 Without KVM, as in the cloud sessions, the virtual machines take about nine minutes for the NixOS module, five for each of the four tests of a reverse proxy, and four for the titles.
 `nix/test-image.sh` builds the container image and tries it with Docker.

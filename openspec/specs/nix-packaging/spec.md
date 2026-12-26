@@ -51,6 +51,14 @@ It keeps dependencies only in the cache of the workflows, and publishes nothing.
 - **WHEN** a run follows another one with the same Nix files and pins
 - **THEN** it builds and tests Eselsohr itself, but none of its dependencies
 
+### Requirement: Checked Nix files
+Every Nix file SHALL have the format of nixfmt, and pass statix and deadnix with their default rules unless `scripts/update-nix.sh` generates it.
+The Nix workflow checks this with the versions in the pinned nixpkgs.
+
+#### Scenario: Unused code
+- **WHEN** a handwritten Nix file contains a binding that nothing uses
+- **THEN** the check `lints` of the flake fails and names the line
+
 ### Requirement: NixOS module
 The flake SHALL offer a NixOS module that runs Eselsohr as a service under its own unprivileged user, with the public origin, the listener, and the quota of a collection as options.
 The service MUST start with the system.

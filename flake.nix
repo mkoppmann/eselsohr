@@ -48,6 +48,7 @@
         {
           package = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
           generated = import ./nix/check-generated.nix { inherit pkgs; };
+          lints = import ./nix/check-lints.nix { inherit pkgs; };
         }
         // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") (
           let

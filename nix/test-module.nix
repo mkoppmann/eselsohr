@@ -61,13 +61,15 @@ pkgs.testers.runNixOSTest {
         };
       };
 
-      users.users.alice.isNormalUser = true;
-      users.users.proxy = {
-        isSystemUser = true;
-        group = "proxy";
-        extraGroups = [ "eselsohr" ];
+      users = {
+        users.alice.isNormalUser = true;
+        users.proxy = {
+          isSystemUser = true;
+          group = "proxy";
+          extraGroups = [ "eselsohr" ];
+        };
+        groups.proxy = { };
       };
-      users.groups.proxy = { };
       environment.systemPackages = [ pkgs.sqlite ];
 
       specialisation = {
