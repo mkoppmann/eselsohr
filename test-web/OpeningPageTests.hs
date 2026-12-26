@@ -101,6 +101,8 @@ submissionTests =
                 noticed <- answerOf host (pageRequest opened){queryString = [("opened", Nothing)]}
                 [content notice | notice <- elements ["p"] (parsePage (exchangeBody noticed)), attribute "class" notice == Just "notice"]
                     @?= ["Keep the address of this page, for example as a bookmark. The one-time link that you opened no longer works."]
+                previous <- answerOf host (pageRequest bearer)
+                assertContains (exchangeBody previous) "If you opened it before, use the address that you saved. If you never opened it, someone else may have, so tell the person who sent it to you."
                 forM_ (addressesOf bearer) $ answerOf host >=> assertInvalid host
         , testCase "a repeated submission leads to the same address, and one from another page to none" . withUnopened $ \host owner bearer -> do
             first' <- submit host bearer (opening 1)
