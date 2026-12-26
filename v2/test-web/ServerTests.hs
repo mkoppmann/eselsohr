@@ -37,7 +37,7 @@ import Eselsohr.Web.Answer (bodyLimit, readDeclaredBody)
 import Eselsohr.Web.Server hiding (application)
 import GHC.Conc (BlockReason (..), ThreadStatus (..), threadStatus)
 import Network.Socket (Family (..), PortNumber, SocketType (..), close, defaultProtocol, socketPair, socketToHandle)
-import Network.Socket.ByteString (recv)
+import Network.Socket.ByteString (recv, sendAll)
 import Network.Wai (Application, Request, RequestBodyLength (..), defaultRequest, pathInfo, requestBodyLength, requestMethod)
 import Network.Wai.Handler.Warp (defaultSettings, openFreePort, setFork, testWithApplicationSettings, withApplicationSettings)
 import RawHttp
@@ -50,7 +50,7 @@ import Test.Tasty.QuickCheck (Gen, arbitrary, choose, elements, forAll, ioProper
 import WebFixtures
 
 serverTests :: TestTree
-serverTests = testGroup "Server" [pageTests, limitTests, connectionTests, boundaryTests, parallelTests, secrecyTests, headerTests, serveTests]
+serverTests = testGroup "Server" [pageTests, limitTests, connectionTests, arrivalTests, boundaryTests, parallelTests, secrecyTests, headerTests, serveTests]
 
 pageTests :: TestTree
 pageTests =
@@ -134,6 +134,21 @@ connectionTests =
         ]
   where
     form = request "POST" ("/b/" <> encodeUtf8 wellFormed <> "/add")
+
+arrivalTests :: TestTree
+arrivalTests = testCase "connections whose request doesn’t arrive end after ten seconds" . withCollections $ \_ host ->
+    testWithApplicationSettings (serverSettings ignoreMessages defaultSettings) (pure (application ignoreMessages host)) $ \port -> do
+        let connected = withConnection AF_INET (loopback (fromIntegral port))
+            form = request "POST" ("/b/" <> encodeUtf8 wellFormed <> "/add") ["Content-Length: 100000"] ""
+        connected $ \idle -> connected $ \header' -> connected $ \body -> do
+            sendAll header' "GET / HTTP/1.1\r\nCookie: "
+            sendAll body form
+            -- Neither small nor large parts extend the time.
+            forM_ (take 9 (cycle [1, 4096])) $ \size -> do
+                mapM_ (`sendAll` Char8.replicate size 'a') [header', body]
+                threadDelay 1000000
+            forM_ [idle, header', body] $ \client -> timeout 1000 (recv client 1) >>= (@?= Nothing)
+            timeout 3000000 (mapM (`recv` 1) [idle, header', body]) >>= (@?= Just ["", "", ""])
 
 boundaryTests :: TestTree
 boundaryTests =

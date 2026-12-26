@@ -12,6 +12,7 @@ The reply is split into its status code, its headers with case-insensitive names
 'exchangeAll' sends bytes that may hold several requests, reads until the server closes the connection, and returns the status codes of all replies.
 'exchangeThrough' is 'exchange' for the path of a Unix socket.
 'exchangeLate' runs an action in the middle of a request, keeps its sending side open, and returns 'Nothing' like 'exchangeMaybe'.
+'withConnection' only connects.
 -}
 module RawHttp
     ( RawResponse (..)
@@ -21,6 +22,8 @@ module RawHttp
     , exchangeAll
     , exchangeThrough
     , exchangeLate
+    , withConnection
+    , loopback
     , request
     , requestTo
     , header

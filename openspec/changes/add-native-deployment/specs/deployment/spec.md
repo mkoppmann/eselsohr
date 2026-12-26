@@ -30,12 +30,16 @@ This also holds if the server is the first process of a container.
 - **THEN** it opens the existing collections
 
 ### Requirement: Limited connections
-The server SHALL handle at most a fixed number of connections at the same time, and leave further ones waiting until another one ends.
-It MUST need no more descriptors for this than the usual limit of 1,024 allows.
+The server SHALL handle at most 200 connections at the same time, and leave further ones waiting until another one ends.
+It MUST need no more descriptors for this than the usual limit of 1,024 allows, and end a connection whose request takes longer than a fixed time to arrive.
 
 #### Scenario: More connections than the limit
 - **WHEN** clients open more connections than the server handles at once, and some of them end
 - **THEN** the server answers the ones that waited, and writes no operator message
+
+#### Scenario: Idle connections
+- **WHEN** a client opens 200 connections without sending a request, and another one sends a request
+- **THEN** the server ends the idle ones, and then answers this request
 
 ### Requirement: Turns for the requests to one collection
 Within one server, the operations on one collection SHALL run one after another in the order in which they get a place.

@@ -131,10 +131,15 @@ There is no address for health checks: a page without a bearer answers with 404 
 
 ### Connections
 
-Each connection needs a descriptor and a thread, so the server handles a fixed number at once, below the usual limit of 1,024 descriptors, and accepts further ones when another ends.
+The server handles at most 200 connections at once and accepts further ones when another ends.
 Until then, they wait in the queue of the operating system.
+A connection needs one descriptor, and up to three more for the database, its journal, and their directory, so 200 stay below the usual limit of 1,024, also if each uses another collection and titles are fetched.
+Warp counts its connections until their sockets are closed, so the server needs no count of its own.
 The wait for a free place also ends with a shutdown, since Warp doesn’t interrupt it.
-The proxy reads a request completely before it connects, so its connections end soon.
+
+A connection ends if the header of its request takes longer than about 10 seconds to arrive, or the body another 10.
+It also ends if the other side takes this long to read a part of the response.
+The time is longer than the one for a shutdown, so that a request can use all of the latter.
 
 ### Turns for the requests to one collection
 
@@ -176,6 +181,7 @@ Any proxy has to do the following:
 
 - offer HTTPS with HSTS and speak HTTP/1.1 to Eselsohr, which speaks no HTTP/2
 - read a form completely before it connects to Eselsohr, which Caddy only does with `request_buffers`, and pass on its `Content-Length`, since a chunked form receives 411
+- accept a page as fast as Eselsohr sends it, even if the browser reads slowly, since the connection could otherwise end before
 - compress no page, also not with Brotli, because the length of a compressed page could reveal parts of its bearer; see [add-page-design](../archive/2026-12-25-add-page-design/design.md)
 - write neither paths nor queries to any log: a path contains a bearer, and a query a tag or a searched text
 - limit the connections and requests of each client
@@ -211,7 +217,3 @@ The guide asks for a backup first, because until somebody uses Eselsohr 2, an up
 - [The time of a request tells its holder that somebody else uses the collection at this moment, and how long their operation takes] → This is accepted, because it names neither the link nor the content.
 - [A rehearsal on a test deployment misses what differs on a real server] → The exit review lists what nobody has tried.
 - [Restoring a backup restores revoked authority] → The guide of `add-offline-maintenance` says so.
-
-## Open Questions
-
-- The number of connections, which 3.1 measures.

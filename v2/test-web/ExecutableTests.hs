@@ -7,9 +7,9 @@ Cabal builds it for this suite and puts it into the search path, so the suite ha
 
 'commandTests' check what a run prints without a command that can start, and that it leaves the data directory as it was.
 'creationTests' do the same for @create-collection@, also when it fails or nobody can read its output.
-'serveTests' add articles to a created collection through the running server, also up to a configured quota, and without a title, take its collections directory away, start it with ports and Unix sockets that are free, abandoned, or occupied, and pass it sockets as systemd does.
+'serveTests' add articles to a created collection through the running server, also up to a configured quota, and without a title, take its collections directory away, take all of its connections, start it with ports and Unix sockets that are free, abandoned, or occupied, and pass it sockets as systemd does.
 Their only trusted authority is one of this module, so that the result doesn’t depend on the certificates of the system.
-'stopTests' send signals to a running server while requests wait for their body, connections are idle, no descriptor is free, or nobody reads its messages.
+'stopTests' send signals to a running server while requests wait for their body, connections are idle or wait, no descriptor is free, or nobody reads its messages.
 'backupTests' back up a collection beside a running server, and try outputs and collections that make this fail.
 'storedBackupTests' store backups of all collections beside a running server, and look at the messages about collections with a problem.
 'exportTests' export the articles of a collection beside a running server, and try the same.
@@ -21,9 +21,9 @@ Every run ends after 'limit' at the latest.
 -}
 module ExecutableTests (executableTests) where
 
-import Control.Concurrent (forkIO, killThread, newEmptyMVar, putMVar, takeMVar, threadDelay, threadWaitRead, tryPutMVar)
-import Control.Exception (bracket, bracketOnError, tryJust)
-import Control.Monad (forM, forM_, forever, guard, replicateM, unless, void, (>=>))
+import Control.Concurrent (forkFinally, forkIO, killThread, newEmptyMVar, putMVar, readMVar, takeMVar, threadDelay, threadWaitRead, tryPutMVar)
+import Control.Exception (bracket, bracketOnError, throwIO, tryJust)
+import Control.Monad (forM, forM_, forever, guard, replicateM, replicateM_, unless, void, (>=>))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Base64.URL qualified as Base64
@@ -42,9 +42,9 @@ import Eselsohr.Store.SQLite.Codec (fromTimestamp)
 import Eselsohr.Store.SQLite.Lock (LockError (..), holdExclusiveLock)
 import Eselsohr.Store.SQLite.Open (Wait (..), mkCollectionDirectory, requestWait)
 import Eselsohr.Version (version)
-import Network.Socket (Family (..), PortNumber, SockAddr (..), SocketType (..), bind, close, connect, defaultProtocol, listen, socket, tupleToHostAddress, withFdSocket)
+import Network.Socket (Family (..), PortNumber, SockAddr (..), Socket, SocketType (..), bind, close, connect, defaultProtocol, listen, socket, tupleToHostAddress, withFdSocket)
 import Network.Wai.Handler.Warp (openFreePort)
-import RawHttp (RawResponse, exchange, exchangeLate, exchangeThrough, header, rawBody, rawStatus, request)
+import RawHttp (RawResponse, exchange, exchangeLate, exchangeMaybe, exchangeThrough, header, rawBody, rawStatus, request)
 import System.Directory (copyFile, createDirectory, createDirectoryIfMissing, doesDirectoryExist, doesFileExist, findExecutable, listDirectory, removeDirectory, removeFile, renameDirectory, renameFile, setModificationTime)
 import System.Environment (getEnv)
 import System.Exit (ExitCode (..))
@@ -265,6 +265,19 @@ serveTests =
             statuses @?= [[200, 404], [500, 500], [500, 500], [200, 404]]
             let unavailable bearer = "Collection " <> Char8.pack (identifierOf bearer) <> " is unavailable."
             reported @?= ("", Char8.unlines (map unavailable [owner, stranger, owner, stranger]))
+        , testCase "a connection beyond the limit waits until another one ends" . withData $ \directory -> do
+            port <- freePort
+            (_, written) <- serving [] directory port $ do
+                -- Each of them has to give its place back.
+                replicateM_ places (exchangeMaybe port "malformed\r\n\r\n")
+                bracket (replicateM places (connecting port)) (mapM_ close) $ \idle -> do
+                    answered <- newEmptyMVar
+                    _ <- forkFinally (exchange port (request "GET" "/" [] "")) (putMVar answered)
+                    early <- timeout 300000 (readMVar answered)
+                    assertBool "the server took too many connections" (null early)
+                    mapM_ close (take 1 idle)
+                    takeMVar answered >>= either throwIO ((@?= 404) . rawStatus)
+            written @?= ("", "")
         , testCase "a second server leaves the socket to the first one" . withData $ \directory -> do
             owner <- createOwner directory
             let path = directory </> "socket"
@@ -360,6 +373,14 @@ stopTests =
                     terminateProcess process
                     timeout 3000000 (waitForProcess process) >>= (@?= Just ExitSuccess)
             servingAfter [] end [] directory port (pure ()) >>= (@?= ((), ("", "")))
+        , testCase "idle connections that take all places don’t either, while another one waits" . withData $ \directory -> do
+            port <- freePort
+            let end process = bracket (replicateM (places + 1) (connecting port)) (mapM_ close) . const $ do
+                    -- Until then, the server has accepted as many of them as it can.
+                    threadDelay 200000
+                    terminateProcess process
+                    timeout 3000000 (waitForProcess process) >>= (@?= Just ExitSuccess)
+            servingAfter [] end [] directory port (pure ()) >>= (@?= ((), ("", "")))
         , testCase "a request that doesn’t end is cancelled, also if the server waits for a free descriptor" . withData $ \directory -> do
             owner <- createOwner directory
             port <- freePort
@@ -393,9 +414,6 @@ stopTests =
                     within "the server did not end in time" (stop process)
         ]
   where
-    connecting port = bracketOnError (socket AF_INET Stream defaultProtocol) close $ \client ->
-        client <$ connect client (SockAddrInet port (tupleToHostAddress (127, 0, 0, 1)))
-
     -- Write to a pipe until it takes no more bytes.
     fill writeEnd = do
         setFdOption writeEnd NonBlockingRead True
@@ -410,6 +428,14 @@ stopTests =
     awaitRefusal port = do
         connected <- tryJust (\err -> guard (isDoesNotExistError err || isResourceVanishedError err)) (connecting port >>= close)
         forM_ connected $ \() -> threadDelay 1000 >> awaitRefusal port
+
+-- | The number of connections that the server handles at once.
+places :: Int
+places = 200
+
+connecting :: PortNumber -> IO Socket
+connecting port = bracketOnError (socket AF_INET Stream defaultProtocol) close $ \client ->
+    client <$ connect client (SockAddrInet port (tupleToHostAddress (127, 0, 0, 1)))
 
 -- | Ask the server to stop, and expect a success.
 stop :: ProcessHandle -> IO ()

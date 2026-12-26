@@ -15,6 +15,7 @@ Warp then waits up to two seconds for the other side to close too, because closi
 
 'serve' runs 'application' with 'serverSettings' for a configuration, the collections of a host, and the same handler, and reports the listener and public origin to the operator once the server listens.
 The listener is a port, which Warp opens, or a socket of "Eselsohr.Web.UnixSocket" or "Eselsohr.Web.SystemdSocket", which looks up environment variables with the given function.
+The server handles at most 200 connections at once, and further ones wait in the queue of the operating system.
 Once the given wait has ended, the server accepts no more connections and closes those without a running request.
 The other requests have six seconds to end and are then cancelled, and 'serve' returns once their transactions are rolled back and their databases closed.
 'serverSettings' configures Warp for an operator-message sink, but not the listener.
@@ -46,7 +47,6 @@ import Control.Concurrent (forkIO, forkIOWithUnmask, killThread, newEmptyMVar, p
 import Control.Exception (SomeAsyncException, SomeException (..), bracket, fromException, throw, throwIO, try)
 import Control.Monad (unless, void, when)
 import Data.ByteString qualified as ByteString
-import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.String (fromString)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -60,10 +60,11 @@ import Eselsohr.Web.Html (Page (..))
 import Eselsohr.Web.Style (styleSource)
 import Eselsohr.Web.SystemdSocket (systemdSocket)
 import Eselsohr.Web.UnixSocket (withUnixSocket)
-import GHC.Conc (atomically, retry)
+import GHC.Conc (STM, atomically, newTVarIO, readTVar, readTVarIO, retry, throwSTM, writeTVar)
 import Network.HTTP.Types
 import Network.Wai
 import Network.Wai.Handler.Warp
+import Network.Wai.Handler.Warp.Internal (AcceptStopped (..), settingsAccept)
 import System.IO (Handle)
 
 ------------------------------------------------------------------------
@@ -130,14 +131,15 @@ If Warp can’t accept connections anymore, they have the same time, and this th
 runUntil :: IO () -> ServerState -> Settings -> (Settings -> IO ()) -> IO ()
 runUntil awaitStop state settings start = do
     ended <- newEmptyMVar
-    stopping <- newIORef False
+    stopping <- newTVarIO False
     let stopLater stop = void . forkIO $ do
             awaitStop
-            writeIORef stopping True
+            atomically (writeTVar stopping True)
             stop
             threadDelay 6000000
             putMVar ended (Right ())
-        runWarp = start (setGracefulShutdownTimeout (Just 6) (setInstallShutdownHandler stopLater settings))
+        limited = limitConnections (currentOpenConnectionsSTM state) (readTVar stopping) settings
+        runWarp = start (setGracefulShutdownTimeout (Just 6) (setInstallShutdownHandler stopLater limited))
 
     bracket (forkIOWithUnmask (\unmask -> try @SomeException (unmask runWarp) >>= putMVar ended)) killThread $ \_ ->
         takeMVar ended >>= either throwIO pure
@@ -146,12 +148,28 @@ runUntil awaitStop state settings start = do
         open <- currentOpenConnectionsSTM state
         when (open > 0) retry
 
-    stopped <- readIORef stopping
+    stopped <- readTVarIO stopping
     unless stopped (ioError (userError "no more connections can be accepted"))
+
+{- | Let Warp accept the next connection only once fewer than 200 are open.
+
+A request uses up to three more descriptors for its collection, so the server stays below 1,024, also while it fetches titles.
+Warp doesn’t interrupt this wait when the server stops, but expects this exception then.
+-}
+limitConnections :: STM Int -> STM Bool -> Settings -> Settings
+limitConnections openConnections stopping settings = setAccept (\listener -> atomically awaitPlace >> settingsAccept settings listener) settings
+  where
+    awaitPlace = do
+        stopped <- stopping
+        when stopped (throwSTM AcceptStopped)
+        open <- openConnections
+        when (open >= 200) retry
 
 serverSettings :: (Text -> IO ()) -> Settings -> Settings
 serverSettings logMessage =
     setHTTP2Disabled
+        . setTimeout 10
+        . setSlowlorisSize maxBound -- Otherwise, each larger part of a request would start this time again.
         . setGracefulCloseTimeout1 2000
         . setOnException (const (logException logMessage))
         . setOnExceptionResponse exceptionResponse
