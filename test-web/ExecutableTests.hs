@@ -630,7 +630,7 @@ storedBackupTests =
             files <- listDirectory (backups directory)
             (length files, all ((`elem` files) . old) left) @?= (length left + 1, True)
         , testCase "a problem is an error that names the collection, and the others get a backup" . withBackups $ \directory -> do
-            [damaged, interrupted, piped, intact, ahead, stuck] <- replicateM 6 (createOwner directory)
+            [damaged, interrupted, piped, intact, ahead, stuck, taken] <- replicateM 7 (createOwner directory)
             time <- getCurrentTime
             SQL.withConnection (storedPath directory damaged) $ \connection -> SQL.execute_ connection "PRAGMA user_version = 2"
             writeFile (storedPath directory interrupted <> "-journal") "unfinished"
@@ -642,6 +642,8 @@ storedBackupTests =
             mapM_ (`writeFile` "") [missing, file 1 ahead]
             createDirectory (file (-32) stuck)
             writeFile (file (-31) stuck) ""
+            -- One of these names is that of the new backup.
+            forM_ (map fromInteger [0 .. 60]) $ \second -> writeFile (file (second / 86400) taken) ""
 
             finished <- backUpAll directory []
             (finishedStatus finished, finishedOutput finished) @?= (ExitFailure 1, "")
@@ -653,9 +655,10 @@ storedBackupTests =
                     , "There are backups of collection " <> Char8.pack someCollection <> ", but it has no file. If its owner deleted it or you removed it, move or delete all files with its name in the directory for the backups. Otherwise, restore the newest one, which also brings back links that were revoked since then."
                     , "There is a backup of collection " <> name ahead <> " from the future, so no old one was deleted. If the clock is right now, move the backups with a wrong time to another directory."
                     , "The old backups of collection " <> name stuck <> " could not be deleted."
+                    , "There is no new backup of collection " <> name taken <> ". It could not be written to the directory for the backups. If another backup of it began in the same second, run the command again."
                     ]
             files <- listDirectory (backups directory)
-            sort (nub (map (backedUp . snd) (parsed files))) @?= sort (map bearerCollection [intact, ahead, stuck] <> either (const []) pure (parseCollectionId (Text.pack someCollection)))
+            sort (nub (map (backedUp . snd) (parsed files))) @?= sort (map bearerCollection [intact, ahead, stuck, taken] <> either (const []) pure (parseCollectionId (Text.pack someCollection)))
 
             run [dataDirectory directory, publicOrigin] ["backup", identifierOf interrupted] >>= (@?= ExitSuccess) . finishedStatus
             again <- backUpAll directory []
