@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   # A branch only finds its own caches and those of the default branch, so the default branch needs new ones when their keys change.
   push:
-    branches: [main, rewrite]
+    branches: [main]
     paths:
       - cabal.project
       - cabal.project.freeze

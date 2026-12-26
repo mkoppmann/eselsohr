@@ -32,10 +32,8 @@ The `/opsx:` commands work on them, or the `$openspec-` skills in Codex.
 
 ## Autonomous work
 
-Agents work on the rewrite without waiting for the author, who reviews afterward, mostly on a phone.
-The integration branch is the default branch, which the author can rename at any time.
-`git ls-remote --symref origin HEAD` shows its name.
-`openspec-migration` is frozen, and so is `main` while it isn’t the default branch.
+Agents work without waiting for the author, who reviews afterward, mostly on a phone.
+The integration branch is the default branch, `main`.
 
 ### Choosing the next task
 
@@ -86,7 +84,7 @@ After the answer, move the decision into the `design.md` of its change, delete t
 
 ### Limits
 
-- Never push to `main` or `openspec-migration`, and don’t change repository settings, rulesets, or these limits.
+- Never push to `main`, and don’t change repository settings, rulesets, or these limits.
 - No tags, releases, packages, images, or deployments.
 - Don’t communicate with people or projects outside this one: no issues, comments, emails, or reports. Draft them for the author, who sends them.
 - Never skip, weaken, or delete a test, lint, or requirement to get a green run. If one is wrong, its correction is a separate pull request with the label `review-first`.

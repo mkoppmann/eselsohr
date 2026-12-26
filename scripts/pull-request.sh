@@ -18,6 +18,7 @@
 set -euo pipefail
 
 repo=mkoppmann/eselsohr
+base=main
 limit=3
 # These workflows start only for some pull requests, and gate doesn’t include them.
 optional="nix release"
@@ -110,9 +111,7 @@ topic_branch() {
     local branch
     [ -z "$(git status --porcelain)" ] || die "Commit or remove the remaining changes first."
     branch=$(git symbolic-ref --short HEAD)
-    case $branch in
-        "$base" | main | rewrite | openspec-migration) die "$branch is not the branch of a pull request." ;;
-    esac
+    [ "$branch" != "$base" ] || die "$branch is not the branch of a pull request."
     echo "$branch"
 }
 
@@ -324,10 +323,6 @@ usage() {
 }
 
 case ${1:-} in
-    list | macos | images | open | ready | block | merge)
-        # The author can rename the default branch at any time.
-        base=$(gh api "repos/$repo" --jq .default_branch)
-        "$@"
-        ;;
+    list | macos | images | open | ready | block | merge) "$@" ;;
     *) usage ;;
 esac

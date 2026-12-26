@@ -25,7 +25,7 @@ on:
       - src/Eselsohr/WebUrl.hs
   # A branch only finds its own caches and those of the default branch.
   push:
-    branches: [main, rewrite]
+    branches: [main]
     paths:
       - flake.nix
       - flake.lock
