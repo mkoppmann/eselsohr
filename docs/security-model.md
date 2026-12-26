@@ -25,6 +25,7 @@ The hash belongs to a grant, which says what the link permits:
 - its scope, which is the whole collection or one article
 - its deadline
 - for a one-time link, whether somebody has opened it
+- if its additions are limited, how many are left
 - its parent, the grant of the link with which it was created
 
 No permission includes another, and changing an article also needs `ReadArticles`.
@@ -39,7 +40,7 @@ Every other link is somewhere below it:
     - Alice: read one article, for 7 days
 
 Only a link with `Delegate` can create others, at most four levels below the owner.
-A new link never has more permissions, a wider scope, or a later deadline than its parent.
+A new link never has more permissions, a wider scope, or a later deadline than its parent, and can’t add articles if the additions of its parent are limited.
 Revoking a link also ends those below it, so without the link of the book club, the one of Alice doesn’t work either.
 
 [`Capability`](../src/Eselsohr/Capability.hs) contains the rules between a link and its parent, and [`Authorization`](../src/Eselsohr/Authorization.hs) decides what a link may do.
@@ -84,6 +85,11 @@ The page shows no articles, and the response to an addition doesn’t tell wheth
 Many additions can still reveal something, for example through their times roughly how many articles there are, or whether a whole list of URLs is stored.
 Whoever fills the collection also learns how many places were free, and at the last one, whether a certain URL is stored.
 
+A link that adds articles can be limited to a number of them, for example to one.
+The number belongs to the link, so everyone who has it shares the additions that are left, and sees when others use them.
+The transaction that stores an article also decreases the number, so two people can’t both use the last addition.
+Without `ReadArticles`, a URL that the collection already contains counts like a new one, because the number would otherwise reveal it.
+
 ## Keeping links secret
 
 A link is an address, so it could end up wherever addresses are stored or sent:
@@ -112,7 +118,7 @@ A server in the operator’s network that has a public address still looks like 
 
 - Whoever gets a link can use it until it expires or somebody revokes it, or until somebody else has opened it if it is a one-time link.
   If this is the owner link, the operator can [replace it](../OPERATING.md#replacing-the-owner-link).
-- Revoking a link doesn’t take back what somebody has already read, and restoring a backup brings back the links that it contains, also one-time links that were opened since then.
+- Revoking a link doesn’t take back what somebody has already read, and restoring a backup brings back the links that it contains, also one-time links that were opened and additions that were used since then.
 - The operator can read and change every collection, and so can an attacker who controls the process or the data directory.
   Types and separate files only limit mistakes.
   The NixOS module, the service for systemd, and the container keep such a process from changing other files, but not from using the network.

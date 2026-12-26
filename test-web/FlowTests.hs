@@ -305,6 +305,19 @@ flowTests =
             submit today "Add" [("url", "https://example.com/friend"), ("title", "From a friend")] friend >>= (@?= received <> shown) . texts . elements ["title", "main"]
             everything <- open today ("/b/" <> ownerToken owner)
             sort (links everything) @?= [("https://example.com/1", "Article 1"), ("https://example.com/friend", "From a friend"), ("https://example.com/new", "New")]
+        , testCase "the owner lets someone add one article, and sees in the list that the link is used up" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            start <- open host ("/b/" <> ownerToken owner)
+            sent <- send host "Share this collection" [] start >>= send host "Create link" [("permission", "read"), ("permission", "add"), ("additions", "1")] >>= newLink
+            let permitted = map content . elements ["li"] <$> follow host "Created links" start
+            permitted >>= (@?= ["add at most 1 more article"]) . drop 1
+
+            page <- open host sent
+            assertBool "the page doesn’t say what is left" ("This link can add at most 1 more article." `elem` map content (elements ["p"] page))
+            usedUp <- submit host "Add" [("url", "https://example.com/1"), ("title", "The only one")] page
+            (map formButton (forms usedUp), last (map content (elements ["p"] usedUp))) @?= ([], "This link can’t add any more articles.")
+            permitted >>= (@?= ["add no more articles"]) . drop 1
+            open host ("/b/" <> ownerToken owner) >>= (@?= [("https://example.com/1", "The only one")]) . links
         , testCase "a link that would outlive the one of its holder ends with it" . withCollections $ \_ host -> do
             owner <- newCollection host
             holder <- addGrant owner 1 (Set.fromList [ReadArticles, Delegate]) (WholeCollection (collectionIdentifier owner)) (day 5)

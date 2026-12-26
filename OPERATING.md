@@ -145,7 +145,8 @@ Deleted articles, deleted collections, and revoked links stay in earlier backups
 A restore discards every change since the backup.
 Links that were created since then stop working, and links that were revoked since then work again.
 A one-time link that was opened since then is unopened again, so its new address stops working, and whoever has the sent one can open it.
-So ask the owner to look through the list of links afterward, and to revoke also the one-time links that it calls unopened although somebody had opened them.
+A link that can add only a limited number of articles gets back the additions that it has used since then.
+So ask the owner to look through the list of links afterward and to revoke those that should no longer work, for example a one-time link that it calls unopened although somebody had opened it.
 A collection that its owner deleted comes back with its links too.
 If the [owner link was replaced](#replacing-the-owner-link) since the backup, for example because it was stolen, replace it again before you start Eselsohr, with Docker by `offline reset-owner COLLECTION`.
 

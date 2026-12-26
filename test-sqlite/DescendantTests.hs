@@ -13,7 +13,7 @@ import Control.Monad (forM_, void)
 import Data.Foldable (toList)
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.List qualified as List
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, isJust)
 import Data.Set qualified as Set
 import Data.Tree (Tree (..))
 import Database.SQLite.Simple (Connection (..), Only (..))
@@ -47,11 +47,11 @@ listTests =
         [ testCase "the owner sees each link above those issued below it, the newest first" . withTree $ \connection -> do
             let titled = SingleArticle . Just . articleTitle . storedArticle
                 expected =
-                    [ Node (ListedLink (identifierOf 6) Nothing (Set.fromList [AddArticles, Delegate, InspectLinks]) EveryArticle (later 80) Nothing) [Node (ListedLink (identifierOf 7) (Just (named "Contributor")) (Set.singleton AddArticles) (titled otherArticle) (later 70) Nothing) []]
+                    [ Node (ListedLink (identifierOf 6) Nothing (Set.fromList [AddArticles, Delegate, InspectLinks]) EveryArticle (later 80) Nothing Nothing) [Node (ListedLink (identifierOf 7) (Just (named "Contributor")) (Set.singleton AddArticles) (titled otherArticle) (later 70) Nothing Nothing) []]
                     , Node
-                        (ListedLink (identifierOf 2) (Just (named "Tablet")) everyPermission EveryArticle (later 90) Nothing)
-                        [ Node (ListedLink (identifierOf 5) Nothing everyPermission EveryArticle (later 60) Nothing) []
-                        , Node (ListedLink (identifierOf 3) (Just (named "Tablet")) everyPermission (titled articleFixture) (later (-10)) Nothing) [Node (ListedLink (identifierOf 4) Nothing (Set.fromList [ReadArticles, Delegate, InspectLinks]) (titled articleFixture) (later (-20)) Nothing) []]
+                        (ListedLink (identifierOf 2) (Just (named "Tablet")) everyPermission EveryArticle (later 90) Nothing Nothing)
+                        [ Node (ListedLink (identifierOf 5) Nothing everyPermission EveryArticle (later 60) Nothing Nothing) []
+                        , Node (ListedLink (identifierOf 3) (Just (named "Tablet")) everyPermission (titled articleFixture) (later (-10)) Nothing Nothing) [Node (ListedLink (identifierOf 4) Nothing (Set.fromList [ReadArticles, Delegate, InspectLinks]) (titled articleFixture) (later (-20)) Nothing Nothing) []]
                         ]
                     ]
             listLinks connection (bearerOf 1) (pure instant) >>= (@?= Right (LinkList instant expected))
@@ -62,6 +62,11 @@ listTests =
                 listLinks connection (bearerOf 1) (pure instant) >>= (@?= Right usual{listedLinks = map (fmap marked) (listedLinks usual)})
                 revokeLink connection (bearerOf 1) (pure instant) (identifierOf number) >>= (@?= Right ())
                 storedGrants connection >>= (@?= filter (`notElem` map numberOfStored (toList (subtree number))) [1 .. 7]) . map numberOfStored
+        , testCase "a link with limited additions is listed with those that are left" . withTree $ \connection ->
+            forM_ [0, 1, 1000] $ \number -> do
+                SQL.execute connection "UPDATE capability SET additions_left = ? WHERE token_hash = ?" (number :: Int, bearerHash (bearerOf 5))
+                links <- listLinks connection (bearerOf 1) (pure instant) >>= requireRight
+                [(linkId entry, linkAdditionsLeft entry) | entry <- concatMap toList (listedLinks links), isJust (linkAdditionsLeft entry)] @?= [(identifierOf 5, Just (fromIntegral number))]
         , testCase "every link sees exactly those below it, and nothing of any other" . withTree $ \connection ->
             forM_ (subtrees grantTree) $ \(Node (StoredGrant presented _ _) below) -> do
                 let expired = maybe False (<= instant) (grantExpiresAt presented)

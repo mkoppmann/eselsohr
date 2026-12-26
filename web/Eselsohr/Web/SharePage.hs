@@ -9,6 +9,7 @@ Reading is chosen at first, and the other permissions are not, so a note says wh
 The owner gets a second form for a link to one of the owner’s devices, which expires later, so that the owner link itself can stay in a safe place.
 One form couldn’t change its lifetime with its purpose without a script.
 Both offer a one-time link, because the link for a device is often sent through a chat too.
+Only the form to share offers a limit of additions, which stands below the permission that it limits.
 What a form sends in hidden fields, the scope and the permissions of a device, is stated in the text above them.
 
 The action of both forms has the query of this page, so opening the address again after a link was created leads back to the same forms.
@@ -25,7 +26,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Eselsohr.Article (Title, renderTitle)
-import Eselsohr.Capability (Permission (..), Permissions)
+import Eselsohr.Capability (Permission (..), Permissions, maxAdditions)
 import Eselsohr.Id (ArticleId)
 import Eselsohr.Link (LinkScope (..))
 import Eselsohr.Listing (View)
@@ -80,7 +81,7 @@ shareForm action scope (DescribedGrant instant view) = do
     linkForm action scope $ do
         fieldset_ $ do
             legend_ "Whoever has the link can"
-            mapM_ (\(permissions, text) -> permissionField (if permissions == Set.singleton ReadArticles then reading else []) permissions text) (permissionTexts subject offered)
+            mapM_ (uncurry choice) (permissionTexts subject Nothing offered)
             unless (null notes) (p_ [class_ "quiet", id_ "without-reading"] (toHtml (Text.unwords notes)))
             unless (ReadArticles `Set.member` offered) (p_ [class_ "quiet"] "Without a choice, the link allows nothing.")
         daysField 7 ["own-deadline" | isJust deadline]
@@ -92,8 +93,11 @@ shareForm action scope (DescribedGrant instant view) = do
   where
     offered = shareable view scope
     subject = subjectOf scope
-    notes = withoutReading subject offered
-    reading = checked_ : describedBy ["without-reading" | not (null notes)]
+    notes = withoutReading subject Nothing offered
+    choice permissions text
+        | permissions == Set.singleton ReadArticles = permissionField (checked_ : describedBy ["without-reading" | not (null notes)]) permissions text
+        | permissions == Set.singleton AddArticles = permissionField [] permissions text >> additionsField
+        | otherwise = permissionField [] permissions text
     deadline = viewExpiresAt view
 
 deviceForm :: Text -> Html ()
@@ -127,6 +131,14 @@ checkbox attributes text = label_ [class_ "choice"] $ do
 
 permissionNames :: Permissions -> Text
 permissionNames = Text.unwords . map permissionName . Set.toList
+
+-- | The limit of additions, which stands below the permission that it belongs to.
+additionsField :: Html ()
+additionsField = div_ [class_ "detail"] $ do
+    label_ $ do
+        "Add at most this many articles (optional) "
+        input_ ([type_ "number", name_ "additions", min_ "1", max_ (Text.show maxAdditions)] <> describedBy ["additions-shared"])
+    p_ [class_ "quiet", id_ "additions-shared"] "The number only counts if “add articles” is checked, and everyone who has the link shares it. Leave it empty for no limit."
 
 -- | The limits are those of 'Eselsohr.Link.mkLifetime', so a browser sends no other lifetime.
 daysField :: Int -> [Text] -> Html ()

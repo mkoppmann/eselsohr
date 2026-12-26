@@ -25,6 +25,7 @@ import Eselsohr.Web.Html (backLink, document, unknownLanguage)
 import Eselsohr.Web.Offer (Subject (..))
 import Eselsohr.Web.Wording (expiration, permissionTexts, withoutReading)
 import Lucid
+import Numeric.Natural (Natural)
 
 -- | The page with the address of the holder’s own page and the URL of the new link.
 renderLinkPage :: Text -> Text -> LinkRequest -> IssuedLink -> LazyByteString
@@ -34,7 +35,7 @@ renderLinkPage back url request (IssuedLink _ instant granted) = renderBS . docu
         when oneTime " It can be opened only once, so don’t try it out here."
         -- As the target of a link, the URL can be shared from a phone.
         p_ (a_ [href_ url, rel_ "noreferrer"] (toHtml url))
-    permitted (if oneTime then "Whoever opens the link can" else "Whoever has the link can") subject (viewPermissions granted)
+    permitted (if oneTime then "Whoever opens the link can" else "Whoever has the link can") subject (viewAdditionsLeft granted) (viewPermissions granted)
     mapM_ (\deadline -> p_ [class_ "quiet"] ("The link " <> toHtml (expiration instant deadline) <> ".")) (viewExpiresAt granted)
     mapM_ (\chosen -> p_ [class_ "quiet"] "Its name:" >> p_ unknownLanguage (toHtml (renderLinkName chosen))) (requestedName request)
     backLink back
@@ -45,12 +46,12 @@ renderLinkPage back url request (IssuedLink _ instant granted) = renderBS . docu
         WholeCollection _ -> (TheCollection, "the collection")
         OneArticle _ _ -> (TheArticle, "one article")
 
--- | What a link with these permissions allows, after the beginning of this sentence.
-permitted :: Html () -> Subject -> Permissions -> Html ()
-permitted whoever subject permissions = do
-    case permissionTexts subject permissions of
+-- | What a link with these permissions and maybe a limit of additions allows, after the beginning of this sentence.
+permitted :: Html () -> Subject -> Maybe Natural -> Permissions -> Html ()
+permitted whoever subject additions permissions = do
+    case permissionTexts subject additions permissions of
         [] -> p_ (whoever <> " do nothing with it.")
         texts -> do
             p_ whoever
             ul_ [class_ "plain"] (mapM_ (li_ . toHtml . snd) texts)
-    unless (ReadArticles `Set.member` permissions) (mapM_ (p_ . toHtml) (withoutReading subject permissions))
+    unless (ReadArticles `Set.member` permissions) (mapM_ (p_ . toHtml) (withoutReading subject additions permissions))

@@ -937,7 +937,7 @@ restoreTests =
                 statuses = mapM (\address -> rawStatus <$> exchange port (request "GET" address [] ""))
             ((backup, sent, opened), _) <- serving [] directory port $ do
                 created <- post port (ownerPage owner <> "/link") "scope=collection&days=7&permission=read&one-time=yes"
-                let sent = Char8.takeWhile (/= '"') . snd . ByteString.breakSubstring "/b/" . snd . ByteString.breakSubstring "https://example.org/b/" $ rawBody created
+                let sent = newLink created
                 backup <- backUp directory owner
                 [opened] <- map (Char8.takeWhile (/= '?')) . header "Location" <$> opening 'a' sent
                 statuses [sent, opened] >>= (@?= [404, 200])
@@ -950,6 +950,18 @@ restoreTests =
                 assertBool "the link isn’t listed as unopened" ("Nobody has opened the link yet." `ByteString.isInfixOf` rawBody list)
                 opening 'b' sent >>= (@?= 303) . rawStatus
                 statuses [sent, opened] >>= (@?= [404, 404])
+        , testCase "a link with limited additions gets back those that it has used since the backup" . withData $ \directory -> do
+            owner <- createOwner directory
+            port <- freePort
+            let submitAll link = mapM (\number -> rawStatus <$> post port (link <> "/add") ("title=Title&url=https://example.com/" <> number)) ["1", "2"]
+            ((backup, link), _) <- serving [] directory port $ do
+                link <- newLink <$> post port (ownerPage owner <> "/link") "scope=collection&days=7&permission=add&additions=1"
+                backup <- backUp directory owner
+                submitAll link >>= (@?= [303, 409])
+                pure (backup, link)
+
+            restore directory ["--replace", identifierOf owner] backup >>= (@?= ExitSuccess) . finishedStatus
+            void . serving [] directory port $ submitAll link >>= (@?= [303, 409])
         , testCase "a restore that is killed while it reads changes nothing, and the next one succeeds" . withData $ \directory -> do
             owner <- createOwner directory
             backup <- backUp directory owner
@@ -1016,6 +1028,9 @@ restoreTests =
         ByteString.writeFile (other </> "backup") backup
         input <- openFile (other </> "backup") ReadMode
         runAs (\command -> change command{std_in = UseHandle input}) [dataDirectory directory, publicOrigin] ("restore" : arguments)
+
+    -- The path of the link that the response to a request for one shows.
+    newLink = Char8.takeWhile (/= '"') . snd . ByteString.breakSubstring "/b/" . snd . ByteString.breakSubstring "https://example.org/b/" . rawBody
 
     shown directory port owner = do
         (page, _) <- serving [] directory port (exchange port (request "GET" (ownerPage owner) [] ""))

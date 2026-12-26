@@ -65,6 +65,20 @@ renderedTests =
                     , ["Link without a name", "Link to the collection", "Whoever had the link could do nothing with it.", "It expired on 2025-12-31 at 00:00 UTC."]
                     , ["Link 1", "Link to the collection", "Whoever has the link can", "add articles", "To change titles, the link also has to allow reading.", "It expires in 7 days, on 2026-01-08 at 00:00 UTC."]
                     ]
+        , testCase "an entry says how many articles its link can still add if this is limited, and that no link below it can" $ do
+            let limited number = (link 1){linkPermissions = Set.fromList [AddArticles, Delegate], linkAdditionsLeft = Just number}
+                reading number = (limited number){linkPermissions = Set.fromList [ReadArticles, AddArticles, Delegate]}
+                counted = "An article counts too if the collection already contains its URL."
+                further = "create further links, which can’t add articles or do more than this one"
+                about item = drop 2 (map content (elements ["h2", "p", "li"] (childrenOf item)))
+            map (List.init . about) (listed (rendered 1 [Node each [] | each <- [limited 2, limited 1, limited 0, reading 0, (limited 2){linkExpiresAt = day 0}, (reading 2){linkTarget = SingleArticle Nothing}]]))
+                @?= [ ["Whoever has the link can", "add at most 2 more articles", counted]
+                    , ["Whoever has the link can", "add at most 1 more article", counted]
+                    , ["Whoever has the link can", "add no more articles", counted]
+                    , ["Whoever has the link can", "read all articles with their tags, also those added later", "add no more articles", further]
+                    , ["Whoever had the link could", "add at most 2 more articles", counted]
+                    , ["Whoever has the link can", "read the article and its tags", "create further links to the article, which can’t do more than this one"]
+                    ]
         , testCase "an entry says whether a one-time link was opened, and what to do then as long as it can be used" $ do
             let once state = (link 1){linkPermissions = Set.singleton AddArticles, linkOneTime = Just state}
                 expired entry = entry{linkExpiresAt = day 0}
@@ -164,7 +178,7 @@ renderedTests =
     count item = filter (" on it." `Text.isSuffixOf`) (map content (elements ["p"] [item]))
 
 link :: Int -> ListedLink
-link number = ListedLink (numbered number) (Just (valid (mkLinkName ("Link " <> Text.show number)))) (Set.fromList [minBound .. maxBound]) EveryArticle (day 7) Nothing
+link number = ListedLink (numbered number) (Just (valid (mkLinkName ("Link " <> Text.show number)))) (Set.fromList [minBound .. maxBound]) EveryArticle (day 7) Nothing Nothing
 
 numbered :: Int -> CapabilityId
 numbered number = valid (parseCapabilityId ("123e4567-e89b-42d3-a456-" <> Text.justifyRight 12 '0' (Text.show number)))
@@ -226,8 +240,8 @@ holderTests =
             let host = running{hostClock = pure (day 0)}
             owner <- newCollection host
             target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Title" "https://example.com/" (day 0)
-            let choices = [(permissions, scope, kind) | kind <- [[], [("one-time", "yes")]], permissions <- ["read add title tags state delete delegate inspect revoke", "read", "add state", "delete title", "delegate", "inspect"], scope <- ["collection", encodeUtf8 (renderArticleId target)]]
-                sentences page = map content (elements ["li"] page) <> [sentence | sentence <- map content (elements ["p"] page), any (`Text.isPrefixOf` sentence) ["Whoever ", "To ", "Deleting"]] <> [Text.concat (drop 1 (Text.splitOn " expires " text)) | text <- map content (elements ["p"] page), " expires in " `Text.isInfixOf` text]
+            let choices = [(permissions, scope, kind) | kind <- [[], [("one-time", "yes")], [("additions", "3")]], permissions <- ["read add title tags state delete delegate inspect revoke", "read", "add state", "delete title", "delegate", "inspect"], scope <- ["collection", encodeUtf8 (renderArticleId target)]]
+                sentences page = map content (elements ["li"] page) <> [sentence | sentence <- map content (elements ["p"] page), any (`Text.isPrefixOf` sentence) ["Whoever ", "To ", "Deleting", "An article counts"]] <> [Text.concat (drop 1 (Text.splitOn " expires " text)) | text <- map content (elements ["p"] page), " expires in " `Text.isInfixOf` text]
                 newOne page = map (Text.drop (Text.length "New ") . content) (elements ["h1"] page) <> sentences page
                 listedOne entry = map (Text.toLower . Text.dropWhileEnd (== ':') . content) (take 1 (elements ["p"] entry)) <> sentences entry
             shown <- forM choices $ \(permissions, scope, kind) -> newOne . parsePage . exchangeBody <$> requestLink host (ownerToken owner) (kind <> [("permission", permissions)]) scope
