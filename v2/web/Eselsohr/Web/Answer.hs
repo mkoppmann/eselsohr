@@ -2,52 +2,25 @@
 Module      : Eselsohr.Web.Answer
 Description : Answering a request with the capabilities of its bearer
 
-'answer' answers one request of the routes of "Eselsohr.Web.Route".
-It receives the public origin, the collections of a host, a stream for operator messages, the capability to find titles if there is one, and the action that reads the next chunk of the request body, and performs no other IO.
-It serves the notices after a deletion, the page of each bearer, the page with the forms for links, the list of issued links, the page that deletes the collection, and the submissions of all their forms.
-Bearer routes pass the presented text to 'present', which rejects text that is not a well-formed bearer before any file is opened.
+'answer' performs no IO except through its arguments: the collections of a host, a stream for operator messages, the capability to find titles if there is one, and the action that reads the next chunk of the body.
+A malformed bearer is rejected before any file is opened.
 
-A bearer page comes from 'showPage' of "Eselsohr.Web.Handler", which receives only the two readers of the presented bearer and so can’t write, and is rendered with "Eselsohr.Web.Page".
-'parseView' reads the list, its limits, and the page number from the query, the @added@ flag adds the fixed submission notice, and other query parameters are ignored.
-It also reads the view from the query of a submission, for every grant, although only the page of a whole-collection reader depends on it.
-A redirect to the page of the bearer is rendered from the presented bearer and this view, so nothing else of the request reaches it.
+A body that can’t be decoded gives 400 before any call of the Store, and any other submission that the grant doesn’t permit the invalid-link page, whether its values are valid or not.
+Invalid texts of an article and an unconfirmed deletion of the collection give 422, and a conflict with the stored state 409, each with a page that names the problem.
+A rejected addition or edit also shows the submitted values again.
 
-The page with the forms for links comes from 'showShared' in the same way and is rendered with "Eselsohr.Web.SharePage".
-The list of links comes from 'showLinks' and is rendered with "Eselsohr.Web.LinksPage"; the page number in its query counts the pages of this list.
-The page that deletes the collection comes from 'showDeletion' and is rendered with "Eselsohr.Web.DeletionPage".
+An applied submission gives a redirect, except for a new link, because the redirect would need the new bearer in its address or in storage.
+The redirect is rendered from the presented bearer and the view, so nothing else of the request reaches it.
+It is the same for a deleted and a missing article, for a revoked and a missing link, and, without ReadArticles, for a new and a stored URL.
+If the deletion also ended the grant, the redirect leads to a notice that needs no bearer.
 
-Submissions are read and decoded with "Eselsohr.Web.Form" before any Store call; an undecodable body gives 400.
+A denial gives the invalid-link page, a busy collection 503, and corrupt or unavailable storage 500 with an operator message that names the collection, never the bearer.
 
-An addition runs 'submitArticle' and redirects with 303 to the first page of the list, without limits and with the @added@ flag, such as @/b/\<bearer\>?added@, for a grant without ReadArticles also if the collection already contains the URL.
-A grant with ReadArticles receives 409 for such a URL, every grant that may add receives 409 for a full collection, and invalid input gives 422, each with the same page of the list, the submitted values, and a message for each problem.
-Only with the capability to find titles may an addition have none, and every add form then says so.
-
-An edit of the title, the tags, or both runs 'submitEdit' and redirects with 303 to the submitted view, such as @/b/\<bearer\>?all&page=2@.
-An invalid title or invalid tags give 422 and a stale edit 409, both with the page that lists the article and the submitted values, or with the submitted view and a notice when the article no longer exists.
-A change of the read state runs 'submitState' and answers like an edit that is applied or stale, but has no text to show again.
-
-A decodable submission that the grant doesn’t permit receives the invalid-link page, whether its values are valid or not.
-
-A deletion runs 'submitDeletion' and redirects with 303 to the submitted view, the same for a stored and a missing article.
-If the scope of the grant is the article, the deletion also removed the grant, so it redirects to the deletion notice at @/deleted@ instead.
-
-A request for a link runs 'submitLink' and is the only mutation without a redirect, which would need the new bearer in its address or in storage.
-The response is the page of "Eselsohr.Web.LinkPage", whose URL consists of the public origin and the new bearer, or 409 with the submitted view and a message if the article is gone or the collection has no place for the link.
-
-A revocation runs 'submitRevocation' and redirects with 303 to the submitted page of the list of links, the same for a revoked and a missing one.
-
-A deletion of the collection runs 'submitCollectionDeletion' and redirects with 303 to the notice at @/deleted/collection@, because the bearer no longer works.
-Without a confirmation the owner receives 422 and the same page with a message.
-
-A denial gives the invalid-link page; a busy collection gives 503 with @Retry-After: 1@; corrupt or unavailable storage gives the error page with 500 and an operator message naming the fault and the collection identifier, never the bearer.
-HEAD requests route like GET, and Warp sends their headers without a body.
-
-A request that declares a body longer than 'bodyLimit' receives the too-large page with 413 before routing.
+A body that is declared longer than 'bodyLimit' gives 413 before routing.
 A form with a chunked body gives 411, because it declares no length that the received body could be compared with.
-'readDeclaredBody' accepts only a body of the declared length, and any other gives 400, unless Warp notices the closed connection first and sends no response.
+A body of another length than the declared one gives 400, unless Warp notices the closed connection first and sends no response.
 
 Responses are built from values only, because one that streams or names a file would run IO after the answer.
-'pageResponse' builds the response with a fixed page, also for the server’s own error responses.
 -}
 module Eselsohr.Web.Answer
     ( answer
@@ -134,11 +107,10 @@ answer origin collections messages available nextChunk request
 -- Request bodies
 ------------------------------------------------------------------------
 
--- | 160 KiB, which admits a title with a URL or with tags at their input limits in four-byte characters, each percent-encoded.
+-- | Admits a title with a URL or with tags at their input limits in four-byte characters, each percent-encoded.
 bodyLimit :: Word64
 bodyLimit = 160 * 1024
 
--- | Use the decoded form, or respond to a body that is chunked, does not have the declared length, or is undecodable.
 withForm :: RequestBodyLength -> Eff es ByteString -> (ByteString -> Maybe form) -> (form -> Eff es Response) -> Eff es Response
 withForm size nextChunk decode use = case size of
     ChunkedBody -> pure (pageResponse status411 BadRequestPage)
@@ -146,7 +118,7 @@ withForm size nextChunk decode use = case size of
         body <- readDeclaredBody declared nextChunk
         maybe (pure badRequest) use (body >>= decode)
 
--- | Read the chunks of a whole body, or 'Nothing' if it is shorter than declared or as soon as it is longer.
+-- | Read a whole body, or 'Nothing' if it is shorter than declared or as soon as it is longer.
 readDeclaredBody :: Word64 -> Eff es ByteString -> Eff es (Maybe ByteString)
 readDeclaredBody declared nextChunk = go 0 []
   where
@@ -162,7 +134,6 @@ readDeclaredBody declared nextChunk = go 0 []
 -- Responses
 ------------------------------------------------------------------------
 
--- | Respond to an outcome of a route or to its failure, and send the operator message for a failure that needs one.
 respondWith :: (e <: es) => Yield Text e -> CollectionId -> (outcome -> Response) -> Either Failure outcome -> Eff es Response
 respondWith messages collection result = \case
     Right outcome -> pure (result outcome)
@@ -181,7 +152,6 @@ failureResult collection = \case
   where
     serverError problem = (Just ("Collection " <> renderCollectionId collection <> " " <> problem <> "."), pageResponse status500 ServerErrorPage)
 
--- | The redirect to the first page of the list with the submission notice, or this page with the addition that was not applied.
 submitResult :: Text -> PageExtras -> Filter -> SubmitOutcome -> Response
 submitResult bearer page list = \case
     Submitted -> redirect ("/b/" <> bearer <> renderAdded list)
@@ -191,7 +161,6 @@ submitResult bearer page list = \case
         | any (`elem` inputProblems input) [StoredUrl, FullCollection] = status409
         | otherwise = status422
 
--- | The redirect to the submitted view, or the response to an edit that was not applied.
 changeResult :: Text -> PageExtras -> View -> ChangeOutcome -> Response
 changeResult bearer page view = \case
     Changed -> redirect (listAddress bearer view)
@@ -203,13 +172,11 @@ changeResult bearer page view = \case
         RejectedInput _ StaleInput -> status409
         StaleState _ -> status409
 
--- | The redirect to the submitted view, or to the deletion notice if the grant ended with its article.
 deleteResult :: Text -> View -> Scope -> Response
 deleteResult bearer view = \case
     WholeCollection _ -> redirect (listAddress bearer view)
     OneArticle _ _ -> redirect "/deleted"
 
--- | The page with the new link, or the submitted view with the reason why there is none.
 linkResult :: PublicOrigin -> Text -> PageExtras -> View -> LinkOutcome -> Response
 linkResult origin bearer page view = \case
     LinkIssued grant name link -> htmlResponse status200 (renderLinkPage (returnAddress bearer view grant (shared (issuedGrant link))) (bearerUrl origin (issuedBearer link)) name link)
@@ -219,7 +186,6 @@ linkResult origin bearer page view = \case
         WholeCollection _ -> Nothing
         OneArticle _ identifier -> Just identifier
 
--- | The redirect to the notice, or the same page again with a message.
 collectionDeletionResult :: Text -> PageExtras -> DeletionOutcome -> Response
 collectionDeletionResult bearer page = \case
     CollectionDeleted -> redirect "/deleted/collection"
@@ -228,18 +194,17 @@ collectionDeletionResult bearer page = \case
 invalidLink :: Response
 invalidLink = pageResponse status404 InvalidLinkPage
 
--- | A redirect of a mutation to a root-relative path that the server generates.
+-- | A redirect to a path that the server generates.
 redirect :: Text -> Response
 redirect path = responseLBS status303 [(hLocation, encodeUtf8 path), (hContentLength, "0")] ""
 
 badRequest :: Response
 badRequest = pageResponse status400 BadRequestPage
 
--- | A fixed page with its content type and length, without the security headers.
+-- | A fixed page without the security headers.
 pageResponse :: Status -> Page -> Response
 pageResponse status = htmlResponse status . renderPage
 
--- | The page of a bearer with its content and extras.
 contentResponse :: Status -> Text -> PageExtras -> PageContent -> Response
 contentResponse status bearer extras (PageContent view articles) = htmlResponse status (renderBearerPage bearer extras view articles)
 

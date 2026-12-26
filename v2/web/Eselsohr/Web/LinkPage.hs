@@ -2,15 +2,11 @@
 Module      : Eselsohr.Web.LinkPage
 Description : The page that shows a new link
 
-'renderLinkPage' renders the response to the request that issued a link, which is the only page that ever contains its URL.
-The URL is the text and the target of a link, so a holder can copy it, or share it from a phone.
-
-The page also shows what the link permits, so that a holder notices a wrong choice before passing it on.
-The permissions, the scope, which the heading names, and the deadline, which can be earlier than requested, are those of the grant that the Store returned.
-Only the name is the requested one, because the Store returns it only with the links below a grant.
+'renderLinkPage' renders the only page that ever contains the URL of a new link.
+It also shows the name of the link and what it permits, so that a holder notices a wrong choice before passing it on.
+All of this except the name comes from the grant that the Store returned, whose deadline can be earlier than requested.
 
 A permission that allows nothing is missing in the list, and a sentence says so if reading would give it an effect.
-'permitted' renders this list, and "Eselsohr.Web.LinksPage" uses it for a listed link too.
 The name has a block of its own, since the effect of an unpaired control character in it ends only with a block.
 -}
 module Eselsohr.Web.LinkPage
@@ -29,11 +25,12 @@ import Eselsohr.Web.Html (backLink, document, unknownLanguage)
 import Eselsohr.Web.Wording (Subject (..), expiration, permissionTexts, withoutReading)
 import Lucid
 
--- | The page with the address of the holder’s own page, and the URL, the name, and the other properties of the new link.
+-- | The page with the address of the holder’s own page and the URL of the new link.
 renderLinkPage :: Text -> Text -> Maybe LinkName -> IssuedLink -> LazyByteString
 renderLinkPage back url name (IssuedLink _ instant granted) = renderBS . document heading heading $ do
     div_ [class_ "notice"] $ do
         "Copy this link now. Eselsohr does not store it and cannot show it again."
+        -- As the target of a link, the URL can be shared from a phone.
         p_ (a_ [href_ url, rel_ "noreferrer"] (toHtml url))
     permitted "Whoever has the link can" subject (viewPermissions granted)
     mapM_ (\deadline -> p_ [class_ "quiet"] ("The link " <> toHtml (expiration instant deadline) <> ".")) (viewExpiresAt granted)

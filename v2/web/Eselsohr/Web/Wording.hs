@@ -2,19 +2,15 @@
 Module      : Eselsohr.Web.Wording
 Description : The words for what a link permits and when it expires
 
-All pages that tell a holder what a link permits and when it expires use the same words, so that the holder recognizes on one page what another one offered.
-The words are for people who don’t know the names of the permissions.
-They depend on what the link is about, the whole collection or one article.
+All pages use the same words, so that a holder recognizes on one what another one offered, and the words are for people who don’t know the names of the permissions.
 
 'permissionTexts' completes the sentence “Whoever has the link can”, because a link works for everyone who has it.
 Its texts say what surprises readers of other applications: a link to the collection also reaches the articles of the future, and the read state is the same for everyone.
 The three permissions about links share one text, because the last two only reach links that the holder of the link creates.
-Permissions that allow nothing, as 'effective' decides, have no text.
-The same function decides whether a holder may issue links at all, so a change of it also changes who is denied.
 Each text names what it is about, because any of them can be the first of a list.
 
-'expiration' follows the subject of a sentence and names the time left beside the deadline in UTC, which most holders would have to convert.
-The time left is rounded down, because a link that ends earlier than announced is worse than one that lasts longer.
+'expiration' names the time left beside the deadline in UTC, which most holders would have to convert.
+It rounds this time down, because a link that ends earlier than announced is worse than one that lasts longer.
 -}
 module Eselsohr.Web.Wording
     ( Subject (..)
@@ -37,16 +33,15 @@ import Eselsohr.Link (LinkScope (..))
 data Subject = TheCollection | TheArticle
     deriving stock (Eq, Show)
 
--- | What a link of this scope is about.
 subjectOf :: LinkScope -> Subject
 subjectOf = \case
     LinkToCollection -> TheCollection
     LinkToArticle _ -> TheArticle
 
 {- | The permissions among these that allow something in a link that has them all.
-A new article belongs to a collection, and a change needs ReadArticles in the same link.
+'mayIssueLinks' uses this function too, so changing it also changes who is denied.
 If only the permissions about links remain, there are none, because the further links would do nothing either.
-DeleteArticles always stays, although a link to the collection without ReadArticles shows no article to delete, because a request with an identifier from another link succeeds.
+DeleteArticles always stays, because a request with an identifier from another link succeeds without ReadArticles.
 -}
 effective :: Subject -> Permissions -> Permissions
 effective subject permissions
@@ -59,11 +54,9 @@ effective subject permissions
         | permission `Set.member` changes = ReadArticles `Set.member` permissions
         | otherwise = True
 
--- | The permissions that only matter for the links below a grant.
 aboutLinks :: Permissions
 aboutLinks = Set.fromList [Delegate, InspectLinks, RevokeLinks]
 
--- | The permissions to change an article, which need ReadArticles in the same link.
 changes :: Permissions
 changes = Set.fromList [ChangeTitles, ChangeTags, ChangeReadState]
 

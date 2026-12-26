@@ -2,22 +2,14 @@
 Module      : Eselsohr.Web.LinksPage
 Description : The page that lists the links below the presented one
 
-'renderLinksPage' shows the t'LinkList' that the Store returned for the presented bearer, and nothing about the presented link itself.
-Each entry has the name of its link, what the link is about, what it permits, in the words of the page that showed it when it was new, when it expires, and how many links depend on it, which are those below it.
+'renderLinksPage' lists the links of all trees in one sequence, each before those created with it, and a deeper link names the one it was created with.
 The title of an article appears only if the Store returned it, which it does for a holder who may read this article.
 Names and titles can come from another person, so a title looks different from the sentences of the page, and the heading of a link without a name different from a name that says the same.
+Every name has a block of its own, like a title in "Eselsohr.Web.Page".
 
-The page lists the trees in one sequence, each link before those created with it, and a deeper link names the one it was created with.
-
-A page has 50 links, and a number after the last page selects the last one.
-The reference to another link leads to its entry, which can be on an earlier page.
-Every element that shows a name has a block of its own, like a title in "Eselsohr.Web.Page".
-
-A grant that may revoke links, as 'mayRevokeLinks' decides, sees a folded form at each link, which posts its identifier to the address of the list.
-Its checkbox says how many links end, and makes the browser ask for a confirmation, which the server never receives.
-The controls of the form refer to the name, because their own text is the same at each link, and at a link without a name to the deadline too.
-The query of its action is the page, and its fragment the link at which the holder continues: the next one that remains, or the previous one if there is none.
-'linksAddress' is also the target of the redirect, to which the browser adds this fragment.
+The checkbox of a revocation says how many links end, and only the browser asks for this confirmation.
+The controls refer to the name, because their own text is the same at each link, and at a link without a name to the deadline too.
+The fragment of the action is the link at which the holder continues, the next one that remains, or the previous one if there is none, and the browser adds it to the target of the redirect.
 -}
 module Eselsohr.Web.LinksPage
     ( renderLinksPage
@@ -45,7 +37,6 @@ import Lucid
 -- | A listed link with the one it was created with, if this is listed too, and the number of links below it.
 data Entry = Entry ListedLink (Maybe ListedLink) Int
 
--- | The links of all trees, each before those below it.
 entries :: [Tree ListedLink] -> [Entry]
 entries = concatMap (below Nothing)
   where
@@ -56,14 +47,13 @@ entries = concatMap (below Nothing)
 pageSize :: Int
 pageSize = 50
 
--- | The path and query of a page of the list.
 linksAddress :: Text -> Int -> Text
 linksAddress presented page = "/b/" <> presented <> "/links" <> (if page > 1 then "?page=" <> Text.show page else "")
 
 fragment :: ListedLink -> Text
 fragment link = "#" <> renderCapabilityId (linkId link)
 
--- | The page with this number for the presented bearer and its grant.
+-- | A number after the last page selects the last one.
 renderLinksPage :: Text -> Int -> GrantView -> LinkList -> LazyByteString
 renderLinksPage presented requested view (LinkList now trees) = renderBS . document (pageTitle heading page pages) heading $ do
     if null listed
@@ -93,11 +83,10 @@ renderLinksPage presented requested view (LinkList now trees) = renderBS . docum
             Entry previous _ _ : _ | index > 0 -> linksAddress presented (pageAt (index - 1)) <> fragment previous
             _ -> linksAddress presented 1
 
--- | The number of the page that contains the link at this index.
 pageAt :: Int -> Int
 pageAt index = index `div` pageSize + 1
 
--- | A listed link with the places of others and, if the holder may revoke it, the target of this form; its name gets the given identifier.
+-- | A listed link with the places of others and, if the holder may revoke it, the action of the form for this.
 linkItem :: UTCTime -> (ListedLink -> Text) -> Maybe Text -> Text -> Entry -> Html ()
 linkItem now place revocation heading (Entry link parent below) = li_ [id_ (renderCapabilityId (linkId link))] $ do
     h2_ (id_ heading : maybe [class_ "quiet"] (const (nameAttributes link)) (linkName link)) (nameText link)
@@ -133,6 +122,5 @@ linkItem now place revocation heading (Entry link parent below) = li_ [id_ (rend
 nameText :: ListedLink -> Html ()
 nameText = maybe "Link without a name" (toHtml . renderLinkName) . linkName
 
--- | A name that a holder wrote has an unknown language and direction.
 nameAttributes :: ListedLink -> [Attribute]
 nameAttributes link = maybe [] (const unknownLanguage) (linkName link)

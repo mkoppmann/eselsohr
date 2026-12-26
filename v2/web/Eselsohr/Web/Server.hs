@@ -2,29 +2,22 @@
 Module      : Eselsohr.Web.Server
 Description : The bridge to Warp, response headers, and Warp settings
 
-'application' answers each request with 'answer' for a public origin, the collections of a host, an operator-message sink, and a handler that finds the titles of web pages, if there is one.
-This is the only place where a request meets unrestricted IO: each request starts a computation of its own, which receives the collections, a stream for operator messages, the capability to find titles, and the action that reads its body, and so shares no capability with another request, and no state except what the handler counts to limit the fetches of all.
+'application' is the only place where a request meets unrestricted IO.
+Each request starts a computation of its own, which receives the collections, a stream for operator messages, the capability to find titles, and the action that reads its body.
+So it shares no capability with another request, and no state except the turns of the collections and what limits the fetches of all.
 
 Every response carries 'securityHeaders'.
-They disable caching, send no referrer, disable content-type sniffing, ask crawlers not to index or follow the page, and set a content security policy.
-The policy allows no resources by default, so pages load no scripts, images, or frames, and no styles except the embedded stylesheet, which 'styleSource' names by its digest.
-It also forbids a base URL, allows form submissions only to the same origin, and forbids framing the page, because @default-src@ does not cover these three directives.
-The same headers close the connection after each response.
-A reverse proxy could otherwise send the requests of several holders over one connection, and the end of one request could be taken for the start of the next one.
+The policy allows no resources except the embedded stylesheet, and it covers base URLs, forms, and framing separately, because @default-src@ doesn’t.
+The connection closes after each response, because a reverse proxy could otherwise send the requests of several holders over one, and the end of one request could be taken for the start of the next one.
 Warp then waits up to two seconds for the other side to close too, because closing while a rejected body still arrives resets the connection, and the response can get lost.
 
-'serve' runs 'application' with 'serverSettings' for a configuration, the collections of a host, and the same handler, and reports the listener and public origin to the operator once the server listens.
-The listener is a port, which Warp opens, or a socket of "Eselsohr.Web.UnixSocket" or "Eselsohr.Web.SystemdSocket", which looks up environment variables with the given function.
-The server handles at most 200 connections at once, and further ones wait in the queue of the operating system.
-Once the given wait has ended, the server accepts no more connections and closes those without a running request.
+'serve' handles at most 200 connections at once, and further ones wait in the queue of the operating system.
+Once the given wait has ended, it accepts no more connections and closes those without a running request.
 The other requests have six seconds to end and are then cancelled, and 'serve' returns once their transactions are rolled back and their databases closed.
-'serverSettings' configures Warp for an operator-message sink, but not the listener.
-Warp answers malformed requests and uncaught exceptions itself, outside the application, so its exception-response hook renders the error pages with the same headers.
-Its exception hook writes only a fixed message with the exception's type, never the exception's text or the request, and skips the exceptions that Warp's default hook skips, such as malformed requests and closed connections.
-HTTP/2 is disabled, because the reverse proxy doesn’t need it, and its threads have let exceptions escape both hooks, whose text GHC then printed.
 
-'writeMessage' turns a handle into an operator-message sink that keeps messages of parallel requests apart.
-It writes each message at once, while @Text.hPutStrLn@ can write the characters one by one to an unbuffered handle such as standard error.
+Warp answers malformed requests and uncaught exceptions outside of the application, so 'serverSettings' gives it the same error pages and headers.
+Of an exception, the operator only learns the type, because its text could contain request data.
+HTTP/2 is disabled, because the reverse proxy doesn’t need it, and its threads have let exceptions escape both hooks of Warp, whose text GHC then printed.
 
 > serve lookupEnv config host Nothing (writeMessage stderr) (readMVar stopped)
 -}
@@ -94,7 +87,6 @@ securityHeaders =
     , ("Connection", "close")
     ]
 
--- | Add the security headers to every response, replacing headers of the same names.
 withSecurityHeaders :: Middleware
 withSecurityHeaders app request respond = app request (respond . addSecurityHeaders)
 
@@ -106,7 +98,7 @@ addSecurityHeaders = mapResponseHeaders $ \headers ->
 -- Running the server
 ------------------------------------------------------------------------
 
--- | Serve until the wait ends and the requests have ended or were cancelled; failing to resolve or open the listener, or to accept connections, throws an 'IOError'.
+-- | Serve until the wait has ended; failing to resolve or open the listener, or to accept connections, throws an 'IOError'.
 serve :: (String -> IO (Maybe String)) -> Config -> CollectionHost -> (forall e. Maybe (IOE e -> PublicWeb e)) -> (Text -> IO ()) -> IO () -> IO ()
 serve variable config host web logMessage awaitStop = do
     (state, settings) <- makeSettingsAndServerState
@@ -124,7 +116,7 @@ serve variable config host web logMessage awaitStop = do
         | Text.any (== ':') name = "[" <> name <> "]:" <> Text.pack (show port)
         | otherwise = name <> ":" <> Text.pack (show port)
 
-{- | Run Warp with these settings until the wait ends, and then until its connections have ended, which it cancels after six seconds.
+{- | Run Warp until the wait ends, and then until its connections have ended, which it cancels after six seconds.
 The limit of Warp alone isn’t enough, because Warp notices no stop while it waits for a free descriptor, and doesn’t wait for the requests that it cancels.
 If Warp can’t accept connections anymore, they have the same time, and this throws an 'IOError'.
 -}
@@ -152,7 +144,6 @@ runUntil awaitStop state settings start = do
     unless stopped (ioError (userError "no more connections can be accepted"))
 
 {- | Let Warp accept the next connection only once fewer than 200 are open.
-
 A request uses up to three more descriptors for its collection, so the server stays below 1,024, also while it fetches titles.
 Warp doesn’t interrupt this wait when the server stops, but expects this exception then.
 -}
@@ -174,13 +165,11 @@ serverSettings logMessage =
         . setOnException (const (logException logMessage))
         . setOnExceptionResponse exceptionResponse
 
--- | Report the exception's type only, because its text could contain request data.
 logException :: (Text -> IO ()) -> SomeException -> IO ()
 logException logMessage exception@(SomeException inner) =
     when (defaultShouldDisplayException exception) $
         logMessage ("A request failed with an exception of type " <> Text.pack (show (typeOf inner)) <> ".")
 
--- | The error page for an exception that Warp caught, with the security headers.
 exceptionResponse :: SomeException -> Response
 exceptionResponse exception
     | Just (_ :: SomeAsyncException) <- fromException exception = throw exception
@@ -190,6 +179,6 @@ exceptionResponse exception
         Just _ -> pageResponse status400 BadRequestPage
         Nothing -> pageResponse status500 ServerErrorPage
 
--- | Write a message and its line break as UTF-8 at once.
+-- | Write a message at once, since @Text.hPutStrLn@ can write single characters to an unbuffered handle and mix parallel messages.
 writeMessage :: Handle -> Text -> IO ()
 writeMessage handle message = ByteString.hPutStr handle (encodeUtf8 (message <> "\n"))

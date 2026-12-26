@@ -2,34 +2,8 @@
 Module      : Eselsohr.Web.Form
 Description : Decoding and validating the submitted forms
 
-The decoders read the fields of an @application/x-www-form-urlencoded@ body.
-Only @&@ separates fields, other fields such as @_method@ or @goto@ are ignored, and a field that is not UTF-8 text makes the whole body undecodable.
-
-'decodeAddForm' reads the @url@ and @title@ fields, and a missing one counts as empty.
-'validateAdd' checks both values with the domain constructors, after trimming the whitespace around the URL, and reports every field that fails as a t'AddProblem'.
-If the caller has another source of titles, a title without a visible character is no problem, and the result contains this source instead of a title.
-An t'AddInput' keeps the submitted text and its problems, which also include a URL that the collection already contains and a full collection, so that the add form can show them again; 'emptyAddInput' is the form before any submission.
-
-The button of an edit sends what 'renderEdition' writes, an article with the revision that the page shows, because every article repeats its buttons, and hidden fields would make the page larger.
-'decodeEditForm' reads it from the field @edition@, and the new values from @title@ and @tags@.
-A holder sees only the fields that it may change, so a missing one changes nothing, whereas an empty @tags@ removes all tags.
-'decodeStateForm' reads it from the field @read@ or @unread@, whose name is the new state.
-A body without exactly one well-formed edition is undecodable, because the server rendered it, whereas the title and the tags stay the texts that the holder typed.
-So is an edit without either of these two, or with one of them repeated, because no form sends it.
-'validateEdit' checks the texts with the domain constructors and names each that fails as an t'EditField'.
-A t'RejectedEdit' is an edit that was not applied, so that the page can show the reason, and the form the submitted values again.
-
-'decodeDeleteForm' reads only the @article@ field, because a deletion applies to any revision.
-'decodeConfirmation' reads whether a submission that deletes the whole collection contains the @confirm@ field of its checkbox.
-
-'decodeLinkForm' reads a request for a link: any number of @permission@ fields, @scope@, which is @collection@ or the identifier of an article, @days@, its lifetime, and @name@, which can be missing or blank.
-Each @permission@ field names one or more permissions, separated by single spaces, because one checkbox can stand for several.
-Without exactly one valid scope and lifetime the body is undecodable, because a default, or the first of two values, could give the link more than the holder chose.
-The same holds for an unknown permission and for an invalid or repeated name, while a request without permissions is a valid choice.
-'permissionName' and 'scopeName' are the values that a page writes into such a form.
-A t'LinkProblem' is the reason why a permitted request created no link.
-
-'decodeRevokeForm' reads exactly one @link@ field, which names the link to revoke.
+The decoders read an @application/x-www-form-urlencoded@ body, in which only @&@ separates fields, and ignore unknown fields, such as @_method@ or @goto@.
+They return 'Nothing' for a field that isn’t UTF-8 text and for a malformed value, except for a URL, a title, or tags, which the validation reports, so that the form can show them again.
 -}
 module Eselsohr.Web.Form
     ( -- * Adding articles
@@ -93,7 +67,6 @@ import Network.HTTP.Types (SimpleQuery, urlDecode)
 -- Adding articles
 ------------------------------------------------------------------------
 
--- | A field is not valid, or the collection already contains the submitted URL or is full.
 data AddProblem = InvalidUrl | InvalidTitle | StoredUrl | FullCollection
     deriving stock (Eq, Show)
 
@@ -104,10 +77,11 @@ data AddInput = AddInput
     }
     deriving stock (Eq, Show)
 
+-- | The form before any submission.
 emptyAddInput :: AddInput
 emptyAddInput = AddInput "" "" []
 
--- | The URL and title fields, or 'Nothing' when a field is not UTF-8 text.
+-- | The URL and the title, of which a missing one counts as empty.
 decodeAddForm :: ByteString -> Maybe (Text, Text)
 decodeAddForm body = (,) <$> textField "url" body <*> textField "title" body
 
@@ -125,7 +99,9 @@ validateAdd available url title = case (parseWebUrl (Text.strip url), chosen) of
 -- Editing articles
 ------------------------------------------------------------------------
 
--- | An article and the revision at which the holder sees it.
+{- | An article and the revision at which the holder sees it.
+Buttons send both as one value, because every article repeats its buttons, and hidden fields would make the page larger.
+-}
 renderEdition :: ArticleId -> Revision -> Text
 renderEdition article (Revision number) = renderArticleId article <> "." <> Text.show number
 
@@ -134,7 +110,6 @@ parseEdition text = case Text.splitOn "." text of
     [article, number] -> (,) <$> either (const Nothing) Just (parseArticleId article) <*> (Revision <$> parseNumber number)
     _ -> Nothing
 
--- | What an edit can change by a text.
 data EditField = TitleField | TagsField
     deriving stock (Eq, Show)
 
@@ -146,7 +121,9 @@ data EditInput = EditInput
     }
     deriving stock (Eq, Show)
 
--- | The edition and the submitted texts, or 'Nothing' when one is not UTF-8 text or repeated, the edition is missing or malformed, or there is neither a title nor tags.
+{- | The edition and the submitted texts, of which an edit has at least one.
+A holder sees only the fields that it may change, so a missing one changes nothing, whereas empty tags remove all.
+-}
 decodeEditForm :: ByteString -> Maybe EditInput
 decodeEditForm body = do
     (article, revision) <- singleField "edition" body >>= parseEdition
@@ -155,11 +132,9 @@ decodeEditForm body = do
     guard (length title <= 1 && length tags <= 1)
     EditInput article revision <$> nonEmpty (map (TitleField,) title <> map (TagsField,) tags)
 
--- | The submitted text of a field, or 'Nothing' if the edit doesn’t name it.
 submittedText :: EditField -> EditInput -> Maybe Text
 submittedText field = lookup field . toList . editedTexts
 
--- | The changes of an edit, or the fields that are not valid.
 validateEdit :: EditInput -> Either [EditField] (NonEmpty Change)
 validateEdit input = first (const (lefts (toList checked))) (sequence checked)
   where
@@ -168,7 +143,6 @@ validateEdit input = first (const (lefts (toList checked))) (sequence checked)
         TitleField -> fmap NewTitle . first (const ()) . mkTitle
         TagsField -> fmap NewTags . first (const ()) . parseTags
 
--- | A submitted read state for an article that the holder saw at a revision.
 data StateInput = StateInput
     { stateArticle :: ArticleId
     , stateRevision :: Revision
@@ -176,7 +150,7 @@ data StateInput = StateInput
     }
     deriving stock (Eq, Show)
 
--- | The new state and the edition, or 'Nothing' when the edition is missing, repeated, or malformed.
+-- | The name of the only field with an edition is the new state.
 decodeStateForm :: ByteString -> Maybe StateInput
 decodeStateForm body = do
     read' <- textFields "read" body
@@ -202,11 +176,11 @@ rejectedArticle = \case
 -- Deleting articles and collections
 ------------------------------------------------------------------------
 
--- | The article to delete, or 'Nothing' when it is malformed.
+-- | The article to delete, without a revision, because a deletion applies to any.
 decodeDeleteForm :: ByteString -> Maybe ArticleId
 decodeDeleteForm = articleField
 
--- | Whether the holder confirmed the deletion of the collection, or 'Nothing' if the field is repeated or has a value that no page contains.
+-- | Whether the holder confirmed the deletion of the collection.
 decodeConfirmation :: ByteString -> Maybe Bool
 decodeConfirmation body = case [value | ("confirm", value) <- formFields body] of
     [] -> Just False
@@ -217,7 +191,9 @@ decodeConfirmation body = case [value | ("confirm", value) <- formFields body] o
 -- Issuing links
 ------------------------------------------------------------------------
 
--- | The permissions, the scope, the lifetime, and the name of a link, or 'Nothing' when one of them is malformed, one of the last three is repeated, or the scope or the lifetime is missing.
+{- | The request for a link, in which one field can name several permissions, because one checkbox can stand for several.
+The scope and the lifetime have to be there exactly once, because a default, or the first of two values, could give the link more than the holder chose.
+-}
 decodeLinkForm :: ByteString -> Maybe LinkRequest
 decodeLinkForm body = do
     permissions <- textFields "permission" body >>= traverse parsePermission . concatMap (Text.splitOn " ")
@@ -226,7 +202,6 @@ decodeLinkForm body = do
     name <- textFields "name" body >>= parseName
     pure (LinkRequest (Set.fromList permissions) scope lifetime name)
 
--- | The value that stands for a permission in a form.
 permissionName :: Permission -> Text
 permissionName = \case
     ReadArticles -> "read"
@@ -242,7 +217,6 @@ permissionName = \case
 parsePermission :: Text -> Maybe Permission
 parsePermission name = find ((== name) . permissionName) [minBound .. maxBound]
 
--- | The value that stands for a scope in a form.
 scopeName :: LinkScope -> Text
 scopeName = \case
     LinkToCollection -> "collection"
@@ -256,7 +230,7 @@ parseScope = \case
 parseLifetime :: Text -> Maybe Lifetime
 parseLifetime text = parseNumber text >>= either (const Nothing) Just . mkLifetime
 
--- | The name in the values of its field, or 'Nothing' inside if there is none.
+-- | The name, or 'Nothing' inside if it is missing or blank.
 parseName :: [Text] -> Maybe (Maybe LinkName)
 parseName = \case
     [] -> Just Nothing
@@ -266,7 +240,7 @@ parseName = \case
         Left InvalidLinkName -> Nothing
     _ -> Nothing
 
--- | The article of the new link is gone, or the collection has as many links as the holder may fill it up to.
+-- | Why a permitted request created no link: its article is gone, or the collection has as many links as the holder may fill it up to.
 data LinkProblem = LinkArticleGone | NoPlaceForLink
     deriving stock (Eq, Show)
 
@@ -274,7 +248,6 @@ data LinkProblem = LinkArticleGone | NoPlaceForLink
 -- Revoking links
 ------------------------------------------------------------------------
 
--- | The link to revoke, or 'Nothing' when it is missing, repeated, or malformed.
 decodeRevokeForm :: ByteString -> Maybe CapabilityId
 decodeRevokeForm body = singleField "link" body >>= either (const Nothing) Just . parseCapabilityId
 
@@ -292,22 +265,22 @@ parseNumber text
     | Right (number, "") <- decimal text = Just number
     | otherwise = Nothing
 
--- | The first field of the name in a form body, empty when it is missing, or 'Nothing' when it is not UTF-8 text.
+-- | The first field of this name, empty when it is missing, or 'Nothing' when it isn’t UTF-8 text.
 textField :: ByteString -> ByteString -> Maybe Text
 textField name = maybe (Just "") (either (const Nothing) Just . decodeUtf8') . lookup name . formFields
 
--- | The value of the only field of the name in a form body, or 'Nothing' when there is none, several, or one that is not UTF-8 text.
+-- | The only field of this name, or 'Nothing' when there is none, several, or one that isn’t UTF-8 text.
 singleField :: ByteString -> ByteString -> Maybe Text
 singleField name body =
     textFields name body >>= \case
         [value] -> Just value
         _ -> Nothing
 
--- | All fields of the name in a form body, or 'Nothing' when one is not UTF-8 text.
+-- | All fields of this name, or 'Nothing' when one isn’t UTF-8 text.
 textFields :: ByteString -> ByteString -> Maybe [Text]
 textFields name body = traverse (either (const Nothing) Just . decodeUtf8') [value | (found, value) <- formFields body, found == name]
 
-{- | The decoded names and values of a form body; 'Network.HTTP.Types.parseSimpleQuery' would also split it at semicolons.
+{- | The decoded names and values; 'Network.HTTP.Types.parseSimpleQuery' would also split the body at semicolons.
 Each lookup reads the body again, because the list of a body with many short fields takes far more memory than the body, and anyone can send one without a valid bearer.
 -}
 formFields :: ByteString -> SimpleQuery

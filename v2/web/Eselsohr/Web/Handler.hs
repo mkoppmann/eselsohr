@@ -2,34 +2,19 @@
 Module      : Eselsohr.Web.Handler
 Description : Application functions behind the web routes
 
-'showPage' gathers the t'PageContent' for the bound bearer: the description of its grant and, when the grant has ReadArticles, its article or the page of the collection that a t'View' selects.
-Only the grant decides which of them is read, so the view changes nothing for a grant limited to one article or without ReadArticles.
-It receives only the capabilities to describe the grant and to read articles, so it performs no other IO and cannot change articles; the web entry passes it the ones bound to the presented bearer.
+Each function receives only the capabilities that it needs, and those of the Store are bound to the presented bearer, so a function that shows a page can’t change anything.
+The grant decides what 'showPage' reads, and a t'View' changes nothing there for a grant limited to one article or without ReadArticles.
+A page that only some holders get is replaced by the page of the bearer for all others.
 
-'showShared' gathers what the page with the forms for links needs, with the title of the article that these links are about if the grant may read it.
-It never chooses the collection for an article that is gone or for a malformed identifier, and it shows the page of the bearer to a holder who can’t share anything.
-'showLinks' gathers the list of the links below the bound grant, and shows the page of the bearer to a holder who may not see them.
-'showDeletion' gathers the number of articles for the page on which the owner deletes the collection, and shows the page of the bearer to every other holder.
-
-'submitArticle' validates a submitted URL and title and adds them.
-With a t'PublicWeb', the title may be empty, and 'addWithFetchedTitle' adds the article with the one of its page or with its URL.
-'submitEdit' validates a submitted title, tags, or both and changes them at the submitted revision, and 'submitState' changes the read state in the same way.
-'submitDeletion' deletes an article, and its outcome has no place for the contents of one.
-'submitLink' issues a link, and only its outcome contains the new bearer.
-'submitRevocation' revokes a link, and its outcome is the same for a revoked and a missing one.
-'submitCollectionDeletion' deletes the collection if the owner confirmed it, and otherwise calls 'showDeletion'.
-Each first checks with 'mayAddArticles', 'mayChangeTitle', 'mayChangeTags', 'mayChangeReadState', 'mayDeleteArticle', 'mayIssueLinks', 'mayRevokeLinks', or 'mayDeleteCollection' that the bound grant permits the submission, so a grant that doesn’t is denied for every input and never starts a write transaction or a fetch.
-An edit is only permitted if the grant may change everything that it names.
+Each submission is first checked against the bound grant with "Eselsohr.Web.Offer", so a grant that doesn’t permit it is denied for every input and never starts a write transaction or a fetch.
 This check grants nothing, because the protected operation authorizes the submission again.
 Only 'mayIssueLinks' denies more than this operation, namely links below one that can do nothing.
-When the input is invalid, the collection is full or already contains the submitted URL, or the edited article changed or no longer exists, the first three call 'showPage', so that the holder can correct the submission on the current page.
-The t'Focus' of this page is the edited article, so the holder sees it wherever it is now, or the submitted URL, whose article the message names.
-The Store names an already stored URL only to a grant with ReadArticles, so the outcome of an addition through any other grant is the same for a new and a stored URL.
-'submitLink' shows the page too, without a focus, if the article of the new link no longer exists or the collection has no place for the link, while a request beyond the bound grant is a denial.
-The outcome of a deletion is the same for a stored and a missing article.
 
-A t'Failure' of a Store call ends each of them and is passed on, so a revocation between two calls is a denial too.
-A missing permission gives the same denial as an expired, revoked, or unknown bearer, and an exhausted revision counts as a fault.
+A rejected submission comes with the current page, where the holder can correct it, and a t'Focus' finds an edited or already stored article wherever it is now.
+Without ReadArticles, the outcome of an addition is the same for a new and a stored URL.
+The outcome of a deletion or a revocation is the same if the article or the link doesn’t exist.
+
+A t'Failure' of a Store call ends each function and is passed on, so a revocation between two calls is a denial too, the same as for a missing permission or an unusable bearer.
 -}
 module Eselsohr.Web.Handler
     ( PageContent (..)
@@ -80,7 +65,6 @@ showPage grants reader view focus = withGrant grants $ \own@(DescribedGrant _ gr
                 WholeCollection _ -> fmap ReadableCollection <$> listArticles reader view focus
                 OneArticle _ identifier -> fmap ReadableArticle <$> readArticle reader identifier
 
--- | Continue with the description of the bound grant, or end with the failure to read it.
 withGrant :: (e <: es) => GrantReader e -> (DescribedGrant -> Eff es (Either Failure a)) -> Eff es (Either Failure a)
 withGrant grants continue = do
     described <- describeGrant grants
@@ -88,12 +72,14 @@ withGrant grants continue = do
         Left failure -> pure (Left failure)
         Right own -> continue own
 
--- | What a page needs that only some holders get, or the page of the bearer, which every other holder gets instead.
+-- | What a page needs that only some holders get, or the page of the bearer for the others.
 data Reserved content
     = Reserved content
     | OwnPage PageContent
 
--- | What the page with the forms for links needs, for the article in the address, or for 'Nothing' for the scope of the bound grant, which also decides if it is an article.
+{- | What the page with the forms for links needs, for the article of the bound grant or, if it covers the collection, for the article in the address or, without one, the collection.
+A malformed identifier or an article that is gone never leads to forms for the collection.
+-}
 showShared :: (e1 <: es, e2 <: es) => GrantReader e1 -> ArticleReader e2 -> View -> Maybe (Maybe ArticleId) -> Eff es (Either Failure (Reserved (DescribedGrant, Shared)))
 showShared grants reader view chosen = withGrant grants $ \own@(DescribedGrant _ grant) -> do
     let target = case (ownScope grant, chosen) of
@@ -111,14 +97,12 @@ showShared grants reader view chosen = withGrant grants $ \own@(DescribedGrant _
         | ReadArticles `Set.notMember` viewPermissions grant = pure (Right (SharedArticle identifier Nothing))
         | otherwise = fmap (maybe SharedNothing (SharedArticle identifier . Just . articleTitle . revisedValue)) <$> readArticle reader identifier
 
--- | The links below the bound grant, with what this grant permits.
 showLinks :: (e1 <: es, e2 <: es, e3 <: es) => GrantReader e1 -> ArticleReader e2 -> LinkInspector e3 -> View -> Eff es (Either Failure (Reserved (GrantView, LinkList)))
 showLinks grants reader inspector view = withGrant grants $ \(DescribedGrant _ grant) ->
     if mayInspectLinks grant
         then fmap (Reserved . (grant,)) <$> listLinks inspector
         else fmap OwnPage <$> showPage grants reader view Nothing
 
--- | The number of articles in the collection of an owner.
 showDeletion :: (e1 <: es, e2 <: es) => GrantReader e1 -> ArticleReader e2 -> View -> Eff es (Either Failure (Reserved Int))
 showDeletion grants reader view = fmap content <$> showPage grants reader view Nothing
   where
@@ -131,12 +115,12 @@ whenPermitted :: (e <: es) => GrantReader e -> (GrantView -> Bool) -> (GrantView
 whenPermitted grants permits continue = withGrant grants $ \(DescribedGrant _ grant) ->
     if permits grant then continue grant else pure (Left Denied)
 
--- | The result of a submitted addition.
 data SubmitOutcome
     = Submitted
-    | -- | The addition was not applied; the page belongs to a holder who may add.
+    | -- | The page belongs to a holder who may add.
       SubmitRejected AddInput PageContent
 
+-- | Add an article, whose title may only be empty if there is a t'PublicWeb', which then looks for one.
 submitArticle :: (e1 <: es, e2 <: es, e3 <: es, e4 <: es) => GrantReader e1 -> ArticleReader e2 -> ArticleWriter e3 -> Maybe (PublicWeb e4) -> View -> Text -> Text -> Eff es (Either Failure SubmitOutcome)
 submitArticle grants reader writer available view url title =
     whenPermitted grants mayAddArticles $ \_ -> case validateAdd available url title of
@@ -151,14 +135,14 @@ submitArticle grants reader writer available view url title =
   where
     reject problems focus = fmap (SubmitRejected (AddInput url title problems)) <$> showPage grants reader view focus
 
--- | The result of a submitted edit or read state.
 data ChangeOutcome
     = Changed
-    | -- | The edit was not applied; the page shows the current state of the article.
+    | -- | The page shows the current state of the article.
       ChangeRejected RejectedEdit PageContent
-    | -- | The submitted revision is outside the range of stored revisions.
+    | -- | The submitted revision is outside of the range of stored revisions.
       ChangeMalformed
 
+-- | Change the title, the tags, or both, if the grant may change everything that the edit names.
 submitEdit :: (e1 <: es, e2 <: es, e3 <: es) => GrantReader e1 -> ArticleReader e2 -> ArticleWriter e3 -> View -> EditInput -> Eff es (Either Failure ChangeOutcome)
 submitEdit grants reader writer view input@(EditInput identifier expected texts) =
     whenPermitted grants (\grant -> all (mayChange grant . fst) texts) $ \_ -> case validateEdit input of
@@ -195,11 +179,10 @@ submitDeletion grants writer identifier =
     whenPermitted grants (`mayDeleteArticle` identifier) $ \grant ->
         fmap (const (viewScope grant)) <$> deleteArticle writer identifier
 
--- | The result of a request for a link.
 data LinkOutcome
-    = -- | The link, with the presenting grant and the requested name, which the Store doesn’t return.
+    = -- | The link with the presenting grant and the requested name, which the Store doesn’t return.
       LinkIssued GrantView (Maybe LinkName) IssuedLink
-    | -- | No link was issued; the page belongs to a holder who may issue links.
+    | -- | The page belongs to a holder who may issue links.
       LinkRejected LinkProblem PageContent
 
 submitLink :: (e1 <: es, e2 <: es, e3 <: es) => GrantReader e1 -> ArticleReader e2 -> LinkIssuer e3 -> View -> LinkRequest -> Eff es (Either Failure LinkOutcome)
@@ -217,7 +200,6 @@ submitLink grants reader issuer view request =
 submitRevocation :: (e1 <: es, e2 <: es) => GrantReader e1 -> LinkRevoker e2 -> CapabilityId -> Eff es (Either Failure ())
 submitRevocation grants revoker identifier = whenPermitted grants mayRevokeLinks (\_ -> revokeLink revoker identifier)
 
--- | The result of a request to delete the collection.
 data DeletionOutcome
     = CollectionDeleted
     | -- | The owner didn’t confirm the deletion.

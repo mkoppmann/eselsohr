@@ -2,22 +2,15 @@
 Module      : Eselsohr.Web.SharePage
 Description : The page with the forms for new links
 
-'renderSharePage' renders the page on which a holder creates links to what t'Shared' names: the whole collection or one article.
-Its heading says which of them, because a link to the collection reveals far more than one to an article, and the title of an article appears below it if the holder may read it.
+The heading says what the links are about, because a link to the collection reveals far more than one to an article.
 For an article that no longer exists, the page has a notice and no form, since a form for the collection in its place would share more than the holder chose.
 
-The form for a link to share lists what such a link can permit, as 'shareable' decides.
-Each checkbox stands for one text of 'permissionTexts'.
 Reading is chosen at first, and the other permissions are not, so a note says what happens without a choice if reading isn’t offered.
+The owner gets a second form for a link to one of the owner’s devices, which expires later, so that the owner link itself can stay in a safe place.
+One form couldn’t change its lifetime with its purpose without a script.
+What a form sends in hidden fields, the scope and the permissions of a device, is stated in the text above them.
 
-The owner gets a second form for a link to one of the owner’s devices.
-It permits everything about the articles and expires later, so that the owner link itself can stay in a safe place.
-There are two forms, because one form couldn’t change its lifetime with its purpose without a script.
-
-Every choice of a form is visible: the lifetimes in their fields, and the permissions of a device in the text above.
-The scope is a hidden field, which the heading states.
-The action of both forms contains the view and the article as its query, like the address of this page, so opening the address again after a link was created leads back to the same forms.
-The way back leads to the list of this view, at the place of the article.
+The action of both forms has the query of this page, so opening the address again after a link was created leads back to the same forms.
 -}
 module Eselsohr.Web.SharePage
     ( Shared (..)
@@ -44,15 +37,14 @@ import Eselsohr.Web.View (renderShared)
 import Eselsohr.Web.Wording (aboutLinks, expiration, permissionTexts, subjectOf, withoutReading)
 import Lucid
 
--- | What the new links of a page are about.
 data Shared
     = SharedCollection
-    | -- | An article, with its title if the holder may read it.
+    | -- | The title is there if the holder may read it.
       SharedArticle ArticleId (Maybe Title)
     | -- | The article no longer exists, or the address contains a malformed identifier.
       SharedNothing
 
--- | The page for the bearer, whose holder came from this view of the list.
+-- | The page for the presented bearer, whose holder came from this view of the list.
 renderSharePage :: Text -> View -> DescribedGrant -> Shared -> LazyByteString
 renderSharePage presented listed described@(DescribedGrant _ view) = \case
     SharedCollection -> page "Share this collection" (back Nothing) $ do
@@ -102,7 +94,6 @@ shareForm action scope (DescribedGrant instant view) = do
     reading = checked_ : describedBy ["without-reading" | not (null notes)]
     deadline = viewExpiresAt view
 
--- | The form of the owner for a link that takes the place of the owner link on a device.
 deviceForm :: Text -> Html ()
 deviceForm action = do
     p_ "Use the new link on your phone or computer instead of the link with which you opened this page. That one allows everything and never expires, so keep it in a safe place."
@@ -131,13 +122,12 @@ checkbox attributes permissions text = label_ [class_ "choice"] $ do
 permissionNames :: Permissions -> Text
 permissionNames = Text.unwords . map permissionName . Set.toList
 
--- | The lifetime, whose limits are those of 'Eselsohr.Link.mkLifetime', so a browser doesn’t send any other.
+-- | The limits are those of 'Eselsohr.Link.mkLifetime', so a browser sends no other lifetime.
 daysField :: Int -> [Text] -> Html ()
 daysField days context = label_ $ do
     "Days until the link expires "
     input_ ([type_ "number", name_ "days", value_ (Text.show days), min_ "1", max_ "36500", required_ ""] <> describedBy context)
 
--- | The name of the link, which is limited to 100 characters.
 nameField :: Text -> [Text] -> Html ()
 nameField example context = label_ $ do
     "Name, such as “" <> toHtml example <> "” (optional) "

@@ -2,17 +2,14 @@
 Module      : Eselsohr.Web.UnixSocket
 Description : A Unix socket that the server listens on
 
-'withUnixSocket' creates a socket at a path, which only the user and the group of the socket can connect to, and listens there while an action runs.
+'withUnixSocket' listens at a path, where only the user and the group of the socket can connect, while an action runs.
 Whatever prevents this is thrown as an 'IOError' that names the path.
 The path has to be one that "Eselsohr.Config" accepts, because @network@ calls 'error' for a longer one.
 
-The socket stays when the process ends, but nothing listens there anymore, and the operating system refuses every connection.
-Only such an abandoned socket is replaced.
-If a connection succeeds or fails for another reason, for example because too many others wait, or if the path leads to another kind of file, the path belongs to someone else and stays as it is.
+The socket stays when the process ends, but refuses every connection, and only such an abandoned socket is replaced.
 On macOS, a socket with too many waiting connections refuses further ones too, and is therefore taken for an abandoned one.
-
+On every system, the same applies to one that doesn’t listen yet, so of two servers that start at the same moment, one can replace the socket of the other.
 Whoever can write to the directory of the socket can replace it, so this should only be the user of the server.
-A socket that doesn’t listen yet looks abandoned too, so of two servers that start at the same moment, one can still replace the socket of the other.
 
 > withUnixSocket "/run/eselsohr/socket" (\socket -> runSettingsSocket settings socket app)
 -}
@@ -34,7 +31,7 @@ withUnixSocket path use =
             removeAbandoned path
             -- The 'bind' of "Network.Socket" would remove any file that appeared here since the check.
             bind listener (SockAddrUnix path)
-            -- The mode has to be set before the socket listens, because nobody can connect earlier.
+            -- Nobody can connect before the socket listens, so the mode is set first.
             setFileMode path 0o660
             listen listener waitingConnections
         use listener
