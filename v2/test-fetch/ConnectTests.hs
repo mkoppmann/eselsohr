@@ -13,6 +13,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.Foldable (for_)
 import Data.IORef (atomicModifyIORef', newIORef, readIORef)
+import Data.List (uncons)
 import Data.Text (Text)
 import Data.Time (UTCTime, addUTCTime, nominalDay)
 import Data.Traversable (for)
@@ -139,18 +140,10 @@ connectTests keyLog =
                     connected @?= Left expected
                     early <- timeout 10000 (takeMVar reported)
                     (expected, early) @?= (expected, Nothing)
-            , testCase "an address of the public origin is refused if a later answer lacks it" $ do
-                lookups <- newIORef (0 :: Int)
-                let answers = [("site.example", [website]), ("other.example", [website6])]
-                    partial host
-                        | host == "eselsohr.example" = do
-                            earlier <- atomicModifyIORef' lookups (\number -> (number + 1, number))
-                            pure (IPv6 0x2a00 0 0 0 0 0 0 1 : [website | earlier == 0])
-                        | otherwise = resolveHost (internet answers 1) host
-                connector <- newConnector (internet answers 1){resolveHost = partial} authority (pure issued) (pure ())
-                for_ [("http://other.example/", Unreachable), ("http://site.example/", Refused NotPublic)] $ \(url, expected) -> do
-                    connected <- withConnection connector 65536 (visitTo url) (const . connectionRead)
-                    (url, connected) @?= (url, Left expected)
+            , testCase "an address of the public origin is refused if a later answer lacks it" $
+                visiting [[ownAddress, website], [ownAddress]] [("http://other.example/", Unreachable), ("http://site.example/", Refused NotPublic)]
+            , testCase "a new address of the public origin is refused from the next connection on" $
+                visiting [[ownAddress], [ownAddress, website]] [("http://site.example/", Unreachable), ("http://site.example/", Refused NotPublic)]
             , testCase "nothing is connected if the addresses of the server are unknown" $ do
                 refused UnknownServer (internet [("site.example", [website])] 1)
                 refused UnknownServer (internet [("site.example", [website]), ("eselsohr.example", [])] 1)
@@ -280,6 +273,18 @@ connectTests keyLog =
             ]
         ]
 
+-- | Connect to one URL after the other with the same connector, while each lookup of the public origin gives the next of the answers.
+visiting :: [[Address]] -> [(Text, ConnectFailure)] -> Assertion
+visiting origins visits = do
+    remaining <- newIORef origins
+    let websites = internet [("site.example", [website]), ("other.example", [website6])] 1
+        next = atomicModifyIORef' remaining (maybe ([], []) (\(answer, later) -> (later, answer)) . uncons)
+        moving host = if host == "eselsohr.example" then next else resolveHost websites host
+    connector <- newConnector websites{resolveHost = moving} authority (pure issued) (pure ())
+    for_ visits $ \(url, expected) -> do
+        connected <- withConnection connector 65536 (visitTo url) (const . connectionRead)
+        (url, connected) @?= (url, Left expected)
+
 -- | Connect while the certificates are valid, and return the first bytes that the website sends.
 connect :: Network -> Visit -> IO (Either ConnectFailure ByteString)
 connect = connectAt issued
@@ -319,7 +324,10 @@ names =
     ]
 
 eselsohr :: (Text, [Address])
-eselsohr = ("eselsohr.example", [IPv4 192 0 2 1])
+eselsohr = ("eselsohr.example", [ownAddress])
+
+ownAddress :: Address
+ownAddress = IPv4 192 0 2 1
 
 website :: Address
 website = IPv4 9 9 9 9
