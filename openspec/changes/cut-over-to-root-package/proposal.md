@@ -2,16 +2,14 @@
 
 ## Why
 
-While the replacement lives in `v2/` beside the legacy package, the repository contains two applications and its root `cabal build` and `cabal test` fail.
-This change covers milestone M10: leave one comprehensible application that builds and tests with the root Cabal project.
+Once [remove-version-1](../remove-version-1/proposal.md) has removed the other application, nothing justifies the directory `v2/`, a project file with its own name, and the option `--project-file` in every command.
+This change covers milestone M10 and completes D1, which started Eselsohr 2 as an independent package.
 
 ## What Changes
 
-- Move the replacement to the repository root without behavior changes.
-- Keep version 1 available behind a tag on its last commit, to which the README links.
-- **BREAKING**: remove the now-unused legacy code, including the `eselsohr-exe` executable and its compressed JSON collection format; no legacy data or URL compatibility is required.
-- Prune dependencies, scripts, and workflows that only the legacy package used.
-- Update or remove documentation and specs that no longer describe the code, including those that mention `v2/` paths, `cabal-v2.project`, or `eselsohr-v2`.
+- Move Eselsohr 2 from `v2/` to the root of the repository, so that `cabal build all` works there.
+- **BREAKING**: call the package, the executable, and the container image `eselsohr` instead of `eselsohr-v2`, with the version 2.0.0.
+- Let the scripts, workflows, and documentation work with any name of the default branch, so that the author can rename `rewrite` to `main` at any time.
 
 ## Capabilities
 
@@ -21,24 +19,23 @@ None.
 
 ### Modified Capabilities
 
-- `development-workflow`: the replacement builds, tests, and runs from the root Cabal project instead of the independent `cabal-v2.project`, and a tag that the README links to keeps version 1 available.
+- `development-workflow`: the commands without `--project-file`, the new names and paths, and the default branch instead of `rewrite`.
+- `nix-packaging`: the same.
 
 ## Non-goals
 
-- Feature work or opportunistic dependency upgrades mixed into the cutover.
-- Changes to application behavior, security properties, or the dependency solution beyond removing legacy-only packages.
-- Native deployment, which `add-native-deployment` covers, and the development shell for Nix, which `add-development-shell` covers.
+- Features, other pins, and other names of directories or modules.
+- The prefix `v2.` of bearers, which names their format.
+- A release. The version only becomes one when the author sets a tag.
 
 ## Dependencies and approval gates
 
-Depends on acceptance of the intended replacement feature and security baseline, not merely on a seed that builds.
-The accepted baseline follows `add-link-sharing-and-owner-lifecycle` (M7) and `add-offline-maintenance` (M9).
-This change completes D1, which started the replacement as an independent package with a later root cutover.
-The author sets the tag on version 1 before merging the cutover.
-The executable name remains open; verification uses `eselsohr`, subject to the accepted name.
+The branch name depends on the first task of `remove-version-1`.
+The move comes after `remove-version-1` and `add-native-deployment` are archived, because its new paths conflict with every other change.
+The new name and version are the open decision [name-and-version](../../decisions/name-and-version.md).
+The author merges the last pull request, and [does the rest](design.md#what-only-the-author-can-do) that agents can’t do.
 
 ## Impact
 
-- The `v2/` package, its project and freeze files, and `hie.yaml` move to root equivalents with the same pins.
-- Legacy `src/`, `app/`, `test/`, `eselsohr.cabal`, the `Dockerfile`, which the image of `add-nix-flake` replaces, the services in `contrib/`, which the service file of `add-native-deployment` replaces, and legacy-only scripts and workflows are removed.
-- The verification vocabulary in `openspec/config.yaml`, the `development-workflow` requirements, `AGENTS.md`, and the README change to root commands.
+- Every file in `v2/`, `cabal-v2.project` with its freeze file, `hie.yaml`, the flake, `scripts/`, the workflows, and the documentation.
+- Operators of a server with the executable or the container need the new name in their units and commands. Nobody is known to have one.

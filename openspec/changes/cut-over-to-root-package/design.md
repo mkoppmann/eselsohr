@@ -2,68 +2,74 @@
 
 ## Context
 
-The legacy [eselsohr.cabal](../../../eselsohr.cabal) targets GHC 9.8 with `base ^>=4.19.1.0`, and its executable is `eselsohr-exe`.
-With the GHC of the replacement, the root `cabal build` and `cabal test` dry runs exit 1 with Cabal-7107, because the base constraint excludes its `base`; the intended GHC 9.8 build is unverified.
-The replacement is the independent `eselsohr-v2` package in `v2/`, selected by `cabal-v2.project` and pinned by `cabal-v2.project.freeze`.
-The root [hie.yaml](../../../hie.yaml) maps the v2 components through `cabal-v2.project` and gives source outside `v2/` a `none` cradle.
-The legacy package also brings [CI](../../../.github/workflows/ci.yml) and [code scanning](../../../.github/workflows/code-scanning.yml) workflows that build it.
+Without version 1, most of the switch is `git mv` and a replacement of names and paths, with an unchanged freeze file.
+Three things need more:
+
+- HLint reads `.hlint.yaml` in the root by itself, so the restrictions of `v2/.hlint.yaml` would also apply to the tests, which break them.
+- The Nix source of the package is `v2/`. The whole repository in its place would build Eselsohr again after every change of a text.
+- cabal2nix reads a directory with the manifest, not the manifest alone.
 
 ## Goals / Non-Goals
 
 **Goals:**
 
-- One application whose root build, tests, and quality checks pass.
-- Reviewable steps whose diffs show either a move or a removal, not both mixed with behavior changes.
+- The commands of a usual Cabal project work in the root.
+- Other work doesn’t wait for the author.
 
 **Non-Goals:**
 
-- Preserving legacy code as reference material in the tree; a tag keeps it available.
+- Fewer directories. `app`, `src`, `web`, and the others keep their names next to `nix`, `openspec`, and `scripts`.
 
 ## Decisions
 
-### Separate changes in a fixed order
+### One last pull request for the author
 
-Cut over in separate changes: move the replacement to the root without behavior changes; remove now-unused legacy code; prune dependencies, scripts, and workflows; update or remove documentation that no longer describes the code.
-The move keeps the existing dependency pins and Hackage index state, so the solved plan differs only by the removed legacy package.
-Do not mix feature work or opportunistic upgrades into cutover.
+`AGENTS.md` lets this change end as a pull request that the author merges.
+It contains the names, the move, the specs, and the archived change, each as a commit of its own, so that the author approves the switch as a whole and the specs never describe a state in between.
+It also removes this sentence from the limits in `AGENTS.md`, and the merge answers the decision about the name.
 
-### A dedicated cutover branch
+Separate pull requests for names and paths would touch most of these lines twice, and the first one would already contain the name that the author hasn’t confirmed.
 
-Use normal Code on a dedicated cutover branch.
-Avoid parallel branches changing paths during cutover, because path moves conflict with almost every other change.
-A mechanically large deletion is acceptable if ownership and lack of consumers are clear.
+Other pull requests can still be merged while this one waits.
+Repeating its first two commits on the new default branch is then faster than resolving the conflicts.
 
-### Version 1 stays available behind a tag
+### Name and version
 
-When the replacement takes the place of version 1, the author wants to point readers to the code base as it was before LLMs touched it.
-The tag `eselsohr-1` marks this state, which is `0ea57063ffea77251e83331b81a1fe87cf4294f0`, the last commit on `main` before the cutover and the one that the rewrite started from.
-A later commit wouldn’t do, because the rewrite also changed files of version 1, such as the README and the flake.
-A branch would keep the commit too, but it can move, and it suggests that version 1 still gets changes.
+Version 1 is also called `eselsohr` and has the version 0.1.0.0, so the new name comes with the version 2.0.0.
+[name-and-version](../../decisions/name-and-version.md) asks the author.
 
-The author sets the tag, because agents don’t create any, and also merges the cutover.
-The description of its pull request therefore asks for the tag before the merge, so the README never links to a missing one, and the work on the cutover doesn’t wait for it.
+### Restrictions of modules in `scripts/`
 
-### Specs and documentation follow the code
+The restrictions move to `scripts/module-rules.yaml`, where only `scripts/check.sh` finds them.
+In the root, a second configuration would have to turn them off for the tests again.
 
-Every artifact that names `v2/`, `cabal-v2.project`, its freeze file, or `eselsohr-v2` changes with the move.
-This includes the remaining `development-workflow` requirements for the version command, pinned resolution, formatting and linting, and editor integration, the verification vocabulary in `openspec/config.yaml`, `AGENTS.md`, and the README.
-The delta spec rewrites only the package requirement until the cutover starts.
-A MODIFIED requirement replaces the whole requirement when it is archived, so the other blocks are written from the main spec as it stands then, after earlier changes such as `add-native-ci` and once the executable name is accepted.
-Keep the README's concise, understated prose, not its stale assertions.
+### The Nix source as a list
 
-### Executable name
+The source contains the manifest, the license, and the directories that the manifest names.
+A list of exceptions, as for `v2/`, would have to grow with each new file in the root.
 
-Verification uses `cabal run eselsohr` from the repository root, subject to the accepted executable name.
-The specs, documentation, and later deployment name the executable, so the move uses the accepted name in all of them.
+### Any name of the default branch
+
+The workflows will start for both `main` and `rewrite`, `scripts/pull-request.sh` will ask GitHub for the default branch, and texts will call it by this name.
+So the author can rename the branch before or after the last pull request, or never, and the next health pass removes the unused name.
+A pull request with the new name would have to be merged at the same moment instead.
+
+### What only the author can do
+
+1. Set a tag on version 1, at any time:
+   `git fetch origin && git tag eselsohr-1 0ea57063ffea77251e83331b81a1fe87cf4294f0 && git push origin eselsohr-1`
+2. Merge the last pull request.
+3. Rename the branch in the settings of the repository, once the tag exists and 1.1 is merged:
+   - Disable both rulesets, because they forbid deleting the branches.
+   - Delete `main`, whose commits `rewrite` contains, and rename `rewrite` to `main`. GitHub changes the base of open pull requests.
+   - Let the ruleset “rewrite: integration” apply to the default branch and “rewrite: frozen” only to `openspec-migration`, and enable both.
+
+A flake that names the branch, as in `github:mkoppmann/eselsohr/rewrite`, then has to leave it out.
+Moving `main` forward to `rewrite` and changing the default branch would work too, but open pull requests would keep the old base.
 
 ## Risks / Trade-offs
 
-- [Concurrent branches change paths during the move] → Avoid parallel branches during cutover and land the move first.
-- [A removed file still has a consumer] → Delete only code whose ownership and lack of consumers are clear; Build, Test, Quality, and HLS run after each step.
-- [Pruned workflows leave the replacement unchecked] → Keep or replace the checks the replacement needs before removing legacy jobs.
-- [Stale v2 paths survive in specs or documentation] → Search for `v2/`, `cabal-v2.project`, and `eselsohr-v2` as part of the documentation step.
-
-## Open Questions
-
-- The accepted executable and package names.
-- Whether the author prefers another name for the tag than `eselsohr-1`.
+- [A wrong pattern in `scripts/check.sh` checks no files and passes] → The task tries a formatting error, a hint, and each kind of restriction.
+- [A replacement of `v2` also changes bearers, their hashes, or a test of them] → The hash of a stored bearer in the tests must stay the same.
+- [The caches of the workflows belong to the old name of the branch] → The first runs after the renaming take some minutes longer.
+- [Nobody has tried the renaming] → GitHub shows a refusal at once, and no step loses a commit.
