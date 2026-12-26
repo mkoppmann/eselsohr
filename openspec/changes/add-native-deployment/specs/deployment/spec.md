@@ -97,8 +97,8 @@ The operator still opens the firewall and, for nginx, accepts the terms of the c
 - **WHEN** the operator chooses a proxy for a public origin with plain HTTP or a port
 - **THEN** the configuration isn’t built, and the message names the option
 
-### Requirement: Administration of the reverse proxy on NixOS
-With the NixOS module, other users of the server MUST NOT be able to read or change the configuration of the running proxy, unless the operator opens its administration to them.
+### Requirement: Administration of the reverse proxy
+With the NixOS module and the documented configurations, other users of the server MUST NOT be able to read or change the configuration of the running proxy, unless the operator opens its administration to them.
 
 #### Scenario: Another user of the server
 - **WHEN** a user who is neither root nor that of Caddy connects to the administration of Caddy
@@ -120,7 +120,7 @@ The documentation MUST say that Caddy has no such limits without a plugin.
 The documented reverse proxies and those of the NixOS module MUST NOT log the path, the query, or the form of a request, because these contain bearers, tags, and searched texts.
 This includes redirected, failed, and rejected requests.
 For an interrupted response, Caddy MAY log the path without what follows `/b/`.
-It doesn’t cover requests that are malformed or don’t name the host, and for Caddy, as documented, the level DEBUG and another website that handles errors for this host.
+It doesn’t cover requests that are malformed or don’t name the host, and, as documented, the level DEBUG and another website of Caddy that handles errors for this host.
 
 #### Scenario: Request with a bearer URL
 - **WHEN** a client opens a bearer URL with a tag in its query and submits a form of this page through the proxy
@@ -179,7 +179,7 @@ Every restriction of the service file MUST also apply to the service of the modu
 - **THEN** systemd stores a backup of each collection every day in a directory that only root and the user of the service can read, and the service itself can’t
 
 ### Requirement: Binaries for a version
-For a tag with the version of the executable, a workflow SHALL build the executable for x86-64 Linux, test it, and attach an archive with it, the files for systemd, and the licenses of its libraries to the draft of a GitHub release.
+For a tag with the version of the executable, a workflow SHALL build the executable for x86-64 Linux, test it, and attach an archive with it, the files for systemd and the reverse proxies, and the licenses of its libraries to the draft of a GitHub release.
 The build MUST NOT use a cache, through which another workflow could change the executable.
 Only the author creates such a tag and publishes the draft.
 

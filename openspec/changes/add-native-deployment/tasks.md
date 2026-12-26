@@ -73,7 +73,7 @@ One pull request each, whose checks and reviews follow `AGENTS.md`.
   - Non-goals: a Caddy with plugins.
   - Checks: the same as in 4.1, also with the level INFO; the general log keeps its level for other websites; a form that arrives slowly takes no connection to Eselsohr.
   - Review: the same as in 4.1.
-- [ ] 4.3 Document both proxies for other servers.
+- [x] 4.3 Document both proxies for other servers.
   - Goal: an operator without NixOS gets the same behavior.
   - Scope: a file for nginx and one for Caddy in `v2/contrib/`, for the service and for the container; the README with links to them and the list of what any other proxy has to do.
   - Non-goals: how to get a certificate for nginx, and a proxy in a container.

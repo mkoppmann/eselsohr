@@ -52,5 +52,5 @@ No registry offers the image, so a server without Nix gets it as an archive.
 
 - `Eselsohr.Config`, `Eselsohr.Web.Server`, the runtime of the Store, and the executable.
 - `nix/module.nix`, `nix/image.nix`, and their tests.
-- Files for systemd in `v2/contrib/`, which `cut-over-to-root-package` moves to `contrib/`, and a workflow for the binaries.
+- Files for systemd and the reverse proxies in `v2/contrib/`, which `cut-over-to-root-package` moves to `contrib/`, and a workflow for the binaries.
 - The README, whose section about deployment still describes the legacy package first until `cut-over-to-root-package`.

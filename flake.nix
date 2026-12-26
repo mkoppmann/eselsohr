@@ -49,26 +49,33 @@
           package = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
           generated = import ./nix/check-generated.nix { inherit pkgs; };
         }
-        // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
-          module = import ./nix/test-module.nix {
-            inherit pkgs;
-            module = self.nixosModules.default;
-          };
-          nginx = import ./nix/test-reverse-proxy.nix {
-            inherit pkgs;
-            module = self.nixosModules.default;
-            proxy = "nginx";
-          };
-          caddy = import ./nix/test-reverse-proxy.nix {
-            inherit pkgs;
-            module = self.nixosModules.default;
-            proxy = "caddy";
-          };
-          fetch = import ./nix/test-fetch.nix {
-            inherit pkgs;
-            module = self.nixosModules.default;
-          };
-        }
+        // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") (
+          let
+            test =
+              file: arguments:
+              import file (
+                {
+                  inherit pkgs;
+                  module = self.nixosModules.default;
+                }
+                // arguments
+              );
+          in
+          {
+            module = test ./nix/test-module.nix { };
+            fetch = test ./nix/test-fetch.nix { };
+            nginx = test ./nix/test-reverse-proxy.nix { proxy = "nginx"; };
+            caddy = test ./nix/test-reverse-proxy.nix { proxy = "caddy"; };
+            nginx-file = test ./nix/test-reverse-proxy.nix {
+              proxy = "nginx";
+              fromFile = true;
+            };
+            caddy-file = test ./nix/test-reverse-proxy.nix {
+              proxy = "caddy";
+              fromFile = true;
+            };
+          }
+        )
       );
 
       formatter = eachSystem (pkgs: pkgs.nixfmt-tree);

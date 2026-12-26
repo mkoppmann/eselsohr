@@ -147,6 +147,6 @@ The `cabal build` and `cabal test` of the legacy package fail with this GHC and 
 
 After a change of `v2/eselsohr-v2.cabal`, `cabal-v2.project`, `cabal-v2.project.freeze`, or `flake.lock`, run `scripts/update-nix.sh` and `nix flake check`.
 After a change of the code that fetches titles, `nix build .#checks.x86_64-linux.fetch` runs only its test in virtual machines.
-Without KVM, as in the cloud sessions, the virtual machines take about nine minutes for the NixOS module, five for each reverse proxy, and four for the titles.
+Without KVM, as in the cloud sessions, the virtual machines take about nine minutes for the NixOS module, five for each of the four tests of a reverse proxy, and four for the titles.
 `nix/test-image.sh` builds the container image and tries it with Docker.
 The workflow `nix` runs all of this for such a pull request.
