@@ -6,7 +6,7 @@ Defines what the Nix flake offers to users, contributors, NixOS servers, and con
 ## Requirements
 
 ### Requirement: Package for three platforms
-The flake SHALL offer the `eselsohr-v2` executable as its default package for x86-64 Linux, ARM Linux, and Apple Silicon macOS.
+The flake SHALL offer the `eselsohr` executable as its default package for x86-64 Linux, ARM Linux, and Apple Silicon macOS.
 It MUST be possible to evaluate the package for one platform on another without building anything.
 
 #### Scenario: Run Eselsohr with Nix
@@ -18,16 +18,16 @@ It MUST be possible to evaluate the package for one platform on another without 
 - **THEN** the evaluation succeeds
 
 ### Requirement: Same dependencies as Cabal
-The flake SHALL build Eselsohr with the versions and flags in `cabal-v2.project.freeze`, from the unpatched sources on Hackage, and with the version bounds of every package.
+The flake SHALL build Eselsohr with the versions and flags in `cabal.project.freeze`, from the unpatched sources on Hackage, and with the version bounds of every package.
 GHC, the packages that come with it, and the C libraries apart from the bundled SQLite come from nixpkgs instead, and the comparison with the Haskell advisories doesn’t cover them.
-The checks of the flake MUST fail if a version or flag differs, or if `cabal-v2.project` contains a setting that Nix would ignore.
+The checks of the flake MUST fail if a version or flag differs, or if `cabal.project` contains a setting that Nix would ignore.
 
 #### Scenario: A pin changes without its Nix expression
 - **WHEN** the freeze file names another version or flag of a dependency than the flake uses
 - **THEN** the checks of the flake fail and name the package and the difference
 
 #### Scenario: The manifest changes without its Nix expression
-- **WHEN** `v2/eselsohr-v2.cabal` gains or loses a dependency and `nix/eselsohr-v2.nix` stays the same
+- **WHEN** `eselsohr.cabal` gains or loses a dependency and `nix/eselsohr.nix` stays the same
 - **THEN** the checks of the flake fail
 
 ### Requirement: Tests during the build
@@ -44,7 +44,7 @@ On Linux, it also runs the container image and the service without NixOS.
 It keeps dependencies only in the cache of the workflows, and publishes nothing.
 
 #### Scenario: A pull request changes only Haskell code
-- **WHEN** a pull request changes modules in `v2/` that neither belong to the executable nor fetch titles, and neither the manifest nor the pins
+- **WHEN** a pull request changes modules that neither belong to the executable nor fetch titles, and neither the manifest nor the pins
 - **THEN** the Nix workflow doesn’t run for it
 
 #### Scenario: Run with unchanged inputs
@@ -175,5 +175,5 @@ The image SHALL allow an operator to create a collection in the running containe
 The owner URL MUST only appear on the standard output of this command, not in the log of the container.
 
 #### Scenario: Create a collection in the running container
-- **WHEN** the operator executes `eselsohr-v2 create-collection` in the running container
+- **WHEN** the operator executes `eselsohr create-collection` in the running container
 - **THEN** it prints an owner URL that the server opens at once, and the log of the container contains neither this URL nor its bearer

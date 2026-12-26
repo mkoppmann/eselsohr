@@ -12,14 +12,14 @@
 
 ## 2. Cutover
 
-- [ ] 2.1 Rename the package and move it to the root.
+- [x] 2.1 Rename the package and move it to the root.
   - Goal: the root is a usual Cabal project called `eselsohr`.
-  - Scope: a commit for the names and the version, and one for the move, both with the README and `OPERATING.md`, whose commands the tests run.
+  - Scope: a commit each for the name, the version, and the move, with the README and `OPERATING.md`, whose commands the tests run.
   - Dependencies: no other open pull request touches `v2/`.
   - Checks: `scripts/check.sh`; HLS reports every source; the workflows `nix`, `release`, and `macos`; `scripts/screenshots.js`; a search for `v2` outside of `openspec/` finds only bearers, their hash, and versions of actions.
   - Security: the lints still find each kind of restricted code, and stored hashes stay the same.
-- [ ] 2.2 Review the result in a fresh checkout with nothing but the README.
-- [ ] 2.3 Update the specs, and open the pull request for the author.
+- [x] 2.2 Review the result in a fresh checkout with nothing but the README.
+- [x] 2.3 Update the specs, and open the pull request for the author.
   - Scope: the requirements that a search for `v2` finds, except for the format of bearers, copied from the main specs only now; `AGENTS.md` with the fulfilled limit, `openspec/config.yaml`, and active changes; the decision `name-and-version`; the archive.
   - Checks: `scripts/check.sh specs` and every relative link after the archive.
   - The description lists what [only the author can do](design.md#what-only-the-author-can-do), and the label `blocked` keeps others from merging it.

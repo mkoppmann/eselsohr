@@ -25,18 +25,19 @@ Three things need more:
 ### One last pull request for the author
 
 `AGENTS.md` lets this change end as a pull request that the author merges.
-It contains the names, the move, the specs, and the archived change, each as a commit of its own, so that the author approves the switch as a whole and the specs never describe a state in between.
+It contains the name, the version, the move, and the specs with the archived change, each as a commit of its own, so that the author approves the switch as a whole and the specs never describe a state in between.
 It also removes this sentence from the limits in `AGENTS.md`, and the merge answers the decision about the name.
 
 Separate pull requests for names and paths would touch most of these lines twice, and the first one would already contain the name that the author hasn’t confirmed.
 
 Other pull requests can still be merged while this one waits.
-Repeating its first two commits on the new default branch is then faster than resolving the conflicts.
+A rebase then moves their changes too, and a search for `v2` finds what they added.
 
 ### Name and version
 
 Version 1 is also called `eselsohr` and has the version 0.1.0.0, so the new name comes with the version 2.0.0.
-[name-and-version](../../decisions/name-and-version.md) asks the author.
+The other options were the name alone, which would be ambiguous until the first release, and only the move, which would keep a name that nothing requires anymore.
+Changing either later costs a commit, and after the first release also new units and commands for operators.
 
 ### Restrictions of modules in `scripts/`
 
