@@ -153,14 +153,44 @@ cabal update
 cabal install --project-file=cabal-v2.project --install-method=copy --overwrite-policy=always --installdir=. exe:eselsohr-v2
 ```
 
-As root, install it, and prepare the data directory for the user of your service, here `eselsohr`:
+On Linux, the executable needs GMP, zlib, and a glibc at least as new as the one it was built with.
+
+On a server with systemd, root installs it with the files in [v2/contrib/systemd](v2/contrib/systemd) by these commands, with the origin under which browsers will reach it:
+
+```shell
+useradd --system --user-group --shell /usr/sbin/nologin eselsohr
+install -m 755 eselsohr-v2 /usr/local/bin/
+install -m 644 v2/contrib/systemd/eselsohr* /etc/systemd/system/
+echo ESELSOHR_PUBLIC_ORIGIN=https://bookmarks.example.org > /etc/eselsohr.conf
+systemctl enable --now eselsohr
+```
+
+`systemctl status eselsohr` then shows whether it runs, or why not.
+
+As on NixOS, Eselsohr stores the collections in `/var/lib/eselsohr`, can’t write anywhere else, and listens on the Unix socket `/run/eselsohr/socket`.
+Only root and the group `eselsohr` can connect to it, so add the user of the reverse proxy to this group.
+For a port instead, which is open to every user of the server, run `systemctl edit eselsohr.socket`, set `ListenStream` in the section `[Socket]` first to nothing and then to an address such as `127.0.0.1:6979`, and run `systemctl restart eselsohr`.
+
+This function, which root needs in each new shell, runs a command as the user and with the variables of the service, but without write access to the stored backups:
+
+```shell
+as_service() {
+  systemd-run --pipe --wait --collect --service-type=oneshot \
+    --uid=eselsohr --property=EnvironmentFile=/etc/eselsohr.conf --setenv=ESELSOHR_DATA_DIR=/var/lib/eselsohr \
+    --property=ProtectSystem=strict --property=ReadWritePaths=/var/lib/eselsohr --property=LimitCORE=1 "$@"
+}
+```
+
+`as_service eselsohr-v2 create-collection` then creates a collection and prints its name and its owner URL, which can’t be shown again.
+
+Without systemd, root installs the executable, and prepares the data directory for the user of the server, here `eselsohr`:
 
 ```shell
 install -m 755 eselsohr-v2 /usr/local/bin/
 install -d -m 700 -o eselsohr -g eselsohr /srv/eselsohr /srv/eselsohr/collections
 ```
 
-As this user, create a collection, whose owner URL can’t be shown again, and start the server:
+This user then creates a collection and starts the server:
 
 ```shell
 export ESELSOHR_DATA_DIR=/srv/eselsohr
@@ -168,6 +198,10 @@ export ESELSOHR_PUBLIC_ORIGIN=https://bookmarks.example.org
 eselsohr-v2 create-collection
 eselsohr-v2 serve
 ```
+
+Every user of the machine can connect to a port, but only the user and the group of a Unix socket can connect to it.
+Put the socket into its own directory, which belongs to the user and the group of the server and has the mode `750`, and add the user of the reverse proxy to this group.
+Disable core dumps, because they contain the paths of pages.
 
 These variables configure the server and all commands:
 
@@ -177,15 +211,11 @@ These variables configure the server and all commands:
 * `ESELSOHR_COLLECTION_QUOTA`: the number of articles at which a collection is full, `5000` by default.
 
 Any other variable that starts with `ESELSOHR_` is an error, because it is probably misspelled.
+The service file sets the data directory and the listener itself, so `/etc/eselsohr.conf` must only contain the others, and a change there needs a restart.
 
 SIGTERM or SIGINT stops the server, which lets running requests end and takes up to nine seconds for this.
-
-Every user of the machine can connect to a port, but only the user and the group of a Unix socket can connect to it.
-Put the socket into its own directory, which belongs to the user and the group of the server and has the mode `750`, and add the user of the reverse proxy to this group.
-
-On Linux, the executable needs GMP, zlib, and a glibc at least as new as the one it was built with.
+Run only one server for each data directory.
 The reverse proxy needs the same settings as on NixOS.
-Run only one server for each data directory, and disable core dumps, because they contain the paths of pages.
 
 ### Titles of articles
 
@@ -220,7 +250,8 @@ docker run --rm --read-only --ulimit core=1 --network none --log-driver none \
   --env ESELSOHR_PUBLIC_ORIGIN=https://bookmarks.example.org eselsohr-v2 backup-all /backups
 ```
 
-With the executable, prepare the directory with `install -d -m 700 -o eselsohr -g eselsohr /var/backups/eselsohr`, and run `eselsohr-v2 backup-all /var/backups/eselsohr` every day as the user and with the variables of the server.
+With the executable and its service file, `systemctl enable --now eselsohr-backup.timer` does the same as on NixOS.
+Without systemd, prepare the directory with `install -d -m 700 -o eselsohr -g eselsohr /var/lib/eselsohr-backup`, and run `eselsohr-v2 backup-all /var/lib/eselsohr-backup` every day as the user and with the variables of the server.
 
 If such a directory is on another disk or a network drive, use one below the mount point, so that the command fails while it isn’t mounted, and a file system with permissions, so that other users can’t read the backups.
 
@@ -229,7 +260,7 @@ It is deleted once the next one is older than 30 days, so you can go back this f
 The directory therefore needs about 30 times the space of the collections.
 The option `services.eselsohr.backup.days`, or `--days` in front of the directory, changes this number, but a lower one takes effect over several runs, because each deletes at most two backups of a collection.
 
-If a collection has no new backup, for example because it is damaged, the command keeps the old ones, names the collection, and ends with a failing status, which `systemctl status eselsohr-backup` shows on NixOS.
+If a collection has no new backup, for example because it is damaged, the command keeps the old ones, names the collection, and ends with a failing status, which `systemctl status eselsohr-backup` shows on NixOS and with the service file.
 Once the owner deletes a collection, its last backup is deleted 30 days later, while its file stays until a [cleanup](#removing-deleted-collections).
 If you remove or move a collection yourself, do the same with its backups, or the command fails.
 If you end the daily backups, delete the stored ones yourself.
@@ -285,7 +316,7 @@ With the executable, use `eselsohr-v2 backup` and `eselsohr-v2 restore` in the s
 
 If the present collection is damaged, deleted, or missing, its backup fails, and the restore has to run alone.
 A failed restore leaves the collection as it was, unless the message says that it was restored.
-An interrupted one leaves either the previous collection or the complete backup, and on NixOS, it continues in the background after Ctrl+C.
+An interrupted one leaves either the previous collection or the complete backup, and on NixOS or with `as_service`, it continues in the background after Ctrl+C.
 Start over then, with another file as `PREVIOUS`.
 
 A restore discards every change since the backup.
@@ -348,7 +379,7 @@ docker run --rm --read-only --ulimit core=1 --network none --log-driver none \
 docker start eselsohr
 ```
 
-With the executable, use `eselsohr-v2 cleanup --backups /var/backups/eselsohr` in the same way, as the user and with the variables of the server.
+With the executable, use `eselsohr-v2 cleanup --backups /var/lib/eselsohr-backup` in the same way, as the user and with the variables of the server.
 
 A file stays until the last backup of its collection is gone, by default 30 days after the deletion, so run the command again then.
 Outside NixOS, `--backups` names the directory that `backup-all` writes to.

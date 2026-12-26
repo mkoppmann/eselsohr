@@ -139,8 +139,8 @@ A deployment runs one server for a data directory, because the order of requests
 - **THEN** each of these libraries appears in the documentation
 
 ### Requirement: Service for systemd
-The repository SHALL contain a service file and a socket file with which systemd runs an installed executable on Linux servers without NixOS, under an unprivileged user and with the restrictions of the NixOS module.
-Every restriction of the service file MUST also apply to the service of the module and its commands.
+The repository SHALL contain a service file and a socket file with which systemd runs an installed executable on Linux servers without NixOS, under an unprivileged user and with the restrictions of the NixOS module, and a timer that backs up all collections every day once the operator enables it.
+Every restriction of the service file MUST also apply to the service of the module, its commands, and its daily backup.
 
 #### Scenario: Server without NixOS
 - **WHEN** an operator installs the executable and both files as documented and sets the public origin
@@ -149,6 +149,14 @@ Every restriction of the service file MUST also apply to the service of the modu
 #### Scenario: Write outside of the data directory
 - **WHEN** a process with the user and the restrictions of this service writes outside of its data directory
 - **THEN** the write is denied
+
+#### Scenario: Command beside the service
+- **WHEN** root runs a command in the documented way
+- **THEN** it uses the user and the variables of the service, can’t change the stored backups, and its output doesn’t reach the journal
+
+#### Scenario: Daily backup
+- **WHEN** the operator enables the timer
+- **THEN** systemd stores a backup of each collection every day in a directory that only root and the user of the service can read, and the service itself can’t
 
 ### Requirement: Binaries for a version
 For a tag with the version of the executable, a workflow SHALL build the executable for x86-64 Linux, test it, and attach it with the files for systemd to the draft of a GitHub release.

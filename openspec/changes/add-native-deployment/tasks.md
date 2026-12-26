@@ -81,12 +81,11 @@ One pull request each, whose checks and reviews follow `AGENTS.md`.
 
 ## 5. Servers without NixOS and containers
 
-- [ ] 5.1 Add a service file for systemd.
+- [x] 5.1 Add a service file for systemd.
   - Goal: other Linux servers run an executable with the restrictions of the NixOS module.
-  - Scope: `eselsohr.service`, from which the module takes its restrictions, and `eselsohr.socket` in `v2/contrib/systemd/`; the README; the paths of the workflow `nix`.
-  - Settle first: where an operator sets the variables of the service and the commands.
+  - Scope: `eselsohr.service`, from which the module takes its restrictions, `eselsohr.socket`, and a timer for the daily backup in `v2/contrib/systemd/`; the README; the paths of the workflow `nix`.
   - Non-goals: other init systems, and a package.
-  - Checks: `nix flake check`; a virtual machine that runs the file as the README installs it; `systemd-analyze verify` on Ubuntu 24.04, which must print nothing.
+  - Checks: `nix flake check`; `scripts/test-systemd.sh`, which installs the files as the README does, on Ubuntu 24.04, also in the workflow.
   - Security: every setting that the module had before is still in effect.
 - [ ] 5.2 Build a binary for a version tag.
   - Goal: a tag of the author leads to a tested draft of a release.

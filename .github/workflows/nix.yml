@@ -14,6 +14,9 @@ on:
       - v2/eselsohr-v2.cabal
       - scripts/versions.env
       - .github/workflows/nix.yml
+      - scripts/test-systemd.sh
+      # The NixOS module reads these files.
+      - v2/contrib/systemd/**
       # Only the tests in virtual machines and with a container run the fetching of titles with a real network.
       - v2/app/**
       - v2/fetch/**
@@ -32,6 +35,9 @@ on:
       - v2/eselsohr-v2.cabal
       - scripts/versions.env
       - .github/workflows/nix.yml
+      - scripts/test-systemd.sh
+      # The NixOS module reads these files.
+      - v2/contrib/systemd/**
       # Only the tests in virtual machines and with a container run the fetching of titles with a real network.
       - v2/app/**
       - v2/fetch/**
@@ -134,6 +140,10 @@ jobs:
       - name: Run the container image with Docker
         if: runner.os == 'Linux'
         run: nix/test-image.sh
+
+      - name: Install the service without NixOS
+        if: runner.os == 'Linux'
+        run: sudo scripts/test-systemd.sh "$(nix build --no-link --print-out-paths "$PACKAGE")/bin/eselsohr-v2"
 
       - name: Check the formatting of the Nix files
         run: nix fmt -- --ci
