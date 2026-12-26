@@ -194,7 +194,7 @@ deleteResult bearer view = \case
 
 linkResult :: PublicOrigin -> Text -> PageExtras -> View -> LinkOutcome -> Response
 linkResult origin bearer page view = \case
-    LinkIssued grant name link -> htmlResponse status200 (renderLinkPage (returnAddress bearer view grant (shared (issuedGrant link))) (bearerUrl origin (issuedBearer link)) name link)
+    LinkIssued grant request link -> htmlResponse status200 (renderLinkPage (returnAddress bearer view grant (shared (issuedGrant link))) (bearerUrl origin (issuedBearer link)) request link)
     LinkRejected problem content -> contentResponse status409 bearer page{extrasLink = Just problem} content
   where
     shared granted = case viewScope granted of

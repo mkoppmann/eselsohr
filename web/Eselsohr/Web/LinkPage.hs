@@ -3,8 +3,8 @@ Module      : Eselsohr.Web.LinkPage
 Description : The page that shows a new link
 
 'renderLinkPage' renders the only page that ever contains the URL of a new link.
-It also shows the name of the link and what it permits, so that a holder notices a wrong choice before passing it on.
-All of this except the name comes from the grant that the Store returned, whose deadline can be earlier than requested.
+It also shows the name of the link, what it permits, and whether it is a one-time link, so that a holder notices a wrong choice before passing it on.
+What it permits comes from the grant that the Store returned, whose deadline can be earlier than requested.
 
 A permission that allows nothing is missing in the list, and a sentence says so if reading would give it an effect.
 The name has a block of its own, since the effect of an unpaired control character in it ends only with a block.
@@ -14,12 +14,12 @@ module Eselsohr.Web.LinkPage
     , permitted
     ) where
 
-import Control.Monad (unless)
+import Control.Monad (unless, when)
 import Data.ByteString.Lazy (LazyByteString)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Eselsohr.Capability (Permission (..), Permissions, Scope (..))
-import Eselsohr.Link (LinkName, renderLinkName)
+import Eselsohr.Link (LinkRequest (..), renderLinkName)
 import Eselsohr.Store (GrantView (..), IssuedLink (..))
 import Eselsohr.Web.Html (backLink, document, unknownLanguage)
 import Eselsohr.Web.Offer (Subject (..))
@@ -27,20 +27,23 @@ import Eselsohr.Web.Wording (expiration, permissionTexts, withoutReading)
 import Lucid
 
 -- | The page with the address of the holder’s own page and the URL of the new link.
-renderLinkPage :: Text -> Text -> Maybe LinkName -> IssuedLink -> LazyByteString
-renderLinkPage back url name (IssuedLink _ instant granted) = renderBS . document heading heading $ do
+renderLinkPage :: Text -> Text -> LinkRequest -> IssuedLink -> LazyByteString
+renderLinkPage back url request (IssuedLink _ instant granted) = renderBS . document heading heading $ do
     div_ [class_ "notice"] $ do
         "Copy this link now. Eselsohr does not store it and cannot show it again."
+        when oneTime " It can be opened only once, so don’t try it out here."
         -- As the target of a link, the URL can be shared from a phone.
         p_ (a_ [href_ url, rel_ "noreferrer"] (toHtml url))
-    permitted "Whoever has the link can" subject (viewPermissions granted)
+    permitted (if oneTime then "Whoever opens the link can" else "Whoever has the link can") subject (viewPermissions granted)
     mapM_ (\deadline -> p_ [class_ "quiet"] ("The link " <> toHtml (expiration instant deadline) <> ".")) (viewExpiresAt granted)
-    mapM_ (\chosen -> p_ [class_ "quiet"] "Its name:" >> p_ unknownLanguage (toHtml (renderLinkName chosen))) name
+    mapM_ (\chosen -> p_ [class_ "quiet"] "Its name:" >> p_ unknownLanguage (toHtml (renderLinkName chosen))) (requestedName request)
     backLink back
   where
-    (subject, heading) = case viewScope granted of
-        WholeCollection _ -> (TheCollection, "New link to the collection")
-        OneArticle _ _ -> (TheArticle, "New link to one article")
+    oneTime = requestedOneTime request
+    heading = (if oneTime then "New one-time link to " else "New link to ") <> target
+    (subject, target) = case viewScope granted of
+        WholeCollection _ -> (TheCollection, "the collection")
+        OneArticle _ _ -> (TheArticle, "one article")
 
 -- | What a link with these permissions allows, after the beginning of this sentence.
 permitted :: Html () -> Subject -> Permissions -> Html ()

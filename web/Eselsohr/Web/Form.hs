@@ -183,10 +183,7 @@ decodeDeleteForm = articleField
 
 -- | Whether the holder confirmed the deletion of the collection.
 decodeConfirmation :: ByteString -> Maybe Bool
-decodeConfirmation body = case [value | ("confirm", value) <- formFields body] of
-    [] -> Just False
-    ["yes"] -> Just True
-    _ -> Nothing
+decodeConfirmation = checkedField "confirm"
 
 ------------------------------------------------------------------------
 -- Issuing links
@@ -194,6 +191,7 @@ decodeConfirmation body = case [value | ("confirm", value) <- formFields body] o
 
 {- | The request for a link, in which one field can name several permissions, because one checkbox can stand for several.
 The scope and the lifetime have to be there exactly once, because a default, or the first of two values, could give the link more than the holder chose.
+For the same reason, a malformed or repeated choice of a one-time link isn’t ignored.
 -}
 decodeLinkForm :: ByteString -> Maybe LinkRequest
 decodeLinkForm body = do
@@ -201,7 +199,8 @@ decodeLinkForm body = do
     scope <- singleField "scope" body >>= parseScope
     lifetime <- singleField "days" body >>= parseLifetime
     name <- textFields "name" body >>= parseName
-    pure (LinkRequest (Set.fromList permissions) scope lifetime name False Nothing)
+    oneTime <- checkedField "one-time" body
+    pure (LinkRequest (Set.fromList permissions) scope lifetime name oneTime Nothing)
 
 permissionName :: Permission -> Text
 permissionName = \case
@@ -268,6 +267,13 @@ parseNumber text
     | Text.compareLength text 19 == GT = Nothing
     | Right (number, "") <- decimal text = Just number
     | otherwise = Nothing
+
+-- | Whether a checkbox of this name with the value @yes@ is checked, or 'Nothing' for another value or several.
+checkedField :: ByteString -> ByteString -> Maybe Bool
+checkedField name body = case [value | (found, value) <- formFields body, found == name] of
+    [] -> Just False
+    ["yes"] -> Just True
+    _ -> Nothing
 
 -- | The first field of this name, empty when it is missing, or 'Nothing' when it isn’t UTF-8 text.
 textField :: ByteString -> ByteString -> Maybe Text

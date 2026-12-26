@@ -930,6 +930,26 @@ restoreTests =
             finishedStatus finished @?= ExitSuccess
             listDirectory (other </> "collections") >>= (@?= sort ["lock", collectionFile owner]) . sort
             shown other port owner >>= (@?= (200, [True, False]))
+        , testCase "a one-time link that was opened after the backup is unopened again, and its new address stops working" . withData $ \directory -> do
+            owner <- createOwner directory
+            port <- freePort
+            let opening digit sent = post port (sent <> "/open") ("opening=" <> Char8.replicate 64 digit)
+                statuses = mapM (\address -> rawStatus <$> exchange port (request "GET" address [] ""))
+            ((backup, sent, opened), _) <- serving [] directory port $ do
+                created <- post port (ownerPage owner <> "/link") "scope=collection&days=7&permission=read&one-time=yes"
+                let sent = Char8.takeWhile (/= '"') . snd . ByteString.breakSubstring "/b/" . snd . ByteString.breakSubstring "https://example.org/b/" $ rawBody created
+                backup <- backUp directory owner
+                [opened] <- map (Char8.takeWhile (/= '?')) . header "Location" <$> opening 'a' sent
+                statuses [sent, opened] >>= (@?= [404, 200])
+                pure (backup, sent, opened)
+
+            restore directory ["--replace", identifierOf owner] backup >>= (@?= ExitSuccess) . finishedStatus
+            void . serving [] directory port $ do
+                statuses [sent, opened] >>= (@?= [200, 404])
+                list <- exchange port (request "GET" (ownerPage owner <> "/links") [] "")
+                assertBool "the link isn’t listed as unopened" ("Nobody has opened the link yet." `ByteString.isInfixOf` rawBody list)
+                opening 'b' sent >>= (@?= 303) . rawStatus
+                statuses [sent, opened] >>= (@?= [404, 404])
         , testCase "a restore that is killed while it reads changes nothing, and the next one succeeds" . withData $ \directory -> do
             owner <- createOwner directory
             backup <- backUp directory owner

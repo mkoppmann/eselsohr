@@ -24,7 +24,7 @@ import Markup
 import Network.HTTP.Types (renderSimpleQuery)
 import Network.Wai (queryString)
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
+import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 import WebFixtures
 
 linkPageTests :: TestTree
@@ -85,6 +85,16 @@ linkPageTests =
 
             limited <- foldM (\bearer _ -> askForLink host bearer [("permission", everything), ("scope", "collection"), ("days", "7")] >>= newLink bearer) holder [2, 3 :: Int]
             shown limited "collection" "read delegate inspect revoke" >>= (@?= (aboutCollection, ["read all articles with their tags, also those added later"], [can]))
+        , testCase "the page with a new one-time link says so, and that the holder has to leave the only opening to someone else" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Target" "https://example.com/target" (day 0)
+            forM_ [("collection", "read", "New one-time link to the collection", "Whoever opens the link can"), (encodeUtf8 (renderArticleId target), "read", "New one-time link to one article", "Whoever opens the link can"), ("collection", "title", "New one-time link to the collection", "Whoever opens the link can do nothing with it.")] $ \(scope, permission, heading, whoever) -> do
+                response <- askForLink host (ownerToken owner) [("permission", permission), ("scope", scope), ("days", "7"), ("one-time", "yes")]
+                let page = parsePage (exchangeBody response)
+                    notice = Text.concat [content part | Element _ [("class", "notice")] parts <- elements ["div"] page, part@(Content _) <- parts]
+                map content (elements ["h1"] page) @?= [heading]
+                notice @?= "Copy this link now. Eselsohr does not store it and cannot show it again. It can be opened only once, so don’t try it out here."
+                assertBool (Text.unpack whoever) (whoever `elem` map content (elements ["p"] page))
         , testCase "a new link can do nothing exactly if its own page offers nothing" . withCollections $ \_ host -> do
             owner <- newCollection host
             target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Target" "https://example.com/target" (day 0)
@@ -218,6 +228,8 @@ linkPageTests =
         , [("permission", "read"), ("permission", ""), ("scope", "collection"), ("days", "7")]
         , [("permission", "read"), ("scope", "collection"), ("days", "7"), ("name", "a\NUL")]
         , [("permission", "read"), ("scope", "collection"), ("days", "7"), ("name", "a"), ("name", "b")]
+        , [("permission", "read"), ("scope", "collection"), ("days", "7"), ("one-time", "")]
+        , [("permission", "read"), ("scope", "collection"), ("days", "7"), ("one-time", "yes"), ("one-time", "yes")]
         ]
             <> [[("permission", "read"), ("scope", "collection"), ("days", days)] | days <- ["", "0", "-1", "1.5", " 7", "7 ", "7 days", "36501", "18446744073709551617"]]
 
