@@ -257,7 +257,7 @@ pkgs.testers.runNixOSTest {
 
     with subtest("A crash stores no memory of the service, which then starts again"):
         machine.succeed("systemctl kill --signal=SEGV eselsohr.service")
-        machine.wait_until_succeeds("journalctl --identifier=systemd-coredump | grep -e 'dumped core' -e 'without generating a coredump'")
+        machine.wait_until_succeeds("journalctl --boot | grep -e RLIMIT_CORE -e 'without generating a coredump'")
         machine.fail("ls /var/lib/systemd/coredump/*")
         assert "Migratory birds" in machine.wait_until_succeeds(curl(owner))
 

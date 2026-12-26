@@ -33,8 +33,8 @@ let
     UMask = "0077";
     ExecStartPre = "${pkgs.coreutils}/bin/mkdir -p ${dataDirectory}/collections";
 
-    # The memory contains bearers.
-    LimitCORE = 0;
+    # The memory contains bearers. With the limit 0, the kernel would still pass it to a crash reporter, such as the one of Ubuntu.
+    LimitCORE = 1;
 
     # The data directory is the only place to write to.
     # ProtectSystem leaves parts of /dev, /run, and /sys writable, and the last two directories can contain files of other programs.

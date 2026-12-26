@@ -136,8 +136,8 @@ Linux doesn’t deliver SIGTERM to the first process of a container unless this 
 The server handles it, but the other commands only handle SIGINT through the runtime of GHC, so the image names SIGINT as its stop signal; otherwise, Docker would wait ten seconds and then kill them.
 
 The user of the image can only write to its volume, to the shared memory and message queues of the container, and to the files of its own process in `/proc`, also without `--read-only`.
-Restrictions that only the command can set are part of the documentation: a read-only root file system, in case an image contains a writable file by mistake, and a limit of zero for core dumps, which would contain bearers.
-The kernel leaves this limit to the program that collects the dumps, if there is one; systemd-coredump respects it, as the test of the NixOS module shows.
+Restrictions that only the command can set are part of the documentation: a read-only root file system, in case an image contains a writable file by mistake, and a limit of one byte for core dumps, which would contain bearers.
+With a limit of zero, the kernel would still pass them to a program that collects them, if there is one, and not every such program respects the limit.
 Dropping capabilities would change nothing, because the user has none and the image contains no program that could give it one.
 
 The image is tested by a script with Docker instead of a virtual machine, because this takes seconds, also without KVM, and works on the ARM runners too.
