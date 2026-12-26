@@ -82,12 +82,16 @@ No platform besides this one and x86-64 Linux is verified.
 
 ### Requirement: Specifications and changes in OpenSpec
 Implemented and verified behavior SHALL be specified in `openspec/specs/`, and planned or unfinished work by one change per milestone in `openspec/changes/`.
-All of them pass `openspec validate --all --strict`.
+All of them pass `openspec validate --all --strict`, and OpenSpec can archive the delta specs of each change.
 A requirement in `openspec/specs/` MUST NOT have more than 500 characters before its scenarios, because people read it.
 
 #### Scenario: Complete a milestone
 - **WHEN** a change’s tasks and exit review are complete
 - **THEN** it is archived, and its delta specs become part of the main specs
+
+#### Scenario: Delta that doesn’t fit
+- **WHEN** a change modifies a requirement that the main spec doesn’t contain
+- **THEN** `scripts/check.sh specs` fails and names it
 
 #### Scenario: Long requirement
 - **WHEN** a requirement in `openspec/specs/` has 501 characters

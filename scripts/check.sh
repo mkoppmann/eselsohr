@@ -39,7 +39,8 @@ module_rules() {
 }
 
 specs() {
-    openspec validate --all --strict
+    # OpenSpec only remarks on a delta that doesn’t fit the specs.
+    openspec validate --all --strict 2>&1 | awk '{ print } /Archive would refuse/ { refused = 1 } END { exit refused }'
     # OpenSpec only remarks on long requirements.
     # Those of active changes are shortened when they become part of the specs.
     # Perl also only warns if it can’t read a file.
