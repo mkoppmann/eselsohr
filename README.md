@@ -11,7 +11,7 @@ There are no user accounts: whoever has a link has its access.
 The owner URL of a collection allows everything, so keep it as safe as a password.
 With it, you can create links that allow less, for example only reading for a week, and revoke them again.
 
-This page describes Eselsohr 2, the rewrite in `v2/`, which can’t open the collections of version 1.
+This page describes Eselsohr 2, a rewrite that can’t open the collections of version 1.
 [Version 1](https://github.com/mkoppmann/eselsohr/tree/0ea57063ffea77251e83331b81a1fe87cf4294f0) shows the code base before LLMs touched it.
 
 ## Try Eselsohr
@@ -30,13 +30,13 @@ Once the server runs, open the owner URL that `create-collection` printed.
 
 ## Deploy Eselsohr
 
-Eselsohr runs on [NixOS](#nixos), in a [container](#container-image), or as an [executable](#executable), and needs a [reverse proxy](v2/OPERATING.md#reverse-proxy) for HTTPS.
+Eselsohr runs on [NixOS](#nixos), in a [container](#container-image), or as an [executable](#executable), and needs a [reverse proxy](OPERATING.md#reverse-proxy) for HTTPS.
 Replace `https://bookmarks.example.org` below by the origin under which browsers will reach it.
 
 In each case, one command creates a collection and prints its name and its owner URL, which can’t be shown again.
-Note who owns this collection, because you can [replace a lost or stolen owner URL](v2/OPERATING.md#replacing-the-owner-link), but nothing else tells you whose it is.
+Note who owns this collection, because you can [replace a lost or stolen owner URL](OPERATING.md#replacing-the-owner-link), but nothing else tells you whose it is.
 
-[Operating Eselsohr](v2/OPERATING.md) also describes backups, updates, and other tasks.
+[Operating Eselsohr](OPERATING.md) also describes backups, updates, and other tasks.
 
 ### NixOS
 
@@ -112,7 +112,7 @@ If only the reverse proxy should, prepare a directory for a Unix socket, here fo
 Then replace `--publish 127.0.0.1:6979:6979` by `--volume /srv/eselsohr-socket:/run/eselsohr --env ESELSOHR_LISTEN=/run/eselsohr/socket`, and connect the proxy to `/srv/eselsohr-socket/socket`.
 
 The image isn’t in any registry.
-The collections stay in the volume `eselsohr`, also after an [update](v2/OPERATING.md#updating-eselsohr).
+The collections stay in the volume `eselsohr`, also after an [update](OPERATING.md#updating-eselsohr).
 To use the directory `/srv/eselsohr` instead, prepare it with `install -d -m 700 -o 65532 -g 65532 /srv/eselsohr /srv/eselsohr/collections`, and write `--volume /srv/eselsohr:/data`.
 
 ### Executable
@@ -140,7 +140,7 @@ On a server with systemd, root then installs the service with these commands:
 ```shell
 useradd --system --user-group --shell /usr/sbin/nologin eselsohr
 install -m 755 eselsohr /usr/local/bin/
-install -m 644 v2/contrib/systemd/eselsohr* /etc/systemd/system/
+install -m 644 contrib/systemd/eselsohr* /etc/systemd/system/
 echo ESELSOHR_PUBLIC_ORIGIN=https://bookmarks.example.org > /etc/eselsohr.conf
 systemctl enable --now eselsohr
 ```

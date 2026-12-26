@@ -46,6 +46,6 @@ in
     line:
     line != ""
     && line != "index-state: ${index-state}"
-    && builtins.match "--.*|packages: v2/eselsohr\\.cabal|package .*|    flags: .*" line == null
+    && builtins.match "--.*|packages: eselsohr\\.cabal|package .*|    flags: .*" line == null
   ) project;
 }

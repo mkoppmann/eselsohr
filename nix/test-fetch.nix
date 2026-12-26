@@ -1,6 +1,6 @@
 # Runs Eselsohr with the network of the operating system, beside a name server and a website that try to lead it to internal hosts.
 #
-# The tests in v2/test-fetch replace the resolver, the addresses of the server, or the connection, because they have no network of their own.
+# The suite eselsohr-fetch-test replaces the resolver, the addresses of the server, or the connection, because it has no network of its own.
 # Here, none of them is replaced, and the firewall records each TCP connection that the user of Eselsohr attempts, and everything that it sends through UDP.
 { pkgs, module }:
 let

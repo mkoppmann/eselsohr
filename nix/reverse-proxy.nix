@@ -36,8 +36,8 @@ let
     in
     lib.head (lib.splitString "\n${indentation}}\n" afterStart);
 
-  nginxFile = builtins.readFile ../v2/contrib/nginx/eselsohr.conf;
-  caddyFile = builtins.readFile ../v2/contrib/caddy/Caddyfile;
+  nginxFile = builtins.readFile ../contrib/nginx/eselsohr.conf;
+  caddyFile = builtins.readFile ../contrib/caddy/Caddyfile;
 
   # The settings before the next block, without the first paragraph, which only concerns other servers.
   nginxSettings =

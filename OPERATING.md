@@ -19,7 +19,7 @@ On Debian and Ubuntu, these commands then install [eselsohr.conf](contrib/nginx/
 
 ```shell
 usermod --append --groups eselsohr www-data  # not with the container
-sed 's/bookmarks.example.org/HOST/' v2/contrib/nginx/eselsohr.conf > /etc/nginx/conf.d/eselsohr.conf
+sed 's/bookmarks.example.org/HOST/' contrib/nginx/eselsohr.conf > /etc/nginx/conf.d/eselsohr.conf
 systemctl reload nginx
 ```
 
@@ -35,7 +35,7 @@ If it serves no others, these commands replace its configuration:
 
 ```shell
 usermod --append --groups eselsohr caddy  # not with the container
-sed 's/bookmarks.example.org/HOST/' v2/contrib/caddy/Caddyfile > /etc/caddy/Caddyfile
+sed 's/bookmarks.example.org/HOST/' contrib/caddy/Caddyfile > /etc/caddy/Caddyfile
 systemctl restart caddy
 ```
 
@@ -71,7 +71,7 @@ How to run it depends on the installation:
 
 * on NixOS, as root: `eselsohr-backup COLLECTION`, and the others in the same way
 * with the container: `docker exec eselsohr eselsohr backup COLLECTION`
-* with the executable, as root: `as_service eselsohr backup COLLECTION`, with the function from the [installation](../README.md#executable), or without systemd: `eselsohr backup COLLECTION`, as the user and with the variables of the server
+* with the executable, as root: `as_service eselsohr backup COLLECTION`, with the function from the [installation](README.md#executable), or without systemd: `eselsohr backup COLLECTION`, as the user and with the variables of the server
 
 Only `backup-all` runs in another way, see [Backups](#backups).
 
@@ -208,7 +208,7 @@ To go back, restore the previous `flake.lock`, and repeat the second one.
 
 ### Container
 
-Build and load the image as for the [installation](../README.md#container-image).
+Build and load the image as for the [installation](README.md#container-image).
 These commands then stop the container and keep it for the way back:
 
 ```shell
@@ -234,12 +234,12 @@ Before the next update, remove the previous container with `docker rm eselsohr-p
 
 ### Executable
 
-Download or build the new version as for the [installation](../README.md#executable), but in another directory than the previous one, which you keep.
+Download or build the new version as for the [installation](README.md#executable), but in another directory than the previous one, which you keep.
 With systemd, root runs these commands in the new directory instead of those of the installation, or in the previous one to go back:
 
 ```shell
 install -m 755 eselsohr /usr/local/bin/ &&
-  install -m 644 v2/contrib/systemd/eselsohr* /etc/systemd/system/ &&
+  install -m 644 contrib/systemd/eselsohr* /etc/systemd/system/ &&
   systemctl daemon-reload &&
   systemctl restart eselsohr
 ```

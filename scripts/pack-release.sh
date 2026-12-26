@@ -11,9 +11,9 @@ trap 'rm -rf "$work"' EXIT
 executable=$(cabal list-bin exe:eselsohr)
 version=$("$executable" --version)
 name=${version/ /-}-$(uname -m)-linux
-mkdir -p "$work/$name/v2"
+mkdir "$work/$name"
 install -m 755 --strip "$executable" "$work/$name/eselsohr"
-cp -r v2/contrib "$work/$name/v2/"
+cp -r contrib "$work/$name/"
 cp LICENSE "$work/$name/"
 
 # The executable contains its libraries, whose licenses require a copy of their text, and those of the tests do no harm.

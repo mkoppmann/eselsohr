@@ -18,15 +18,24 @@ pkgs.haskell.packages.ghc912.override {
         # The web tests listen on the loopback interface, which the sandbox of macOS forbids otherwise.
         __darwinAllowLocalNetworking = true;
 
-        # A change of the files for operators doesn’t need another build.
+        # A change of any other file doesn’t need another build.
         src = fileset.toSource {
-          root = ../v2;
-          fileset = fileset.difference ../v2 (
-            fileset.unions [
-              ../v2/OPERATING.md
-              ../v2/contrib
-            ]
-          );
+          root = ../.;
+          fileset = fileset.unions [
+            ../LICENSE
+            ../app
+            ../eselsohr.cabal
+            ../fetch
+            ../persistence
+            ../runtime
+            ../src
+            ../test
+            ../test-fetch
+            ../test-sqlite
+            ../test-support
+            ../test-web
+            ../web
+          ];
         };
       };
     };
