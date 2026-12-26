@@ -71,15 +71,15 @@ answer origin collections messages available nextChunk request
     | otherwise = case route (requestMethod request) (pathInfo request) of
         Just DeletionNotice -> pure (pageResponse status200 DeletionNoticePage)
         Just CollectionDeletionNotice -> pure (pageResponse status200 CollectionDeletionNoticePage)
-        Just (BearerPage bearer) -> withPresented bearer $ \(Presented collection grants reader _ _ _ _ _) ->
+        Just (BearerPage bearer) -> withPresented bearer $ \(Presented collection grants reader _ _ _ _ _ _ _) ->
             showPage grants reader view Nothing >>= respondWith messages collection (contentResponse status200 bearer page{extrasSubmitted = added})
-        Just (SharePage bearer) -> withPresented bearer $ \(Presented collection grants reader _ _ _ _ _) ->
+        Just (SharePage bearer) -> withPresented bearer $ \(Presented collection grants reader _ _ _ _ _ _ _) ->
             showShared grants reader view (parseShared (queryString request)) >>= respondWith messages collection (reservedResponse status200 bearer page (uncurry (renderSharePage bearer view)))
-        Just (LinksPage bearer) -> withPresented bearer $ \(Presented collection grants reader _ _ inspector _ _) ->
+        Just (LinksPage bearer) -> withPresented bearer $ \(Presented collection grants reader _ _ _ _ inspector _ _) ->
             showLinks grants reader inspector view >>= respondWith messages collection (reservedResponse status200 bearer page (uncurry (renderLinksPage bearer (viewPage view))))
-        Just (DeletionPage bearer) -> withPresented bearer $ \(Presented collection grants reader _ _ _ _ _) ->
+        Just (DeletionPage bearer) -> withPresented bearer $ \(Presented collection grants reader _ _ _ _ _ _ _) ->
             showDeletion grants reader view >>= respondWith messages collection (reservedResponse status200 bearer page (renderDeletionPage bearer False))
-        Just (BearerAction bearer action) -> withPresented bearer $ \(Presented collection grants reader writer issuer _ revoker deleter) -> do
+        Just (BearerAction bearer action) -> withPresented bearer $ \(Presented collection grants reader writer issuer _ _ _ revoker deleter) -> do
             let submission :: (ByteString -> Maybe form) -> (form -> Eff es (Either Failure outcome)) -> (outcome -> Response) -> Eff es Response
                 submission decode submit result = withForm size nextChunk decode (submit >=> respondWith messages collection result)
             case action of

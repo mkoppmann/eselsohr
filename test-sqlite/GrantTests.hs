@@ -6,7 +6,6 @@ module GrantTests (grantTests) where
 
 import Control.Monad (forM_, unless)
 import Data.ByteString qualified as ByteString
-import Data.Foldable (toList)
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Set qualified as Set
 import Database.SQLite.Simple (Connection (..), Only (..))
@@ -53,7 +52,7 @@ grantTests =
             SQL.execute connection "DELETE FROM capability WHERE token_hash = ?" (Only zeroDigest)
             describeGrant connection child (pure instant) >>= (@?= Left StoreDenied)
         , testCase "a one-time grant that nobody has opened is described only by its deadline, until it expires" . withGrantDatabase $ \connection -> do
-            insertGrant connection collection contributor{storedGrant = (storedGrant contributor){grantOneTime = Just Unopened}}
+            insertGrant connection collection (inState (Just Unopened) contributor)
             child <- bearerFor zeroToken
             describeGrant connection child (pure instant) >>= (@?= Right (UnopenedGrant (DescribedUnopened instant deadline)))
             describeGrant connection child (pure deadline) >>= (@?= Left StoreDenied)
@@ -62,7 +61,7 @@ grantTests =
                 >>= (@?= Right (UsableGrant (DescribedGrant instant (GrantView (Set.singleton AddArticles) (WholeCollection collection) (Just deadline) Set.empty))))
         , testCase "everything else is denied to an unopened grant with every permission, and changes nothing" $
             forM_ (("deletion of the collection", \connection -> deleteCollection connection (bearerOf 5)) : drop 1 (readsOf 5) <> everyWriteOf 5) $ \(name, operation) ->
-                forM_ [Nothing, Just Opened, Just Unopened] $ \state -> withGrants (map (inState state) (toList grantTree)) $ \_ connection -> do
+                forM_ [Nothing, Just Opened, Just Unopened] $ \state -> withGrants (treeWith state 5) $ \_ connection -> do
                     before <- contents connection
                     result <- operation connection (pure instant)
                     (name, state, result) @?= (name, state, if state == Just Unopened || name == "deletion of the collection" then Left StoreDenied else Right ())
@@ -86,9 +85,6 @@ grantTests =
             , storedTokenHash = zeroDigest
             , storedPetname = Just "contributor"
             }
-    inState state stored
-        | grantId (storedGrant stored) == identifierOf 5 = stored{storedGrant = (storedGrant stored){grantOneTime = state}}
-        | otherwise = stored
     contents connection = mapM (SQL.query_ connection) ["SELECT * FROM article", "SELECT * FROM article_tag", "SELECT * FROM capability", "SELECT * FROM capability_permission"] :: IO [[[SQL.SQLData]]]
 
 withGrantDatabase :: (Connection -> IO a) -> IO a

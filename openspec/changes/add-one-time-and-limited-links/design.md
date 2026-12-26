@@ -82,6 +82,7 @@ An `OpeningValue` is parsed like an identifier, so a malformed one receives 400 
 The handler of the submission describes the presented link first.
 It opens an unopened one, and denies one that is usable already.
 If the bearer is denied or the opening fails for any reason, it calls `openedLink`, so a repetition succeeds also beside the first submission, and so does an opening that was stored although its commit reported a fault.
+If both fail, a fault of the opening wins over a denial, because the link may still be unopened.
 An invalid bearer never waits for the write lock.
 
 If the collection is busy or a fault remains, the page says to send the form again by reloading, because the link could be open already, and only this form then leads to the new address.

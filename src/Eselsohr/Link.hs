@@ -1,6 +1,6 @@
 {- |
 Module      : Eselsohr.Link
-Description : Requests for new links and the grants that they propose
+Description : Requests for new links, the grants that they propose, and the values that open one-time links
 
 A t'LinkRequest' is what a holder may choose for a new link.
 It names neither the collection nor the parent, because both follow from the link that the holder presents.
@@ -12,6 +12,8 @@ It checks nothing, so the operation policy has to decide about the proposed chil
 > Right lifetime = mkLifetime 7
 > request = LinkRequest (Set.singleton ReadArticles) (LinkToArticle article) lifetime Nothing False
 > decide instant chain (IssueChild (proposeChild instant acting identifier request))
+
+An t'OpeningValue' belongs to one form that opens a one-time link, and the link’s new secret is derived from it.
 -}
 module Eselsohr.Link
     ( -- * Requests
@@ -27,10 +29,21 @@ module Eselsohr.Link
 
       -- * Proposed grants
     , proposeChild
+
+      -- * Values that open one-time links
+    , OpeningValue (..)
+    , OpeningValueError (..)
+    , parseOpeningValue
+    , renderOpeningValue
     ) where
 
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as ByteString
+import Data.ByteString.Builder (byteStringHex, toLazyByteString)
+import Data.Char (digitToInt)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Text.Encoding (decodeUtf8)
 import Data.Time (UTCTime, addUTCTime, nominalDay)
 import Eselsohr.Article (TitleError (..), mkTitle, renderTitle)
 import Eselsohr.Capability (GrantSnapshot (..), OneTime (..), Permissions, Scope (..), scopeCollection)
@@ -101,3 +114,27 @@ proposeChild instant acting identifier (LinkRequest permissions scope (Lifetime 
   where
     collection = scopeCollection (grantScope acting)
     requestedEnd = addUTCTime (fromInteger days * nominalDay) instant
+
+------------------------------------------------------------------------
+-- Values that open one-time links
+------------------------------------------------------------------------
+
+{- | The bytes in a form that opens a one-time link, of which 'parseOpeningValue' accepts and an opening needs exactly 32.
+They are all that someone who has the sent link lacks, so no instance shows them.
+-}
+newtype OpeningValue = OpeningValue {openingBytes :: ByteString}
+
+data OpeningValueError = InvalidOpeningValue
+    deriving stock (Eq, Show)
+
+-- | It only accepts what 'renderOpeningValue' writes, lowercase hexadecimal digits.
+parseOpeningValue :: Text -> Either OpeningValueError OpeningValue
+parseOpeningValue input
+    | Text.compareLength input 64 == EQ && Text.all (`elem` ['0' .. '9'] <> ['a' .. 'f']) input =
+        Right . OpeningValue . ByteString.pack . map byte $ Text.chunksOf 2 input
+    | otherwise = Left InvalidOpeningValue
+  where
+    byte = Text.foldl' (\value digit -> value * 16 + fromIntegral (digitToInt digit)) 0
+
+renderOpeningValue :: OpeningValue -> Text
+renderOpeningValue = decodeUtf8 . ByteString.toStrict . toLazyByteString . byteStringHex . openingBytes

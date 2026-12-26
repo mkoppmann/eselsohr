@@ -29,7 +29,7 @@ import Database.SQLite3 qualified as SQLite
 import Eselsohr.Article (Article (..), ArticleState (..), Change (..), Title, mkTitle, newArticle, rename, setReadState)
 import Eselsohr.Capability
 import Eselsohr.Id
-import Eselsohr.Link (LinkRequest (..), LinkScope (..), mkLifetime, mkLinkName, renderLinkName)
+import Eselsohr.Link (LinkRequest (..), LinkScope (..), OpeningValue (..), mkLifetime, mkLinkName, renderLinkName)
 import Eselsohr.Listing (Filter (..), Listing (..), unlimited)
 import Eselsohr.Store
 import Eselsohr.Store.Runtime
@@ -171,6 +171,22 @@ operationTests =
             addWith reader (articleUrl stored) (articleTitle stored) >>= (@?= Left Denied)
             issueWith reader request >>= assertLeft Denied
             readWith (Holder host{hostClock = pure (addUTCTime nominalDay instant)} text) articleIdentifier >>= assertLeft Denied
+        , testCase "a one-time link is opened with a value from the generator of the host" . withCollections $ \_ host -> do
+            randomBytes <- ascendingBytes 0x20
+            let owner = Holder host{hostRandomBytes = randomBytes} goldenToken
+            sent <- Holder (host{hostRandomBytes = randomBytes}) . issuedBearer <$> (issueWith owner readRequest{requestedOneTime = True} >>= requireIssued)
+            value <- offerWith sent
+            other <- offerWith sent
+            map openingBytes [value, other] @?= [ByteString.pack [0x50 .. 0x6f], ByteString.pack [0x70 .. 0x8f]]
+            openedWith sent value >>= (@?= Left Denied)
+            listWith sent >>= assertLeft Denied
+
+            opened <- openWith sent value >>= requireRight
+            listWith (Holder host opened) >>= assertSame (Right [revised articleFixture])
+            listWith sent >>= assertLeft Denied
+            openWith sent value >>= (@?= Left Denied)
+            openedWith sent value >>= (@?= Right opened)
+            openedWith sent other >>= (@?= Left Denied)
         , testCase "an issued link is listed for the owner, and its holder sees no other link" . withCollections $ \_ host -> do
             let owner = Holder host goldenToken
                 permissions = Set.fromList [Delegate, InspectLinks]
@@ -252,6 +268,9 @@ operationTests =
                 issueWith other readRequest >>= assertLeft failure
                 inspectWith other >>= assertLeft failure
                 revokeWith other childIdentifier >>= assertLeft failure
+                value <- offerWith other
+                openWith other value >>= (@?= Left failure)
+                openedWith other value >>= (@?= Left failure)
                 changeWith other articleIdentifier (articleTitle stored) (Revision 0) >>= assertLeft (OperationFailed failure)
                 deleteWith other articleIdentifier >>= (@?= Left failure)
                 deleteCollectionWith other >>= (@?= Left failure)
@@ -263,7 +282,7 @@ operationTests =
             let owner = Holder host goldenToken
 
             listWith owner >>= assertLeft (Fault Unavailable)
-        , testCase "a read-only bearer can neither add nor change nor delete an article, nor issue, list, or revoke links, nor delete the collection" . withCollections $ \directory host -> do
+        , testCase "a read-only bearer can neither add nor change nor delete an article, nor issue, open, list, or revoke links, nor delete the collection" . withCollections $ \directory host -> do
             addDelegatedReader (collectionFile directory collection)
             let reader = Holder host zeroToken
                 owner = Holder host goldenToken
@@ -276,6 +295,7 @@ operationTests =
             markWith reader articleIdentifier Read (Revision 0) >>= assertLeft (OperationFailed Denied)
             deleteWith reader articleIdentifier >>= (@?= Left Denied)
             issueWith reader readRequest >>= assertLeft Denied
+            offerWith reader >>= openWith reader >>= (@?= Left Denied)
             inspectWith reader >>= assertLeft Denied
             revokeWith reader childIdentifier >>= assertLeft Denied
             deleteCollectionWith reader >>= (@?= Left Denied)
@@ -361,18 +381,22 @@ operationTests =
             samples <- newIORef []
             SQL.withConnection path $ \probe -> do
                 let sample = sampleLock probe samples
-                    owner = Holder host{hostClock = instant <$ sample, hostRandomBytes = \count -> sample >> fixedBytes count} goldenToken
+                    sampled = host{hostClock = instant <$ sample, hostRandomBytes = \count -> sample >> fixedBytes count}
+                    owner = Holder sampled goldenToken
+                    value = OpeningValue (ByteString.replicate 32 7)
                 listWith owner >>= assertSame (Right [revised articleFixture])
                 changeWith owner articleIdentifier newTitle (Revision 0) >>= assertSame (Right (revised (retitled newTitle 1 articleFixture)))
                 previewWith owner url >>= (@?= Right Accepted)
                 addWith owner url newTitle >>= (@?= Right Accepted)
-                issueWith owner readRequest >>= assertBool "issuing failed" . isRight
+                sent <- Holder sampled . issuedBearer <$> (issueWith owner readRequest{requestedOneTime = True} >>= requireIssued)
+                openWith sent value >>= assertBool "opening failed" . isRight
+                openedWith sent value >>= assertBool "repeating the opening failed" . isRight
                 inspectWith owner >>= assertBool "listing failed" . isRight
                 revokeWith owner childIdentifier >>= (@?= Right ())
                 deleteCollectionWith owner >>= (@?= Right ())
 
             observed <- readIORef samples
-            length observed @?= 11
+            length observed @?= 13
             assertBool "a sample occurred outside a transaction" (and observed)
         ]
 
@@ -515,6 +539,13 @@ deleteWith holder identifier = withPresented holder $ \presented -> deleteArticl
 
 issueWith :: Holder -> LinkRequest -> IO (Either Failure IssueResult)
 issueWith holder request = withPresented holder $ \presented -> issueLink (presentedIssuer presented) request
+
+offerWith :: Holder -> IO OpeningValue
+offerWith holder = withPresented holder $ \presented -> offerOpening (presentedOfferer presented)
+
+openWith, openedWith :: Holder -> OpeningValue -> IO (Either Failure Text.Text)
+openWith holder value = withPresented holder $ \presented -> openLink (presentedOpener presented) value
+openedWith holder value = withPresented holder $ \presented -> openedLink (presentedOpener presented) value
 
 inspectWith :: Holder -> IO (Either Failure LinkList)
 inspectWith holder = withPresented holder $ \presented -> listLinks (presentedInspector presented)
