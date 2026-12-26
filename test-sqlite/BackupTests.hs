@@ -25,7 +25,7 @@ import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Store.SQLite.Backup
 import Eselsohr.Store.SQLite.Check (CopyError (..), checkCopy)
 import Eselsohr.Store.SQLite.Codec (toCollectionBytes)
-import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..), Wait (..), collectionPath, mkCollectionDirectory, requestWait, withExistingFile)
+import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..), Wait (..), mkCollectionDirectory, requestWait)
 import LinkTree (withTreeFile)
 import SqliteFixtures
 import System.Directory (copyFile, createDirectoryIfMissing, doesFileExist, listDirectory, removeDirectory, removeFile)
@@ -52,13 +52,13 @@ copyTests =
             fill stored
             -- Without gaps in the row numbers, nobody would notice that the rebuild changes them.
             SQL.execute_ stored "DELETE FROM article WHERE rowid % 3 = 0"
-            copyFile (collectionPath root collection) (collectionPath root otherCollection)
+            copyFile (pathOf root collection) (pathOf root otherCollection)
             before <- contents directory
 
             backup <- withBackup 0 root collection ByteString.hGetContents >>= requireRight
             contents directory >>= assertSame before
             withFile backup $ \path -> do
-                withBinaryFile path ReadMode (withExistingFile path . checkCopy) >>= (@?= Right (Right collection))
+                withBinaryFile path ReadMode (withFileAt path . checkCopy) >>= (@?= Right (Right collection))
                 expected <- rows stored
                 SQL.withConnection path rows >>= assertSame expected
         , testCase "it contains nothing of deleted articles and links" . withStored $ \_ root stored -> do
@@ -71,7 +71,7 @@ copyTests =
 
             let remains = ["Filler", "https://example.com/filler", "deleted tag", "Deleted link", ByteString.drop 8 (ByteString.take 32 tokenHash)]
                 foundIn bytes = filter (`ByteString.isInfixOf` bytes) remains
-            ByteString.readFile (collectionPath root collection) >>= (@?= remains) . foundIn
+            ByteString.readFile (pathOf root collection) >>= (@?= remains) . foundIn
             withBackup 0 root collection ByteString.hGetContents >>= requireRight >>= (@?= []) . foundIn
         , testCase "it belongs to a file without a name that only its owner could open" . withStored $ \directory root _ -> do
             before <- listDirectory directory
@@ -85,19 +85,19 @@ copyTests =
         , testCase "an interrupted write is undone first" . withStored $ \directory root stored -> do
             fill stored
             expected <- rows stored
-            original <- ByteString.readFile (collectionPath root collection)
+            original <- ByteString.readFile (pathOf root collection)
             withInterruptedWrite directory root stored $ \interrupted other -> do
                 backup <- withBackup 0 other collection ByteString.hGetContents >>= requireRight
                 withFile backup $ \copy -> SQL.withConnection copy rows >>= assertSame expected
-                contents interrupted >>= assertSame [(collectionPath other collection, original)]
+                contents interrupted >>= assertSame [(pathOf other collection, original)]
         , testCase "a separate one contains every row too, and changes neither directory" . withStored $ \directory root stored -> do
             fill stored
             expected <- rows stored
             -- A write that was interrupted before it changed the file can leave such a journal.
             forM_ ["", ByteString.replicate 512 0] $ \journal -> withSystemTempDirectory "eselsohr-separate" $ \temporary -> do
-                ByteString.writeFile (collectionPath root collection <> "-journal") journal
+                ByteString.writeFile (pathOf root collection <> "-journal") journal
                 before <- contents directory
-                backup <- withSeparateBackup temporary 0 root collection ByteString.hGetContents >>= requireRight
+                backup <- withSeparateBackup (osPath temporary) 0 root collection ByteString.hGetContents >>= requireRight
                 withFile backup $ \copy -> SQL.withConnection copy rows >>= assertSame expected
                 listDirectory temporary >>= (@?= [])
                 contents directory >>= assertSame before
@@ -105,7 +105,7 @@ copyTests =
             fill stored
             withInterruptedWrite directory root stored $ \interrupted other -> withSystemTempDirectory "eselsohr-separate" $ \temporary -> do
                 before <- contents interrupted
-                let separate = withSeparateBackup temporary 0 other collection (const (pure ()))
+                let separate = withSeparateBackup (osPath temporary) 0 other collection (const (pure ()))
                 separate >>= (@?= Left Interrupted)
                 contents interrupted >>= assertSame before
                 withBackup 0 other collection (const (pure ())) >>= (@?= Right ())
@@ -121,7 +121,7 @@ lockingTests =
     testGroup
         "Locking"
         [ testCase "nothing locks the collection while the copy is used, not even for another backup" . withStored $ \directory root stored -> do
-            ByteString.writeFile (directory </> "backup1-0.tmp") ""
+            ByteString.writeFile (directory </> "backupAbc123.tmp") ""
             before <- contents directory
             result <- withBackup 0 root collection $ \first -> do
                 SQL.withExclusiveTransaction stored (pure ())
@@ -169,7 +169,7 @@ refusalTests =
                 withBackup 0 root collection unexpected >>= (@?= Left (Refused WrongLength))
                 contents directory >>= assertSame before
                 withSystemTempDirectory "eselsohr-separate" $ \temporary ->
-                    withSeparateBackup temporary 0 root collection unexpected >>= (@?= Left (Refused WrongLength))
+                    withSeparateBackup (osPath temporary) 0 root collection unexpected >>= (@?= Left (Refused WrongLength))
         , -- The refusal has another reason than the length of the file, which is shorter than the collection here.
           testCase "a write-ahead log that contains the newest pages" . withStored $ \_ root stored -> do
             _ <- SQL.query_ stored "PRAGMA journal_mode = WAL" :: IO [[SQLData]]
@@ -185,16 +185,16 @@ refusalTests =
             withBackup 0 root collection unexpected >>= (@?= Left NotCopied)
             createDirectoryIfMissing False directory
         , testCase "a missing directory for a separate copy" . withStored $ \directory root _ ->
-            withSeparateBackup (directory </> "missing") 0 root collection unexpected >>= (@?= Left NotCopied)
+            withSeparateBackup (osPath (directory </> "missing")) 0 root collection unexpected >>= (@?= Left NotCopied)
         , testCase "a path that is too long for SQLite, where no empty file stays behind" . withDirectory $ \directory _ -> do
             let long = foldl (</>) directory (replicate 3 (replicate 200 'x'))
             createDirectoryIfMissing True long
-            root <- requireRight =<< mkCollectionDirectory long
+            root <- requireRight =<< mkCollectionDirectory (osPath long)
             withBackup 0 root collection unexpected >>= (@?= Left NotCopied)
             listDirectory long >>= (@?= [])
         ]
   where
-    pathIn root = collectionPath root collection
+    pathIn root = pathOf root collection
     changing :: SQL.Query -> CollectionDirectory -> IO ()
     changing statement root = SQL.withConnection (pathIn root) $ \connection -> do
         _ <- SQL.query_ connection statement :: IO [[SQLData]]
@@ -207,7 +207,7 @@ refusalTests =
         withBackup 0 root collection unexpected >>= (@?= Left expected)
         contents directory >>= assertSame before
         withSystemTempDirectory "eselsohr-separate" $ \temporary -> do
-            withSeparateBackup temporary 0 root collection unexpected >>= (@?= Left (inCopy expected))
+            withSeparateBackup (osPath temporary) 0 root collection unexpected >>= (@?= Left (inCopy expected))
             listDirectory temporary >>= (@?= [])
         contents directory >>= assertSame before
 
@@ -226,34 +226,34 @@ refusalTests =
 withStored :: (FilePath -> CollectionDirectory -> Connection -> IO a) -> IO a
 withStored use = withTreeFile $ \path stored -> do
     let directory = takeDirectory path
-    root <- requireRight =<< mkCollectionDirectory directory
+    root <- requireRight =<< mkCollectionDirectory (osPath directory)
     use directory root stored
 
 -- | Like 'withStored', but without a connection, whose lock would hide the changes of others.
 withStoredFile :: (FilePath -> CollectionDirectory -> IO a) -> IO a
 withStoredFile use = do
-    bytes <- withStored $ \_ root _ -> ByteString.readFile (collectionPath root collection)
+    bytes <- withStored $ \_ root _ -> ByteString.readFile (pathOf root collection)
     withDirectory $ \directory root -> do
-        ByteString.writeFile (collectionPath root collection) bytes
+        ByteString.writeFile (pathOf root collection) bytes
         use directory root
 
 -- | Supply another directory with a copy of this collection from the middle of a write.
 withInterruptedWrite :: FilePath -> CollectionDirectory -> Connection -> (FilePath -> CollectionDirectory -> IO a) -> IO a
 withInterruptedWrite directory root stored use = do
-    let path = collectionPath root collection
+    let path = pathOf root collection
         interrupted = directory </> "interrupted"
     original <- ByteString.readFile path
     createDirectoryIfMissing False interrupted
-    other <- requireRight =<< mkCollectionDirectory interrupted
+    other <- requireRight =<< mkCollectionDirectory (osPath interrupted)
 
     -- With so little memory, SQLite writes changed pages to the file before the commit.
     SQL.execute_ stored "PRAGMA cache_size = 1"
     SQL.execute_ stored "BEGIN IMMEDIATE"
     SQL.execute_ stored "UPDATE article SET title = 'Changed ' || title"
-    forM_ ["", "-journal"] $ \suffix -> copyFile (path <> suffix) (collectionPath other collection <> suffix)
+    forM_ ["", "-journal"] $ \suffix -> copyFile (path <> suffix) (pathOf other collection <> suffix)
     SQL.execute_ stored "ROLLBACK"
 
-    changed <- ByteString.readFile (collectionPath other collection)
+    changed <- ByteString.readFile (pathOf other collection)
     assertBool "the write changed nothing yet" (changed /= original)
     use interrupted other
 

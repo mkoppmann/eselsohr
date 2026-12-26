@@ -25,7 +25,6 @@ import Eselsohr.Id
 import Eselsohr.Store.SQLite.Articles
 import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Codec
-import Eselsohr.Store.SQLite.Open (withExistingFile)
 import OwnedCollection
 import SqliteFixtures
 import System.Timeout (timeout)
@@ -50,7 +49,7 @@ authorityTests =
             writeAt connection bearer articleIdentifier title 0 >>= assertSame (Right expected)
             assertStored connection expected
             assertStored connection secondArticle
-            requireRight =<< withExistingFile path (`assertStored` expected)
+            requireRight =<< withFileAt path (`assertStored` expected)
             assertAutocommit connection
         , testCase "a change stores the folded title, and matching text changes nothing" . withTitleDatabase $ \_ connection bearer -> do
             title <- requireRight (mkTitle "Über Straßen")
@@ -277,7 +276,7 @@ tagTests =
             edit newTitle "über" 1 >>= assertSame (Right second)
             assertStored connection second
             edit newTitle "" 2 >>= assertSame (Right third)
-            requireRight =<< withExistingFile path (`assertStored` third)
+            requireRight =<< withFileAt path (`assertStored` third)
             assertStored connection secondArticle
             SQL.query connection "SELECT count(*) FROM article_tag WHERE article_id = ?" (Only articleBytes) >>= (@?= [Only (0 :: Int)])
         , testCase "an edit needs Read and the permission for each value that it names, also if it changes nothing" $
@@ -470,7 +469,7 @@ transactionTests =
 
             assertStored connection articleFixture
             assertAutocommit connection
-            requireRight =<< withExistingFile path (\other -> bracket_ (SQL.execute_ other "BEGIN IMMEDIATE") (SQL.execute_ other "ROLLBACK") (pure ()))
+            requireRight =<< withFileAt path (\other -> bracket_ (SQL.execute_ other "BEGIN IMMEDIATE") (SQL.execute_ other "ROLLBACK") (pure ()))
         , testCase "a commit waits for the reads in progress and admits no new ones" . withTitleDatabase $ \path connection bearer ->
             withReader path $ \reader newcomer -> do
                 let release = do
@@ -505,7 +504,7 @@ transactionTests =
         , testCase "a commit that lasting reads block rolls back the title and revision change" . withTitleDatabase $ \path connection bearer ->
             void $
                 requireRight
-                    =<< withExistingFile
+                    =<< withFileAt
                         path
                         ( \reader -> bracket_ (SQL.execute_ reader "BEGIN DEFERRED") (SQL.execute_ reader "ROLLBACK") $ do
                             assertStored reader articleFixture
@@ -531,7 +530,7 @@ transactionTests =
         , testCase "competing edits serialize and a stale retry conflicts" . withTitleDatabase $ \path connection bearer -> do
             heldWrite connection bearer $ \resume finish -> do
                 requireRight
-                    =<< withExistingFile
+                    =<< withFileAt
                         path
                         ( \other -> do
                             await (writeAt other bearer articleIdentifier otherTitle 0) >>= assertLeft StoreBusy
@@ -546,13 +545,13 @@ transactionTests =
         , testCase "an edit that waits for another one conflicts with it" . withTitleDatabase $ \path connection bearer ->
             heldWrite connection bearer $ \resume finish -> do
                 let first = resume >> finish >>= assertSame (Right (renamed newTitle 1 articleFixture))
-                requireRight =<< withExistingFile path (\other -> blockedUntil first (writeAt other bearer articleIdentifier otherTitle 0) >>= assertLeft StoreConflict)
+                requireRight =<< withFileAt path (\other -> blockedUntil first (writeAt other bearer articleIdentifier otherTitle 0) >>= assertLeft StoreConflict)
                 assertStored connection (renamed newTitle 1 articleFixture)
         , testCase "a write ordered before ancestor revocation may finish; later writes deny" . withTitleDatabase $ \path connection _ -> do
             bearer <- installGrandchild connection
             heldWrite connection bearer $ \resume finish -> do
                 requireRight
-                    =<< withExistingFile
+                    =<< withFileAt
                         path
                         ( \revoker -> do
                             blocked <- try @SQL.SQLError (SQL.execute_ revoker "BEGIN IMMEDIATE")
@@ -570,7 +569,7 @@ transactionTests =
         , testCase "committed ancestor revocation wins over a waiting edit" . withTitleDatabase $ \path connection _ -> do
             bearer <- installGrandchild connection
             requireRight
-                =<< withExistingFile
+                =<< withFileAt
                     path
                     ( \revoker -> do
                         SQL.execute_ revoker "BEGIN EXCLUSIVE"
@@ -585,7 +584,7 @@ transactionTests =
             bearer <- installChild connection
             now <- newIORef instant
             requireRight
-                =<< withExistingFile
+                =<< withFileAt
                     path
                     ( \holder -> do
                         SQL.execute_ holder "BEGIN IMMEDIATE"
@@ -607,7 +606,7 @@ stateTests =
             forM_ [(Read, 1), (Unread, 2)] $ \(state, revision) -> do
                 let expected = marked state revision articleFixture
                 changeReadState connection bearer (pure instant) articleIdentifier state (revision - 1) >>= assertSame (Right expected)
-                requireRight =<< withExistingFile path (`assertStored` expected)
+                requireRight =<< withFileAt path (`assertStored` expected)
                 assertStored connection secondArticle
             assertAutocommit connection
         , testCase "only Read and ChangeReadState together permit a change or a no-op" $

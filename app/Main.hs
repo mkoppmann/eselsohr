@@ -56,6 +56,7 @@ import System.Environment (getArgs, getEnvironment, lookupEnv)
 import System.Exit (ExitCode (..), exitFailure)
 import System.IO (hClose, hFlush, hIsTerminalDevice, hPutStrLn, mkTextEncoding, stderr, stdin, stdout)
 import System.IO.Error (isFullError, isResourceVanishedError)
+import System.OsPath (encodeFS, unsafeEncodeUtf)
 import System.Posix.Files (fileMode, fileTypeModes, getFdStatus)
 import System.Posix.IO (fdWrite, stdError, stdInput, stdOutput)
 import System.Posix.Process (exitImmediately)
@@ -65,7 +66,7 @@ import System.X509 (getSystemCertificateStore)
 main :: IO ()
 main = do
     requireOutputs
-    -- SQLite takes every path as UTF-8. With the encoding of the locale, the lock could be in another directory than the collections.
+    -- With this encoding, 'encodeFS' gives the bytes of a setting or an argument again, whatever the locale is.
     mkTextEncoding "UTF-8//ROUNDTRIP" >>= setFileSystemEncoding
     args <- getArgs
     case args of
@@ -136,7 +137,7 @@ withCollectionsAlone = withLock "Eselsohr or one of its commands is using the co
 
 withLock :: Text -> (CollectionDirectory -> IO (Either LockError lock)) -> (Config -> lock -> IO ()) -> IO ()
 withLock held hold run = withConfig $ \config -> do
-    opened <- mkCollectionDirectory (collectionsDirectory config)
+    opened <- encodeFS (collectionsDirectory config) >>= mkCollectionDirectory
     case opened of
         Left _ -> failWith "The collections directory cannot be opened."
         Right directory -> do
@@ -267,7 +268,7 @@ backupAll :: Natural -> FilePath -> CollectionDirectory -> IO ()
 backupAll days target directory = do
     -- Another directory that takes this place meanwhile could lack the new backups, and would then lose old ones.
     entered <- try @IOException (setCurrentDirectory target)
-    finished <- either (const (pure Nothing)) (const (backUpAll getCurrentTime patience days directory ".")) entered
+    finished <- either (const (pure Nothing)) (const (backUpAll getCurrentTime patience days directory (unsafeEncodeUtf "."))) entered
     case finished of
         Nothing -> failWith "Nothing was backed up, because the directory for the backups or the one of the collections cannot be read."
         Just [] -> pure ()
@@ -307,7 +308,7 @@ restore replaced = do
 
 cleanup :: Maybe FilePath -> ExclusiveLock -> IO ()
 cleanup backups lock = do
-    finished <- cleanUp lock backups
+    finished <- traverse encodeFS backups >>= cleanUp lock
     case finished of
         Left NoBackups -> failWith "Nothing was removed, because the directory with the backups cannot be read."
         Left NoCollections -> failWith "No collection was removed, because the collections directory cannot be read or changed, or the file restore.tmp in it cannot be removed."

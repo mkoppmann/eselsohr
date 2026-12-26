@@ -21,7 +21,7 @@ import Eselsohr.Store.SQLite.Backup (withBackup)
 import Eselsohr.Store.SQLite.Check (CopyError (..), inOrder)
 import Eselsohr.Store.SQLite.Descendants (revokeLink)
 import Eselsohr.Store.SQLite.Lock (ExclusiveLock, holdExclusiveLock)
-import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..), collectionPath, directoryPath, withExistingCollection)
+import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..), withExistingCollection)
 import Eselsohr.Store.SQLite.Restore
 import LinkTree (bearerOf, grantTree, identifierOf, instant, storedGrants, writesOf)
 import SqliteFixtures
@@ -50,13 +50,13 @@ resultTests =
             expected <- rows stored
             backup <- withBackup 0 root collection ByteString.hGetContents >>= requireRight
             SQL.execute_ stored "DELETE FROM article WHERE rowid % 2 = 0"
-            copyFile (pathIn root) (collectionPath root otherCollection)
+            copyFile (pathIn root) (pathOf root otherCollection)
             setFileMode (pathIn root) 0o644
-            neighbor <- ByteString.readFile (collectionPath root otherCollection)
+            neighbor <- ByteString.readFile (pathOf root otherCollection)
 
             lock <- alone root
             restore lock (Just collection) backup >>= (@?= Right collection)
-            contents directory >>= assertSame [(pathIn root, backup), (collectionPath root otherCollection, neighbor)]
+            contents directory >>= assertSame [(pathIn root, backup), (pathOf root otherCollection, neighbor)]
             assertPrivate (pathIn root)
             withExistingCollection root collection rows >>= requireRight >>= assertSame expected
         , testCase "it replaces a file of a newer version" . withStored $ \directory root stored -> do
@@ -206,7 +206,7 @@ openedElsewhere directory = withDirectory $ \copy root -> do
 
 openedAs :: CollectionId -> ByteString -> IO [[[SQLData]]]
 openedAs identity bytes = withDirectory $ \_ root -> do
-    ByteString.writeFile (collectionPath root identity) bytes
+    ByteString.writeFile (pathOf root identity) bytes
     withExistingCollection root identity rows >>= requireRight
 
 ------------------------------------------------------------------------
@@ -228,7 +228,7 @@ refusalTests =
         , testCase "a backup of another collection than the one to replace" $ do
             backup <- filledCollection
             refuses (OtherCollection collection) (Just otherCollection) backup $ \root ->
-                forM_ [collection, otherCollection] $ \identity -> ByteString.writeFile (collectionPath root identity) backup
+                forM_ [collection, otherCollection] $ \identity -> ByteString.writeFile (pathOf root identity) backup
         , testCase "a stored file that contains another collection" $ do
             backup <- filledCollection
             other <- changed backup ["UPDATE collection_meta SET collection_id = x'123e4567e89b42d3a456426614174001'"]
@@ -328,7 +328,7 @@ alone :: CollectionDirectory -> IO ExclusiveLock
 alone root = holdExclusiveLock root >>= requireRight
 
 pathIn :: CollectionDirectory -> FilePath
-pathIn root = collectionPath root collection
+pathIn root = pathOf root collection
 
 pathOfCopy :: CollectionDirectory -> FilePath
-pathOfCopy root = directoryPath root </> "restore.tmp"
+pathOfCopy root = directoryOf root </> "restore.tmp"

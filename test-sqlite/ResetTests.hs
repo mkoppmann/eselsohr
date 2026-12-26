@@ -27,7 +27,7 @@ import Eselsohr.Store.SQLite.Codec (StoredGrant (..), toCollectionBytes)
 import Eselsohr.Store.SQLite.Delete (deleteCollection)
 import Eselsohr.Store.SQLite.Descendants (listLinks)
 import Eselsohr.Store.SQLite.Grants (describeGrant)
-import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..), Wait (..), collectionPath, requestWait, withExistingFile)
+import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..), Wait (..), requestWait)
 import Eselsohr.Store.SQLite.Reset
 import LinkTree
 import SqliteFixtures
@@ -67,7 +67,7 @@ resultTests =
             assertReplaced stored second
             describeGrant stored first' (pure instant) >>= (@?= Left StoreDenied) . void
         , testCase "the file contains the hash of the new bearer, but neither its secret nor the previous hashes and names" . withStored $ \_ root _ -> do
-            let path = collectionPath root collection
+            let path = pathOf root collection
                 previous = map storedTokenHash (toList grantTree) <> map encodeUtf8 ["Tablet", "Contributor"]
                 contained values = (\file -> filter (`ByteString.isInfixOf` file) values) <$> ByteString.readFile path
             contained previous >>= (@?= previous)
@@ -75,8 +75,8 @@ resultTests =
             secret <- fixedBytes 32
             contained (bearerHash bearer : secret : encodeUtf8 (renderBearer bearer) : previous) >>= (@?= [bearerHash bearer])
         , testCase "it changes no file of another collection" . withStoredFile $ \directory root -> do
-            let path = collectionPath root collection
-                neighbor = collectionPath root otherCollection
+            let path = pathOf root collection
+                neighbor = pathOf root otherCollection
             copyFile path neighbor
             identity <- requireRight (toCollectionBytes otherCollection)
             SQL.withConnection neighbor $ \connection -> SQL.execute connection "UPDATE collection_meta SET collection_id = ?" (SQL.Only identity)
@@ -161,7 +161,7 @@ failureTests =
         , testCase "an error at the end of the commit leaves only the new grant, and another reset succeeds" . withStored $ \_ root stored -> do
             -- Removing the journal is the last step of a commit.
             let withoutJournal count = do
-                    when (count == 32) $ removeFile (collectionPath root collection <> "-journal")
+                    when (count == 32) $ removeFile (pathOf root collection <> "-journal")
                     fixedBytes count
             resetOwner withoutJournal 0 root collection >>= assertRefused Unconfirmed
             remaining <- storedGrants stored
@@ -183,7 +183,7 @@ failureTests =
                 resetOwner fixedBytes 0.1 root collection >>= assertRefused (Unopened Busy)
                 SQL.execute_ stored "ROLLBACK"
             contents directory >>= assertSame before
-        , refused "a missing collection" (Unopened Missing) (removeFile . (`collectionPath` collection))
+        , refused "a missing collection" (Unopened Missing) (removeFile . (`pathOf` collection))
         , refused "a collection with another identity" (Unopened InvalidMetadata) $ \root -> do
             identity <- requireRight (toCollectionBytes otherCollection)
             changing root $ \connection -> SQL.execute connection "UPDATE collection_meta SET collection_id = ?" (SQL.Only identity)
@@ -204,7 +204,7 @@ failureTests =
         contents directory >>= assertSame before
 
     changing :: CollectionDirectory -> (Connection -> IO ()) -> IO ()
-    changing root change = withExistingFile (collectionPath root collection) change >>= requireRight
+    changing root change = withFileAt (pathOf root collection) change >>= requireRight
 
 ------------------------------------------------------------------------
 -- Assertions

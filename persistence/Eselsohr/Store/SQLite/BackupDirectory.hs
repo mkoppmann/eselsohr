@@ -30,7 +30,6 @@ import Control.Monad (guard, when)
 import Data.Bifunctor (first)
 import Data.ByteString.Lazy qualified as Lazy
 import Data.List (partition, sortOn)
-import Data.List qualified as List
 import Data.Maybe (mapMaybe)
 import Data.Set qualified as Set
 import Data.Text qualified as Text
@@ -39,13 +38,13 @@ import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Eselsohr.Id (CollectionId, parseCollectionId, renderCollectionId)
 import Eselsohr.Store.SQLite.Backup (BackupError (..), withSeparateBackup)
 import Eselsohr.Store.SQLite.Check (CopyError (..))
-import Eselsohr.Store.SQLite.Internal.Files (createPrivate, exists, removeFiles, synchronize, synchronizeDirectory)
+import Eselsohr.Store.SQLite.Internal.Files (createPrivate, exists, fileName, nameText, pathStatus, removeFiles, synchronize, synchronizeDirectory)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, collectionPath, storedCollections)
 import Numeric.Natural (Natural)
-import System.Directory (canonicalizePath, listDirectory, renameFile)
-import System.FilePath (takeDirectory, (</>))
+import System.Directory.OsPath (canonicalizePath, listDirectory, renameFile)
 import System.IO (Handle, hClose)
-import System.Posix.Files (getSymbolicLinkStatus, modificationTimeHiRes)
+import System.OsPath (OsPath, takeDirectory, (</>))
+import System.Posix.Files.PosixString (modificationTimeHiRes)
 
 -- | Why a collection has no new backup, or still has all old ones.
 data BackupProblem
@@ -64,7 +63,7 @@ data BackupProblem
 The result is 'Nothing' if one of the two directories can’t be read, and otherwise contains the collections with a problem, which doesn’t keep the others from being backed up.
 The seconds are those of 'withSeparateBackup' for each collection.
 -}
-backUpAll :: IO UTCTime -> Double -> Natural -> CollectionDirectory -> FilePath -> IO (Maybe [(CollectionId, BackupProblem)])
+backUpAll :: IO UTCTime -> Double -> Natural -> CollectionDirectory -> OsPath -> IO (Maybe [(CollectionId, BackupProblem)])
 backUpAll clock seconds days directory target = do
     stored <- storedCollections directory
     listed <- try @IOException ((,) <$> canonicalizePath target <*> backupFiles target)
@@ -97,11 +96,11 @@ backUpAll clock seconds days directory target = do
     pathOf = (target </>) . backupFileName
 
 -- | Also contains incomplete backups.
-backupFiles :: FilePath -> IO [BackupFile]
+backupFiles :: OsPath -> IO [BackupFile]
 backupFiles target = mapMaybe parseBackupFileName <$> listDirectory target
 
 -- | Write the copy to the second path, where nothing may be yet, and rename the complete file to the first one. If this fails, neither path has a new file, unless only the directory can’t be synchronized.
-storeFile :: FilePath -> FilePath -> Handle -> IO ()
+storeFile :: OsPath -> OsPath -> Handle -> IO ()
 storeFile path incomplete copy = do
     file <- createPrivate incomplete
     (`onException` removeFiles [incomplete]) $ do
@@ -114,8 +113,8 @@ storeFile path incomplete copy = do
         synchronizeDirectory (takeDirectory path)
 
 -- | Nothing writes to the file of a deleted collection, so this is the time of its deletion, unless the operator corrected it.
-lastChange :: FilePath -> IO UTCTime
-lastChange path = posixSecondsToUTCTime . modificationTimeHiRes <$> getSymbolicLinkStatus path
+lastChange :: OsPath -> IO UTCTime
+lastChange path = posixSecondsToUTCTime . modificationTimeHiRes <$> pathStatus path
 
 attempt :: BackupProblem -> IO a -> IO (Either BackupProblem a)
 attempt problem action = first (const problem) <$> try @IOException action
@@ -136,16 +135,16 @@ data Completeness = Complete | Incomplete
     deriving stock (Eq, Show)
 
 -- | The name has no colons, because some file systems forbid them.
-backupFileName :: BackupFile -> FilePath
-backupFileName (BackupFile collection time complete) = List.intercalate "." [Text.unpack (renderCollectionId collection), formatTime defaultTimeLocale timeFormat time, extension]
+backupFileName :: BackupFile -> OsPath
+backupFileName (BackupFile collection time complete) = fileName (Text.intercalate "." [renderCollectionId collection, Text.pack (formatTime defaultTimeLocale timeFormat time), extension])
   where
     extension = case complete of
         Complete -> "sqlite"
         Incomplete -> "tmp"
 
-parseBackupFileName :: FilePath -> Maybe BackupFile
-parseBackupFileName name = case Text.splitOn "." (Text.pack name) of
-    [identifier, time, extension] -> do
+parseBackupFileName :: OsPath -> Maybe BackupFile
+parseBackupFileName name = case Text.splitOn "." <$> nameText name of
+    Just [identifier, time, extension] -> do
         file <-
             BackupFile
                 <$> either (const Nothing) Just (parseCollectionId identifier)

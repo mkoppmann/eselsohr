@@ -8,7 +8,7 @@ module CleanupTests (cleanupTests) where
 
 import BackupDirectoryTests (withCollections)
 import BackupTests (contents, rows)
-import Control.Monad (forM_)
+import Control.Monad (forM_, replicateM_)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Builder (byteString, toLazyByteString, word32BE)
@@ -22,13 +22,14 @@ import Eselsohr.Store.SQLite.Check (CopyError (..))
 import Eselsohr.Store.SQLite.Cleanup
 import Eselsohr.Store.SQLite.Delete (deleteCollection)
 import Eselsohr.Store.SQLite.Lock (ExclusiveLock, holdExclusiveLock)
-import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..), collectionPath, directoryPath, withExistingCollection, withExistingFile)
+import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..), withExistingCollection)
 import LinkTree (bearerOf, instant)
 import SqliteFixtures
 import System.Directory (createDirectory, listDirectory, removeFile, renameFile)
 import System.FilePath (takeFileName, (</>))
-import System.IO (hClose, openBinaryTempFile)
+import System.IO (hClose)
 import System.Posix.Files (createSymbolicLink)
+import System.Posix.Temp (mkstemps)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, testCase, (@?=))
 
@@ -45,24 +46,24 @@ removalTests =
         "Removed files"
         [ testCase "the file of a deleted collection and its journal go, and its neighbor stays as it was" . withDeleted $ \root _ -> do
             lock <- alone root
-            neighbor <- ByteString.readFile (collectionPath root otherCollection)
+            neighbor <- ByteString.readFile (pathOf root otherCollection)
             -- SQLite ignores a journal that starts with zeros.
             ByteString.writeFile (pathIn root <> "-journal") (ByteString.replicate 600 0)
             cleanUp lock Nothing >>= (@?= Right [(collection, Right Removed)])
-            contents (directoryPath root) >>= assertSame [(collectionPath root otherCollection, neighbor)]
+            contents (directoryOf root) >>= assertSame [(pathOf root otherCollection, neighbor)]
             cleanUp lock Nothing >>= (@?= Right [])
         , testCase "a file stays as long as the directory has a backup of its collection" . withDeleted $ \root target -> do
             lock <- alone root
-            before <- contents (directoryPath root)
-            let place owner kind = target </> backupFileName (BackupFile owner (UTCTime (fromGregorian 2026 12 25) 0) kind)
+            before <- contents (directoryOf root)
+            let place owner kind = target </> filePath (backupFileName (BackupFile owner (UTCTime (fromGregorian 2026 12 25) 0) kind))
             forM_ [Complete, Incomplete] $ \kind -> do
                 ByteString.writeFile (place collection kind) ""
-                cleanUp lock (Just target) >>= (@?= Right [(collection, Right Kept)])
-                contents (directoryPath root) >>= assertSame before
+                cleanUp lock (Just (osPath target)) >>= (@?= Right [(collection, Right Kept)])
+                contents (directoryOf root) >>= assertSame before
                 removeFile (place collection kind)
 
-            forM_ [place otherCollection Complete, target </> "copy of " <> backupFileName (BackupFile collection (UTCTime (fromGregorian 2026 12 25) 0) Complete)] (`ByteString.writeFile` "")
-            cleanUp lock (Just target) >>= (@?= Right [(collection, Right Removed)])
+            forM_ [place otherCollection Complete, target </> "copy of " <> filePath (backupFileName (BackupFile collection (UTCTime (fromGregorian 2026 12 25) 0) Complete))] (`ByteString.writeFile` "")
+            cleanUp lock (Just (osPath target)) >>= (@?= Right [(collection, Right Removed)])
         , testCase "a collection whose deletion was interrupted at its end has its contents again" . withCollections $ \root _ -> do
             lock <- alone root
             let path = pathIn root
@@ -75,14 +76,15 @@ removalTests =
             withExistingCollection root collection rows >>= requireRight >>= assertSame expected
         , testCase "what interrupted backups and restores left goes, and no other file" . withCollections $ \root _ -> do
             lock <- alone root
-            let directory = directoryPath root
-                others = ["backup.tmp", "backup-old.tmp", "backup1.tmp", "backup-1.tmp", "backup1-.tmp", "backup1-0-0.tmp", "backup1-old.tmp", "backup1-0a.tmp", "old-backup1-0.tmp", "backup1-0.tmp.old", "backup1-0", "restore.tmp.old", "restore.tmp-old", "copy.tmp"]
+            let directory = directoryOf root
+                others = ["backup.tmp", "backup-older.tmp", "backupAbc12.tmp", "backupAbc1234.tmp", "backupAbc-12.tmp", "backupAbc12é.tmp", "old-backupAbc123.tmp", "backupAbc123.tmp.old", "backupAbc123", "restore.tmp.old", "restore.tmp-old", "copy.tmp"]
             forM_ others $ \name -> ByteString.writeFile (directory </> name) ""
-            ByteString.writeFile (directory </> "backup1-1.tmp") "kept"
+            ByteString.writeFile (directory </> "backupAbc124.tmp") "kept"
             before <- contents directory
 
             forM_ ["restore.tmp", "restore.tmp-journal", "restore.tmp-wal", "restore.tmp-shm"] $ \name -> ByteString.writeFile (directory </> name) "left"
-            openBinaryTempFile directory "backup.tmp" >>= hClose . snd
+            -- Several files, so that their random names contain letters of both cases and digits.
+            replicateM_ 20 (mkstemps (directory </> "backup") ".tmp" >>= hClose . snd)
             cleanUp lock Nothing >>= (@?= Right [])
             contents directory >>= assertSame before
         ]
@@ -128,15 +130,15 @@ refusalTests =
                 staysWith (NotOpened Busy) root
         , testCase "everything if a directory can’t be read or a leftover can’t be removed" . withDeleted $ \root target -> do
             lock <- alone root
-            ByteString.writeFile (directoryPath root </> "restore.tmp") "left"
-            before <- contents (directoryPath root)
-            cleanUp lock (Just (target </> "missing")) >>= (@?= Left NoBackups)
-            contents (directoryPath root) >>= assertSame before
+            ByteString.writeFile (directoryOf root </> "restore.tmp") "left"
+            before <- contents (directoryOf root)
+            cleanUp lock (Just (osPath (target </> "missing"))) >>= (@?= Left NoBackups)
+            contents (directoryOf root) >>= assertSame before
 
-            removeFile (directoryPath root </> "restore.tmp")
-            createDirectory (directoryPath root </> "restore.tmp")
+            removeFile (directoryOf root </> "restore.tmp")
+            createDirectory (directoryOf root </> "restore.tmp")
             cleanUp lock Nothing >>= (@?= Left NoCollections)
-            contents (directoryPath root) >>= assertSame (filter ((/= "restore.tmp") . takeFileName . fst) before)
+            contents (directoryOf root) >>= assertSame (filter ((/= "restore.tmp") . takeFileName . fst) before)
         ]
   where
     changing :: [SQL.Query] -> FilePath -> IO ()
@@ -147,13 +149,13 @@ refused name problem change = testCase name . withDeleted $ \root _ -> change (p
 
 staysWith :: CleanupProblem -> CollectionDirectory -> Assertion
 staysWith problem root = do
-    names <- listDirectory (directoryPath root)
-    before <- contents (directoryPath root)
+    names <- listDirectory (directoryOf root)
+    before <- contents (directoryOf root)
 
     lock <- alone root
     cleanUp lock Nothing >>= (@?= Right [(collection, Left problem)])
-    listDirectory (directoryPath root) >>= (@?= names) . filter (/= "lock")
-    contents (directoryPath root) >>= assertSame before
+    listDirectory (directoryOf root) >>= (@?= names) . filter (/= "lock")
+    contents (directoryOf root) >>= assertSame before
 
 ------------------------------------------------------------------------
 -- Helpers
@@ -163,10 +165,10 @@ withDeleted :: (CollectionDirectory -> FilePath -> IO a) -> IO a
 withDeleted use = withCollections $ \root target -> deleteStored root >> use root target
 
 deleteStored :: CollectionDirectory -> IO ()
-deleteStored root = withExistingFile (pathIn root) (\connection -> deleteCollection connection (bearerOf 1) (pure instant)) >>= (@?= Right (Right ()))
+deleteStored root = withFileAt (pathIn root) (\connection -> deleteCollection connection (bearerOf 1) (pure instant)) >>= (@?= Right (Right ()))
 
 alone :: CollectionDirectory -> IO ExclusiveLock
 alone root = holdExclusiveLock root >>= requireRight
 
 pathIn :: CollectionDirectory -> FilePath
-pathIn root = collectionPath root collection
+pathIn root = pathOf root collection

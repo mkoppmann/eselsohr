@@ -28,7 +28,6 @@ import Eselsohr.Store.SQLite.Bearer (bearerHash)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Descendants
 import Eselsohr.Store.SQLite.Links (LinkLimits (..), issueLink)
-import Eselsohr.Store.SQLite.Open (withExistingFile)
 import LinkTree
 import SqliteFixtures
 import Test.Tasty (TestTree, testGroup)
@@ -238,21 +237,21 @@ raceTests =
         "Order with revocations"
         [ testCase "operations that wait for a revocation are denied" $
             forM_ (writesOf 5) $ \(name, write) -> withTreeFile $ \path connection -> do
-                result <- withExistingFile path $ \other ->
+                result <- withFileAt path $ \other ->
                     interleaved (\clock -> revokeLink connection (bearerOf 1) clock (identifierOf 2)) (write other (pure instant))
                 (revoked, written) <- requireRight result
                 (name, revoked, written) @?= (name, Right (), Left StoreDenied)
                 storedGrants connection >>= (@?= [1, 6, 7]) . map numberOfStored
         , testCase "operations that began before a revocation finish, and are denied afterward" $
             forM_ (writesOf 5) $ \(name, write) -> withTreeFile $ \path connection -> do
-                result <- withExistingFile path $ \other ->
+                result <- withFileAt path $ \other ->
                     interleaved (write other) (revokeLink connection (bearerOf 1) (pure instant) (identifierOf 2))
                 (written, revoked) <- requireRight result
                 (name, written, revoked) @?= (name, Right (), Right ())
                 storedGrants connection >>= (@?= [1, 6, 7]) . map numberOfStored
                 write connection (pure instant) >>= (@?= Left StoreDenied)
         , testCase "a list that began before a revocation finishes, and the next one is denied" . withTreeFile $ \path connection -> do
-            result <- withExistingFile path $ \other ->
+            result <- withFileAt path $ \other ->
                 interleaved (listLinks other (bearerOf 2)) (revokeLink connection (bearerOf 1) (pure instant) (identifierOf 2))
             (listing, revoked) <- requireRight result
             (length . listedLinks <$> listing, revoked) @?= (Right 2, Right ())
@@ -264,7 +263,7 @@ raceTests =
                 storedGrants reader >>= (@?= 7) . length
                 -- The commit of the revocation waits for this read and keeps new ones from starting.
                 bracket (forkFinally (revokeLink connection (bearerOf 1) (pure instant) (identifierOf 2)) (putMVar finished)) killThread $ \_ -> do
-                    result <- withExistingFile path $ \other -> do
+                    result <- withFileAt path $ \other -> do
                         awaitBlocked other
                         blockedUntil (SQL.execute_ reader "ROLLBACK") (listLinks other (bearerOf 2) (pure instant))
                     requireRight result >>= assertLeft StoreDenied

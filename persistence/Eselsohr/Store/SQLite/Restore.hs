@@ -27,12 +27,12 @@ import Data.Bifunctor (bimap, first)
 import Data.ByteString qualified as ByteString
 import Eselsohr.Id (CollectionId)
 import Eselsohr.Store.SQLite.Check (CopyError, checkCopy, inOrder)
-import Eselsohr.Store.SQLite.Internal.Files (createPrivate, exists, journals, removeFiles, synchronize, withJournals)
+import Eselsohr.Store.SQLite.Internal.Files (createPrivate, exists, fileName, journals, removeFiles, synchronize, withJournals)
 import Eselsohr.Store.SQLite.Lock (ExclusiveLock, lockedDirectory)
 import Eselsohr.Store.SQLite.Open (OpenError (..), collectionPath, directoryPath, recoverCollection, storedIdentity, withExistingFile)
-import System.Directory (renameFile)
-import System.FilePath ((</>))
+import System.Directory.OsPath (renameFile)
 import System.IO (Handle, hClose, hFlush)
+import System.OsPath (OsPath, (</>))
 
 -- | After every error except 'NotSynchronized', the collection has its previous contents, unless it was damaged.
 data RestoreError
@@ -79,14 +79,14 @@ permitReplacement (Just replaced) collection _ = unless (replaced == collection)
 permitReplacement Nothing collection stored = if stored then Left (AlreadyStored collection) else Right ()
 
 -- | The file that a restore leaves behind if it is killed, maybe with journals.
-copyPath :: ExclusiveLock -> FilePath
-copyPath lock = directoryPath (lockedDirectory lock) </> "restore.tmp"
+copyPath :: ExclusiveLock -> OsPath
+copyPath lock = directoryPath (lockedDirectory lock) </> fileName "restore.tmp"
 
 ------------------------------------------------------------------------
 -- Copying the backup
 ------------------------------------------------------------------------
 
-copyBackup :: Handle -> FilePath -> IO (Either RestoreError CollectionId)
+copyBackup :: Handle -> OsPath -> IO (Either RestoreError CollectionId)
 copyBackup input path = handle (\(_ :: IOException) -> pure (Left NotWritten)) $ do
     -- An interrupted restore can leave a copy, and SQLite would apply a journal beside it to the new one.
     removeFiles (withJournals path)

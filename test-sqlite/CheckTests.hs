@@ -29,7 +29,7 @@ import Eselsohr.Id (CollectionId, parseArticleId)
 import Eselsohr.Store.SQLite.Check
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Create (createCollectionWith)
-import Eselsohr.Store.SQLite.Open (collectionPath, withExistingCollection, withExistingFile)
+import Eselsohr.Store.SQLite.Open (withExistingCollection)
 import Eselsohr.WebUrl (parseWebUrl)
 import LinkTree (grantTree, identifierOf, later, otherArticle, storedGrants, withTreeFile)
 import SqliteFixtures
@@ -52,7 +52,7 @@ acceptedTests =
         "Accepted files"
         [ testCase "a new collection" . withDirectory $ \_ root -> do
             createCollectionWith root otherCollection rootFixture{storedGrant = (storedGrant rootFixture){grantScope = WholeCollection otherCollection}} >>= (@?= Right ())
-            check (collectionPath root otherCollection) >>= (@?= Right otherCollection)
+            check (pathOf root otherCollection) >>= (@?= Right otherCollection)
         , testCase "a filled collection, which stays unchanged" . withFilled $ \path -> do
             before <- ByteString.readFile path
             check path >>= (@?= Right collection)
@@ -67,7 +67,7 @@ acceptedTests =
                 assertFailure (storedBackup <> " was missing and is written again. Commit it, and repeat the tests.")
 
             withDirectory $ \_ root -> do
-                let path = collectionPath root collection
+                let path = pathOf root collection
                 ByteString.readFile storedBackup >>= ByteString.writeFile path
 
                 result <- check path
@@ -290,7 +290,7 @@ statements :: FilePath -> IO [Text]
 statements path = do
     trace <- newIORef []
     withBinaryFile path ReadMode $ \file -> do
-        result <- withExistingFile path $ \connection -> do
+        result <- withFileAt path $ \connection -> do
             let database = connectionHandle connection
                 record (Direct.Utf8 statement) = modifyIORef' trace (decodeUtf8 statement :)
             bracket_ (Direct.setTrace database (Just record)) (Direct.setTrace database Nothing) (checkCopy file connection)
@@ -313,7 +313,7 @@ change changes path = SQL.withConnection path $ \connection -> forM_ changes $ \
 check :: FilePath -> IO (Either CopyError CollectionId)
 check path = withBinaryFile path ReadMode $ \file -> do
     void (ByteString.hGet file 1)
-    withExistingFile path (checkCopy file) >>= requireRight
+    withFileAt path (checkCopy file) >>= requireRight
 
 checkBytes :: ByteString -> IO (Either CopyError CollectionId)
 checkBytes bytes = withDirectory $ \directory _ -> do
