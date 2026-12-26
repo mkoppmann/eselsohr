@@ -35,8 +35,17 @@ Everyone else can build the executable with Cabal, and the README names the vari
 The legacy script for FreeBSD in [contrib](../../../contrib/freebsd/rc.d/eselsohr) gets no successor, because nobody could test it.
 
 The service file is the only place for the restrictions of the service.
-The NixOS module reads them from this file for the service and its commands, and sets only the paths of programs and the variables itself, so both can’t drift apart, and an operator without Nix gets a file with comments.
+The NixOS module reads them from this file for the service, its commands, and the daily backup, and sets only the paths of programs and the variables itself, so both can’t drift apart, and an operator without Nix gets a file with comments.
 A file generated from the module was rejected, because only someone with Nix could change it, and two files with a test that compares them, because they would say everything twice.
+
+Outside of NixOS, an operator sets the variables in `/etc/eselsohr.conf`, which the service and the daily backup read, and so does a function in the README that runs the commands.
+A drop-in for the unit wouldn’t reach the commands.
+The backup and this function don’t repeat the restrictions, because no request reaches them.
+The function only keeps the stored backups from changes, since the commands act on files that the service wrote.
+The backup is a timer, because a small server often has no cron, and because systemd shows a failed one.
+
+The test installs the files with the commands of the README on the runner of the workflow, which is an Ubuntu server with systemd that is thrown away afterward.
+NixOS in a virtual machine wouldn’t show whether these commands work, because it has no writable directory for units and other paths for programs.
 
 ### Binaries for a version
 

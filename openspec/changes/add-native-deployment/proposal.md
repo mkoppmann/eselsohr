@@ -15,7 +15,7 @@ This change covers milestone M11.
 - Tell the operator if the collections directory is gone, or if no title can be fetched because the public origin doesn’t resolve.
 - Limit the number of connections, and let the requests to one collection take turns.
 - Configure nginx or Caddy through an option of the NixOS module, so that an operator only sets the domain, and document both for other servers: with TLS, without bearers in the logs, and without compressed pages.
-- Add a hardened service file and a socket file for other Linux servers with systemd, and let the NixOS module take its restrictions from the first one.
+- Add a hardened service file, a socket file, and a timer for the daily backup for other Linux servers with systemd, and let the NixOS module take its restrictions from the first one.
 - Add a workflow that builds and tests a binary for a version tag, which the author publishes as a GitHub release.
 - Document updates, and rehearse the installation, an update, and a restore with the documented commands.
 

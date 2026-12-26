@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Installs EXECUTABLE with the files for systemd by the commands of the README, and tries the result.
+# It needs root and removes nothing afterward, so run it only on a machine that you throw away, such as a runner of CI.
+set -euo pipefail
+
+die() {
+    echo "$*" >&2
+    exit 1
+}
+
+[ $# -eq 1 ] || die "usage: scripts/test-systemd.sh EXECUTABLE"
+executable=$(realpath "$1")
+cd "$(dirname "$0")/.."
+if id eselsohr >/dev/null 2>&1; then die "This machine already has a user eselsohr."; fi
+
+origin=https://bookmarks.example.org
+backups=/var/lib/eselsohr-backup
+
+# Print the commands of the README whose first line begins with START.
+commands() { # START
+    awk -v start="$1" '
+        /^```/ { if (found) exit; fence = NR; next }
+        NR == fence + 1 && index($0, start) == 1 { found = 1 }
+        found' README.md | grep .
+}
+
+request() { # PATH [ARGUMENT...]
+    curl --silent --show-error --fail --max-time 10 --unix-socket /run/eselsohr/socket "http://localhost$1" "${@:2}"
+}
+
+# Print the status of curl, which is 7 if the connection is refused.
+connect_as() { # GROUP
+    local status=0
+    setpriv --reuid nobody --regid "$1" --clear-groups \
+        curl --silent --output /dev/null --max-time 10 --unix-socket /run/eselsohr/socket http://localhost/ || status=$?
+    echo "$status"
+}
+
+echo "The commands of the README install Eselsohr"
+work=$(mktemp -d)
+mkdir "$work/v2"
+cp -r v2/contrib "$work/v2/"
+cp "$executable" "$work/eselsohr-v2"
+installation=$(commands 'useradd ')
+(cd "$work" && sh -ec "$installation")
+# This command also checks the units on which these depend, and only prints a line for an unknown setting.
+if systemd-analyze verify /etc/systemd/system/eselsohr* 2>&1 | grep eselsohr; then die "systemd found a mistake."; fi
+[ "$(systemctl is-enabled eselsohr.service)" = enabled ] || die "The service doesn’t start with the system."
+
+echo "The service opens a new collection for the members of its group"
+eval "$(commands 'as_service() {')"
+owner=$(as_service eselsohr-v2 create-collection | grep "^$origin")
+owner=${owner#"$origin"}
+request "$owner/add" --data-urlencode url=https://example.org/birds --data-urlencode title='Migratory birds'
+[[ $(request "$owner") == *'Migratory birds'* ]] || die "The article is missing."
+[ "$(connect_as eselsohr)" = 0 ] || die "A member of the group can’t connect."
+[ "$(connect_as nogroup)" = 7 ] || die "Another user isn’t rejected."
+
+echo "The daily backup stores the collection, and root restores another one"
+systemctl enable --now eselsohr-backup.timer
+systemctl start eselsohr-backup.service
+[ "$(stat --format '%U %a' "$backups")" = 'eselsohr 700' ] || die "Other users can read the backups."
+collection=$(basename "$backups"/*.sqlite | cut -d . -f 1)
+as_service eselsohr-v2 backup "$collection" >"$work/backup.sqlite"
+request "$owner/add" --data-urlencode url=https://example.org/fish --data-urlencode title='Freshwater fish'
+systemctl stop eselsohr
+[ "$(connect_as eselsohr)" = 7 ] || die "The stopped service doesn’t refuse a connection."
+as_service eselsohr-v2 restore --replace "$collection" <"$work/backup.sqlite"
+systemctl start eselsohr
+page=$(request "$owner")
+[[ $page == *'Migratory birds'* && $page != *'Freshwater fish'* ]] || die "The page contains: $page"
+
+echo "Neither the owner URL nor the backup reaches the journal"
+journalctl --sync
+log=$(journalctl --boot --output=export | tr -d '\0')
+[[ $log == *'eselsohr-v2 create-collection'* ]] || die "The journal doesn’t contain the command."
+[[ $log != *"${owner##*.}"* ]] || die "The journal contains the owner URL."
+[[ $log != *'Migratory birds'* ]] || die "The journal contains the backup."
+
+echo "The service only writes to its data directory, and neither it nor a command can change the backups"
+# This program takes the place of Eselsohr, and leaves out the files of its own process.
+systemctl stop eselsohr
+cat >/usr/local/bin/eselsohr-v2 <<'EOF'
+#!/bin/sh
+find / -path /proc -prune -o '(' -type d -o -type f ')' -writable -print 2>/dev/null
+true
+EOF
+systemctl start eselsohr
+timeout 300 sh -c 'while systemctl is-active --quiet eselsohr; do sleep 0.1; done' || die "The search doesn’t end."
+expected=$(find /var/lib/eselsohr | sort)
+journalctl --sync
+invocation=$(systemctl show --property=InvocationID --value eselsohr)
+# Without the messages of systemd itself, which have another field for the unit.
+found=$(journalctl --output=cat _SYSTEMD_INVOCATION_ID="$invocation" | sort)
+[ "$found" = "$expected" ] || die "The service finds: $found"
+found=$(as_service eselsohr-v2)
+[[ $found == */var/lib/eselsohr/collections* && $found != *"$backups"* ]] || die "A command finds: $found"

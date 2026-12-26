@@ -37,8 +37,8 @@ The Nix build of Eselsohr SHALL run its three test suites, and fail if one of th
 - **THEN** the build fails and installs nothing
 
 ### Requirement: Nix workflow outside of the gate
-A workflow SHALL build the checks of the flake for its platform on x86-64 Linux, ARM Linux, and Apple Silicon macOS every night, whenever it is started manually, and for a pull request or a push to `rewrite` that changes the Nix files, the pins, the manifest, the tool versions, the executable, the code that fetches titles, or the workflow itself.
-On Linux, it also runs the container image.
+A workflow SHALL build the checks of the flake on x86-64 Linux, ARM Linux, and Apple Silicon macOS every night, on demand, and for a pull request or a push to `rewrite` that changes what only this workflow tests: the Nix files, the pins, the manifest, the executable, the code that fetches titles, or the files for systemd.
+On Linux, it also runs the container image, and the service without NixOS.
 `gate` does not wait for it.
 It keeps built dependencies only in the cache of the repository’s workflows, and publishes nothing.
 
