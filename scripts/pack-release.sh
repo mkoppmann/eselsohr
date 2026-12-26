@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pack the executable of `scripts/check.sh build` with the files for systemd and the licenses, and print the path of the archive.
+# Pack the executable of `scripts/check.sh build` with the files for systemd and the reverse proxies, and the licenses, and print the path of the archive.
 # The archive has the layout of the repository, so that the same commands of the README install from both.
 set -euo pipefail
 

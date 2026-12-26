@@ -9,7 +9,7 @@ Work on a dedicated cutover branch and avoid parallel branches that change paths
 
 ## 2. Remove legacy code
 
-- [ ] 2.1 Remove the legacy `src/`, `app/`, `test/`, `eselsohr.cabal`, `Dockerfile`, and both files in `contrib/` once no consumer remains, and move the files for systemd from `v2/contrib/` there; verified by root build and test, Quality, HLS, and a search showing no remaining reference to the legacy `Lib` tree.
+- [ ] 2.1 Remove the legacy `src/`, `app/`, `test/`, `eselsohr.cabal`, `Dockerfile`, and both files in `contrib/` once no consumer remains, and move the files of `v2/contrib/` there; verified by root build and test, Quality, HLS, and a search showing no remaining reference to the legacy `Lib` tree.
 
 ## 3. Prune dependencies, scripts, and workflows
 

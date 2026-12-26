@@ -104,7 +104,7 @@ It needs the origin under which browsers will reach it:
 As root, `eselsohr-create-collection` creates a collection and prints its name and its owner URL, which can’t be shown again.
 The collections are stored in `/var/lib/eselsohr`.
 
-Eselsohr leaves TLS to a reverse proxy.
+Eselsohr leaves TLS to a [reverse proxy](#reverse-proxy).
 These options configure nginx for the host of the public origin, with a certificate from Let’s Encrypt, whose terms you accept with them:
 
 ```nix
@@ -121,10 +121,6 @@ These options configure nginx for the host of the public origin, with a certific
 }
 ```
 
-nginx then logs no request to Eselsohr, except for a malformed one that it can’t assign to a website.
-It answers with the status 429 if a client sends more than five requests per second for a while, or more than 50 at once.
-With IPv6, all addresses with the same first 64 bits count as one client.
-
 For Caddy, which accepts the terms of the certificate authority itself, these options are enough:
 
 ```nix
@@ -134,14 +130,9 @@ For Caddy, which accepts the terms of the certificate authority itself, these op
 }
 ```
 
-It doesn’t limit the requests of a client, so nginx is the better choice if strangers can reach the server.
-At the level DEBUG, the log of Caddy can contain links to the pages.
+Another reverse proxy finds Eselsohr on the Unix socket `/run/eselsohr/socket`, to which only root and the group `eselsohr` can connect.
 
-Another reverse proxy has to speak HTTP/1.1 to Eselsohr.
-It must not log the paths of requests, also not in messages about failed ones, because whoever knows the path of a page has access to it, and must not compress the pages, because their length could reveal parts of this path.
-On NixOS, Eselsohr listens on the Unix socket `/run/eselsohr/socket`, to which only root and the group `eselsohr` can connect.
-
-The remaining options are described in [nix/module.nix](nix/module.nix).
+The options are described in [nix/module.nix](nix/module.nix) and [nix/reverse-proxy.nix](nix/reverse-proxy.nix).
 
 ### Container image
 
@@ -162,7 +153,7 @@ docker exec eselsohr eselsohr-v2 create-collection
 The last command creates a collection and prints its name and its owner URL, which can’t be shown again.
 `docker run` can also create one, but writes this URL to the log of its container.
 
-The reverse proxy needs the same settings as on NixOS.
+Browsers on other machines need a [reverse proxy](#reverse-proxy).
 To try Eselsohr without one, use `http://127.0.0.1:6979` as the origin.
 Keep the address in `--publish`, because Docker otherwise opens the port to the network, even if a firewall such as ufw blocks it.
 Before version 28, Docker lets neighbors in the same network reach it anyway.
@@ -210,7 +201,7 @@ systemctl enable --now eselsohr
 `systemctl status eselsohr` then shows whether it runs, or why not.
 
 As on NixOS, Eselsohr stores the collections in `/var/lib/eselsohr`, can’t write anywhere else, and listens on the Unix socket `/run/eselsohr/socket`.
-Only root and the group `eselsohr` can connect to it, so add the user of the reverse proxy to this group.
+Only root and the group `eselsohr`, to which you add the user of the [reverse proxy](#reverse-proxy), can connect to it.
 For a port instead, which is open to every user of the server, run `systemctl edit eselsohr.socket`, set `ListenStream` in the section `[Socket]` first to nothing and then to an address such as `127.0.0.1:6979`, and run `systemctl restart eselsohr`.
 
 This function, which root needs in each new shell, runs a command as the user and with the variables of the service, but without write access to the stored backups:
@@ -257,7 +248,49 @@ The service file sets the data directory and the listener itself, so `/etc/esels
 
 SIGTERM or SIGINT stops the server, which lets running requests end and takes up to nine seconds for this.
 Run only one server for each data directory.
-The reverse proxy needs the same settings as on NixOS.
+
+### Reverse proxy
+
+A reverse proxy offers Eselsohr to other machines over HTTPS.
+On NixOS, the module configures nginx or Caddy, and other servers can use one of the following files.
+
+nginx answers with the status 429 if a client sends more than five requests per second for a while, or more than 50 at once, where all IPv6 addresses with the same first 64 bits count as one client.
+Caddy doesn’t limit clients, so nginx is the better choice if strangers can reach the server.
+Whoever knows the path of a page has access to it, so neither proxy logs these paths, except at the level DEBUG and for malformed requests, which it can’t assign to a website.
+
+For nginx, get a certificate first, for example with `certbot certonly --nginx -d HOST`, where `HOST` is the host of the public origin.
+Don’t leave out `certonly`, because certbot otherwise changes the configuration, and nginx then logs paths.
+On Debian and Ubuntu, root then installs [v2/contrib/nginx/eselsohr.conf](v2/contrib/nginx/eselsohr.conf), which expects the certificate where certbot stores it, by these commands:
+
+```shell
+usermod --append --groups eselsohr www-data
+sed 's/bookmarks.example.org/HOST/' v2/contrib/nginx/eselsohr.conf > /etc/nginx/conf.d/eselsohr.conf
+systemctl reload nginx
+```
+
+Caddy gets the certificate itself, and thereby accepts the terms of the certificate authority.
+It needs at least version 2.8, which [its own packages](https://caddyserver.com/docs/install) contain, but not those of Debian 13 and Ubuntu 24.04.
+These commands replace its configuration by [v2/contrib/caddy/Caddyfile](v2/contrib/caddy/Caddyfile):
+
+```shell
+usermod --append --groups eselsohr caddy
+sed 's/bookmarks.example.org/HOST/' v2/contrib/caddy/Caddyfile > /etc/caddy/Caddyfile
+systemctl restart caddy
+```
+
+If Caddy already serves other websites, add each block of the file to its configuration by hand instead of the second command.
+Without the settings of the first block, Caddy logs paths, and every user of the server can change its configuration.
+
+With the container, leave out `usermod`, and write the address of its port or the path of its socket into the file, as a comment there shows.
+
+Any other proxy has to:
+
+* offer HTTPS with [HSTS](https://en.wikipedia.org/wiki/HTTP_Strict_Transport_Security), and speak HTTP/1.1 to Eselsohr
+* log no paths and queries, also not in messages about failed requests
+* leave the pages uncompressed, because their length could reveal parts of the path
+* reject forms of more than 160 KiB, and connect to Eselsohr only once it has received the whole form, whose `Content-Length` it passes on
+* read a page without waiting for the browser, because Eselsohr ends slow connections
+* limit the requests of each client if strangers can reach the server
 
 ### Titles of articles
 
