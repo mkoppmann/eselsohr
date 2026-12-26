@@ -66,11 +66,11 @@ renderedTests =
                     , ["Link 1", "Link to the collection", "Whoever has the link can", "add articles", "To change titles, the link also has to allow reading.", "It expires in 7 days, on 2026-01-08 at 00:00 UTC."]
                     ]
         , testCase "every element with a name or a title has an unknown language and direction, and a block of its own" $ do
-            let named = (link 1){linkName = Just (valid (mkLinkName "<i>Name</i> \x202e")), linkTarget = SingleArticle (Just (valid (mkTitle "Title")))}
+            let named = (link 1){linkName = Just (valid (mkLinkName "<i>Name</i> \x2069\x202e")), linkTarget = SingleArticle (Just (valid (mkTitle "Title")))}
                 page = rendered 1 [Node named [Node (link 2) []]]
             [(name, attribute "lang" element, attribute "dir" element, [block | Element block _ _ <- take 1 around]) | (element@(Element name _ _), around) <- withAncestors page, attribute "dir" element == Just "auto" && content element /= "Link 2"]
                 @?= [("h2", Just "", Just "auto", ["li"]), ("p", Just "", Just "auto", ["li"]), ("a", Just "", Just "auto", ["p"])]
-            length [() | element <- allElements page, Element _ _ [Content text] <- [element], text `elem` ["<i>Name</i> \x202e", "Title"]] @?= 3
+            length [() | element <- allElements page, Element _ _ [Content text] <- [element], text `elem` ["<i>Name</i> \x2069\x202e", "Title"]] @?= 3
         , testCase "the heading of a link without a name differs from a name with the same words" $ do
             let page = rendered 1 [Node (link 1){linkName = name} [] | name <- [Nothing, Just (valid (mkLinkName "Link without a name"))]]
             [(content heading, attribute "class" heading) | heading <- elements ["h2"] page] @?= [("Link without a name", Just "quiet"), ("Link without a name", Nothing)]

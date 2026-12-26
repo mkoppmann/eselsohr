@@ -24,7 +24,8 @@ styleSource :: ByteString
 styleSource = "'sha256-" <> Base64.encode (SHA256.hash (encodeUtf8 stylesheet)) <> "'"
 
 -- Safari on a phone zooms in when a field with a font below 16 pixels gets the focus, so fields inherit the font of the page.
--- A font can draw a title or a tag far outside its lines, for example one with many accents on a letter, and a browser can’t break one that counts as a single character, so the block around each cuts off what leaves it.
+-- A font can draw a title, a tag, or the name of a link far outside its lines, for example one with many accents on a letter, and a browser can’t break one that counts as a single character, so the block around each cuts off what leaves it.
+-- The lines of a heading are too low for the accents of some languages, such as Vietnamese, so its block has room for them.
 -- A line can break on either side of such a block, also between a tag and its comma, unless the element around both forbids it.
 -- WebKit places the bottom of such a block, and not its text, on the baseline, so the block aligns with the bottom of its line, where the comma behind a tag of several lines belongs too.
 -- WebKit adds the text that a select cuts off to the width of the page, unless the select contains what it paints.
@@ -65,12 +66,12 @@ stylesheet =
 
     ul { margin: 0; padding: 0; list-style: none; }
     li { margin-bottom: .75rem; padding: .5rem .75rem .375rem; border: 1px dotted var(--line); scroll-margin-top: 1rem; }
-    li, li a, .error, p[dir], bdi { overflow: clip; }
+    li, li a, .error a, h2[dir], p[dir], bdi { overflow: clip; }
     .plain { margin: .5rem 0 .5rem 1.25rem; list-style: disc; }
     .plain li { margin: 0 0 .25rem; padding: 0; border: 0; overflow: visible; }
     li:target { border: 1px solid var(--link); }
     li h2, li .quiet { margin: 0; }
-    li a, .error a, .notice a { display: block; padding: .125rem 0; }
+    li a, .error a, .notice a, h2[dir] { display: block; padding: .1875rem 0; }
     li a { font-weight: normal; text-decoration: none; }
     li a:hover { text-decoration: underline; }
     .unread {

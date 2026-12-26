@@ -7,16 +7,16 @@ How browsers use Eselsohr: one page for each link, plain HTML forms without Java
 
 ### Requirement: Escaped server-rendered HTML without scripts
 Pages SHALL be rendered on the server, work with plain HTML forms, and contain no JavaScript.
-Stored and submitted text MUST be escaped, and the characters of a title, a tag, or a searched text MUST NOT change how the text around them is shown.
+Stored and submitted text MUST be escaped, and the characters of a title, a tag, the name of a link, or a searched text MUST NOT change how the text around them is shown.
 Nothing can prevent this in the title of a page, so there a searched text and a tag come last, before only the name of the application.
 
 #### Scenario: Markup
-- **WHEN** a title, a tag, or a searched text contains `"><script>`
+- **WHEN** a title, a tag, the name of a link, or a searched text contains `"><script>`
 - **THEN** the page shows it as text and contains no script element
 
 #### Scenario: Characters that affect their surroundings
-- **WHEN** a title, a tag, or a searched text contains U+202E, alone or after U+2069, or a title or a tag has dozens of accents on one letter
-- **THEN** the text around it is still shown from left to right, and no accent covers another line
+- **WHEN** a title, a tag, the name of a link, or a searched text contains U+202E, alone or after U+2069, or dozens of accents on one letter
+- **THEN** the text around it is still shown from left to right, and no accent covers it
 
 ### Requirement: One page per bearer
 Each bearer URL SHALL lead to one page, which only shows what the permissions and the scope of its grant allow, and MUST offer only the forms that the grant permits.

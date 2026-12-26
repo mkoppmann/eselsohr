@@ -100,7 +100,7 @@ linkPageTests =
             let named fields = do
                     page <- parsePage . exchangeBody <$> askForLink host (ownerToken owner) (collectionRequest <> fields)
                     pure [(attribute "lang" name, attribute "dir" name, content name) | (label, name) <- zip <*> drop 1 $ elements ["p"] page, content label == "Its name:"]
-            named [("name", encodeUtf8 " <b>Book</b> &amp; \x202e club ")] >>= (@?= [(Just "", Just "auto", "<b>Book</b> &amp; \x202e club")])
+            named [("name", encodeUtf8 " <b>Book</b> &amp; \x2069\x202e club ")] >>= (@?= [(Just "", Just "auto", "<b>Book</b> &amp; \x2069\x202e club")])
             mapM named [[], [("name", " ")]] >>= (@?= [[], []])
         , testCase "a link that would outlive the presented one shows the deadline of both" . withCollections $ \_ host -> do
             owner <- newCollection host
