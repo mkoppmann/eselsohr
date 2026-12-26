@@ -62,7 +62,7 @@ Contributing MUST NOT require this shell.
 The flake SHALL offer a NixOS module that runs Eselsohr as a service under its own unprivileged user, with the public origin, the listener, and the quota of a collection as options.
 The service MUST start with the system, keep its collections in one directory that only its user and root can access, and have no write access elsewhere.
 Its memory contains bearers, so a crash MUST NOT leave a copy of it on the disk.
-The module MUST NOT open a port in the firewall, and it does not configure a reverse proxy or TLS.
+The module MUST NOT open a port in the firewall, and it configures a reverse proxy with TLS only if the operator chooses one.
 It is only tested on x86-64 Linux.
 
 #### Scenario: Service on a new server

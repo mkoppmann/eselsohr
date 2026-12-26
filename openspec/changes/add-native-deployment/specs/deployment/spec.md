@@ -98,17 +98,21 @@ The operator still opens the firewall and, for nginx, accepts the terms of the c
 - **THEN** the configuration isn’t built, and the message names the option
 
 ### Requirement: Limits for clients
-The configurations of nginx SHALL limit the connections and requests of each client.
+The configurations of nginx SHALL limit the connections and requests of each client, which is an address of IPv4 or a network of 64 bits of IPv6.
 The documentation MUST say that Caddy has no such limits without a plugin.
 
 #### Scenario: Client with many requests
 - **WHEN** a client sends more requests than the limit of nginx allows
 - **THEN** nginx rejects some of them without asking the server
 
+#### Scenario: Client with many addresses
+- **WHEN** a client that has reached the limit sends requests from another address of its IPv6 network
+- **THEN** nginx rejects them too
+
 ### Requirement: Redacted proxy logs
 The documented reverse proxies and those of the NixOS module MUST NOT write the path, the query, or the form of a request to any of their logs, because these contain bearers, tags, and searched texts.
 This includes redirects from HTTP and messages about failed and rejected requests.
-It doesn’t cover the level DEBUG of Caddy, about which the documentation warns, and requests that are malformed before nginx knows their host.
+It doesn’t cover the level DEBUG of Caddy, about which the documentation warns, and requests that don’t name the host of the server, or are malformed before they do.
 
 #### Scenario: Request with a bearer URL
 - **WHEN** a client opens a bearer URL with a tag in its query and submits a form of this page through the proxy

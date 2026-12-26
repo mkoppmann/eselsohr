@@ -190,6 +190,7 @@ Any proxy has to do the following:
 
 - offer HTTPS with HSTS and speak HTTP/1.1 to Eselsohr, which speaks no HTTP/2
 - read a form completely before it connects to Eselsohr, which Caddy only does with `request_buffers`, and pass on its `Content-Length`, since a chunked form receives 411
+- reject a form of more than 160 KiB itself, because Eselsohr answers before such a form has arrived, and this response can get lost
 - accept a page as fast as Eselsohr sends it, even if the browser reads slowly, since the connection could otherwise end before
 - compress no page, also not with Brotli, because the length of a compressed page could reveal parts of its bearer; see [add-page-design](../archive/2026-12-25-add-page-design/design.md)
 - write neither paths nor queries to any log: a path contains a bearer, and a query a tag or a searched text
@@ -200,7 +201,11 @@ The defaults of both proxies write paths to a log in more places than the access
 - nginx logs failed requests, and NixOS puts the redirect from HTTP into a server block of its own, which ignores the settings of the website.
 - NixOS turns on an access log for each website of Caddy, and Caddy writes failed requests to its general log, even if the website discards its own.
 
-Two cases remain: at the level DEBUG, Caddy logs the paths of all websites together, and nginx uses the log of its default website for a request that is malformed before its `Host` header.
+Two cases remain: at the level DEBUG, Caddy logs the paths of all websites together, and nginx uses the log of its default website for a request that doesn’t name the host of Eselsohr, or that is malformed before it does.
+
+nginx accepts five requests per second from each client, and up to 100 more in a row, but handles only 50 of them at the same time, which are a quarter of the connections that Eselsohr handles.
+A page takes one request, so a browser can open 50 of them at once.
+With IPv6, a customer usually gets a network of 64 bits, whose addresses therefore count as one client.
 
 Caddy limits no clients, and the README says so.
 The plugin [caddy-ratelimit](https://github.com/mholt/caddy-ratelimit) needs a Caddy built for it, with a hash that changes with every version, so the module would delay the updates of a program that also serves other websites.

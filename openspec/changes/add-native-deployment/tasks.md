@@ -61,7 +61,7 @@ One pull request each, whose checks and reviews follow `AGENTS.md`.
 
 ## 4. Reverse proxy
 
-- [ ] 4.1 Configure nginx through the NixOS module.
+- [x] 4.1 Configure nginx through the NixOS module.
   - Goal: an operator only sets the public origin and `reverseProxy = "nginx"`.
   - Scope: the option, with everything that `design.md` lists for a proxy; the README, and the spec `nix-packaging`, which rules out a proxy.
   - Settle first: limits that a browser with several full pages doesn’t reach, and how they count IPv6 addresses.
