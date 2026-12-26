@@ -344,16 +344,17 @@ copyFailure = \case
     ForeignSchema -> "The tables of the collection differ from those that this version of Eselsohr creates."
     InvalidIdentity -> openFailure InvalidMetadata
     Deleted -> "The collection has no owner link, because its owner deleted it."
-    NotDatabase -> "Its file is not a database. If it is empty, which an interrupted create-collection can cause, you can delete it."
+    NotDatabase -> "Its file is not a database. Restore a backup of it. If there is none and the file is empty, which an interrupted create-collection can cause, you can delete it."
     _ -> damaged
 
 storingFailure :: CollectionId -> BackupProblem -> Text
 storingFailure collection = \case
-    NotBackedUp (NotOpened Missing) -> "There are backups of collection " <> name <> ", but it has no file. If you removed it on purpose, move or delete its backups."
+    NotBackedUp (NotOpened Missing) -> "There are backups of collection " <> name <> ", but it has no file. If its owner deleted it or you removed it, move or delete all files with its name in the directory for the backups. Otherwise, restore the newest one, which also brings back links that were revoked since then."
     NotBackedUp NotCopied -> missing "It could not be copied. The command needs write access to the directory for the backups, space for two copies there, and enough memory for another one."
     NotBackedUp err -> missing (backupFailure err)
     FileNotWritten -> missing "It could not be written to the directory for the backups."
-    WrongClock -> "The clock was wrong when collection " <> name <> " was backed up or deleted, or is wrong now, so no old backup was deleted. If it is right now, move or delete the backups with a wrong time."
+    WrongBackupTime -> "There is a backup of collection " <> name <> " from the future, so no old one was deleted. If the clock is right now, move the backups with a wrong time to another directory."
+    WrongDeletionTime -> "Collection " <> name <> " seems to have been deleted in the future or before its last backup, so no old one was deleted. If the clock is right now, set the time of the deletion to the present by running this in the data directory: touch -h collections/" <> name <> ".sqlite"
     NotDeleted -> "The old backups of collection " <> name <> " could not be deleted."
   where
     name = renderCollectionId collection

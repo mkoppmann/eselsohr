@@ -24,10 +24,20 @@ Other programs, other machines, and versions of Eselsohr without this lock don�
 
 ### Requirement: User of a command
 Every command that opens collection files MUST refuse to run if its user doesn’t own the collections directory, because the service couldn’t open the files that it creates.
+Only this user can read the collections, backups, and copies that a command creates, also temporary ones.
 
 #### Scenario: Command of another user
 - **WHEN** root runs a command on a collections directory that belongs to the user of the service
 - **THEN** the command fails and creates no file
+
+### Requirement: Advice that keeps the articles
+A message or the guidance for operators MUST NOT recommend deleting a file or a backup that may contain the only copy of articles that somebody still needs.
+If it names a deletion as a way out, it SHALL say when this is right, such as after a removal on purpose, and recommend a restore for the other cases.
+The guidance SHALL show how to keep a file that `backup` refuses before a restore replaces it, because it may contain articles that the backup lacks.
+
+#### Scenario: Empty file
+- **WHEN** a command finds an empty file of a collection
+- **THEN** its message recommends restoring a backup, and deleting the file only if there is none
 
 ### Requirement: Commands beside the running application
 Backups, exports, and root resets SHALL work while the application runs, and leave it and its other collections usable.
@@ -111,7 +121,7 @@ It leaves no contents of the collection in another file of the data directory.
 - **THEN** the collections directory contains no copy of the collection
 
 ### Requirement: Stored backups
-The command `backup-all` SHALL store a backup of every collection in an existing directory that the operator names, in a new file that only its user can read.
+The command `backup-all` SHALL store a backup of every collection in an existing directory that the operator names, in a new file.
 The name of this file consists of the identifier of the collection and the time in UTC at which the backup began.
 A file MUST NOT get this name before the backup is complete and synchronized, or replace another file.
 The command MUST NOT change or delete a path that a file in the collections directory names.
@@ -163,11 +173,24 @@ It also deletes incomplete files of this age, and MUST NOT change any file whose
 ### Requirement: Old backups despite a wrong clock
 Each run of `backup-all` SHALL delete at most two backups of a collection, the oldest first, so that a run with a wrong clock can’t cost more.
 A lower number of days therefore takes effect over several runs.
-If a backup or the deletion of the collection is from the future, or a backup is newer than this deletion, the clock is or was wrong, so the command MUST delete no backup of this collection, report this, and fail.
+If a backup or the deletion of the collection is from the future, or a backup is newer than this deletion, the clock is or was wrong.
+The command MUST then delete no backup of this collection, say how to correct the wrong time, and fail.
 
 #### Scenario: Clock that jumps ahead
 - **WHEN** the clock is a year ahead during one run
-- **THEN** this run deletes the two oldest backups of each collection, and once the clock is right again, the next one deletes nothing and reports the wrong clock
+- **THEN** this run deletes the two oldest backups of each collection, and once the clock is right again, the next one deletes nothing and reports the wrong time
+
+#### Scenario: Deletion with a wrong time
+- **WHEN** the clock was wrong when the owner deleted a collection, and the operator follows the message of `backup-all`
+- **THEN** the next run succeeds, and the last backup stays for 30 more days
+
+### Requirement: Time of a deletion
+The time of a deletion SHALL be that of the last change of the collection’s file, which no command changes afterward unless it removes or replaces the file.
+A deletion is from the future if it is later than the end of the attempt to back up the collection, because this attempt can wait for the deletion.
+
+#### Scenario: Deletion during a run
+- **WHEN** the owner deletes a collection while `backup-all` waits for it
+- **THEN** its last backup stays, and the command succeeds
 
 ### Requirement: Restore in one step
 A restore SHALL read a backup from standard input, check a copy of it, and only then replace the collection in one step.
@@ -228,7 +251,7 @@ It MUST also refuse one in which a link isn’t one level deeper than the one it
 - **THEN** the command refuses it and leaves the stored collections unchanged
 
 ### Requirement: Move to another server
-A restore SHALL create the file of a collection that the data directory doesn’t contain, with mode 0600.
+A restore SHALL create the file of a collection that the data directory doesn’t contain.
 The links keep their secrets, permissions, and deadlines, and work with the public origin of the new server.
 Operator guidance SHALL state that the old server accepts these links, also after a revocation on the new one, until the file is out of its collections directory, and keep the old application stopped from the backup until then.
 
@@ -332,7 +355,7 @@ Other collections keep their contents, and the command MUST name those that it c
 - **THEN** it reports the collection, leaves the file unchanged, and removes the files of other deleted collections
 
 ### Requirement: Files of collections with stored backups
-If the operator names the directory of the stored backups, `cleanup` SHALL keep the file of a deleted collection as long as this directory contains a backup of it, because `backup-all` needs the time of its deletion and reports backups without a file.
+If the operator names the directory of the stored backups, `cleanup` SHALL keep the file of a deleted collection as long as this directory contains a backup of it, also an incomplete one, because `backup-all` needs the time of its deletion and reports backups without a file.
 If this directory can’t be read, the command MUST remove nothing.
 The command on NixOS SHALL name the directory of the daily backups, which it can read but not change.
 

@@ -60,7 +60,7 @@ import System.Posix.Signals (Signal, sigINT, sigKILL, sigTERM, signalProcess)
 import System.Posix.Terminal (openPseudoTerminal)
 import System.Posix.Types (Fd (..))
 import System.Posix.User (getEffectiveUserID)
-import System.Process (CmdSpec (..), CreateProcess (..), ProcessHandle, StdStream (..), createPipe, getPid, getProcessExitCode, proc, terminateProcess, waitForProcess, withCreateProcess)
+import System.Process (CmdSpec (..), CreateProcess (..), ProcessHandle, StdStream (..), createPipe, getPid, getProcessExitCode, proc, readCreateProcess, terminateProcess, waitForProcess, withCreateProcess)
 import System.Timeout (timeout)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
@@ -666,8 +666,8 @@ storedBackupTests =
                     [ "There is no new backup of collection " <> name damaged <> ". This version of Eselsohr does not support the schema version of the collection."
                     , "There is no new backup of collection " <> name interrupted <> ". A change of the collection was interrupted. To undo it, open the collection in the browser or back it up with the command backup."
                     , "There is no new backup of collection " <> name piped <> ". The file of the collection cannot be opened or read."
-                    , "There are backups of collection " <> Char8.pack someCollection <> ", but it has no file. If you removed it on purpose, move or delete its backups."
-                    , "The clock was wrong when collection " <> name ahead <> " was backed up or deleted, or is wrong now, so no old backup was deleted. If it is right now, move or delete the backups with a wrong time."
+                    , "There are backups of collection " <> Char8.pack someCollection <> ", but it has no file. If its owner deleted it or you removed it, move or delete all files with its name in the directory for the backups. Otherwise, restore the newest one, which also brings back links that were revoked since then."
+                    , "There is a backup of collection " <> name ahead <> " from the future, so no old one was deleted. If the clock is right now, move the backups with a wrong time to another directory."
                     , "The old backups of collection " <> name stuck <> " could not be deleted."
                     ]
             files <- listDirectory (backups directory)
@@ -677,6 +677,21 @@ storedBackupTests =
             run [dataDirectory directory, publicOrigin] ["backup", identifierOf interrupted] >>= (@?= ExitSuccess) . finishedStatus
             again <- backUpAll directory []
             filter (name interrupted `Char8.isInfixOf`) (Char8.lines (finishedErrors again)) @?= []
+        , testCase "the command in the message corrects a deletion with a wrong time" . withBackups $ \directory -> do
+            owner <- createOwner directory
+            time <- getCurrentTime
+            let file = collectionOf directory owner
+                old = backupFileName (BackupFile (bearerCollection owner) (addUTCTime (-(31 * nominalDay)) time) Complete)
+            SQL.withConnection file $ \connection ->
+                mapM_ (SQL.execute_ connection) ["DELETE FROM capability_permission", "DELETE FROM capability", "DELETE FROM article"]
+            writeFile (backups directory </> old) ""
+            forM_ [-32, 1] $ \number -> do
+                setModificationTime file (addUTCTime (number * nominalDay) time)
+                backUpAll directory []
+                    >>= (@?= Finished (ExitFailure 1) "" ("Collection " <> name owner <> " seems to have been deleted in the future or before its last backup, so no old one was deleted. If the clock is right now, set the time of the deletion to the present by running this in the data directory: touch -h collections/" <> name owner <> ".sqlite\n"))
+                readCreateProcess (proc "touch" ["-h", "collections" </> collectionFile owner]){cwd = Just directory} "" >>= (@?= "")
+                backUpAll directory [] >>= (@?= Finished ExitSuccess "" "")
+                listDirectory (backups directory) >>= (@?= [old])
         , testCase "a backup waits for the end of a write, and leaves it out" . withBackups $ \directory -> do
             owner <- createOwner directory
             SQL.withConnection (collectionOf directory owner) $ \connection -> do
@@ -1050,7 +1065,7 @@ cleanupTests =
             (finishedStatus finished, length (Char8.lines (finishedOutput finished))) @?= (ExitFailure 1, 1)
             sort (Char8.lines (finishedErrors finished))
                 @?= sort
-                    [ "There is a problem with collection " <> Char8.pack (identifierOf empty) <> ". Its file is not a database. If it is empty, which an interrupted create-collection can cause, you can delete it."
+                    [ "There is a problem with collection " <> Char8.pack (identifierOf empty) <> ". Its file is not a database. Restore a backup of it. If there is none and the file is empty, which an interrupted create-collection can cause, you can delete it."
                     , "There is a problem with collection " <> Char8.pack (identifierOf newer) <> ". This version of Eselsohr does not support the schema version of the collection."
                     , "The file of the deleted collection " <> Char8.pack (identifierOf stuck) <> " could not be removed."
                     ]

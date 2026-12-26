@@ -133,13 +133,14 @@ After the last backup of a deleted collection comes the deletion, so it goes thi
 | --- | --- |
 | New backups fail, and the last good one gets old | It deletes nothing of a collection without a new backup. This includes a collection whose file is missing, for example because a disk isn’t mounted. |
 | The clock is ahead, and every backup looks old | It deletes at most two backups of a collection in each run, the oldest first. One would not be enough to catch up after the number of days was lowered. |
-| The clock was wrong before, or is behind now | If a backup or the deletion is from the future, or a backup newer than the deletion, it deletes nothing of this collection and reports it. |
+| The clock was wrong before, or is behind now | If a backup or the deletion is from the future, or a backup newer than the deletion, it deletes nothing of this collection and reports it. The operator corrects a backup by moving it, and a deletion by touching the file. |
 | Another directory takes the place of this one during a run | It enters the directory first, and stores and deletes the backups there until the end. |
 | The application is compromised, and its files make SQLite change others, such as a journal that names a stored backup | SQLite only opens the copy. A collection with an interrupted write is reported until something else opens it, such as a browser or `backup`. |
 | The directory contains other files | It only deletes files whose name is exactly one that it gives. |
 
 The time of a backup comes from its name, because copying a file can change the time of the file.
 The time of a deletion is the one at which the file of the collection last changed, since nothing writes to a deleted collection, and a later time only keeps the last backup longer.
+The command compares it with the clock after the copy, because the owner can delete the collection while the command waits for it.
 A collection counts as deleted if its copy passes all other checks and contains neither a grant nor an article.
 
 Every problem is reported with the identifier of the collection and leads to a failing status, but doesn’t stop the backups of the other collections.
