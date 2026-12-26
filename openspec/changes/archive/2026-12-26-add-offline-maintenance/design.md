@@ -2,7 +2,7 @@
 
 ## Context
 
-Each collection is one SQLite file, `data/collections/<collection-id>.sqlite`; see [collection storage](../../specs/collection-storage/spec.md).
+Each collection is one SQLite file, `data/collections/<collection-id>.sqlite`; see [collection storage](../../../specs/collection-storage/spec.md).
 Its schema version is stored in SQLite’s `user_version`, and opening accepts only version 1, rejecting zero, negative, and newer versions without initializing or migrating the file.
 Initialization installs the schema and identity atomically into an already-open empty database, without creating a file or root grant.
 Writes require existing DELETE journaling, and the adapter never converts journal modes.
@@ -357,7 +357,7 @@ Every holder of a link can name the collection, so the operator has to recognize
 
 ### Deleted-file cleanup
 
-The deletion by the owner removes the articles and grants in one transaction and keeps the file, as D5 in the design of [add-link-sharing-and-owner-lifecycle](../archive/2026-12-25-add-link-sharing-and-owner-lifecycle/design.md) describes.
+The deletion by the owner removes the articles and grants in one transaction and keeps the file, as D5 in the design of [add-link-sharing-and-owner-lifecycle](../2026-12-25-add-link-sharing-and-owner-lifecycle/design.md) describes.
 `eselsohr-v2 cleanup [--backups DIRECTORY]` removes such files.
 It holds the lock alone, so no request uses them, first removes what interrupted backups and restores left, and then handles each collection:
 
