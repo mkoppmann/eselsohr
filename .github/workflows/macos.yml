@@ -2,9 +2,9 @@ name: macos
 
 on:
   workflow_dispatch:
-  # A branch only finds its own caches and those of rewrite, so rewrite needs new ones when their keys change.
+  # A branch only finds its own caches and those of the default branch, so the default branch needs new ones when their keys change.
   push:
-    branches: [rewrite]
+    branches: [main, rewrite]
     paths:
       - cabal-v2.project
       - cabal-v2.project.freeze

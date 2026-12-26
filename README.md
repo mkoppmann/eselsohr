@@ -20,8 +20,8 @@ If you have [Nix installed](https://nixos.org/download.html) with [Flakes suppor
 ```shell
 export ESELSOHR_DATA_DIR=$HOME/eselsohr ESELSOHR_PUBLIC_ORIGIN=http://127.0.0.1:6979
 mkdir -p "$ESELSOHR_DATA_DIR/collections"
-nix run github:mkoppmann/eselsohr/rewrite -- create-collection
-nix run github:mkoppmann/eselsohr/rewrite -- serve
+nix run github:mkoppmann/eselsohr -- create-collection
+nix run github:mkoppmann/eselsohr -- serve
 ```
 
 The first build takes some minutes, because Nix compiles most of the dependencies.
@@ -46,7 +46,7 @@ This example also sets up a daily backup, and nginx with a certificate from Letâ
 {
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    eselsohr.url = "github:mkoppmann/eselsohr/rewrite";
+    eselsohr.url = "github:mkoppmann/eselsohr";
   };
 
   outputs =
@@ -90,7 +90,7 @@ All options are described in [nix/module.nix](nix/module.nix) and [nix/reverse-p
 `nix build` has to run on Linux with the same architecture as the server, which doesnâ€™t need Nix itself if you copy the archive `result` to it:
 
 ```shell
-nix build github:mkoppmann/eselsohr/rewrite#image
+nix build github:mkoppmann/eselsohr#image
 docker load --input result
 docker network create eselsohr
 docker run --detach --name eselsohr --restart unless-stopped --read-only --ulimit core=1 \

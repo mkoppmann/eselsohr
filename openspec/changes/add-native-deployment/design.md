@@ -54,7 +54,7 @@ Before that, it installs this archive with the commands of the README, which are
 The author raises the version, sets the tag, tries the draft, which nobody else sees, and publishes it.
 Without a tag, it only builds and tests, for a pull request that changes the workflow, these files, or the libraries, and whenever someone starts it.
 Only the job that creates the draft may write to the repository, and it runs no code of the project.
-The build uses no cache, since every other workflow on `rewrite` could change the binary through it, and therefore takes longer.
+The build uses no cache, since every other workflow on the default branch could change the binary through it, and therefore takes longer.
 
 The binary comes from the runner of `gate`, so it needs the glibc of Ubuntu 24.04 or a later one, which Debian has since version 13.
 A fix in one of its Haskell libraries or in SQLite needs a new version, while the C libraries come from the system.

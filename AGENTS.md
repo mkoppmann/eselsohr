@@ -31,12 +31,13 @@ The `/opsx:` commands work on them, or the `$openspec-` skills in Codex.
 ## Autonomous work
 
 Agents work on the rewrite without waiting for the author, who reviews afterward, mostly on a phone.
-The integration branch is `rewrite`, which is also the default branch for the time being.
-`main` and `openspec-migration` are frozen.
+The integration branch is the default branch, which the author can rename at any time.
+`git ls-remote --symref origin HEAD` shows its name.
+`openspec-migration` is frozen, and so is `main` while it isn’t the default branch.
 
 ### Choosing the next task
 
-1. Repair what slows everyone down: a red `rewrite` branch, a failed nightly run or a stuck pull request (`scripts/pull-request.sh list` shows both), a flaky test, a broken tool, or a warm `gate` run above ten minutes.
+1. Repair what slows everyone down: a red default branch, a failed nightly run or a stuck pull request (`scripts/pull-request.sh list` shows both), a flaky test, a broken tool, or a warm `gate` run above ten minutes.
 2. Apply answers that the author gave to open decisions.
 3. Take the next open task from `openspec/changes/`, in this order: `add-development-shell` as soon as nixpkgs has the final GHC 9.12.5, `remove-version-1`, `add-native-deployment`, `cut-over-to-root-package`.
 4. Between two milestones, do a health pass: read the code, tests, specs, and docs of the finished one again, simplify, shorten, remove what is unused, close gaps in the tests, and run `nix flake update`.
@@ -46,7 +47,7 @@ If a task is blocked, record what is missing and take the next one.
 
 ### Pull requests
 
-Each task gets its own branch from `rewrite`, with a short kebab-case name, and one pull request that a person can review in about ten minutes.
+Each task gets its own branch from the default branch, with a short kebab-case name, and one pull request that a person can review in about ten minutes.
 
 1. Run `scripts/check.sh`, which is also what CI runs. If the change replaces tests, also break the code in the ways that the old ones caught, and check that the new ones fail.
 2. Let a subagent with a fresh context review the diff. It gets the spec and this file, but not the reasoning behind the change.

@@ -7,7 +7,7 @@ on:
     # Runs at 17:26 UTC on Fri.
     - cron: '26 17 * * 5'
   push:
-    branches: [ "main" ]
+    branches: [main, rewrite]
 
 # Declare default permissions as read only.
 permissions: read-all

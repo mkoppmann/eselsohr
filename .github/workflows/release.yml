@@ -42,7 +42,7 @@ jobs:
           echo "ghc=$GHC_VERSION" >> "$GITHUB_OUTPUT"
           echo "cabal=$CABAL_VERSION" >> "$GITHUB_OUTPUT"
 
-      # Nothing comes from a cache, because every other workflow on rewrite could change its content.
+      # Nothing comes from a cache, because every other workflow on the default branch could change its content.
       - uses: haskell-actions/setup@0512451d82f3ca8c147db62e30464e7c4ca63d30 # v2.9.1
         with:
           ghc-version: ${{ steps.versions.outputs.ghc }}
