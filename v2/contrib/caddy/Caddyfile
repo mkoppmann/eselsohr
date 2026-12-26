@@ -1,0 +1,51 @@
+# Offers Eselsohr 2 through Caddy, as the README describes.
+# Replace bookmarks.example.org by the host of the public origin everywhere.
+# The NixOS module reads the block log and both websites too.
+#
+# If this Caddy serves other websites, some of their settings could let it log links to Eselsohr:
+# Another log in the first block needs the settings of the one below, which shortens the paths of all websites.
+# A website that also matches this host, such as *.example.org, can’t use handle_errors.
+# If one of them uses bind, the two of Eselsohr need it too.
+{
+	# Every user of the server can connect to the default port, and let Caddy log the paths.
+	admin unix//var/lib/caddy/admin.sock
+
+	# This log contains failed requests, and also interrupted responses, which Caddy doesn’t separate by website.
+	# Eselsohr also understands an encoded b.
+	log {
+		exclude http.log.error.eselsohr http.log.access.eselsohr
+		format filter {
+			request>uri regexp /(b|%62)/.* /b/
+		}
+	}
+}
+
+bookmarks.example.org {
+	# Whoever knows a path has access to its page.
+	# The general log leaves out what belongs to this one.
+	log eselsohr {
+		output discard
+	}
+	# Caddy would choose the log by the host as the client writes it, and could find another one.
+	log_name eselsohr
+
+	header Strict-Transport-Security max-age=31536000
+
+	# The limit of Eselsohr, which rejects a larger form before it arrives, so that Caddy could answer with 502.
+	request_body {
+		max_size 160KiB
+	}
+
+	# Eselsohr ends connections that wait for a slow browser, so Caddy has room for the largest form and page.
+	# For the container, write 127.0.0.1:6979, or the path of its socket.
+	reverse_proxy unix//run/eselsohr/socket {
+		request_buffers 200KiB
+		response_buffers 8MiB
+	}
+}
+
+# Caddy would redirect by itself, but let a website for other hosts log the path.
+http://bookmarks.example.org {
+	log_name eselsohr
+	redir https://bookmarks.example.org{uri} permanent
+}
