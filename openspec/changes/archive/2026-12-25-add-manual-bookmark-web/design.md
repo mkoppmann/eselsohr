@@ -9,21 +9,21 @@ Adding articles, changing read state, deleting articles, and describing a presen
 
 ### Legacy evidence
 
-The legacy [server](../../../../src/Lib/Ui/Server.hs) sets no-store, no-referrer, nosniff, and a restrictive CSP, and Lucid provides escaped rendering.
+The legacy [server](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/Ui/Server.hs) sets no-store, no-referrer, nosniff, and a restrictive CSP, and Lucid provides escaped rendering.
 These are worthwhile choices to keep.
 The same server applies POST method override and trusts a forwarded client-IP header without a configured trusted-proxy boundary.
-The override serves the Servant `Delete` and `Patch` endpoints in the [routes](../../../../src/Lib/Ui/Web/Route.hs), which HTML forms reach only through a hidden `_method` field; see [Shared](../../../../src/Lib/Ui/Web/Page/Shared.hs).
+The override serves the Servant `Delete` and `Patch` endpoints in the [routes](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/Ui/Web/Route.hs), which HTML forms reach only through a hidden `_method` field; see [Shared](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/Ui/Web/Page/Shared.hs).
 The same routes take the bearer as an optional `QueryParam "acc"`, so a handler can run without one.
-The legacy [access token](../../../../src/Lib/Ui/Dto/Accesstoken.hs) serializes a resource and capability identifier and is presented to these fixed routes, so the request, not the capability, selects the operation.
-Controllers, such as the [article list controller](../../../../src/Lib/Ui/Web/Controller/ArticleList.hs), use unconstrained form `goto` values for redirects.
-HTTPS and HSTS behavior also needs an explicit proxy contract; see [AddHsts](../../../../src/Network/Wai/Middleware/AddHsts.hs), which enables HSTS from an untrusted `X-Forwarded-Proto` header.
+The legacy [access token](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/Ui/Dto/Accesstoken.hs) serializes a resource and capability identifier and is presented to these fixed routes, so the request, not the capability, selects the operation.
+Controllers, such as the [article list controller](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/Ui/Web/Controller/ArticleList.hs), use unconstrained form `goto` values for redirects.
+HTTPS and HSTS behavior also needs an explicit proxy contract; see [AddHsts](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Network/Wai/Middleware/AddHsts.hs), which enables HSTS from an untrusted `X-Forwarded-Proto` header.
 
-[Config](../../../../src/Config.hs) silently falls back for several malformed values.
+[Config](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Config.hs) silently falls back for several malformed values.
 `clearEnv` unsets the entire process environment, not just Eselsohr variables.
 `sanitizePath` adds a trailing directory separator and is also used for TLS certificate and key paths.
-The legacy [README](../../../../README.md) listens on `127.0.0.1:6979` by default, defaults its base URL to `http://localhost`, and also offers optional public collection creation.
+The legacy [README](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/README.md) listens on `127.0.0.1:6979` by default, defaults its base URL to `http://localhost`, and also offers optional public collection creation.
 
-The [HTTP test setup](../../../../test/Test/Ui/Web/Controller/Shared.hs) brackets its data directory but starts asynchronous servers without retaining and cancelling their handles.
+The [HTTP test setup](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/test/Test/Ui/Web/Controller/Shared.hs) brackets its data directory but starts asynchronous servers without retaining and cancelling their handles.
 It uses fixed port 6980 and bypasses production URI validation, so the suite does not establish the production restrictions.
 Replacement integration tests need scoped lifetimes, ephemeral ports where a real listener is necessary, multiple collection files, and actual handlers.
 

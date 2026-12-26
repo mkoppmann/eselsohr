@@ -2,8 +2,8 @@
 
 ## Context
 
-[eselsohr.cabal](../../../../eselsohr.cabal) targets GHC 9.8 with `base ^>=4.19.1.0`.
-[cabal.project](../../../../cabal.project) is an ordinary Cabal project; native Cabal does not intrinsically require Nix.
+[eselsohr.cabal](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/eselsohr.cabal) targets GHC 9.8 with `base ^>=4.19.1.0`.
+[cabal.project](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/cabal.project) is an ordinary Cabal project; native Cabal does not intrinsically require Nix.
 The available toolchain is GHC 9.10.3 (`base` 4.20.2.0) and Cabal 3.16.1.0.
 `cabal build --offline --dry-run --builddir=<temporary-build-dir> all` and the corresponding `cabal test` both exit 1 with Cabal-7107: the legacy base constraint excludes the installed 4.20.2.0.
 Neither reaches compilation or test execution, and the intended GHC 9.8 build remains unverified.
@@ -11,7 +11,7 @@ Legacy bounds, legacy dependencies, and global tool configuration were left unch
 
 The legacy application stores article URLs, titles, creation times, and a read or unread state.
 Users can list articles, edit titles, mark them read or unread, delete them, and share access to a collection or article; collection overview links manage everyday access links, and capabilities can have a petname and expiration.
-There are no user accounts; see the legacy [routes](../../../../src/Lib/Ui/Web/Route.hs) and [commands](../../../../src/Lib/App/Command.hs).
+There are no user accounts; see the legacy [routes](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/Ui/Web/Route.hs) and [commands](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/App/Command.hs).
 The legacy findings recorded in this and later changes come from source inspection, not a complete security audit; no exploit was run, and none of them was fixed in the legacy code.
 
 The legacy code uses MTL-style interfaces and compressed JSON collection files.
@@ -128,7 +128,7 @@ Offline checks use the installed compiler and existing package-index and depende
 | CI | REPLACE | Native fast feedback, honest cache inputs, expensive work on separate events. |
 | Deployment | SIMPLIFY | Retain non-root/private-state intent, validate one executable and explicit operational dependencies. |
 
-The [README](../../../../README.md) treats capability-based security as an experiment.
+The [README](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/README.md) treats capability-based security as an experiment.
 Pure functions, explicit effects, separate collection resources, and authorization witnesses were deliberate teaching ideas, and Clean/Hexagonal/Three Layer Cake examples influenced the directory structure.
 That organization does not establish the security claims: a publicly accessible operation does not gain protection merely by being expressed as a capability, and a narrow port name does not restrict a broad implementation.
 Preserve the small product, explicit sharing, simple HTML, meaningful domain values, and attention to operational hardening, not a technique merely because it was one of the experiments.

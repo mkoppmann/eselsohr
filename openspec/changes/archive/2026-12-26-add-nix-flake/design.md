@@ -95,7 +95,7 @@ The output of this unit goes to the terminal and not to the journal, because it 
 The module opens no port in the firewall, because this depends on the server.
 The option for a reverse proxy is part of `add-native-deployment`.
 
-The service starts from the restrictions of the [legacy unit](../../../../contrib/systemd/eselsohr.service).
+The service starts from the restrictions of the [legacy unit](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/contrib/systemd/eselsohr.service).
 Its user is fixed, because the data of a dynamic one would be in `/var/lib/private`, where a backup of `/var/lib/eselsohr` only finds a symbolic link.
 It can’t reach `/tmp` instead of having a private one, which would be a second place to write to; SQLite keeps its temporary data in memory.
 It also can’t reach the directories that `ProtectSystem=strict` leaves partly writable, such as `/dev/shm`, nor use io_uring and `socketpair`, which would open the sockets of other services despite `RestrictAddressFamilies`.

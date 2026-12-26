@@ -2,16 +2,16 @@
 
 ## Context
 
-The legacy application fetches a submitted URL and extracts the first `h1`, not an article archive; see [the scraper](../../../../src/Lib/Infra/Adapter/Scraper.hs).
-`Command.createArticle` in [Command.hs](../../../../src/Lib/App/Command.hs) calls the scraper before `canCreateArticles`, so an unauthorized add attempt can reach the network-fetch path.
-[Uri.hs](../../../../src/Lib/Domain/Uri.hs) checks schemes, ports, literal addresses, and the name `localhost`, but does not bind a DNS result to the actual socket.
-It also exports its constructor and `unfilteredUri`, and the [controller](../../../../src/Lib/Ui/Web/Controller/ArticleList.hs) uses unfiltered parsing in Dev and Test modes.
+The legacy application fetches a submitted URL and extracts the first `h1`, not an article archive; see [the scraper](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/Infra/Adapter/Scraper.hs).
+`Command.createArticle` in [Command.hs](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/App/Command.hs) calls the scraper before `canCreateArticles`, so an unauthorized add attempt can reach the network-fetch path.
+[Uri.hs](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/Domain/Uri.hs) checks schemes, ports, literal addresses, and the name `localhost`, but does not bind a DNS result to the actual socket.
+It also exports its constructor and `unfilteredUri`, and the [controller](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/src/Lib/Ui/Web/Controller/ArticleList.hs) uses unfiltered parsing in Dev and Test modes.
 The validation even permits a missing scheme.
 
 The production scraper calls Scalpel's ordinary `scrapeURL` with `MonadIO`.
 The inspected code does not establish redirect revalidation, DNS-rebinding protection, public-address socket pinning, or application-specific response limits.
 Literal-address validation tests cannot establish those properties.
-The [HTTP test setup](../../../../test/Test/Ui/Web/Controller/Shared.hs) starts asynchronous servers on fixed port 6980 without retaining and cancelling their handles, and bypasses production URI validation.
+The [HTTP test setup](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/test/Test/Ui/Web/Controller/Shared.hs) starts asynchronous servers on fixed port 6980 without retaining and cancelling their handles, and bypasses production URI validation.
 The legacy suite therefore does not establish the fetcher's restrictions.
 
 The replacement’s `WebUrl` requires an absolute HTTP(S) URL with a nonempty host, no userinfo, and an omitted or default port; see [validated values](../../../specs/validated-values/spec.md).
