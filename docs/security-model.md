@@ -1,0 +1,106 @@
+# Security model
+
+Eselsohr has no accounts, so everything depends on the links: what they permit, how they are checked, and how they stay secret.
+The [security-boundaries spec](../openspec/specs/security-boundaries/spec.md) states the threat model.
+
+## Links
+
+A link looks like `https://bookmarks.example.org/b/v2.<collection>.<secret>`.
+The part after `/b/` is called a bearer, because whoever has it can use it.
+
+- The collection is a random identifier, which only names the file and permits nothing.
+- The secret consists of 256 random bits, which nobody can guess.
+
+The file of the collection contains only a SHA-256 hash of both, so Eselsohr can show a new link only once.
+A stolen backup therefore contains no working link, but all articles, and the names and permissions of the links.
+
+There are no cookies either.
+Another website can therefore not use the access of its visitors, because it would need to know their link.
+
+## Grants
+
+The hash belongs to a grant, which says what the link permits:
+
+- its permissions, a subset of `ReadArticles`, `AddArticles`, `ChangeTitles`, `ChangeTags`, `ChangeReadState`, `DeleteArticles`, `Delegate`, `InspectLinks`, and `RevokeLinks`
+- its scope, which is the whole collection or one article
+- its deadline
+- its parent, the grant of the link with which it was created
+
+No permission includes another, and changing an article also needs `ReadArticles`.
+`InspectLinks` and `RevokeLinks` only reach the links below the one that has them.
+
+The owner’s grant has every permission, no deadline, and no parent, and only it can delete the collection.
+Every other link is somewhere below it:
+
+- Owner: everything
+  - Phone: everything except managing links, for 90 days
+  - Book club: read articles and create links, for 30 days
+    - Alice: read one article, for 7 days
+
+Only a link with `Delegate` can create others, at most four levels below the owner.
+A new link never has more permissions, a wider scope, or a later deadline than its parent.
+Revoking a link also ends those below it, so without the link of the book club, the one of Alice doesn’t work either.
+
+[`Capability`](../src/Eselsohr/Capability.hs) contains the rules between a link and its parent, and [`Authorization`](../src/Eselsohr/Authorization.hs) decides what a link may do.
+Both are pure functions, so the tests can try them with any grant at any time.
+
+## Checking a link
+
+Everything that a link can do is an operation, such as adding an article or listing the links, and runs in one SQLite transaction:
+
+1. Find the grant by the hash of the bearer, and load its ancestors up to the owner’s grant.
+2. Check that none of them has expired, and that none permits more than its parent.
+3. Decide whether the grant permits this operation on this article or collection.
+4. Seal the checked values in a request, whose type allows only this transaction to execute it.
+5. Execute the request.
+
+[`Authority`](../persistence/Eselsohr/Store/SQLite/Internal/Authority.hs) contains the first three steps, and for example [`Articles`](../persistence/Eselsohr/Store/SQLite/Articles.hs) the others.
+All steps see the same state, so nothing changes between the check and the execution.
+The next operation checks the link again, so a revoked one can only finish what it has already begun.
+The web interface also asks in advance what a link permits, for example to leave out forms, but this answer never replaces the check.
+
+A malformed, unknown, expired, or revoked link gets the same page as one that submits something it doesn’t permit, and this page doesn’t tell the reason.
+If the collection is busy or damaged, all of them get an error page instead, which confirms that the collection exists.
+
+## Links that only add
+
+With only `AddArticles`, somebody can contribute to a collection without seeing it.
+The page shows no articles, and the response to an addition doesn’t tell whether the collection already contained the URL.
+Many additions can still reveal something, for example through their times roughly how many articles there are, or whether a whole list of URLs is stored.
+Whoever fills the collection also learns how many places were free, and at the last one, whether a certain URL is stored.
+
+## Keeping links secret
+
+A link is an address, so it could end up wherever addresses are stored or sent:
+
+- The server writes no access log, its messages never contain a link, and the documented reverse proxies don’t log the paths of its pages, with the exceptions in [OPERATING.md](../OPERATING.md#reverse-proxy).
+- The pages forbid the browser to cache them and to send their address to other websites.
+- The pages contain the link too, so these proxies don’t compress them, because their length could reveal a part of it, and write none to a temporary file.
+- The content security policy allows no scripts and no resources from other addresses.
+- The server doesn’t start with a public origin without HTTPS, unless its host is the machine itself, such as `localhost`.
+
+The history of the browser, chat applications that show a preview of a link, and copies that people make are beyond the control of Eselsohr.
+A link for each device, which expires and can be revoked, is therefore safer than the owner link.
+
+## Input from others
+
+- Titles, URLs, tags, and names have types of their own, which only accept valid values, and the pages escape them.
+- The text of all SQL statements is fixed, and values are only passed as parameters.
+- Rows from a file are validated again, and a malformed grant permits nothing.
+
+If an article is added without a title, the server requests a page that somebody else chose, which could lead it to an internal service.
+Therefore, [`Visit`](../src/Eselsohr/Fetch/Visit.hs) and [`Address`](../src/Eselsohr/Fetch/Address.hs) check each URL and all addresses of its host, also for every redirect, and only a checked address is connected to.
+A fetch has limits for its time, size, and memory, and the rest of the code only learns the title, or that there is none.
+A server in the operator’s network that has a public address still looks like any other website.
+
+## What this can’t prevent
+
+- Whoever gets a link can use it until it expires or somebody revokes it.
+  If this is the owner link, the operator can [replace it](../OPERATING.md#replacing-the-owner-link).
+- Revoking a link doesn’t take back what somebody has already read, and restoring a backup brings back the links that it contains.
+- The operator can read and change every collection, and so can an attacker who controls the process or the data directory.
+  Types and separate files only limit mistakes.
+  The NixOS module, the service for systemd, and the container keep such a process from changing other files, but not from using the network.
+- The server can’t tell clients apart, so its limits for articles, links, connections, and fetches apply to all of them together.
+  Limiting a single client is left to the [reverse proxy](../OPERATING.md#reverse-proxy), which nginx does and Caddy doesn’t.
+- If the clock of the server is set back, expired links work again.
