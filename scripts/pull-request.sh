@@ -2,7 +2,7 @@
 # Open and merge pull requests for the default branch.
 #
 #   list                                  show the open pull requests, their gate, and failed nightly runs
-#   macos                                 push this branch and test it on macOS, or show the result
+#   macos                                 update this branch on GitHub and test it on macOS, or show the result
 #   images DIRECTORY                      push this branch and the PNG files for its description, and print their addresses
 #   open [--draft] TITLE FILE [LABEL...]  push this branch and open its pull request, or update it
 #   ready NUMBER                          end the draft state of a pull request
@@ -52,13 +52,26 @@ gate() { # COMMIT
           else "red" end')
     for workflow in $optional; do
         [ "$gate" = green ] || break
-        gate=$(gh api "repos/$repo/actions/workflows/$workflow.yml/runs?head_sha=$1" --jq '
-            [.workflow_runs[] | select(.event != "workflow_dispatch")] | max_by(.created_at)
-            | if . == null or .conclusion == "success" then "green"
+        gate=$(runs "$workflow" "$1" '
+            map(select(.event != "workflow_dispatch")) | max_by(.created_at) // empty
+            | if .conclusion == "success" then "green"
               elif .status != "completed" then "running"
-              else "red" end')
+              else "red" end') || gate=unknown
+        gate=${gate:-green}
     done
     echo "$gate"
+}
+
+# Apply FILTER to the runs of a workflow for a commit.
+# If GitHub filters by the commit, it can miss a run that started minutes ago, and otherwise it only shows the last hundred.
+runs() { # WORKFLOW COMMIT FILTER
+    local query run
+    for query in per_page=100 "head_sha=$2"; do
+        run=$(gh api "repos/$repo/actions/workflows/$1.yml/runs?$query" --jq '
+            [.workflow_runs[] | select(.head_sha == "'"$2"'")] | '"$3") || return 1
+        [ -z "$run" ] || break
+    done
+    echo "$run"
 }
 
 # Print the last run on the default branch of each workflow outside of gate if it failed.
@@ -113,17 +126,18 @@ push() { # BRANCH or COMMIT:REF
 
 macos() {
     [ $# -eq 0 ] || usage
-    local branch commit workflow=repos/$repo/actions/workflows/macos.yml run
+    local branch run pushed
     branch=$(topic_branch)
-    commit=$(git rev-parse HEAD)
-    run=$(gh api "$workflow/runs?head_sha=$commit&per_page=1" --jq '
-        .workflow_runs[] | "\(.conclusion // .status): \(.html_url)"')
+    run=$(runs macos "$(git rev-parse HEAD)" '.[0] // empty | "\(.conclusion // .status): \(.html_url)"')
     if [ -n "$run" ]; then
         echo "$run"
         return
     fi
+    pushed=$(git ls-remote origin "refs/heads/$branch")
+    [ -n "$pushed" ] ||
+        die "$branch isn’t on GitHub yet, where only the author can delete a branch. If your pull request will use it, call git push -u origin $branch first."
     push "$branch"
-    gh api "$workflow/dispatches" -f ref="$branch" --silent
+    gh api "repos/$repo/actions/workflows/macos.yml/dispatches" -f ref="$branch" --silent
     echo "The run takes about three minutes, or up to 15 after a change of the pins. Schedule a check that calls this command again."
 }
 
