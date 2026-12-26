@@ -467,6 +467,15 @@ pkgs.testers.runNixOSTest {
             server.wait_until_succeeds(interrupted, timeout=datetime.timedelta(seconds=30))
 
     if proxy == "nginx":
+        with subtest("nginx keeps forms and the pages for a slow browser in its memory"):
+            # A temporary file changes the time of its directory, even once it is deleted.
+            server.succeed("touch /root/before")
+            t.assertEqual(status(f"--data-binary @/tmp/full {owner}/add"), "422")
+            t.assertEqual(status(f"--limit-rate 1k --max-time 10 {owner}"), "200")
+            directories = server.succeed("find /tmp /var -type d -path '*nginx*' '(' -name '*proxy*' -o -name '*client_body*' ')'").split()
+            assert len(directories) >= 2, directories
+            t.assertEqual(server.succeed(f"find {' '.join(directories)} -newer /root/before"), "")
+
         with subtest("A client with several addresses has a limited number of requests at once"):
             def from_address(address: str, arguments: str) -> str:
                 return f"--interface 2001:db8:0:{address} --resolve 'links.example.org:443:[2001:db8::1]' {arguments}"

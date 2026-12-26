@@ -197,6 +197,7 @@ Any proxy has to do the following:
 - accept a page as fast as Eselsohr sends it, even if the browser reads slowly, since the connection could otherwise end before
 - compress no page, also not with Brotli, because the length of a compressed page could reveal parts of its bearer; see [add-page-design](../archive/2026-12-25-add-page-design/design.md)
 - write neither paths nor queries to any log: a path contains a bearer, and a query a tag or a searched text
+- keep forms and pages in the memory, because a temporary file would bring their bearers to the disk
 - limit the connections and requests of each client
 
 The defaults of both proxies write paths to a log in more places than the access log of the website:
@@ -219,6 +220,10 @@ Three cases remain:
 - A website of Caddy with `handle_errors` for `*.example.org` also gets the failed requests of the other hosts, and can log them.
   With such a directive for Eselsohr, Caddy would log the failed requests of all websites only at the level DEBUG.
 - Both proxies can log a request that is malformed or doesn’t name the host of Eselsohr, for Caddy also one with a dot at its end.
+
+By default, nginx writes a page to a temporary file if it doesn’t fit into 32 or 64 KiB of memory and the browser reads slowly, and also every form of more than 16 KiB.
+Its buffers therefore have room for 8 MiB, like those for Caddy, which writes no such files.
+The largest page that we measured has 2.4 MB.
 
 nginx accepts five requests per second from each client, and up to 100 more in a row, but handles only 50 of them at the same time, which are a quarter of the connections that Eselsohr handles.
 A page takes one request, so a browser can open 50 of them at once.

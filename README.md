@@ -286,7 +286,7 @@ With the container, leave out `usermod`, and write the address of its port or th
 Any other proxy has to:
 
 * offer HTTPS with [HSTS](https://en.wikipedia.org/wiki/HTTP_Strict_Transport_Security), and speak HTTP/1.1 to Eselsohr
-* log no paths and queries, also not in messages about failed requests
+* log no paths and queries, also not in messages about failed requests, and write no page to a temporary file
 * leave the pages uncompressed, because their length could reveal parts of the path
 * reject forms of more than 160 KiB, and connect to Eselsohr only once it has received the whole form, whose `Content-Length` it passes on
 * read a page without waiting for the browser, because Eselsohr ends slow connections
