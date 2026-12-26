@@ -76,6 +76,12 @@ The dependencies are kept in the cache of GitHub Actions under a key of the plat
 It contains only what the public cache of NixOS lacks, which leaves the download of GHC and the build of Eselsohr itself for a run without changed inputs.
 Nix comes from the installer of the NixOS project, with its version and checksums in `scripts/versions.env`, since an action would be one more dependency.
 
+### Linters for the Nix files
+
+statix and deadnix notice needless repetition and unused code, which nixfmt keeps.
+Both come from the pinned nixpkgs, so there is no version to maintain, and `gate` doesn’t wait for them.
+An update of nixpkgs can bring new rules, which then need a fix in the same pull request.
+
 ### Development shell
 
 It became the change [add-development-shell](../../add-development-shell/design.md), because the release candidate of GHC 9.12.5 in nixpkgs doesn’t fit the freeze file.
