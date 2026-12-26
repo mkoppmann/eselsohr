@@ -202,8 +202,21 @@ The defaults of both proxies write paths to a log in more places than the access
 
 - nginx logs failed requests, and NixOS puts the redirect from HTTP into a server block of its own, which ignores the settings of the website.
 - NixOS turns on an access log for each website of Caddy, and Caddy writes failed requests to its general log, even if the website discards its own.
+- At the levels WARN and INFO, this log also contains interrupted responses, and Caddy can’t leave out only those of one website.
+- A website of Caddy for `http://*.example.org` logs the redirects of a host without a website of its own for HTTP.
 
-Two cases remain: at the level DEBUG, Caddy logs the paths of all websites together, and nginx uses the log of its default website for a request that doesn’t name the host of Eselsohr, or that is malformed before it does.
+The module therefore shortens the paths in the general log of Caddy from `/b/` on, with which every page begins, also for other websites.
+An operator who changes this log has to repeat these settings, and NixOS doesn’t build a configuration without them.
+
+Caddy offers its administration on a port, to which every user of the server can connect, for example to let Caddy log the paths.
+The module moves it to a socket that only Caddy and root can open, unless the operator sets another address.
+
+Three cases remain:
+
+- At the level DEBUG, Caddy can log the paths of all websites together.
+- A website of Caddy with `handle_errors` for `*.example.org` also gets the failed requests of the other hosts, and can log them.
+  With such a directive for Eselsohr, Caddy would log the failed requests of all websites only at the level DEBUG.
+- Both proxies can log a request that is malformed or doesn’t name the host of Eselsohr, for Caddy also one with a dot at its end.
 
 nginx accepts five requests per second from each client, and up to 100 more in a row, but handles only 50 of them at the same time, which are a quarter of the connections that Eselsohr handles.
 A page takes one request, so a browser can open 50 of them at once.

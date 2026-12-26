@@ -82,7 +82,7 @@ Tests run both configurations; with another proxy, the operator has to check wha
 
 ### Requirement: Reverse proxy on NixOS
 If the operator chooses nginx or Caddy in the NixOS module, the module SHALL configure this proxy for the host of the public origin, with the same properties as the documented configuration.
-The module MUST leave the other websites of this proxy as they are, and configure no proxy unless the operator chooses one.
+The module MUST leave the other websites of this proxy as they are, except that the general log of Caddy shortens their paths from `/b/` on, and configure no proxy unless the operator chooses one.
 The operator still opens the firewall and, for nginx, accepts the terms of the certificate authority.
 
 #### Scenario: New website
@@ -97,6 +97,13 @@ The operator still opens the firewall and, for nginx, accepts the terms of the c
 - **WHEN** the operator chooses a proxy for a public origin with plain HTTP or a port
 - **THEN** the configuration isn’t built, and the message names the option
 
+### Requirement: Administration of the reverse proxy on NixOS
+With the NixOS module, other users of the server MUST NOT be able to read or change the configuration of the running proxy, unless the operator opens its administration to them.
+
+#### Scenario: Another user of the server
+- **WHEN** a user who is neither root nor that of Caddy connects to the administration of Caddy
+- **THEN** the connection is refused
+
 ### Requirement: Limits for clients
 The configurations of nginx SHALL limit the connections and requests of each client, which is an address of IPv4 or a network of 64 bits of IPv6.
 The documentation MUST say that Caddy has no such limits without a plugin.
@@ -110,9 +117,10 @@ The documentation MUST say that Caddy has no such limits without a plugin.
 - **THEN** nginx rejects them too
 
 ### Requirement: Redacted proxy logs
-The documented reverse proxies and those of the NixOS module MUST NOT write the path, the query, or the form of a request to any of their logs, because these contain bearers, tags, and searched texts.
-This includes redirects from HTTP and messages about failed and rejected requests.
-It doesn’t cover the level DEBUG of Caddy, about which the documentation warns, and requests that don’t name the host of the server, or are malformed before they do.
+The documented reverse proxies and those of the NixOS module MUST NOT log the path, the query, or the form of a request, because these contain bearers, tags, and searched texts.
+This includes redirected, failed, and rejected requests.
+For an interrupted response, Caddy MAY log the path without what follows `/b/`.
+It doesn’t cover requests that are malformed or don’t name the host, and for Caddy, as documented, the level DEBUG and another website that handles errors for this host.
 
 #### Scenario: Request with a bearer URL
 - **WHEN** a client opens a bearer URL with a tag in its query and submits a form of this page through the proxy
@@ -125,6 +133,14 @@ It doesn’t cover the level DEBUG of Caddy, about which the documentation warns
 #### Scenario: Server that doesn’t answer
 - **WHEN** a client opens a bearer URL while the server is stopped, or nginx rejects this request because of its limits
 - **THEN** the logs of the proxy contain no part of the bearer
+
+#### Scenario: Interrupted response
+- **WHEN** a client disconnects while it receives a page through Caddy, whose log has the level INFO
+- **THEN** the logs of the proxy contain no part of the bearer
+
+#### Scenario: Changed log of Caddy
+- **WHEN** the operator changes the general log of Caddy in the NixOS module without the settings that redact it
+- **THEN** the configuration isn’t built, and the message contains these settings
 
 ### Requirement: Uncompressed pages
 The documented reverse proxies and those of the NixOS module SHALL NOT compress the pages of the server, because the length of a compressed page can reveal parts of the bearer it contains to someone who adds titles and observes the traffic.

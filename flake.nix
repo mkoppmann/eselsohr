@@ -42,7 +42,7 @@
       nixosModules.default = lib.modules.importApply ./nix/module.nix { inherit self; };
 
       # Building the package also runs the tests of Eselsohr.
-      # The module, its reverse proxy, and the fetching of titles are only tested on x86-64, because the ARM runners of GitHub can’t start virtual machines.
+      # The module, its reverse proxies, and the fetching of titles are only tested on x86-64, because the ARM runners of GitHub can’t start virtual machines.
       checks = eachSystem (
         pkgs:
         {
@@ -54,9 +54,15 @@
             inherit pkgs;
             module = self.nixosModules.default;
           };
-          reverse-proxy = import ./nix/test-reverse-proxy.nix {
+          nginx = import ./nix/test-reverse-proxy.nix {
             inherit pkgs;
             module = self.nixosModules.default;
+            proxy = "nginx";
+          };
+          caddy = import ./nix/test-reverse-proxy.nix {
+            inherit pkgs;
+            module = self.nixosModules.default;
+            proxy = "caddy";
           };
           fetch = import ./nix/test-fetch.nix {
             inherit pkgs;

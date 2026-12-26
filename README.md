@@ -125,6 +125,18 @@ nginx then logs no request to Eselsohr, except for a malformed one that it canâ€
 It answers with the status 429 if a client sends more than five requests per second for a while, or more than 50 at once.
 With IPv6, all addresses with the same first 64 bits count as one client.
 
+For Caddy, which accepts the terms of the certificate authority itself, these options are enough:
+
+```nix
+{
+  services.eselsohr.reverseProxy = "caddy";
+  services.caddy.openFirewall = true;
+}
+```
+
+It doesnâ€™t limit the requests of a client, so nginx is the better choice if strangers can reach the server.
+At the level DEBUG, the log of Caddy can contain links to the pages.
+
 Another reverse proxy has to speak HTTP/1.1 to Eselsohr.
 It must not log the paths of requests, also not in messages about failed ones, because whoever knows the path of a page has access to it, and must not compress the pages, because their length could reveal parts of this path.
 On NixOS, Eselsohr listens on the Unix socket `/run/eselsohr/socket`, to which only root and the group `eselsohr` can connect.

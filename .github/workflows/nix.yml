@@ -94,7 +94,7 @@ jobs:
             --extra-conf "experimental-features = nix-command flakes" --extra-conf "trusted-users = root $USER"
           echo /nix/var/nix/profiles/default/bin >> "$GITHUB_PATH"
 
-      # Three tests start virtual machines, which would be emulated without this access.
+      # Four tests start virtual machines, which would be emulated without this access.
       - name: Let Nix use the virtualization of the runner
         if: matrix.system == 'x86_64-linux'
         run: sudo chmod 666 /dev/kvm
