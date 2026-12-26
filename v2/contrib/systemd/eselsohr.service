@@ -1,0 +1,70 @@
+# Runs Eselsohr 2 as a service, as the README describes.
+# The NixOS module reads this file, and sets only the programs and the variables itself.
+
+[Unit]
+Description=Eselsohr
+# systemd opens the socket, so the service needs no access to Unix sockets or to their directory.
+Requires=eselsohr.socket
+After=network.target
+
+[Service]
+Type=exec
+Environment=ESELSOHR_DATA_DIR=/var/lib/eselsohr
+Environment=ESELSOHR_LISTEN=systemd
+# The other variables, of which ESELSOHR_PUBLIC_ORIGIN is required.
+EnvironmentFile=/etc/eselsohr.conf
+ExecStartPre=mkdir -p /var/lib/eselsohr/collections
+ExecStart=/usr/local/bin/eselsohr-v2 serve
+Restart=on-failure
+# Without this pause, systemd would give up after five attempts.
+RestartSec=5
+
+User=eselsohr
+Group=eselsohr
+# systemd only creates the outer directory. It acts as root, and the service could replace the inner one by a link.
+StateDirectory=eselsohr
+StateDirectoryMode=0700
+UMask=0077
+
+# The memory contains bearers. With the limit 0, the kernel would still pass it to a crash reporter, such as the one of Ubuntu.
+LimitCORE=1
+
+# The data directory is the only place to write to.
+# ProtectSystem leaves parts of /dev, /run, and /sys writable, and the last two directories can contain files of other programs.
+ProtectSystem=strict
+ReadOnlyPaths=/run
+InaccessiblePaths=/dev/mqueue /dev/shm /sys /tmp /var/tmp
+# Nothing else in this directory is visible, also if it is created later, such as the one with the backups.
+TemporaryFileSystem=/var/lib:ro
+BindPaths=/var/lib/eselsohr
+# openSUSE stores the certificates of the authorities there.
+BindReadOnlyPaths=-/var/lib/ca-certificates
+PrivateDevices=true
+ProtectHome=true
+
+CapabilityBoundingSet=
+LockPersonality=true
+MemoryDenyWriteExecute=true
+NoNewPrivileges=true
+PrivateIPC=true
+PrivateUsers=true
+ProcSubset=pid
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+SystemCallArchitectures=native
+SystemCallErrorNumber=EPERM
+# RestrictAddressFamilies doesn’t see the sockets that socketpair and io_uring, a part of @aio, open.
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @aio socketpair
+
+[Install]
+WantedBy=multi-user.target

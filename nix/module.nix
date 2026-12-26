@@ -22,72 +22,68 @@ let
     ESELSOHR_COLLECTION_QUOTA = toString cfg.collectionQuota;
   };
 
-  # The service and the commands run with the same user, directories, and restrictions.
-  # Settings that a server adds to the unit of the service itself don’t reach the commands.
-  shared = {
-    User = "eselsohr";
-    Group = "eselsohr";
-    # systemd only creates the outer directory. It acts as root, and the service could replace the inner one by a link.
-    StateDirectory = "eselsohr";
-    StateDirectoryMode = "0700";
-    UMask = "0077";
-    ExecStartPre = "${pkgs.coreutils}/bin/mkdir -p ${dataDirectory}/collections";
+  # Reads the sections of a unit file. A setting with several lines becomes a list, as in the options of NixOS.
+  # A line that is neither a setting nor a comment, such as the rest of a continued one, is an error.
+  readUnit =
+    file:
+    let
+      isSetting = line: line != "" && !lib.hasPrefix "#" line;
+      readSetting =
+        line:
+        let
+          setting = builtins.match "([A-Za-z]+)=(.*)" line;
+          value = lib.last setting;
+        in
+        {
+          ${lib.head setting} = if value == "true" then true else value;
+        };
+      join = _: values: if lib.length values == 1 then lib.head values else values;
+      readSection =
+        section:
+        let
+          lines = lib.splitString "\n" section;
+        in
+        {
+          name = lib.removeSuffix "]" (lib.head lines);
+          value = lib.zipAttrsWith join (map readSetting (lib.filter isSetting (lib.tail lines)));
+        };
+    in
+    lib.listToAttrs (
+      map readSection (lib.tail (lib.splitString "\n[" ("\n" + builtins.readFile file)))
+    );
 
-    # The memory contains bearers. With the limit 0, the kernel would still pass it to a crash reporter, such as the one of Ubuntu.
-    LimitCORE = 1;
+  serviceFile = readUnit ../v2/contrib/systemd/eselsohr.service;
+  socketFile = readUnit ../v2/contrib/systemd/eselsohr.socket;
+  backupFile = readUnit ../v2/contrib/systemd/eselsohr-backup.service;
 
-    # The data directory is the only place to write to.
-    # ProtectSystem leaves parts of /dev, /run, and /sys writable, and the last two directories can contain files of other programs.
-    ProtectSystem = "strict";
-    ReadOnlyPaths = "/run";
-    InaccessiblePaths = [
-      "/dev/mqueue"
-      "/dev/shm"
-      "/sys"
-      "/tmp"
-      "/var/tmp"
+  # On NixOS, the variables come from the options, and the programs are in other places.
+  withoutVariables =
+    unit:
+    removeAttrs unit [
+      "Environment"
+      "EnvironmentFile"
     ];
-    # Nothing else in this directory is visible, also if it is created later, such as the one with the backups.
-    TemporaryFileSystem = "/var/lib:ro";
-    BindPaths = [ dataDirectory ];
-    PrivateDevices = true;
-    ProtectHome = true;
-
-    CapabilityBoundingSet = "";
-    LockPersonality = true;
-    MemoryDenyWriteExecute = true;
-    NoNewPrivileges = true;
-    PrivateIPC = true;
-    PrivateUsers = true;
-    ProcSubset = "pid";
-    ProtectClock = true;
-    ProtectControlGroups = true;
-    ProtectHostname = true;
-    ProtectKernelLogs = true;
-    ProtectKernelModules = true;
-    ProtectKernelTunables = true;
-    ProtectProc = "invisible";
-    RestrictAddressFamilies = [
-      "AF_INET"
-      "AF_INET6"
-    ];
-    RestrictNamespaces = true;
-    RestrictRealtime = true;
-    RestrictSUIDSGID = true;
-    SystemCallArchitectures = "native";
-    SystemCallErrorNumber = "EPERM";
-    # RestrictAddressFamilies doesn’t see the sockets that socketpair and io_uring, a part of @aio, open.
-    SystemCallFilter = [
-      "@system-service"
-      "~@privileged @resources @aio socketpair"
-    ];
+  service = withoutVariables serviceFile.Service // {
+    ExecStartPre = "${pkgs.coreutils}/bin/${serviceFile.Service.ExecStartPre}";
+    ExecStart = "${lib.getExe cfg.package} serve";
   };
 
-  # systemd also creates the directory of the backups.
-  withBackups = shared // {
-    StateDirectory = [
-      shared.StateDirectory
-      "eselsohr-backup"
+  # The commands run with the same user, directories, and restrictions.
+  # Settings that a server adds to the unit of the service itself don’t reach them.
+  shared = removeAttrs service [
+    "ExecStart"
+    "Restart"
+    "RestartSec"
+    "Type"
+  ];
+
+  # SQLite acts on files that a compromised service could have written, so the cleanup can only read the backups.
+  # systemd creates their directory if it is missing.
+  cleanup = shared // {
+    inherit (backupFile.Service) StateDirectory;
+    BindReadOnlyPaths = [
+      shared.BindReadOnlyPaths
+      backupDirectory
     ];
   };
 
@@ -98,9 +94,7 @@ let
     ++ lib.concatLists (
       lib.mapAttrsToList (
         name: value:
-        map (
-          item: "--property=${name}=${if lib.isBool item then lib.boolToString item else toString item}"
-        ) (lib.toList value)
+        map (item: "--property=${name}=${if item == true then "true" else item}") (lib.toList value)
       ) unit
     );
 
@@ -176,10 +170,8 @@ in
       (command "eselsohr-restore" "Restore an Eselsohr collection" ''restore "$@"'')
       (command "eselsohr-export" "Export the articles of an Eselsohr collection" ''export "$@"'')
       (command "eselsohr-reset-owner" "Reset the owner of an Eselsohr collection" ''reset-owner "$@"'')
-      # SQLite acts on files that a compromised service could have written, so this command can only read the backups.
-      # It also looks for them if the daily backups are off, because older ones can remain.
-      (commandIn (withBackups // { BindReadOnlyPaths = [ backupDirectory ]; }) "eselsohr-cleanup"
-        "Remove deleted Eselsohr collections"
+      # It also looks for backups if the daily ones are off, because older ones can remain.
+      (commandIn cleanup "eselsohr-cleanup" "Remove deleted Eselsohr collections"
         ''cleanup --backups ${backupDirectory} "$@"''
       )
     ];
@@ -190,51 +182,36 @@ in
     };
     users.groups.eselsohr = { };
 
-    # systemd opens the socket, so the service needs no access to Unix sockets or to their directory.
     systemd.sockets.eselsohr = {
-      description = "Socket of Eselsohr";
-      # Otherwise, a request would start a stopped service, for example during a restore.
-      partOf = [ "eselsohr.service" ];
+      unitConfig = lib.mapAttrs (_: lib.toList) socketFile.Unit;
       listenStreams = [ cfg.listen ];
-      socketConfig = {
-        SocketGroup = "eselsohr";
-        SocketMode = "0660";
-        # A program that still has the old socket then receives no more requests.
-        RemoveOnStop = true;
-        # An address other than the loopback one may only exist some time after the start.
-        FreeBind = true;
-      };
+      socketConfig = removeAttrs socketFile.Socket [ "ListenStream" ];
     };
 
     systemd.services.eselsohr = {
-      description = "Eselsohr";
-      requires = [ "eselsohr.socket" ];
-      after = [ "network.target" ];
+      # A server can add to a list, for example to After.
+      unitConfig = lib.mapAttrs (_: lib.toList) serviceFile.Unit;
       # A switch only opens another socket if the service changes too.
       restartTriggers = [ cfg.listen ];
-      wantedBy = [ "multi-user.target" ];
+      wantedBy = [ serviceFile.Install.WantedBy ];
       inherit environment;
-      serviceConfig = shared // {
-        ExecStart = "${lib.getExe cfg.package} serve";
-        Type = "exec";
-        Restart = "on-failure";
-        # Without this pause, systemd would give up after five attempts.
-        RestartSec = 5;
-      };
+      serviceConfig = service;
     };
 
     systemd.services.eselsohr-backup = lib.mkIf cfg.backup.enable {
-      description = "Back up all Eselsohr collections";
+      unitConfig = lib.mapAttrs (_: lib.toList) backupFile.Unit;
       startAt = lib.mkDefault "daily";
       inherit environment;
-      serviceConfig = withBackups // {
-        ExecStart = "${lib.getExe cfg.package} backup-all --days ${toString cfg.backup.days} ${backupDirectory}";
-        Type = "oneshot";
-        # A run that doesn’t end would prevent all later ones.
-        TimeoutStartSec = "1h";
-        BindPaths = shared.BindPaths ++ [ backupDirectory ];
-        PrivateNetwork = true;
-      };
+      serviceConfig =
+        shared
+        // withoutVariables backupFile.Service
+        // {
+          ExecStart = "${lib.getExe cfg.package} backup-all --days ${toString cfg.backup.days} ${backupDirectory}";
+          BindPaths = [
+            shared.BindPaths
+            backupDirectory
+          ];
+        };
     };
     # Catches up on a run during which the machine was off.
     systemd.timers.eselsohr-backup = lib.mkIf cfg.backup.enable { timerConfig.Persistent = true; };
