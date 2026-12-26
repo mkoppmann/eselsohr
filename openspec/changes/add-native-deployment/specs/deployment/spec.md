@@ -163,12 +163,13 @@ Every restriction of the service file MUST also apply to the service of the modu
 - **THEN** systemd stores a backup of each collection every day in a directory that only root and the user of the service can read, and the service itself can’t
 
 ### Requirement: Binaries for a version
-For a tag with the version of the executable, a workflow SHALL build the executable for x86-64 Linux, test it, and attach it with the files for systemd to the draft of a GitHub release.
+For a tag with the version of the executable, a workflow SHALL build the executable for x86-64 Linux, test it, and attach an archive with it, the files for systemd, and the licenses of its libraries to the draft of a GitHub release.
+The build MUST NOT use a cache, through which another workflow could change the executable.
 Only the author creates such a tag and publishes the draft.
 
 #### Scenario: Version tag
 - **WHEN** the author pushes a tag with the version of the executable
-- **THEN** a draft that only maintainers can see contains the binary and the files for systemd with which it was tested
+- **THEN** a draft that only maintainers can see contains the archive that the workflow installed and tested
 
 #### Scenario: Tag with another version
 - **WHEN** the tag differs from the version that the executable prints

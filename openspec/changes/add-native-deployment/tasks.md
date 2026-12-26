@@ -87,7 +87,7 @@ One pull request each, whose checks and reviews follow `AGENTS.md`.
   - Non-goals: other init systems, and a package.
   - Checks: `nix flake check`; `scripts/test-systemd.sh`, which installs the files as the README does, on Ubuntu 24.04, also in the workflow.
   - Security: every setting that the module had before is still in effect.
-- [ ] 5.2 Build a binary for a version tag.
+- [x] 5.2 Build a binary for a version tag.
   - Goal: a tag of the author leads to a tested draft of a release.
   - Scope: a workflow that compares the tag with the version, runs the binary with the files for systemd, and attaches all of them to a draft; the installation from a release in the README.
   - Non-goals: publishing, and tags by agents.

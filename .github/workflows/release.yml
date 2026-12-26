@@ -1,0 +1,91 @@
+name: release
+
+# To release a version, set it in v2/eselsohr-v2.cabal, v2/test/Main.hs, and the development-workflow spec, and run scripts/update-nix.sh.
+# After the merge, push a tag like v2.0.0.
+# This leaves a draft, which only maintainers see. Try its archive, describe the changes, and publish it.
+# Another run for the same tag adds another draft, so delete the earlier one.
+# Without a tag, the archive is only built and tested.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      # Changed libraries can lack a license or need another package of the system.
+      - cabal-v2.project.freeze
+      - scripts/pack-release.sh
+      - scripts/test-systemd.sh
+      - v2/contrib/systemd/**
+  push:
+    tags: ["v[0-9]*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: release (x86_64-linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the versions
+        id: versions
+        run: |
+          . scripts/versions.env
+          echo "ghc=$GHC_VERSION" >> "$GITHUB_OUTPUT"
+          echo "cabal=$CABAL_VERSION" >> "$GITHUB_OUTPUT"
+
+      # Nothing comes from a cache, because every other workflow on rewrite could change its content.
+      - uses: haskell-actions/setup@0512451d82f3ca8c147db62e30464e7c4ca63d30 # v2.9.1
+        with:
+          ghc-version: ${{ steps.versions.outputs.ghc }}
+          cabal-version: ${{ steps.versions.outputs.cabal }}
+
+      - name: Build and test
+        run: scripts/check.sh build
+
+      - name: Compare the tag with the version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(cabal run -v0 --project-file=cabal-v2.project eselsohr-v2 -- --version)
+          echo "The tag $GITHUB_REF_NAME has to belong to $version."
+          [ "$version" = "eselsohr-v2 ${GITHUB_REF_NAME#v}" ]
+
+      - name: Pack the archive
+        run: |
+          archive=$(scripts/pack-release.sh)
+          echo "ARCHIVE=$archive" >> "$GITHUB_ENV"
+
+      - name: Install the archive
+        run: sudo scripts/test-systemd.sh "$ARCHIVE"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ env.ARCHIVE }}
+          archive: false
+
+  # Only this job may write to the repository, and it runs no code from there.
+  draft:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+
+      - name: Create the draft of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" ./*.tar.gz --draft --verify-tag --title "Eselsohr ${GITHUB_REF_NAME#v}" \
+            --notes "The [README]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md#executable) describes the installation."

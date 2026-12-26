@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs EXECUTABLE with the files for systemd by the commands of the README, and tries the result.
+# Installs EXECUTABLE with the files for systemd, or ARCHIVE of scripts/pack-release.sh, by the commands of the README, and tries the result.
 # It needs root and removes nothing afterward, so run it only on a machine that you throw away, such as a runner of CI.
 set -euo pipefail
 
@@ -8,8 +8,8 @@ die() {
     exit 1
 }
 
-[ $# -eq 1 ] || die "usage: scripts/test-systemd.sh EXECUTABLE"
-executable=$(realpath "$1")
+[ $# -eq 1 ] || die "usage: scripts/test-systemd.sh EXECUTABLE|ARCHIVE"
+source=$(realpath "$1")
 cd "$(dirname "$0")/.."
 if id eselsohr >/dev/null 2>&1; then die "This machine already has a user eselsohr."; fi
 
@@ -38,10 +38,15 @@ connect_as() { # GROUP
 
 echo "The commands of the README install Eselsohr"
 work=$(mktemp -d)
-mkdir "$work/v2"
-cp -r v2/contrib "$work/v2/"
-cp "$executable" "$work/eselsohr-v2"
 installation=$(commands 'useradd ')
+if [[ $source == *.tar.gz ]]; then
+    cp "$source" "$work/"
+    installation=$(commands 'tar ')$'\n'$installation
+else
+    mkdir "$work/v2"
+    cp -r v2/contrib "$work/v2/"
+    cp "$source" "$work/eselsohr-v2"
+fi
 (cd "$work" && sh -ec "$installation")
 # This command also checks the units on which these depend, and only prints a line for an unknown setting.
 if systemd-analyze verify /etc/systemd/system/eselsohr* 2>&1 | grep eselsohr; then die "systemd found a mistake."; fi
