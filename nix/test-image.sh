@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the container image and runs it with Docker, as the README describes.
+# Builds the container image and runs it with Docker, with commands of the README and OPERATING.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -40,10 +40,21 @@ request() { # PATH [ARGUMENT...]
     curl --silent --show-error --fail --max-time 10 "$address$1" "${@:2}"
 }
 
-# Runs a command in a second container with the volume of the first one, which can be stopped, and the directory for the backups.
-second() { # COMMAND [ARGUMENT...]
-    timeout --signal KILL 20 docker run --rm --interactive --read-only --ulimit core=1 --network none --log-driver none \
-        --volumes-from "$name" --volume "$backups:/backups" --env ESELSOHR_PUBLIC_ORIGIN="$origin" eselsohr-v2 "$@"
+# The commands of OPERATING.md for a second container, with the names of this test.
+documented=$(sed -e "s|--volumes-from eselsohr |--volumes-from $name |" -e "s|/var/backups/eselsohr|$backups|" v2/OPERATING.md)
+definition=$(sed -n '/^offline() {$/,/^}$/p' <<<"$documented")
+daily=$(sed -n '/^ *docker run/{:a;/\\$/{N;ba};/ backup-all /p}' <<<"$documented")
+for command in "$definition" "$daily"; do
+    [[ $command == *"$name "*"$backups"* ]] || die "OPERATING.md contains: $command"
+done
+
+# Runs a command in a second container with the volume of the first one, which can be stopped, and read access to the backups.
+offline() { # COMMAND [ARGUMENT...]
+    timeout --signal KILL 20 bash -c "$definition"$'\n''offline "$@"' bash "$@"
+}
+
+back_up_all() {
+    timeout --signal KILL 20 bash -c "$daily"
 }
 
 docker load --input "$(nix build --no-link --print-out-paths .#image)"
@@ -76,13 +87,13 @@ for command in backup export; do
 done
 
 echo "A second container stores a backup of the collection beside the running one"
-message=$(second backup-all /backups 2>&1) || die "It says: $message"
+message=$(back_up_all 2>&1) || die "It says: $message"
 stored=$(ls "$backups")
 [[ $stored =~ ^$collection\.[0-9TZ-]+\.sqlite$ ]] || die "The directory contains: $stored"
 
 echo "A restore beside the running container changes nothing"
 request "$owner/add" --data-urlencode url=https://example.org/fish --data-urlencode title='Freshwater fish'
-if message=$(second restore --replace "$collection" 2>&1 <"$backup"); then die "It ended without a failure."; fi
+if message=$(offline restore --replace "$collection" 2>&1 <"$backup"); then die "It ended without a failure."; fi
 [[ $message == *'Eselsohr or one of its commands is using the collections.'* ]] || die "It says: $message"
 [[ $(request "$owner") == *'Freshwater fish'* ]] || die "The article is missing."
 
@@ -113,7 +124,7 @@ log=$(docker logs "$name" 2>&1 | tr -d '\0')
 
 echo "A second container replaces the collection by its backup while the first one is stopped"
 docker stop --timeout 5 "$name" >/dev/null
-message=$(second restore --replace "$collection" <"$backup")
+message=$(offline restore --replace "$collection" <"$backup")
 [[ $message == *"$collection"* ]] || die "It says: $message"
 docker rm "$name" >/dev/null
 start
@@ -124,32 +135,29 @@ page=$(request "$owner")
 echo "A second container removes the file of a deleted collection once its backups are gone"
 doomed=$(docker exec "$name" eselsohr-v2 create-collection | grep "^$origin")
 deleted=$(docker cp "$name:/data/collections" - | tar --list | sed -n 's|.*/\(.*\)\.sqlite$|\1|p' | grep -vx "$collection")
-second backup-all /backups
+back_up_all
 request "${doomed#"$origin"}/delete-collection" --data confirm=yes >/dev/null
 docker stop --timeout 5 "$name" >/dev/null
-# The command of the README, with the names of this test.
-cleanup=$(sed -n '/^docker run/{:a;/\\$/{N;ba};/ cleanup /p}' README.md |
-    sed -e "s|--volumes-from eselsohr |--volumes-from $name |" -e "s|source=/var/backups/eselsohr,|source=$backups/DIRECTORY,|")
-[[ $cleanup == *"$name"*DIRECTORY* ]] || die "The README contains: $cleanup"
-if message=$(timeout --signal KILL 20 bash -c "$cleanup" 2>&1); then die "It ended without the directory of the backups: $message"; fi
-cleanup=${cleanup/DIRECTORY/}
-message=$(timeout --signal KILL 20 bash -c "$cleanup")
+if message=$(definition=${definition/"$backups"/"$backups/missing"} offline cleanup --backups /backups 2>&1); then
+    die "It ended without the directory of the backups: $message"
+fi
+message=$(offline cleanup --backups /backups)
 [[ $message == *"Kept the file of the deleted collection $deleted"* ]] || die "It says: $message"
 rm -f "$backups/$deleted".*
-message=$(timeout --signal KILL 20 bash -c "$cleanup")
+message=$(offline cleanup --backups /backups)
 [[ $message == *"Removed the file of the deleted collection $deleted"* ]] || die "It says: $message"
 # Two backups of a collection can’t begin in the same second.
 sleep 1
-second backup-all /backups
+back_up_all
 docker start "$name" >/dev/null
 
 echo "A backup of the stopped container moves the collection to a new volume"
 docker stop --timeout 5 "$name" >/dev/null
-second backup "$collection" >"$backup"
+offline backup "$collection" >"$backup"
 docker rm "$name" >/dev/null
 docker volume rm "$name" >/dev/null
 docker create --name "$name" --volume "$name:/data" eselsohr-v2 >/dev/null
-second restore <"$backup" >/dev/null
+offline restore <"$backup" >/dev/null
 docker rm "$name" >/dev/null
 start
 [[ $(request "$owner") == *'Migratory birds'* ]] || die "The article is missing."

@@ -9,7 +9,7 @@ Work on a dedicated cutover branch and avoid parallel branches that change paths
 
 ## 2. Remove legacy code
 
-- [ ] 2.1 Remove the legacy `src/`, `app/`, `test/`, `eselsohr.cabal`, `Dockerfile`, and both files in `contrib/` once no consumer remains, and move the files of `v2/contrib/` there; verified by root build and test, Quality, HLS, and a search showing no remaining reference to the legacy `Lib` tree.
+- [ ] 2.1 Remove the legacy `src/`, `app/`, `test/`, `eselsohr.cabal`, `Dockerfile`, and both files in `contrib/` once no consumer remains, and move the files of `v2/contrib/` there and `v2/OPERATING.md` to the root; verified by root build and test, Quality, HLS, and a search showing no remaining reference to the legacy `Lib` tree.
 
 ## 3. Prune dependencies, scripts, and workflows
 
@@ -17,7 +17,7 @@ Work on a dedicated cutover branch and avoid parallel branches that change paths
 
 ## 4. Update documentation and specs
 
-- [ ] 4.1 Update `AGENTS.md`, the README, and the verification vocabulary in `openspec/config.yaml`, and remove documentation that no longer describes the code; verified by a search for `v2/`, `cabal-v2.project`, and `eselsohr-v2`, and Diff checks.
+- [ ] 4.1 Update `AGENTS.md`, the README, `OPERATING.md`, and the verification vocabulary in `openspec/config.yaml`, and remove documentation that no longer describes the code; verified by a search for `v2/`, `cabal-v2.project`, and `eselsohr-v2`, and Diff checks.
 - [ ] 4.2 Extend this change's `development-workflow` delta from the main spec as it stands at cutover: MODIFIED requirements for `Version command`, `Pinned dependency resolution`, `Formatting and linting`, `Editor integration`, and any requirement archived since, such as those from `add-native-ci`, that names `v2/`, `cabal-v2.project`, or `eselsohr-v2`, a RENAMED entry for `Independent replacement package`, and the same for `nix-packaging`; verified by `openspec show cut-over-to-root-package`, the same search over the delta, and the Specs check.
 - [ ] 4.3 Point readers of the README who want to see the version before LLMs touched the code base to the tag `eselsohr-1`; verified by reading the link, whose target exists only after 5.2.
 

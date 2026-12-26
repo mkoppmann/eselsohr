@@ -150,4 +150,4 @@ After a change of the code that fetches titles, `nix build .#checks.x86_64-linux
 Without KVM, as in the cloud sessions, the virtual machines take about nine minutes for the NixOS module, five for each of the four tests of a reverse proxy, and four for the titles.
 `nix/test-image.sh` builds the container image and tries it with Docker.
 The workflow `nix` runs all of this for such a pull request.
-These tests also run commands of the README, but a change of the README alone doesn’t start them until the next night.
+These tests also run commands of the README and `v2/OPERATING.md`, but a change of these two files alone doesn’t start them until the next night.

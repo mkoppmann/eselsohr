@@ -78,7 +78,9 @@ page=$(request "$owner")
 echo "Neither the owner URL nor the backup reaches the journal"
 journalctl --sync
 log=$(journalctl --boot --output=export | tr -d '\0')
-[[ $log == *'eselsohr-v2 create-collection'* ]] || die "The journal doesn’t contain the command."
+[[ $log == *'Eselsohr command'* ]] || die "The journal doesn’t mention the commands."
+# Somebody could pass a link instead of the name.
+[[ $log != *"backup $collection"* ]] || die "The journal contains the arguments of a command."
 [[ $log != *"${owner##*.}"* ]] || die "The journal contains the owner URL."
 [[ $log != *'Migratory birds'* ]] || die "The journal contains the backup."
 

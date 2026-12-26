@@ -28,11 +28,11 @@ let
             pass
   '';
 
-  # The block of the README that begins with these commands.
+  # The block of OPERATING.md that begins with these commands.
   replace =
     let
-      start = "umask 077\nset -C\nsystemctl stop eselsohr\n";
-      afterStart = lib.elemAt (lib.splitString "\n```shell\n${start}" (builtins.readFile ../README.md)) 1;
+      start = "systemctl stop eselsohr\n(umask 077; ";
+      afterStart = lib.elemAt (lib.splitString "\n```shell\n${start}" (builtins.readFile ../v2/OPERATING.md)) 1;
     in
     pkgs.writeText "replace" "${start}${lib.head (lib.splitString "```" afterStart)}";
 in
@@ -156,10 +156,12 @@ pkgs.testers.runNixOSTest {
         assert "Eselsohr or one of its commands is using the collections." in message, message
         assert machine.succeed(f"ls -l --inode {file}") == before
 
-    with subtest("The commands of the README replace a collection and keep its previous contents"):
+    with subtest("The documented commands replace a collection and keep its previous contents"):
         machine.succeed(
             f"sqlite3 {file} \"UPDATE article SET title = 'Native birds'\"",
             f"sed -e s/COLLECTION/{collection}/ -e s/PREVIOUS/previous.sqlite/ -e s/BACKUP/backup.sqlite/ ${replace} >/root/replace",
+            "cd /root && sh -e replace",
+            # A repetition keeps the previous contents too.
             "cd /root && sh -e replace",
         )
         assert machine.succeed("sqlite3 /root/previous.sqlite 'SELECT title FROM article'") == "Native birds\n"

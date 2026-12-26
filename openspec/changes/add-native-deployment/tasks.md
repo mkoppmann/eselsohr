@@ -69,13 +69,13 @@ One pull request each, whose checks and reviews follow `AGENTS.md`.
   - Review: requests that reach a log, such as malformed, oversized, redirected, cut off, and rejected ones, also while the server is stopped or slow.
 - [x] 4.2 Configure Caddy through the NixOS module.
   - Goal: `reverseProxy = "caddy"` gives the same as 4.1 without limits for clients, and Caddy gets the certificate.
-  - Scope: the second value of the option, the test of 4.1 for both, and the README, which recommends nginx if strangers can reach the server.
+  - Scope: the second value of the option, the test of 4.1 for both, and the documentation, which recommends nginx if strangers can reach the server.
   - Non-goals: a Caddy with plugins.
   - Checks: the same as in 4.1, also with the level INFO; the general log keeps its level for other websites; a form that arrives slowly takes no connection to Eselsohr.
   - Review: the same as in 4.1.
 - [x] 4.3 Document both proxies for other servers.
   - Goal: an operator without NixOS gets the same behavior.
-  - Scope: a file for nginx and one for Caddy in `v2/contrib/`, for the service and for the container; the README with links to them and the list of what any other proxy has to do.
+  - Scope: a file for nginx and one for Caddy in `v2/contrib/`, for the service and for the container; the documentation with links to them and the list of what any other proxy has to do.
   - Non-goals: how to get a certificate for nginx, and a proxy in a container.
   - Checks: a test of both files in virtual machines, with the scenarios of 4.1 and 4.2.
 
@@ -98,12 +98,12 @@ One pull request each, whose checks and reviews follow `AGENTS.md`.
 
 - [ ] 6.1 Document updates, and rehearse all procedures.
   - Goal: an update loses no data, and every documented command works.
-  - Scope: updates of the module, the container, and the binary in the README, with a backup first and the way back; a rehearsal.
+  - Scope: updates of the module, the container, and the binary in `v2/OPERATING.md`, with a backup first and the way back; a rehearsal.
   - Non-goals: automatic updates.
   - Dependencies: all tasks before it, and `add-offline-maintenance`.
-  - Checks: the commands of the README, from an earlier commit with the same format of collections to the current one and back, with requests meanwhile.
+  - Checks: the commands of the README and `v2/OPERATING.md`, from an earlier commit with the same format of collections to the current one and back, with requests meanwhile.
   - Security: the way back warns that revoked links work again.
-  - Review: follow the README with slips, such as a repeated or missing step.
+  - Review: follow both with slips, such as a repeated or missing step.
 
 ## 7. Exit review
 

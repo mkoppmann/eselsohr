@@ -1,5 +1,5 @@
 # Opens Eselsohr from another machine through nginx or Caddy, which also serve other websites.
-# The NixOS module configures them, or the commands of the README install the file for other servers.
+# The NixOS module configures them, or the commands of OPERATING.md install the file for other servers.
 {
   pkgs,
   module,
@@ -154,11 +154,11 @@ let
     ''} $out/v2/contrib/caddy/Caddyfile
   '';
 
-  # The block of the README that begins with this command.
+  # The block of OPERATING.md that begins with this command.
   install =
     let
-      start = "usermod --append --groups eselsohr ${user}\n";
-      afterStart = lib.elemAt (lib.splitString "\n```shell\n${start}" (builtins.readFile ../README.md)) 1;
+      start = "usermod --append --groups eselsohr ${user}";
+      afterStart = lib.elemAt (lib.splitString "\n```shell\n${start}" (builtins.readFile ../v2/OPERATING.md)) 1;
     in
     pkgs.writeText "install" (
       start
