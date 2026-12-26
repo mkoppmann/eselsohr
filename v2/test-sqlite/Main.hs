@@ -46,7 +46,7 @@ main = do
         putStrLn ("SQLite version and source: " <> show version)
         putStrLn ("SQLite compile options: " <> show options)
         map fst version @?= ["3.45.0"]
-        -- A build that ignores the flags of cabal-v2.project contains full-text search and other unused parts.
+        -- A build that ignores the flags of cabal.project contains full-text search and other unused parts.
         [option | Only option <- options, any (`Text.isPrefixOf` option) ["ENABLE_", "USE_URI"]] @?= []
 
     suiteMain . localOption (mkTimeout 5000000) $ testGroup "SQLite" [openingTests, metadataTests, lifetimeTests, lockTests, schemaTests, codecTests, bearerTests, createTests, grantTests, readTests, listingTests, addTests, quotaTests, previewTests, titleTests, stateTests, deletionTests, linkTests, descendantTests, collectionDeletionTests, checkTests, backupTests, backupDirectoryTests, restoreTests, cleanupTests, exportTests, resetTests, turnTests, runtimeTests, fetchedAdditionTests]

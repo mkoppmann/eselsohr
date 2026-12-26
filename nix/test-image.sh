@@ -29,7 +29,7 @@ trap 'clean; rm -rf "$backup" "$output" "$pages" "$backups" "$sockets"' EXIT
 start() { # [VOLUMES]
     docker run --detach --name "$name" --read-only --ulimit core=1 \
         --network "$name" --network-alias "${origin#https://}" --publish 127.0.0.1::6979 "${1:---volume=$name:/data}" \
-        --env ESELSOHR_PUBLIC_ORIGIN="$origin" eselsohr-v2 >/dev/null
+        --env ESELSOHR_PUBLIC_ORIGIN="$origin" eselsohr >/dev/null
     find_address
 }
 
@@ -73,7 +73,7 @@ back_up_all() {
 docker load --input "$(nix build --no-link --print-out-paths .#image)"
 
 echo "The image names a missing public origin"
-if message=$(timeout --signal KILL 20 docker run --name "$name" eselsohr-v2 2>&1); then die "It ended without a failure."; fi
+if message=$(timeout --signal KILL 20 docker run --name "$name" eselsohr 2>&1); then die "It ended without a failure."; fi
 [[ $message == *ESELSOHR_PUBLIC_ORIGIN* ]] || die "It says: $message"
 clean
 
@@ -81,20 +81,20 @@ echo "The container opens a new collection and stores an article"
 # Eselsohr fetches nothing from the private addresses that Docker chooses by itself.
 docker network create --subnet 1.2.3.0/24 "$name" >/dev/null
 start
-owner=$(docker exec "$name" eselsohr-v2 create-collection | grep "^$origin")
+owner=$(docker exec "$name" eselsohr create-collection | grep "^$origin")
 owner=${owner#"$origin"}
 request "$owner/add" --data-urlencode url=https://example.org/birds --data-urlencode title='Migratory birds'
 [[ $(request "$owner") == *'Migratory birds'* ]] || die "The article is missing."
 
 echo "The container writes a backup and an export, or a message and a failing status"
 collection=$(docker cp "$name:/data/collections" - | tar --list | sed -n 's|.*/\(.*\)\.sqlite$|\1|p')
-docker exec "$name" eselsohr-v2 backup "$collection" >"$backup"
+docker exec "$name" eselsohr backup "$collection" >"$backup"
 titles=$(nix run --inputs-from . nixpkgs#sqlite -- "$backup" 'SELECT title FROM article')
 [ "$titles" = 'Migratory birds' ] || die "The backup contains: $titles"
-articles=$(docker exec "$name" eselsohr-v2 export "$collection")
+articles=$(docker exec "$name" eselsohr export "$collection")
 [[ $articles == *'>Migratory birds</A>'* ]] || die "The export contains: $articles"
 for command in backup export; do
-    if message=$(docker exec "$name" eselsohr-v2 "$command" 00000000-0000-4000-8000-000000000000 2>&1 >"$output"); then die "The $command ended without a failure."; fi
+    if message=$(docker exec "$name" eselsohr "$command" 00000000-0000-4000-8000-000000000000 2>&1 >"$output"); then die "The $command ended without a failure."; fi
     [[ $message == *'There is no collection with this identifier.'* ]] || die "The $command says: $message"
     [ ! -s "$output" ] || die "The $command wrote something."
 done
@@ -128,7 +128,7 @@ done
 
 echo "An update keeps the previous container, and the way back uses it and its image again"
 image=$(docker inspect --format '{{.Image}}' "$name")
-newer=$(docker commit "$name" eselsohr-v2)
+newer=$(docker commit "$name" eselsohr)
 update 'docker rename eselsohr eselsohr-previous'
 [ "$(docker inspect --format '{{.State.Running}}' "$name-previous")" = false ] || die "Both containers would run."
 start "--volumes-from=$name-previous"
@@ -137,12 +137,12 @@ request "$owner/add" --data-urlencode url=https://example.org/owls --data-urlenc
 update 'docker inspect eselsohr-previous'
 find_address
 [ "$(docker inspect --format '{{.Image}}' "$name")" = "$image" ] || die "The container uses the new image."
-[ "$(docker image inspect --format '{{.Id}}' eselsohr-v2)" = "$image" ] || die "The other commands use the new image."
+[ "$(docker image inspect --format '{{.Id}}' eselsohr)" = "$image" ] || die "The other commands use the new image."
 [[ $(request "$owner") == *'Snowy owls'* ]] || die "The article is missing."
 docker image rm "$newer" >/dev/null
 
 echo "The running container replaces the owner link, and the new one doesn’t reach the log"
-renewed=$(docker exec "$name" eselsohr-v2 reset-owner "$collection" | grep "^$origin")
+renewed=$(docker exec "$name" eselsohr reset-owner "$collection" | grep "^$origin")
 [[ $(request "${renewed#"$origin"}") == *'Freshwater fish'* ]] || die "The article is missing."
 status=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 10 "$address$owner")
 [ "$status" = 404 ] || die "The previous owner link gives $status."
@@ -161,7 +161,7 @@ page=$(request "$owner")
 [[ $page != *'Freshwater fish'* ]] || die "The article added after the backup is still there."
 
 echo "A second container removes the file of a deleted collection once its backups are gone"
-doomed=$(docker exec "$name" eselsohr-v2 create-collection | grep "^$origin")
+doomed=$(docker exec "$name" eselsohr create-collection | grep "^$origin")
 deleted=$(docker cp "$name:/data/collections" - | tar --list | sed -n 's|.*/\(.*\)\.sqlite$|\1|p' | grep -vx "$collection")
 back_up_all
 request "${doomed#"$origin"}/delete-collection" --data confirm=yes >/dev/null
@@ -184,7 +184,7 @@ docker stop --timeout 5 "$name" >/dev/null
 offline backup "$collection" >"$backup"
 docker rm "$name" >/dev/null
 docker volume rm "$name" >/dev/null
-docker create --name "$name" --volume "$name:/data" eselsohr-v2 >/dev/null
+docker create --name "$name" --volume "$name:/data" eselsohr >/dev/null
 offline restore <"$backup" >/dev/null
 docker rm "$name" >/dev/null
 start
@@ -197,7 +197,7 @@ echo '<!doctype html><title>Sleeping birds</title>' >"$pages/index.html"
 busybox=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#busybox)
 docker run --detach --name "$name-website" --network "$name" --network-alias website.test \
     --volume "$busybox:$busybox:ro" --volume "$pages:/pages:ro" --entrypoint "$busybox/bin/httpd" \
-    eselsohr-v2 -f -p 80 -h /pages >/dev/null
+    eselsohr -f -p 80 -h /pages >/dev/null
 docker exec "$name-website" "$busybox/bin/timeout" 20 "$busybox/bin/sh" -c "until $busybox/bin/nc -z 127.0.0.1 80; do $busybox/bin/sleep 0.1; done"
 request "$owner/add" --data-urlencode url=http://website.test/ --data title=
 [[ $(request "$owner") == *'Sleeping birds'* ]] || die "The title is missing."
@@ -206,7 +206,7 @@ echo "The container listens on a Unix socket with the group of its directory"
 docker rm --force "$name" >/dev/null
 docker run --detach --name "$name" --read-only --ulimit core=1 --network "$name" --volume "$name:/data" \
     --volume "$sockets:/run/eselsohr" --env ESELSOHR_LISTEN=/run/eselsohr/socket \
-    --env ESELSOHR_PUBLIC_ORIGIN="$origin" eselsohr-v2 >/dev/null
+    --env ESELSOHR_PUBLIC_ORIGIN="$origin" eselsohr >/dev/null
 page=$(curl --silent --show-error --fail --retry 20 --retry-delay 1 --retry-all-errors --max-time 10 \
     --unix-socket "$sockets/socket" "http://localhost$owner")
 [[ $page == *'Migratory birds'* ]] || die "The article is missing."
@@ -216,6 +216,6 @@ echo "The user can only write to the volume, the shared memory, and the message 
 # The image contains no program that could look for this. This one uses the C library of the image, and leaves out the files of its own process.
 findutils=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#findutils)
 writable=$(docker run --rm --volume "$name:/data" --volume "$findutils:$findutils:ro" --entrypoint "$findutils/bin/find" \
-    eselsohr-v2 / -path /proc -prune -o '(' -path '*/bin/*sh' -o '(' -type d -o -type f ')' '(' -writable -o -perm /6000 ')' ')' -print)
+    eselsohr / -path /proc -prune -o '(' -path '*/bin/*sh' -o '(' -type d -o -type f ')' '(' -writable -o -perm /6000 ')' ')' -print)
 grep -qx /data/collections <<<"$writable" || die "It can’t even write to the volume: $writable"
 if grep -vx -e '/data\(/.*\)\?' -e /dev/shm -e /dev/mqueue <<<"$writable"; then die "It found more."; fi

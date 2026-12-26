@@ -14,7 +14,7 @@ Environment=ESELSOHR_LISTEN=systemd
 # The other variables, of which ESELSOHR_PUBLIC_ORIGIN is required.
 EnvironmentFile=/etc/eselsohr.conf
 ExecStartPre=mkdir -p /var/lib/eselsohr/collections
-ExecStart=/usr/local/bin/eselsohr-v2 serve
+ExecStart=/usr/local/bin/eselsohr serve
 Restart=on-failure
 # Without this pause, systemd would give up after five attempts.
 RestartSec=5

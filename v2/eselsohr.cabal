@@ -1,5 +1,5 @@
 cabal-version:      3.12
-name:               eselsohr-v2
+name:               eselsohr
 version:            0.1.0.0
 synopsis:           Eselsohr 2 bookmark manager
 license:            EUPL-1.2
@@ -36,8 +36,8 @@ library
         Eselsohr.Store
         Eselsohr.Version
         Eselsohr.WebUrl
-    other-modules:     PackageInfo_eselsohr_v2
-    autogen-modules:   PackageInfo_eselsohr_v2
+    other-modules:     PackageInfo_eselsohr
+    autogen-modules:   PackageInfo_eselsohr
     hs-source-dirs:    src
     ghc-options:       -Wall
     build-depends:
@@ -89,7 +89,7 @@ library sqlite-internal
         cryptohash-sha256 ^>=0.11.102.1,
         direct-sqlite ^>=2.3.29,
         directory ^>=1.3.10.1,
-        eselsohr-v2,
+        eselsohr,
         filepath ^>=1.5.5.0,
         sqlite-simple ^>=0.4.19.0,
         text ^>=2.1.4,
@@ -112,8 +112,8 @@ library store-runtime
         bluefin ^>=0.10.1.0,
         bytestring ^>=0.12.2.0,
         containers ^>=0.7,
-        eselsohr-v2,
-        eselsohr-v2:sqlite-internal,
+        eselsohr,
+        eselsohr:sqlite-internal,
         text ^>=2.1.4,
         time ^>=1.14
 
@@ -149,8 +149,8 @@ library web
         bytestring ^>=0.12.2.0,
         containers ^>=0.7,
         cryptohash-sha256 ^>=0.11.102.1,
-        eselsohr-v2,
-        eselsohr-v2:store-runtime,
+        eselsohr,
+        eselsohr:store-runtime,
         filepath ^>=1.5.5.0,
         http-types ^>=0.12.6,
         lucid ^>=2.11.20260427,
@@ -177,7 +177,7 @@ library fetch
         bytestring ^>=0.12.2.0,
         crypton-x509-store ^>=1.10.2,
         crypton-x509-validation ^>=1.11.0,
-        eselsohr-v2,
+        eselsohr,
         http-client ^>=0.7.19,
         http-types ^>=0.12.6,
         network ^>=3.2.17.0,
@@ -186,7 +186,7 @@ library fetch
         time-hourglass ^>=0.3.0,
         tls ^>=2.7.1
 
-executable eselsohr-v2
+executable eselsohr
     import:           language, module-rules
     main-is:          Main.hs
     hs-source-dirs:   app
@@ -201,11 +201,11 @@ executable eselsohr-v2
         crypton-x509-store ^>=1.10.2,
         crypton-x509-system ^>=1.10.2,
         directory ^>=1.3.10.1,
-        eselsohr-v2,
-        eselsohr-v2:fetch,
-        eselsohr-v2:sqlite-internal,
-        eselsohr-v2:store-runtime,
-        eselsohr-v2:web,
+        eselsohr,
+        eselsohr:fetch,
+        eselsohr:sqlite-internal,
+        eselsohr:store-runtime,
+        eselsohr:web,
         text ^>=2.1.4,
         time ^>=1.14,
         unix ^>=2.8.8.0
@@ -221,11 +221,11 @@ library test-support
     build-depends:
         base ^>=4.21.3.0,
         containers ^>=0.7,
-        eselsohr-v2,
+        eselsohr,
         tasty ^>=1.5.4,
         text ^>=2.1.4
 
-test-suite eselsohr-v2-test
+test-suite eselsohr-test
     import:           language
     type:             exitcode-stdio-1.0
     main-is:          Main.hs
@@ -236,8 +236,8 @@ test-suite eselsohr-v2-test
         bluefin ^>=0.10.1.0,
         bytestring ^>=0.12.2.0,
         containers ^>=0.7,
-        eselsohr-v2,
-        eselsohr-v2:test-support,
+        eselsohr,
+        eselsohr:test-support,
         tasty ^>=1.5.4,
         tasty-hunit ^>=0.10.2,
         tasty-quickcheck ^>=0.11.1,
@@ -257,7 +257,7 @@ test-suite eselsohr-v2-test
         SuiteTests
         Values
 
-test-suite eselsohr-v2-sqlite-test
+test-suite eselsohr-sqlite-test
     import:           language
     type:             exitcode-stdio-1.0
     main-is:          Main.hs
@@ -300,10 +300,10 @@ test-suite eselsohr-v2-sqlite-test
         crypton ^>=2.3.6,
         direct-sqlite ^>=2.3.29,
         directory ^>=1.3.10.1,
-        eselsohr-v2,
-        eselsohr-v2:test-support,
-        eselsohr-v2:sqlite-internal,
-        eselsohr-v2:store-runtime,
+        eselsohr,
+        eselsohr:test-support,
+        eselsohr:sqlite-internal,
+        eselsohr:store-runtime,
         filepath ^>=1.5.5.0,
         sqlite-simple ^>=0.4.19.0,
         tasty ^>=1.5.4,
@@ -314,7 +314,7 @@ test-suite eselsohr-v2-sqlite-test
         time ^>=1.14,
         unix ^>=2.8.8.0
 
-test-suite eselsohr-v2-fetch-test
+test-suite eselsohr-fetch-test
     import:           language
     type:             exitcode-stdio-1.0
     main-is:          Main.hs
@@ -335,9 +335,9 @@ test-suite eselsohr-v2-fetch-test
         crypton-x509 ^>=1.11.1,
         crypton-x509-store ^>=1.10.2,
         directory ^>=1.3.10.1,
-        eselsohr-v2,
-        eselsohr-v2:fetch,
-        eselsohr-v2:test-support,
+        eselsohr,
+        eselsohr:fetch,
+        eselsohr:test-support,
         filepath ^>=1.5.5.0,
         http-client ^>=0.7.19,
         http-types ^>=0.12.6,
@@ -352,7 +352,7 @@ test-suite eselsohr-v2-fetch-test
         tls ^>=2.7.1,
         unix ^>=2.8.8.0
 
-test-suite eselsohr-v2-web-test
+test-suite eselsohr-web-test
     import:           language
     type:             exitcode-stdio-1.0
     main-is:          Main.hs
@@ -379,7 +379,7 @@ test-suite eselsohr-v2-web-test
         ViewTests
         WordingTests
         WebFixtures
-    build-tool-depends: eselsohr-v2:eselsohr-v2
+    build-tool-depends: eselsohr:eselsohr
     build-depends:
         base ^>=4.21.3.0,
         base64-bytestring ^>=1.2.1.0,
@@ -390,11 +390,11 @@ test-suite eselsohr-v2-web-test
         cryptohash-sha256 ^>=0.11.102.1,
         crypton ^>=2.3.6,
         directory ^>=1.3.10.1,
-        eselsohr-v2,
-        eselsohr-v2:test-support,
-        eselsohr-v2:sqlite-internal,
-        eselsohr-v2:store-runtime,
-        eselsohr-v2:web,
+        eselsohr,
+        eselsohr:test-support,
+        eselsohr:sqlite-internal,
+        eselsohr:store-runtime,
+        eselsohr:web,
         filepath ^>=1.5.5.0,
         http-types ^>=0.12.6,
         network ^>=3.2.9.0,

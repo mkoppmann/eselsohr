@@ -8,17 +8,17 @@ cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-executable=$(cabal list-bin --project-file=cabal-v2.project exe:eselsohr-v2)
+executable=$(cabal list-bin exe:eselsohr)
 version=$("$executable" --version)
 name=${version/ /-}-$(uname -m)-linux
 mkdir -p "$work/$name/v2"
-install -m 755 --strip "$executable" "$work/$name/eselsohr-v2"
+install -m 755 --strip "$executable" "$work/$name/eselsohr"
 cp -r v2/contrib "$work/$name/v2/"
 cp LICENSE "$work/$name/"
 
 # The executable contains its libraries, whose licenses require a copy of their text, and those of the tests do no harm.
 # The library rts isn’t on Hackage and has the same license as base.
-libraries=$(sed -n 's/.*any\.\([^ ]*\) ==\([0-9.]*\).*/\1-\2/p' cabal-v2.project.freeze | grep -v '^rts-')
+libraries=$(sed -n 's/.*any\.\([^ ]*\) ==\([0-9.]*\).*/\1-\2/p' cabal.project.freeze | grep -v '^rts-')
 cabal get -v0 --destdir="$work/libraries" $libraries
 (
     cd "$work/libraries"

@@ -23,11 +23,11 @@
           haskellPackages = import ./nix/haskell-packages.nix { inherit pkgs; };
         in
         {
-          default = overrideCabal (justStaticExecutables haskellPackages.eselsohr-v2) {
+          default = overrideCabal (justStaticExecutables haskellPackages.eselsohr) {
             # Warp knows where it is installed, and on macOS, the linker keeps this path although nothing uses it.
             # The package would then need Warp and GHC.
             postInstall = ''
-              remove-references-to -t ${haskellPackages.warp} $out/bin/eselsohr-v2
+              remove-references-to -t ${haskellPackages.warp} $out/bin/eselsohr
             '';
           };
         }

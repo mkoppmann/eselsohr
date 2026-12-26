@@ -2,8 +2,8 @@
 { lib, haskellPackages }:
 let
   lines = file: lib.splitString "\n" (builtins.readFile file);
-  project = lines ../cabal-v2.project;
-  frozen = lines ../cabal-v2.project.freeze;
+  project = lines ../cabal.project;
+  frozen = lines ../cabal.project.freeze;
 
   # Return the name and the value of each line that the pattern matches.
   attributes =
@@ -26,7 +26,7 @@ let
     name: _: name != "hsc2hs" && haskellPackages.${name} or true != null
   ) versions;
 
-  # This index state wins over the one in cabal-v2.project.
+  # This index state wins over the one in cabal.project.
   index-state = lib.concatStrings (
     lib.attrValues (attributes "(index-state): hackage\\.haskell\\.org (.*)" frozen)
   );
@@ -41,11 +41,11 @@ in
     );
   }) fromHackage;
 
-  # The freeze file repeats the flags of cabal-v2.project, but not its other settings.
+  # The freeze file repeats the flags of cabal.project, but not its other settings.
   unknownSettings = lib.filter (
     line:
     line != ""
     && line != "index-state: ${index-state}"
-    && builtins.match "--.*|packages: v2/eselsohr-v2\\.cabal|package .*|    flags: .*" line == null
+    && builtins.match "--.*|packages: v2/eselsohr\\.cabal|package .*|    flags: .*" line == null
   ) project;
 }

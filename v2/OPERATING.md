@@ -70,8 +70,8 @@ The following sections only name the command itself, such as `backup COLLECTION`
 How to run it depends on the installation:
 
 * on NixOS, as root: `eselsohr-backup COLLECTION`, and the others in the same way
-* with the container: `docker exec eselsohr eselsohr-v2 backup COLLECTION`
-* with the executable, as root: `as_service eselsohr-v2 backup COLLECTION`, with the function from the [installation](../README.md#executable), or without systemd: `eselsohr-v2 backup COLLECTION`, as the user and with the variables of the server
+* with the container: `docker exec eselsohr eselsohr backup COLLECTION`
+* with the executable, as root: `as_service eselsohr backup COLLECTION`, with the function from the [installation](../README.md#executable), or without systemd: `eselsohr backup COLLECTION`, as the user and with the variables of the server
 
 Only `backup-all` runs in another way, see [Backups](#backups).
 
@@ -84,7 +84,7 @@ While it is stopped, this function, which each new shell needs, runs a command i
 offline() {
   docker run --rm $([ -t 0 ] || echo --interactive) --read-only --ulimit core=1 --network none --log-driver none \
     --volumes-from eselsohr --mount type=bind,source=/var/backups/eselsohr,target=/backups,readonly \
-    --env ESELSOHR_PUBLIC_ORIGIN=https://bookmarks.example.org eselsohr-v2 "$@"
+    --env ESELSOHR_PUBLIC_ORIGIN=https://bookmarks.example.org eselsohr "$@"
 }
 ```
 
@@ -104,10 +104,10 @@ Let it run every day:
   ```shell
   docker run --rm --read-only --ulimit core=1 --network none --log-driver none \
     --volumes-from eselsohr --volume /var/backups/eselsohr:/backups \
-    --env ESELSOHR_PUBLIC_ORIGIN=https://bookmarks.example.org eselsohr-v2 backup-all /backups
+    --env ESELSOHR_PUBLIC_ORIGIN=https://bookmarks.example.org eselsohr backup-all /backups
   ```
 
-* Without systemd, prepare one with `install -d -m 700 -o eselsohr -g eselsohr /var/lib/eselsohr-backup`, and let the user of the server run `eselsohr-v2 backup-all /var/lib/eselsohr-backup` with its variables.
+* Without systemd, prepare one with `install -d -m 700 -o eselsohr -g eselsohr /var/lib/eselsohr-backup`, and let the user of the server run `eselsohr backup-all /var/lib/eselsohr-backup` with its variables.
 
 Every installation needs its own directory.
 If it is on another disk or a network drive, use one below the mount point, so that the command fails while it isn’t mounted, and a file system with permissions, so that other users can’t read the backups.
@@ -163,7 +163,7 @@ docker stop eselsohr
 docker start eselsohr
 ```
 
-With the executable, write `as_service eselsohr-v2 backup` instead of `eselsohr-backup`, and `as_service eselsohr-v2 restore` instead of `eselsohr-restore`.
+With the executable, write `as_service eselsohr backup` instead of `eselsohr-backup`, and `as_service eselsohr restore` instead of `eselsohr-restore`.
 Without systemd, leave out `as_service`, and stop and start the server yourself.
 
 If the backup of the present collection fails, nothing is restored.
@@ -218,7 +218,7 @@ docker rename eselsohr eselsohr-previous &&
 
 Start a new container with the `docker run` of the installation and the same options as before, but with `--volumes-from eselsohr-previous` instead of each `--volume`, so that it uses the same collections.
 
-These commands go back, and let `eselsohr-v2` name the previous image again:
+These commands go back, and let `eselsohr:latest` name the previous image again:
 
 ```shell
 docker inspect eselsohr-previous > /dev/null && {
@@ -226,7 +226,7 @@ docker inspect eselsohr-previous > /dev/null && {
   docker rm eselsohr
   docker rename eselsohr-previous eselsohr
 }
-docker tag "$(docker inspect --format '{{.Image}}' eselsohr)" eselsohr-v2
+docker tag "$(docker inspect --format '{{.Image}}' eselsohr)" eselsohr:latest
 docker start eselsohr
 ```
 
@@ -238,7 +238,7 @@ Download or build the new version as for the [installation](../README.md#executa
 With systemd, root runs these commands in the new directory instead of those of the installation, or in the previous one to go back:
 
 ```shell
-install -m 755 eselsohr-v2 /usr/local/bin/ &&
+install -m 755 eselsohr /usr/local/bin/ &&
   install -m 644 v2/contrib/systemd/eselsohr* /etc/systemd/system/ &&
   systemctl daemon-reload &&
   systemctl restart eselsohr
@@ -290,7 +290,7 @@ offline cleanup --backups /backups
 docker start eselsohr
 ```
 
-With the executable, write `as_service eselsohr-v2 cleanup --backups /var/lib/eselsohr-backup` instead of `eselsohr-cleanup`, and without systemd, leave out `as_service`.
+With the executable, write `as_service eselsohr cleanup --backups /var/lib/eselsohr-backup` instead of `eselsohr-cleanup`, and without systemd, leave out `as_service`.
 
 Except on NixOS, where the command contains it already, `--backups` names the directory that `backup-all` writes to.
 With the wrong one, or without the option, `backup-all` fails afterward until you delete the backups of the removed collections yourself.

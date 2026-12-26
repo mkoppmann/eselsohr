@@ -6,8 +6,8 @@ on:
   push:
     branches: [main, rewrite]
     paths:
-      - cabal-v2.project
-      - cabal-v2.project.freeze
+      - cabal.project
+      - cabal.project.freeze
       - scripts/versions.env
       - .github/workflows/build.yml
       - .github/workflows/macos.yml

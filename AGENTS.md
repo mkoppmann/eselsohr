@@ -5,7 +5,7 @@ Eselsohr 2 should stay small enough for one developer to understand the complete
 
 ## Project map
 
-- `v2/` contains Eselsohr 2, the package `eselsohr-v2`.
+- `v2/` contains Eselsohr 2, the package `eselsohr`.
 - [openspec/specs/](openspec/specs/) describes what Eselsohr 2 does now, and its limits.
 - [openspec/changes/](openspec/changes/) contains one change per milestone, with its design and tasks. Finished ones are in `archive/`.
 - [openspec/decisions/](openspec/decisions/) contains the questions that are open for the author.
@@ -136,14 +136,14 @@ For documentation, look at new files and relative links, since `scripts/pull-req
 The single commands, which work on Linux and macOS without Nix or a container, are:
 
 ```sh
-cabal build --project-file=cabal-v2.project all
-cabal test --project-file=cabal-v2.project all --test-show-details=direct
-cabal run --project-file=cabal-v2.project eselsohr-v2 -- --version
+cabal build all
+cabal test all --test-show-details=direct
+cabal run eselsohr -- --version
 ```
 
 The [development-workflow spec](openspec/specs/development-workflow/spec.md) describes the tools, the pins, and the workflows.
 
-After a change of `v2/eselsohr-v2.cabal`, `cabal-v2.project`, `cabal-v2.project.freeze`, or `flake.lock`, run `scripts/update-nix.sh` and `nix flake check`.
+After a change of `v2/eselsohr.cabal`, `cabal.project`, `cabal.project.freeze`, or `flake.lock`, run `scripts/update-nix.sh` and `nix flake check`.
 After a change of the code that fetches titles, `nix build .#checks.x86_64-linux.fetch` runs only its test in virtual machines.
 Without KVM, as in the cloud sessions, the virtual machines take about nine minutes for the NixOS module, five for each of the four tests of a reverse proxy, and four for the titles.
 `nix/test-image.sh` builds the container image and tries it with Docker.

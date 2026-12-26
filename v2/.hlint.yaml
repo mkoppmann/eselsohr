@@ -67,8 +67,8 @@
     within: []
     message: Responses are built from values only.
 
-  # Cabal generates it with functions that read environment variables; PackageInfo_eselsohr_v2 contains only constants.
-  - name: Paths_eselsohr_v2
+  # Cabal generates it with functions that read environment variables; PackageInfo_eselsohr contains only constants.
+  - name: Paths_eselsohr
     within: Main
     message: The executable chooses the environment.
 
@@ -160,7 +160,7 @@
     within: []
     message: Responses are built from values only.
 
-# Pragmas could otherwise turn off the checks: CPP hides code from HLint, and the others override the stanza module-rules in eselsohr-v2.cabal.
+# Pragmas could otherwise turn off the checks: CPP hides code from HLint, and the others override the stanza module-rules in eselsohr.cabal.
 # HLint accepts no message for the default, which forbids every OPTIONS_GHC pragma.
 - extensions:
   - name: CPP

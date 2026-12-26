@@ -67,9 +67,9 @@ commandTests =
     testGroup
         "Commands and configuration"
         [ testCase "--version prints the name and the version" $ do
-            run [] ["--version"] >>= (@?= Finished ExitSuccess ("eselsohr-v2 " <> Char8.pack version <> "\n") "")
+            run [] ["--version"] >>= (@?= Finished ExitSuccess ("eselsohr " <> Char8.pack version <> "\n") "")
         , testCase "other arguments print the usage" $ do
-            let usage = "Usage: eselsohr-v2 serve | eselsohr-v2 create-collection | eselsohr-v2 backup COLLECTION | eselsohr-v2 backup-all [--days DAYS] DIRECTORY | eselsohr-v2 export COLLECTION | eselsohr-v2 reset-owner COLLECTION | eselsohr-v2 restore [--replace COLLECTION] | eselsohr-v2 cleanup [--backups DIRECTORY] | eselsohr-v2 --version\n"
+            let usage = "Usage: eselsohr serve | eselsohr create-collection | eselsohr backup COLLECTION | eselsohr backup-all [--days DAYS] DIRECTORY | eselsohr export COLLECTION | eselsohr reset-owner COLLECTION | eselsohr restore [--replace COLLECTION] | eselsohr cleanup [--backups DIRECTORY] | eselsohr --version\n"
             finished <- mapM (run []) [[], ["--help"], ["serve", "extra"], ["create-collection", "extra"], ["backup"], ["backup", someCollection, "extra"], ["backup-all"], ["backup-all", "--days"], ["backup-all", "--days", "30"], ["backup-all", "directory", "extra"], ["backup-all", "--days", "30", "directory", "extra"], ["export"], ["export", someCollection, "extra"], ["reset-owner"], ["reset-owner", someCollection, "extra"], ["restore", someCollection], ["restore", "--replace"], ["restore", "--replace", someCollection, "extra"], ["cleanup", "directory"], ["cleanup", "--backups"], ["cleanup", "--backups", "directory", "extra"], ["--version", "extra"]]
             nub finished @?= [Finished (ExitFailure 1) "" usage]
         , testCase "an unusable configuration starts nothing and creates nothing" . withSystemTempDirectory "eselsohr-executable" $ \directory -> do
@@ -386,7 +386,7 @@ stopTests =
                     added @?= Nothing
                     takeMVar others >>= mapM_ close
                     waitForProcess process >>= (@?= ExitSuccess)
-            (_, (output, errors)) <- servingWith command{cmdspec = ShellCommand "ulimit -n 64 && exec eselsohr-v2 serve"} (loopback port) [] end (pure ())
+            (_, (output, errors)) <- servingWith command{cmdspec = ShellCommand "ulimit -n 64 && exec eselsohr serve"} (loopback port) [] end (pure ())
             (output, nub (Char8.lines errors)) @?= ("", ["A request failed with an exception of type IOException."])
             stored <- SQL.withConnection (storedPath directory owner) (`SQL.query_` "SELECT count(*) FROM article")
             stored @?= [SQL.Only (0 :: Int)]
@@ -1162,7 +1162,7 @@ runAs change environment arguments = do
 
 executable :: [(String, String)] -> [String] -> IO CreateProcess
 executable environment arguments = do
-    found <- findExecutable "eselsohr-v2"
+    found <- findExecutable "eselsohr"
     path <- maybe (assertFailure "The executable isn’t in the search path; start this suite with cabal test.") pure found
     pure (proc path arguments){env = Just environment, std_in = CreatePipe, std_out = CreatePipe, std_err = CreatePipe}
 

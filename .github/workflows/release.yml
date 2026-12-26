@@ -1,6 +1,6 @@
 name: release
 
-# To release a version, set it in v2/eselsohr-v2.cabal, v2/test/Main.hs, and the development-workflow spec, and run scripts/update-nix.sh.
+# To release a version, set it in v2/eselsohr.cabal, v2/test/Main.hs, and the development-workflow spec, and run scripts/update-nix.sh.
 # After the merge, push a tag like v2.0.0.
 # This leaves a draft, which only maintainers see. Try its archive, describe the changes, and publish it.
 # Another run for the same tag adds another draft, so delete the earlier one.
@@ -11,7 +11,7 @@ on:
     paths:
       - .github/workflows/release.yml
       # Changed libraries can lack a license or need another package of the system.
-      - cabal-v2.project.freeze
+      - cabal.project.freeze
       - scripts/pack-release.sh
       - scripts/test-systemd.sh
       - v2/contrib/systemd/**
@@ -55,9 +55,9 @@ jobs:
         if: github.ref_type == 'tag'
         working-directory: dist-check/build
         run: |
-          version=$(cabal run -v0 --project-file=cabal-v2.project eselsohr-v2 -- --version)
+          version=$(cabal run -v0 eselsohr -- --version)
           echo "The tag $GITHUB_REF_NAME has to belong to $version."
-          [ "$version" = "eselsohr-v2 ${GITHUB_REF_NAME#v}" ]
+          [ "$version" = "eselsohr ${GITHUB_REF_NAME#v}" ]
 
       - name: Pack the archive
         run: |

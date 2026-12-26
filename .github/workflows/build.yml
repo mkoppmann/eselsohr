@@ -59,10 +59,10 @@ jobs:
         id: store
         with:
           path: ${{ steps.haskell.outputs.cabal-store }}
-          key: store-${{ inputs.runner }}-${{ runner.arch }}-ghc-${{ steps.versions.outputs.ghc }}-cabal-${{ steps.versions.outputs.cabal }}-${{ hashFiles('cabal-v2.project', 'cabal-v2.project.freeze') }}
+          key: store-${{ inputs.runner }}-${{ runner.arch }}-ghc-${{ steps.versions.outputs.ghc }}-cabal-${{ steps.versions.outputs.cabal }}-${{ hashFiles('cabal.project', 'cabal.project.freeze') }}
 
       - name: Build the dependencies
-        run: cabal build --project-file=cabal-v2.project --enable-tests --only-dependencies all
+        run: cabal build --enable-tests --only-dependencies all
 
       # Saved before the tests, so a failing test doesn’t cost the next run its cache.
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

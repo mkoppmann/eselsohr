@@ -8,7 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 # shellcheck source=scripts/versions.env
 . scripts/versions.env
-freeze=cabal-v2.project.freeze
+freeze=cabal.project.freeze
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

@@ -40,7 +40,7 @@
   warp,
 }:
 mkDerivation {
-  pname = "eselsohr-v2";
+  pname = "eselsohr";
   version = "0.1.0.0";
   src = ../v2;
   isLibrary = true;
@@ -122,5 +122,5 @@ mkDerivation {
   doHaddock = false;
   description = "Eselsohr 2 bookmark manager";
   license = lib.meta.getLicenseFromSpdxId "EUPL-1.2";
-  mainProgram = "eselsohr-v2";
+  mainProgram = "eselsohr";
 }
