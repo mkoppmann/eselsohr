@@ -2,11 +2,8 @@
 Module      : StructureTests
 Description : Tests of the structure of the bearer page
 
-The tests render the pure page and read it as a tree with "Markup".
-They compare the forms that each grant sees, the folds around them, and what a rejected submission changes with tables.
-
-The page of a whole-collection reader has a form that searches its lists, links to its lists and pages, and forms that return to the same place, which other tables state, and on every other page the view must change nothing.
-One test limits the size of a page with 50 typical articles.
+The tests render the pure page, read it as a tree with "Markup", and compare it with tables.
+On a page without lists, the view must change nothing.
 
 The rules for references, labels, titles, and tags are checked on every page of 'overEveryPage', which combines the permissions that show something, both scopes, each submission, both lists, a list with a tag and a searched text, and a collection with and without articles.
 -}
@@ -205,7 +202,6 @@ structureTests =
 -- Pages
 ------------------------------------------------------------------------
 
--- | Permissions, a scope, and the listed articles, with the action of each form and the folds around it.
 grantTable :: [([Permission], Scope, [Article], [(Text, [Text])])]
 grantTable =
     [ ([minBound .. maxBound], whole, [first'], [folded "Add an article" "add", visible "link", searching, visible "state", folded "Edit" "edit", folded "Edit" "delete"])
@@ -314,7 +310,6 @@ submissions =
     add = ([], "Add an article")
     second = ([titleOf second'], "Edit")
 
--- | Check the articles that a page lists and the page, for every combination that the module describes.
 overEveryPage :: ([Article] -> [Node] -> Assertion) -> Assertion
 overEveryPage check =
     forM_ [(permissions, listed, extras) | permissions <- subsequences [ReadArticles, ChangeTitles, ChangeTags, ChangeReadState, DeleteArticles, AddArticles, Delegate], listed <- lists, (_, extras, _, _) <- submissions] $ \(permissions, (scope, view, articles), extras) ->
@@ -341,7 +336,6 @@ first', second' :: Article
 first' = retag (valid (parseTags "<i>economy</i>, \x2069\x202e trains")) $ newArticle (valid (parseArticleId "123e4567-e89b-42d3-a456-426614174002")) (valid (mkTitle "<b>First</b> &amp; \x2069\x202e")) (valid (parseWebUrl "https://first.example/a")) (day 2)
 second' = newArticle (valid (parseArticleId "123e4567-e89b-42d3-a456-426614174003")) (valid (mkTitle "\"><script>\x2069\x202e")) (valid (parseWebUrl "https://second.example/b")) (day 1)
 
--- | Whether an input refers to the text about an empty title.
 hinted :: [Node] -> Node -> Bool
 hinted page input = or [all (`Text.isInfixOf` content text) ["Leave this empty", "a few seconds", "the title is the URL"] | text <- described page input]
 

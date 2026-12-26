@@ -4,10 +4,6 @@ Description : Reading rendered pages as trees of elements
 
 'parsePage' reads a page as Lucid renders it, and fails if an attribute isn’t quoted or an element isn’t closed in the right place.
 It decodes the character references that Lucid writes, so a test compares the text that a holder sees or submits.
-
-'elements' finds the elements of a page by name, 'elementsIn' also returns the ancestors of each, from the innermost to the outermost, and 'withAncestors' does so for every element.
-'described' follows the references of an element to the ones that describe it, and 'disconnected' names what a page leaves without such a connection.
-'externalLinks' finds the links that leave the page of a bearer.
 -}
 module Markup
     ( Node (..)
@@ -34,7 +30,6 @@ import Data.Text.Encoding (decodeUtf8)
 data Node = Element Text [(Text, Text)] [Node] | Content Text
     deriving stock (Eq, Show)
 
--- | The elements and the text of a page after its document type.
 parsePage :: ByteString -> [Node]
 parsePage html = case Text.stripPrefix "<!DOCTYPE HTML>" (decodeUtf8 html) of
     Just document | (nodes, "") <- parseNodes document -> nodes
@@ -44,11 +39,10 @@ parsePage html = case Text.stripPrefix "<!DOCTYPE HTML>" (decodeUtf8 html) of
 elements :: [Text] -> [Node] -> [Node]
 elements names = map fst . elementsIn names
 
--- | All elements with one of these names, each with its ancestors.
+-- | The same, each with its ancestors, from the innermost to the outermost.
 elementsIn :: [Text] -> [Node] -> [(Node, [Node])]
 elementsIn names page = [found | found@(Element name _ _, _) <- withAncestors page, name `elem` names]
 
--- | All elements, each with its ancestors.
 withAncestors :: [Node] -> [(Node, [Node])]
 withAncestors = go []
   where
@@ -63,7 +57,6 @@ allElements = map fst . withAncestors
 references :: Node -> [Text]
 references = maybe [] Text.words . attribute "aria-describedby"
 
--- | The elements of the page that describe this one.
 described :: [Node] -> Node -> [Node]
 described page node = [element | reference <- references node, element <- allElements page, attribute "id" element == Just reference]
 
@@ -80,17 +73,14 @@ disconnected page =
 externalLinks :: [Node] -> [(Text, Maybe Text)]
 externalLinks page = [(address, attribute "rel" link) | link <- elements ["a"] page, Just address <- [attribute "href" link], "://" `Text.isInfixOf` address]
 
--- | Whether a holder sees the field or button.
 isShown :: Node -> Bool
 isShown = (/= Just "hidden") . attribute "type"
 
--- | The value of an attribute, or 'Nothing' if the element doesn’t have it.
 attribute :: Text -> Node -> Maybe Text
 attribute name = \case
     Element _ attributes _ -> lookup name attributes
     Content _ -> Nothing
 
--- | The whole text inside a node.
 content :: Node -> Text
 content = \case
     Element _ _ children -> Text.concat (map content children)
@@ -134,7 +124,6 @@ parseAttributes text
         ((name, unescape value) : attributes, inside)
     | otherwise = error ("a malformed start tag at " <> show (Text.take 20 text))
   where
-    -- An attribute without a value has an empty one.
     quoted after = case Text.stripPrefix "=\"" after of
         Just value -> Text.drop 1 <$> Text.breakOn "\"" value
         Nothing -> ("", after)

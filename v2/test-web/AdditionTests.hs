@@ -2,14 +2,9 @@
 Module      : AdditionTests
 Description : Tests of the add form through the whole application
 
-Each test submits the add form to the application, in process except for a form that is cut off on a real connection, with real collections in a temporary directory, and checks the redirect, the submission notice, the stored articles, and the 409, 422, 400, 411, 413, and 503 responses.
-Every bearer that may not add must receive the invalid-link page for valid and invalid input.
-A holder with ReadArticles must receive 409 with its page for a stored URL.
-For any other holder, receipts for new and stored URLs must be identical, and its receipt page must show no stored article, count, or other bearer URL.
-A full collection must answer every holder with AddArticles with 409 and its page, which differs between a new and a stored URL only in the submitted one.
-
-'titleTests' does the same with an application that can find titles, where an action of the test takes the place of the website and records each URL.
-An addition without a title must have the same response as one with a title, whether the page has one or not.
+The tests run in process with real collections, except for a form that is cut off on a real connection.
+For a holder without ReadArticles, the receipts for new and stored URLs must be identical, and its page must show no stored article, count, or other bearer URL.
+In 'titleTests', an action of the test takes the place of the website, and an addition without a title must have the same response as one with a title, whether the page has one or not.
 -}
 module AdditionTests (additionTests) where
 
@@ -326,7 +321,6 @@ submit host = submitTo (application ignoreMessages host)
 submitTo :: Application -> Text -> [(ByteString, ByteString)] -> IO Exchange
 submitTo server token fields = formRequest token "add" (renderSimpleQuery False fields) >>= runApplication server
 
--- | Submit to an application that finds titles with the action.
 submitWith :: (WebUrl -> IO (Maybe Title)) -> CollectionHost -> Text -> [(ByteString, ByteString)] -> IO Exchange
 submitWith findTitle' host = submitTo (applicationWithTitles findTitle' host)
 
@@ -340,7 +334,6 @@ submitFinding found host token fields = do
 foundTitle :: Maybe Text -> Maybe Title
 foundTitle = fmap (valid . mkTitle)
 
--- | Replace the end of the submitted URL in the form.
 replaceValue :: Text -> Text -> ByteString -> ByteString
 replaceValue before after = encodeUtf8 . Text.replace (value before) (value after) . decodeUtf8
   where
@@ -350,13 +343,12 @@ validAddition, invalidAddition :: [(ByteString, ByteString)]
 validAddition = [("url", "https://example.com/new"), ("title", "New")]
 invalidAddition = [("url", ""), ("title", "")]
 
--- | Each addition receives the same response as a malformed link.
 assertDenied :: CollectionHost -> Text -> [[(ByteString, ByteString)]] -> Assertion
 assertDenied host token additions = do
     reference <- runApplication (application ignoreMessages host) (pageRequest "v2.malformed")
     forM_ additions $ submit host token >=> assertSameResponse reference
 
--- | The page contains no bearer path other than the given bearer's own.
+-- | The page contains no bearer path other than that of the given bearer.
 assertSingleBearer :: ByteString -> Text -> Assertion
 assertSingleBearer html token =
     assertBool "another bearer URL appears" $

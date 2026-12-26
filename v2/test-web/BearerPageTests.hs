@@ -2,19 +2,12 @@
 Module      : BearerPageTests
 Description : Tests of the bearer page and its edit and deletion forms through the whole application
 
-Each test creates real collections in a temporary directory, adds grants and articles through SQLite, and requests pages from the application in process, so the bearer is parsed, bound, and checked by the protected operations as in production.
+The tests request pages from the application in process, with real collections whose grants and articles they add through SQLite.
 One test serves the owner page over a real listener to check its headers and HEAD.
-'bearerPageTests' cover the owner, a single-article reader, an add-only contributor, a delete-only holder, two collections that share an article identifier, invalid locators, escaping, and the responses to a busy or corrupt collection.
 
-'listTests' request both lists and their pages, and check that the query changes nothing for a holder of one article or without ReadArticles.
-For a holder without ReadArticles, they also compare the pages at every address and the responses to submissions in an empty collection with those in a filled one.
-They also submit forms with a query, whose list and page number the response shows, and check with generated queries that nothing else of it reaches the location of a redirect.
-
-'editFormTests' submit edits of the title, the tags, and the read state, and check the redirect, the page of a rejected edit, and the stored article with its revision, which the owner’s page shows.
-The rules that these edits share run once for each t'EditForm'.
-Every grant that may not edit the article must receive the invalid-link page for each decodable edit.
-
-'deletionFormTests' submit deletions and check the redirect for each scope, the same response for a missing article, that no response shows an article to a holder without ReadArticles, and the invalid-link page for every grant that may not delete the article.
+'listTests' also compare the responses of an empty collection with those of a filled one for a holder without ReadArticles, and check with generated queries that nothing except the view reaches the location of a redirect.
+'editFormTests' run the common rules for the title, the tags, and the read state once for each t'EditForm'.
+Every grant that may not edit or delete an article must receive the invalid-link page.
 -}
 module BearerPageTests
     ( bearerPageTests
@@ -585,7 +578,6 @@ stateFormTests =
             assertState host owner target "0" "read" "Mark as read"
         ]
 
--- | A form that edits a listed article, with what the shared tests need to know about it.
 data EditForm = EditForm
     { formName :: String
     , formVerb :: Text
@@ -739,7 +731,6 @@ sharedFormTests form =
   where
     submit = submitForm (formVerb form) ignoreMessages
     editsOf article = formEdit form article "0" : formOtherEdits form article
-    -- The edit was applied once to an article at revision zero, which both of its forms show.
     assertEdited host owner article = do
         page <- ownerPage host owner
         assertContains (formOf (encodeUtf8 (formVerb form)) page article) (formEdited form)
@@ -882,7 +873,7 @@ deletionFormTests =
             target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
             holder <- addGrant owner 1 (Set.singleton DeleteArticles) (OneArticle (collectionIdentifier owner) target) (day 3)
 
-            -- The description samples the clock first and the deletion second.
+            -- The description samples the clock first, and the deletion follows.
             clock <- clockWithSamples 1 (day 2) (day 3)
             withUnchangedPage host owner $ assertDeletionDenied host{hostClock = clock} holder target
         ]
@@ -891,7 +882,6 @@ articleA, articleB :: Text
 articleA = "123e4567-e89b-42d3-a456-426614174002"
 articleB = "123e4567-e89b-42d3-a456-426614174003"
 
--- | The fields of the form for the title or the tags, for an article, an expected revision, and a new value.
 edit, editTags :: ArticleId -> Text -> Text -> [(ByteString, Text)]
 edit article expected title = [("edition", renderArticleId article <> "." <> expected), ("title", title)]
 editTags article expected tags = [("edition", renderArticleId article <> "." <> expected), ("tags", tags)]
@@ -899,7 +889,6 @@ editTags article expected tags = [("edition", renderArticleId article <> "." <> 
 editBoth :: ArticleId -> Text -> Text -> Text -> [(ByteString, Text)]
 editBoth article expected title tags = edit article expected title <> [("tags", tags)]
 
--- | The fields of the read-state form for an article, an expected revision, and a new state.
 mark :: ArticleId -> Text -> Text -> [(ByteString, Text)]
 mark article expected state = [(encodeUtf8 state, renderArticleId article <> "." <> expected)]
 
@@ -916,7 +905,7 @@ submitDeletion host token article = submitForm "delete" ignoreMessages host toke
 submitForm :: Text -> (Text -> IO ()) -> CollectionHost -> Text -> [(ByteString, Text)] -> IO Exchange
 submitForm = submitWith []
 
--- | Submit a form whose action has this query, to a verb that the server knows, because any other would get the page of a denial too.
+-- | Submit to a verb that the server knows, because any other would get the page of a denial too.
 submitWith :: Query -> Text -> (Text -> IO ()) -> CollectionHost -> Text -> [(ByteString, Text)] -> IO Exchange
 submitWith query verb logMessage host token fields = do
     assertBool ("no form has the verb " <> Text.unpack verb) (isJust (route "POST" ["b", token, verb]))
@@ -929,42 +918,35 @@ generatedQuery = listOf ((,) <$> oneof [QuickCheck.elements ["all", "tag", "sear
   where
     hostile = oneof [QuickCheck.elements ["", "goto", "added", "https://evil.example/", "2&goto=//evil.example", "2#fragment", "2\r\nSet-Cookie: a=b", "\xff"], encodeUtf8 . Text.pack <$> arbitrary]
 
--- | Each edit receives the same response as a malformed link.
 assertDenied :: EditForm -> CollectionHost -> Text -> [[(ByteString, Text)]] -> Assertion
 assertDenied form host token edits = do
     reference <- runApplication (application ignoreMessages host) (pageRequest "v2.malformed")
     forM_ edits $ submitForm (formVerb form) ignoreMessages host token >=> assertSameResponse reference
 
--- | The deletion receives the same response as a malformed link.
 assertDeletionDenied :: CollectionHost -> Text -> ArticleId -> Assertion
 assertDeletionDenied host token article = do
     reference <- runApplication (application ignoreMessages host) (pageRequest "v2.malformed")
     submitDeletion host token article >>= assertSameResponse reference
 
--- | The page has a form for the title of the article, with the revision and the escaped title.
 assertForm :: ByteString -> ArticleId -> ByteString -> ByteString -> Assertion
 assertForm html article expected title = do
     assertContains (formOf "edit" html article) "method=\"post\""
     assertContains (formOf "edit" html article) ("name=\"edition\" " <> editionOf article expected)
     assertContains (formOf "edit" html article) ("value=\"" <> title <> "\"")
 
--- | The owner’s page has a read-state form for the article with the revision, the state it submits, and the text of its button.
 assertState :: CollectionHost -> Collection -> ArticleId -> ByteString -> ByteString -> ByteString -> Assertion
 assertState host owner article expected state label = do
     form <- flip (formOf "state") article <$> ownerPage host owner
     mapM_ (assertContains form) ["method=\"post\"", "name=\"" <> state <> "\" " <> editionOf article expected, ">" <> label <> "<"]
 
--- | The form of the article with the class of this verb, or nothing if the page has none.
 formOf :: ByteString -> ByteString -> ArticleId -> ByteString
 formOf verb html article = encodeUtf8 . Text.concat . take 1 . filter matches . map (fst . Text.breakOn "</form>") . drop 1 $ Text.splitOn "<form" (decodeUtf8 html)
   where
     matches form = all (`Text.isInfixOf` form) ["class=\"" <> decodeUtf8 verb <> "\"", "value=\"" <> renderArticleId article]
 
--- | The tags that the page shows at its articles.
 shownTags :: ByteString -> [Text]
 shownTags = map content . elements ["bdi"] . parsePage
 
--- | The value of a button that sends an article with this revision.
 editionOf :: ArticleId -> ByteString -> ByteString
 editionOf article expected = "value=\"" <> encodeUtf8 (renderArticleId article) <> "." <> expected <> "\""
 

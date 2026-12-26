@@ -2,8 +2,8 @@
 Module      : RouteTests
 Description : Tests for the route table and the fixed pages
 
-The route tests check each entry of the table with its methods, exact path forms, and a generated property comparing 'route' with an independently written description of the table.
-The page tests check that every fixed page is a complete document without scripts, whose stylesheet "StyleTests" compares with the policy.
+A generated property compares 'route' with an independently written description of the table.
+"StyleTests" compares the stylesheet of the fixed pages with the policy.
 -}
 module RouteTests (routeTests) where
 

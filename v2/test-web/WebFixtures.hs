@@ -2,17 +2,8 @@
 Module      : WebFixtures
 Description : Real collections, in-process requests, and assertions for web tests
 
-'withCollections' supplies a host with a fresh temporary collections directory, the system clock, and the random generator of the operating system, and 'newCollection' creates a collection in it through the production creation code, returning its identifier, file, and owner bearer text.
-'addGrant', 'addArticle', 'addArticles', 'removeGrant', 'corruptArticle', 'exhaustRevision', and 'damage' change a collection directly through SQLite, outside the protected operations, to set up delegated grants, articles, revocations, malformed rows, articles at the last revision, and collections that no request can use.
-'numberedArticle' makes articles for long lists.
-'holdExclusive', 'holdWriteLock', and 'holdAfterFirstTransaction' lock a collection for an action, and 'clockWithSamples' is a clock that jumps between the transactions of one request.
-'addLinks' fills a collection with links, and 'storedGrants' lists what each of its grants permits.
-
-'application' is the one of the server with the public origin @https:\/\/eselsohr.example@, 'applicationWithTitles' the one of a server that can find the titles of pages, and 'runApplication' calls a WAI application in process and collects its status, headers, and body, so tests can exercise the whole application, including its middleware, without a listener.
-'capturingMessages' supplies a sink for operator messages, while 'capturingStandardError' returns whatever the process writes there, also past this sink.
-
-'viewOf' describes a grant without a Store, and 'renderedPage' renders a page for such a description from the articles in the scope of the grant.
-'ownerPage' returns the page of the owner with all articles, 'withUnchangedPage' checks that an action doesn’t change it, and 'assertSameResponse', 'assertContains', and 'assertMissing' compare whole responses or search the HTML of a page.
+Except for 'newCollection', the functions for collections use SQLite directly, outside of the protected operations.
+'runApplication' calls the whole application in process, including its middleware.
 -}
 module WebFixtures
     ( -- * Collections
@@ -123,7 +114,6 @@ data Collection = Collection
     , ownerToken :: Text
     }
 
--- | Serve a fresh empty collections directory for one test.
 withCollections :: (FilePath -> CollectionHost -> IO a) -> IO a
 withCollections use = withSystemTempDirectory "eselsohr-web" $ \path -> do
     directory <- mkCollectionDirectory path >>= requireRight
@@ -149,7 +139,6 @@ addGrant collection seed permissions scope deadline = do
         SQL.executeMany connection "INSERT INTO capability_permission (capability_id, permission) VALUES (?, ?)" rows
     pure (renderBearer bearer)
 
--- | The identifier of the root grant, which no page shows.
 ownerIdentifier :: Collection -> IO CapabilityId
 ownerIdentifier collection = do
     roots <- withDatabase collection (`SQL.query_` "SELECT id FROM capability WHERE parent_id IS NULL")
@@ -182,7 +171,6 @@ addArticle collection identifierText titleText urlText created = do
     addArticles collection [newArticle identifier title url created]
     pure identifier
 
--- | Add articles at revision zero in one transaction.
 addArticles :: Collection -> [Article] -> IO ()
 addArticles collection articles = do
     rows <- mapM (requireRight . toArticleRow . (`StoredArticle` 0)) articles
@@ -195,7 +183,6 @@ numberedArticle number = newArticle (valid (parseArticleId identifier)) (valid (
     identifier = "123e4567-e89b-42d3-a456-" <> Text.justifyRight 12 '0' shown
     shown = Text.show number
 
--- | The identifier of the element for a listed article, which is the last group of digits of its own.
 anchorOf :: ArticleId -> Text
 anchorOf = Text.takeWhileEnd (/= '-') . renderArticleId
 
@@ -208,14 +195,12 @@ corruptArticle collection identifierText created = do
     row <- requireRight (toArticleRow (StoredArticle (newArticle identifier title url created) 0))
     withDatabase collection $ \connection -> insertArticleRow connection row{rowTitle = " Corrupt "}
 
--- | Set an article to the largest stored revision.
 exhaustRevision :: Collection -> ArticleId -> IO ()
 exhaustRevision collection identifier = do
     bytes <- requireRight (toArticleBytes identifier)
     withDatabase collection $ \connection ->
         SQL.execute connection "UPDATE article SET revision = 9223372036854775807 WHERE id = ?" (Only bytes)
 
--- | Run a statement that makes the collection corrupt or unavailable.
 damage :: Collection -> SQL.Query -> IO ()
 damage collection statement = withDatabase collection (`SQL.execute_` statement)
 
@@ -226,11 +211,11 @@ removeGrant collection token = do
     withDatabase collection $ \connection ->
         SQL.execute connection "DELETE FROM capability WHERE token_hash = ?" (Only (bearerHash bearer))
 
--- | Run an action while another connection holds an exclusive lock on the collection, which blocks readers and writers.
+-- | Lock out readers and writers during an action.
 holdExclusive :: Collection -> IO a -> IO a
 holdExclusive = holdTransaction "BEGIN EXCLUSIVE"
 
--- | Run an action while another connection holds the write lock of the collection, which blocks only writers.
+-- | Lock out only writers during an action.
 holdWriteLock :: Collection -> IO a -> IO a
 holdWriteLock = holdTransaction "BEGIN IMMEDIATE"
 
@@ -260,13 +245,11 @@ withDatabase :: Collection -> (Connection -> IO a) -> IO a
 withDatabase collection use =
     withExistingCollection (collectionDirectory collection) (collectionIdentifier collection) use >>= requireRight
 
--- | Insert the row of an article with one for each of its tags.
 insertArticleRow :: Connection -> ArticleRow -> IO ()
 insertArticleRow connection row = do
     SQL.execute connection "INSERT INTO article (id, title, title_folded, url, state, created_at, revision) VALUES (?, ?, ?, ?, ?, ?, ?)" row
     SQL.executeMany connection "INSERT INTO article_tag (article_id, tag) VALUES (?, ?)" [(rowArticleId row, tag) | tag <- Text.splitOn ", " (rowTags row), not (Text.null tag)]
 
--- | 16 bytes of the seed with the UUIDv4 version and variant bits set.
 uuidBytes :: Word8 -> ByteString
 uuidBytes seed = ByteString.pack ([seed, seed, seed, seed, seed, seed, 0x40, seed, 0x80] <> replicate 7 seed)
 
@@ -285,7 +268,7 @@ day n = UTCTime (addDays n (fromGregorian 2026 1 1)) 0
 later :: UTCTime
 later = UTCTime (fromGregorian 2100 1 1) 0
 
--- | A clock that returns the first time for this many samples and the second time for all others.
+-- | A clock that shows the first time for this many samples, of which each transaction takes one, and then the second.
 clockWithSamples :: Int -> UTCTime -> UTCTime -> IO (IO UTCTime)
 clockWithSamples count before after = do
     samples <- newIORef 0
@@ -301,11 +284,10 @@ data Exchange = Exchange
     , exchangeBody :: ByteString
     }
 
--- | The application with the public origin of the tests, which can’t find titles.
+-- | The application of a server that can’t find titles.
 application :: (Text -> IO ()) -> CollectionHost -> Application
 application logMessage = Server.application testOrigin logMessage Nothing
 
--- | The same application with an action that finds the title of a page.
 applicationWithTitles :: (WebUrl -> IO (Maybe Title)) -> CollectionHost -> Application
 applicationWithTitles find' = Server.application testOrigin ignoreMessages (Just (\io -> PublicWeb (effIO io . find')))
 
@@ -327,11 +309,9 @@ runApplication app request = do
         withBody $ \stream -> stream (\chunk -> modifyIORef' chunks (<> chunk)) (pure ())
         LazyByteString.toStrict . toLazyByteString <$> readIORef chunks
 
--- | A GET request for the page of a bearer.
 pageRequest :: Text -> Request
 pageRequest token = defaultRequest{pathInfo = ["b", token]}
 
--- | A POST request to an action of a bearer with the given form body, delivered in one chunk.
 formRequest :: Text -> Text -> ByteString -> IO Request
 formRequest token action body = do
     remaining <- newIORef [body]
@@ -349,15 +329,12 @@ formRequest token action body = do
 ignoreMessages :: Text -> IO ()
 ignoreMessages _ = pure ()
 
--- | A message sink and a way to read what it received.
 capturingMessages :: IO (Text -> IO (), IO [Text])
 capturingMessages = do
     messages <- newIORef []
     pure (\message -> atomicModifyIORef' messages (\logged -> (logged <> [message], ())), readIORef messages)
 
-{- | Send standard error to a file while the action runs, and return what it received.
-This redirects the whole process, so it relies on "Main" running one test at a time.
--}
+-- | This redirects the whole process, so it relies on "Main" running one test at a time.
 capturingStandardError :: IO a -> IO (a, ByteString)
 capturingStandardError action = withSystemTempFile "eselsohr-stderr" $ \_ file -> do
     result <- bracket (hDuplicate stderr <* redirect file) (\original -> redirect original >> hClose original) (const action)
@@ -371,11 +348,10 @@ capturingStandardError action = withSystemTempFile "eselsohr-stderr" $ \_ file -
 -- Pages
 ------------------------------------------------------------------------
 
--- | The description of a grant with these permissions, scope, and expiration at depth one, below which are three more.
+-- | The description of a grant at depth one, below which are three more.
 viewOf :: Permissions -> Scope -> Maybe UTCTime -> GrantView
 viewOf = viewAt 1
 
--- | The description of a grant like 'viewOf' at this depth.
 viewAt :: Int -> Permissions -> Scope -> Maybe UTCTime -> GrantView
 viewAt depth permissions scope deadline = grantView (GrantSnapshot identifier Nothing scope permissions deadline depth)
   where
@@ -397,11 +373,9 @@ renderedPage extras view grant articles = LazyByteString.toStrict (renderBearerP
         | StoredUrl `elem` inputProblems (extrasInput extras) = Just (FindUrl (valid (parseWebUrl (Text.strip (inputUrl (extrasInput extras))))))
         | otherwise = Nothing
 
--- | The first page of all articles of the owner.
 ownerPage :: CollectionHost -> Collection -> IO ByteString
 ownerPage host owner = exchangeBody <$> runApplication (application ignoreMessages host) (pageRequest (ownerToken owner)){queryString = [("all", Nothing)]}
 
--- | The owner sees the same page before and after the action.
 withUnchangedPage :: CollectionHost -> Collection -> IO a -> IO a
 withUnchangedPage host owner action = do
     before <- ownerPage host owner
@@ -424,11 +398,9 @@ assertMissing html needle = assertBool ("unexpected " <> Char8.unpack needle) . 
 -- Values
 ------------------------------------------------------------------------
 
--- | The limits that contain only a tag with this name.
 only :: Text -> Limits
 only name = Limits (Just (valid (mkTag name))) Nothing
 
--- | The limits that contain only a searched text.
 search :: Text -> Limits
 search = Limits Nothing . Just . valid . mkSearchText
 

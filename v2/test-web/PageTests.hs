@@ -2,9 +2,8 @@
 Module      : PageTests
 Description : Tests of the pure bearer page
 
-The tests render the page for grant descriptions directly and check which sections appear: the add form only for whole-collection AddArticles, articles only with ReadArticles, the forms for the title, the tags, and the read state only with ReadArticles and their own permission, a deletion form with DeleteArticles for each listed article or for the one article of a grant without ReadArticles, a message for empty collections, the neutral text when nothing is permitted, and the deadline of an expiring grant.
-For every set of permissions and both scopes, they compare the checks for these forms with the operation policy; issuing links also needs a permission about articles.
-They also check the submission notice, the submitted values and messages of additions and edits that were not applied, and the decoding and validation of the forms.
+The tests render the page for grant descriptions directly.
+For every set of permissions and both scopes, they compare the checks for its forms with the operation policy.
 -}
 module PageTests (pageTests) where
 
@@ -237,11 +236,9 @@ permittedBy permissions scope operation = isRight (decide (day 0) chain operatio
     chain = valid (validateChain (day 0) collection (grantId child) [child, root])
     root = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174004")) Nothing (WholeCollection collection) (Set.fromList [minBound .. maxBound]) Nothing 0
 
--- | A child of the owner grant.
 delegated :: Permissions -> Scope -> GrantSnapshot
 delegated permissions scope = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174005")) (Just (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174004"))) scope permissions (Just (day 1)) 1
 
--- | A link below this child that permits nothing.
 linkBelow :: Permissions -> Scope -> GrantSnapshot
 linkBelow permissions scope = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174006")) (Just (grantId (delegated permissions scope))) scope Set.empty (Just (day 1)) 2
 
