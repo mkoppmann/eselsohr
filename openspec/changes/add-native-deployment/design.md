@@ -2,7 +2,7 @@
 
 ## Context
 
-The legacy [README](../../../README.md) says Eselsohr is distributed as a single binary without other dependencies, yet it also requires a static resources directory, and its [Dockerfile](../../../Dockerfile) copies shared libraries next to the executable.
+The legacy [README](https://github.com/mkoppmann/eselsohr/blob/0ea57063ffea77251e83331b81a1fe87cf4294f0/README.md) says Eselsohr is distributed as a single binary without other dependencies, yet it also requires a static resources directory, and its [Dockerfile](../../../Dockerfile) copies shared libraries next to the executable.
 The legacy [server](../../../src/Lib/Ui/Server.hs) trusts a forwarded client-IP header without a configured trusted-proxy boundary.
 [Config](../../../src/Config.hs) silently falls back for several malformed values, clears the entire process environment, and confuses file and directory paths.
 
@@ -229,7 +229,7 @@ nginx accepts five requests per second from each client, and up to 100 more in a
 A page takes one request, so a browser can open 50 of them at once.
 With IPv6, a customer usually gets a network of 64 bits, whose addresses therefore count as one client.
 
-Caddy limits no clients, and the README says so.
+Caddy limits no clients, and `v2/OPERATING.md` says so.
 The plugin [caddy-ratelimit](https://github.com/mholt/caddy-ratelimit) needs a Caddy built for it, with a hash that changes with every version, so the module would delay the updates of a program that also serves other websites.
 An operator can still add it, and the limits inside of Eselsohr apply with every proxy.
 
@@ -247,7 +247,7 @@ The guide asks for a backup first, because until somebody uses Eselsohr 2, an up
 ## Risks / Trade-offs
 
 - [An unknown variable stops a server that ran before an update] → The message names the variable and those that exist.
-- [The configurations of the proxies get outdated] → Tests run the files that the README links to.
+- [The configurations of the proxies get outdated] → Tests run the files that `v2/OPERATING.md` links to.
 - [A later version of a proxy logs paths in a new place] → The tests look for the bearer in all logs of the machine, and run again with every update of nixpkgs.
 - [A holder of many links has places for each of them in the order of a collection] → The owner can revoke the link from which they come.
 - [The time of a request tells its holder that somebody else uses the collection at this moment, and how long their operation takes] → This is accepted, because it names neither the link nor the content.
