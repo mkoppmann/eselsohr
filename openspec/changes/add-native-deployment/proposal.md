@@ -41,7 +41,6 @@ This change covers milestone M11.
 
 ## Dependencies and approval gates
 
-The socket, the shutdown, and the reverse proxy change what the NixOS module and the image promise, so their tasks also correct the capability `nix-packaging`, which `add-nix-flake` hasn’t archived yet.
 The update and the exit review also depend on the last commands of `add-offline-maintenance`, because they rehearse what operators do.
 The other slices can be built while the other changes are in progress.
 

@@ -124,9 +124,10 @@ A newer push to the same branch or pull request SHALL cancel the run of the repl
 - **THEN** the first run is cancelled and the second run proceeds
 
 ### Requirement: Cache keys reflect build inputs
-The replacement workflows that build with Cabal SHALL key their cache of GHC, Cabal, and GHCup’s list of versions by the operating system, the architecture, and both versions, and their cache of the dependencies also by `cabal-v2.project` and `cabal-v2.project.freeze`.
-They MUST use the committed pins instead of updating or freezing the dependencies.
-Neither key covers the C compiler and the system libraries of the runner, which GitHub updates, and no run after such an update has been observed.
+The replacement workflows SHALL use the committed pins unchanged.
+Except for releases, those with Cabal SHALL key their cache of GHC, Cabal, and GHCup’s list of versions by operating system, architecture, and both versions, and that of the dependencies also by the project and freeze file.
+The one for Nix SHALL key its cache by the platform, `flake.lock`, and the Nix files for the dependencies.
+No key covers the C compiler and libraries of the runner, and no run is known to have met their update.
 
 #### Scenario: Dependency pins change
 - **WHEN** a commit changes the freeze file or the project file

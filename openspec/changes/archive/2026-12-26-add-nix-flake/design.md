@@ -78,12 +78,7 @@ Nix comes from the installer of the NixOS project, with its version and checksum
 
 ### Development shell
 
-The shell contains GHC with all pinned dependencies, Cabal, HLS, Fourmolu, HLint, and what `scripts/check.sh` needs besides them.
-In the prototype, Cabal uses the libraries of the shell and only builds Eselsohr, so the commands in `AGENTS.md` stay the same.
-
-This needs the final GHC 9.12.5 in nixpkgs.
-The freeze file names the version of `ghc-internal`, which differs in the release candidate, so Cabal rejects this compiler; the prototype left out these two pins.
-A second project file without pins would get around it for a few weeks and stay forever, so the shell waits instead.
+It became the change [add-development-shell](../../add-development-shell/design.md), because the release candidate of GHC 9.12.5 in nixpkgs doesn’t fit the freeze file.
 
 ### NixOS module
 
@@ -100,7 +95,7 @@ The output of this unit goes to the terminal and not to the journal, because it 
 The module opens no port in the firewall, because this depends on the server.
 The option for a reverse proxy is part of `add-native-deployment`.
 
-The service starts from the restrictions of the [legacy unit](../../../contrib/systemd/eselsohr.service).
+The service starts from the restrictions of the [legacy unit](../../../../contrib/systemd/eselsohr.service).
 Its user is fixed, because the data of a dynamic one would be in `/var/lib/private`, where a backup of `/var/lib/eselsohr` only finds a symbolic link.
 It can’t reach `/tmp` instead of having a private one, which would be a second place to write to; SQLite keeps its temporary data in memory.
 It also can’t reach the directories that `ProtectSystem=strict` leaves partly writable, such as `/dev/shm`, nor use io_uring and `socketpair`, which would open the sockets of other services despite `RestrictAddressFamilies`.

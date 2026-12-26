@@ -1,8 +1,9 @@
-## Purpose
+# nix-packaging Specification
 
+## Purpose
 Defines what the Nix flake offers to users, contributors, NixOS servers, and container hosts, and how its builds relate to those of Cabal, which work without Nix.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Package for three platforms
 The flake SHALL offer the `eselsohr-v2` executable as its default package for x86-64 Linux, ARM Linux, and Apple Silicon macOS.
@@ -30,14 +31,14 @@ The checks of the flake MUST fail if a version or flag differs, or if `cabal-v2.
 - **THEN** the checks of the flake fail
 
 ### Requirement: Tests during the build
-The Nix build of Eselsohr SHALL run its three test suites, and fail if one of them fails.
+The Nix build of Eselsohr SHALL run its test suites, and fail if one of them fails.
 
 #### Scenario: A test fails
 - **WHEN** a test fails while Nix builds the package
 - **THEN** the build fails and installs nothing
 
 ### Requirement: Nix workflow outside of the gate
-A workflow SHALL build the checks of the flake on x86-64 Linux, ARM Linux, and Apple Silicon macOS every night, on demand, and for a pull request or a push to `rewrite` that changes what only this workflow tests: the Nix files, the pins, the manifest, the executable, the code that fetches titles, or the files for systemd.
+A workflow SHALL build the checks of the flake on x86-64 Linux, ARM Linux, and Apple Silicon macOS every night, on demand, and for a pull request or a push to `rewrite` that changes the Nix files, the pins, the manifest, the executable, the code that fetches titles, or the files for systemd.
 On Linux, it also runs the container image, and the service without NixOS.
 `gate` does not wait for it.
 It keeps built dependencies only in the cache of the repository’s workflows, and publishes nothing.
@@ -50,18 +51,9 @@ It keeps built dependencies only in the cache of the repository’s workflows, a
 - **WHEN** a run follows another one with the same Nix files and pins
 - **THEN** it builds and tests Eselsohr itself, but none of its dependencies
 
-### Requirement: Development shell
-`nix develop` SHALL provide GHC, Cabal, HLS, Fourmolu, HLint, and the pinned dependencies, such that `scripts/check.sh quality` and `scripts/check.sh build` succeed without a download from Hackage by Cabal.
-Contributing MUST NOT require this shell.
-
-#### Scenario: Build in the shell
-- **WHEN** a contributor enters the shell in a fresh checkout and runs `scripts/check.sh build`
-- **THEN** Cabal compiles only Eselsohr itself, and the tests pass
-
 ### Requirement: NixOS module
 The flake SHALL offer a NixOS module that runs Eselsohr as a service under its own unprivileged user, with the public origin, the listener, and the quota of a collection as options.
-The service MUST start with the system, keep its collections in one directory that only its user and root can access, and have no write access elsewhere.
-Its memory contains bearers, so a crash MUST NOT leave a copy of it on the disk.
+The service MUST start with the system.
 The module MUST NOT open a port in the firewall, and it configures a reverse proxy with TLS only if the operator chooses one.
 It is only tested on x86-64 Linux.
 
@@ -72,6 +64,14 @@ It is only tested on x86-64 Linux.
 #### Scenario: Malformed option
 - **WHEN** the public origin has a trailing slash
 - **THEN** the service doesn’t start, and the journal names the variable
+
+#### Scenario: Restart
+- **WHEN** the server restarts
+- **THEN** an existing owner URL still opens its collection
+
+### Requirement: Restrictions of the service on NixOS
+The service MUST keep its collections in one directory that only its user and root can access, and have no write access elsewhere.
+Its memory contains bearers, so a crash MUST NOT leave a copy of it on the disk.
 
 #### Scenario: Another user reads the data
 - **WHEN** an unprivileged user of the server tries to list or read the collections
@@ -88,10 +88,6 @@ It is only tested on x86-64 Linux.
 #### Scenario: Crash
 - **WHEN** the service crashes on a server that stores core dumps
 - **THEN** no core dump of it is stored
-
-#### Scenario: Restart
-- **WHEN** the server restarts
-- **THEN** an existing owner URL still opens its collection
 
 ### Requirement: Socket on NixOS
 By default, the service SHALL listen on the Unix socket `/run/eselsohr/socket`, to which only root and the group of the service can connect.
@@ -133,11 +129,9 @@ The owner URL MUST only appear on the standard output of this command, not in th
 
 ### Requirement: Container image
 The flake SHALL offer a container image with its package for x86-64 and ARM Linux, as an archive that `docker load` accepts.
-The image SHALL run Eselsohr under an unprivileged user that can change no file of the image outside of its volume.
-It MUST NOT contain a shell or a program that runs with the rights of another user.
-It listens on all addresses of the container, because its loopback address can’t be reached from outside, so the operator decides where the port is published, or mounts a directory for a Unix socket instead.
+It listens on all IPv4 addresses of the container, whose loopback address can’t be reached from outside, so the operator decides where to publish the port, or mounts a directory for a Unix socket.
 The public origin MUST be the only setting that the operator has to supply.
-The image SHALL contain the certificates of the authorities that nixpkgs trusts, so that Eselsohr can fetch titles.
+The image SHALL contain the certificates that nixpkgs trusts, with which Eselsohr fetches titles.
 
 #### Scenario: Title of a page
 - **WHEN** a holder adds an article without a title through a container that can reach its website
@@ -155,14 +149,6 @@ The image SHALL contain the certificates of the authorities that nixpkgs trusts,
 - **WHEN** the image starts without a public origin
 - **THEN** the container ends with a failure, and its log names the variable
 
-#### Scenario: Write outside of the volume
-- **WHEN** a process with the user of the image writes to a file or directory of the image outside of its volume
-- **THEN** the write is denied, also without a read-only root file system
-
-#### Scenario: Look for programs
-- **WHEN** the files of the image are searched for a shell and for programs with a setuid or setgid bit
-- **THEN** there is none
-
 #### Scenario: Stop the container
 - **WHEN** an operator stops the container
 - **THEN** Eselsohr lets running requests end, and ends with a successful status without being killed
@@ -170,6 +156,19 @@ The image SHALL contain the certificates of the authorities that nixpkgs trusts,
 #### Scenario: Replace the container
 - **WHEN** the container is removed and another one starts with the same volume
 - **THEN** an existing owner URL still opens its collection
+
+### Requirement: Restrictions of the container image
+The image SHALL run Eselsohr under an unprivileged user that can change no file of the image outside of its volume.
+It MUST NOT contain a shell or a program that runs with the rights of another user.
+The image can’t prevent core dumps, which contain bearers, so the documented command limits them.
+
+#### Scenario: Write outside of the volume
+- **WHEN** a process with the user of the image writes to a file or directory of the image outside of its volume
+- **THEN** the write is denied, also without a read-only root file system
+
+#### Scenario: Look for programs
+- **WHEN** the files of the image are searched for a shell and for programs with a setuid or setgid bit
+- **THEN** there is none
 
 ### Requirement: Collections in a container
 The image SHALL allow an operator to create a collection in the running container, with the settings and the volume of this container.
