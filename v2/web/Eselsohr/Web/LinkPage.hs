@@ -22,7 +22,8 @@ import Eselsohr.Capability (Permission (..), Permissions, Scope (..))
 import Eselsohr.Link (LinkName, renderLinkName)
 import Eselsohr.Store (GrantView (..), IssuedLink (..))
 import Eselsohr.Web.Html (backLink, document, unknownLanguage)
-import Eselsohr.Web.Wording (Subject (..), expiration, permissionTexts, withoutReading)
+import Eselsohr.Web.Offer (Subject (..))
+import Eselsohr.Web.Wording (expiration, permissionTexts, withoutReading)
 import Lucid
 
 -- | The page with the address of the holder’s own page and the URL of the new link.

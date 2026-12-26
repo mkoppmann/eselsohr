@@ -30,8 +30,8 @@ import Eselsohr.Link (renderLinkName)
 import Eselsohr.Store (GrantView, LinkList (..), LinkTarget (..), ListedLink (..))
 import Eselsohr.Web.Html (backLink, describedBy, document, pageLinks, pageTitle, unknownLanguage)
 import Eselsohr.Web.LinkPage (permitted)
-import Eselsohr.Web.Offer (mayRevokeLinks)
-import Eselsohr.Web.Wording (Subject (..), expiration)
+import Eselsohr.Web.Offer (Subject (..), mayRevokeLinks)
+import Eselsohr.Web.Wording (expiration)
 import Lucid
 
 -- | A listed link with the one it was created with, if this is listed too, and the number of links below it.

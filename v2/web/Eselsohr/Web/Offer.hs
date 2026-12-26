@@ -24,6 +24,12 @@ module Eselsohr.Web.Offer
     , shareable
     , ownScope
 
+      -- * What a link can do
+    , Subject (..)
+    , subjectOf
+    , effective
+    , aboutLinks
+
       -- * The collection
     , coversCollection
     , isOwner
@@ -36,7 +42,6 @@ import Eselsohr.Capability (Permission (..), Permissions, Scope (..))
 import Eselsohr.Id (ArticleId)
 import Eselsohr.Link (LinkScope (..))
 import Eselsohr.Store (GrantView (..))
-import Eselsohr.Web.Wording (Subject (..), effective, subjectOf)
 
 ------------------------------------------------------------------------
 -- Articles
@@ -103,6 +108,41 @@ ownScope :: GrantView -> LinkScope
 ownScope view = case viewScope view of
     WholeCollection _ -> LinkToCollection
     OneArticle _ identifier -> LinkToArticle identifier
+
+------------------------------------------------------------------------
+-- What a link can do
+------------------------------------------------------------------------
+
+-- | What a link is about.
+data Subject = TheCollection | TheArticle
+    deriving stock (Eq, Show)
+
+subjectOf :: LinkScope -> Subject
+subjectOf = \case
+    LinkToCollection -> TheCollection
+    LinkToArticle _ -> TheArticle
+
+{- | The permissions among these that allow something in a link that has them all.
+'mayIssueLinks' uses this function too, so changing it also changes who is denied.
+If only the permissions about links remain, there are none, because the further links would do nothing either.
+DeleteArticles always stays, because a request with an identifier from another link succeeds without ReadArticles.
+-}
+effective :: Subject -> Permissions -> Permissions
+effective subject permissions
+    | remaining `Set.isSubsetOf` aboutLinks = Set.empty
+    | otherwise = remaining
+  where
+    remaining = Set.filter allowsSomething permissions
+    allowsSomething permission
+        | permission == AddArticles = subject == TheCollection
+        | permission `Set.member` changes = ReadArticles `Set.member` permissions
+        | otherwise = True
+
+aboutLinks :: Permissions
+aboutLinks = Set.fromList [Delegate, InspectLinks, RevokeLinks]
+
+changes :: Permissions
+changes = Set.fromList [ChangeTitles, ChangeTags, ChangeReadState]
 
 ------------------------------------------------------------------------
 -- The collection
