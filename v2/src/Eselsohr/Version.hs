@@ -2,8 +2,7 @@
 Module      : Eselsohr.Version
 Description : Package version
 
-'version' is the printable version from the Cabal package metadata.
-The executable uses it for @--version@ output.
+The version from the metadata of the Cabal package, which @--version@ prints.
 -}
 module Eselsohr.Version (version) where
 

@@ -2,13 +2,9 @@
 Module      : Eselsohr.WebUrl
 Description : Validated HTTP and HTTPS bookmark URLs
 
-A t'WebUrl' is an absolute HTTP or HTTPS bookmark URL with a nonempty host, no user information, and an omitted or default port.
-'parseWebUrl' validates the syntax and input length, normalizes the scheme and host, removes explicit default ports, and encodes Unicode text for rendering.
-'renderWebUrl' returns the normalized URL, 'urlHost' its host, and 'urlTarget' the part of it that a request for the page contains beside the host.
-'resolveReference' does the same for a reference, such as the target of a redirect, which it first resolves if it is relative.
-
-Validation performs no DNS lookup or network access.
-Local and private hosts are accepted, so a stored bookmark still needs destination checks before fetching.
+A t'WebUrl' is an absolute HTTP or HTTPS URL with a nonempty host, no user information, and an omitted or default port.
+'parseWebUrl' normalizes the scheme and host, removes explicit default ports, and encodes Unicode text.
+It accepts local and private hosts, so a fetch still needs the checks of "Eselsohr.Fetch.Address".
 -}
 module Eselsohr.WebUrl
     ( WebUrl
@@ -30,7 +26,6 @@ import Network.URI qualified as URI
 import Numeric (readHex)
 import Text.IDNA2008 qualified as IDNA
 
--- | A syntactically validated bookmark URL, not a safe network destination.
 newtype WebUrl = WebUrl Text
     deriving stock (Eq)
 
@@ -72,7 +67,7 @@ parseWebUrl input = do
         then Left UrlTooLong
         else Right (WebUrl rendered)
 
--- | Resolve a reference against the URL of the page or response that contains it.
+-- | Resolve a reference, such as the target of a redirect, against the URL that answered with it.
 resolveReference :: WebUrl -> Text -> Either WebUrlError WebUrl
 resolveReference (WebUrl base) input = do
     text <- checkInput input
@@ -84,7 +79,6 @@ resolveReference (WebUrl base) input = do
             parseWebUrl (Text.pack (URI.uriToString id (reference `URI.relativeTo` baseUri) ""))
         else parseWebUrl input
 
--- | Reject input that is too long or contains forbidden characters, and encode the rest in ASCII.
 checkInput :: Text -> Either WebUrlError String
 checkInput input
     | Text.compareLength input 8192 == GT = Left UrlTooLong
@@ -134,11 +128,10 @@ decodeHost host = do
 renderWebUrl :: WebUrl -> Text
 renderWebUrl (WebUrl url) = url
 
--- | The host of the normalized URL, which contains neither user information nor a port; an IPv6 address keeps its brackets.
+-- | The host without user information or a port; an IPv6 address keeps its brackets.
 urlHost :: WebUrl -> Text
 urlHost = fst . splitHost
 
--- | The path and the query of the normalized URL, without the fragment.
 urlTarget :: WebUrl -> Text
 urlTarget url
     | "/" `Text.isPrefixOf` target = target

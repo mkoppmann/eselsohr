@@ -2,20 +2,16 @@
 Module      : Eselsohr.Fetch.Address
 Description : Which addresses belong to the public web
 
-A fetch may only connect to a website, and its URL doesn’t show whether it names one, because any name can resolve to an internal address.
-'checkAnswer' decides about all addresses that a resolver returned for a host, and accepts them only together.
+A URL doesn’t show whether it names a website, because any name can resolve to an internal address.
+'checkAnswer' therefore decides about all addresses that a resolver returned for a host, and accepts them only together.
 A refused address beside a public one shows that the host is internal, and its public address might be reachable from the server without passing a firewall.
-
 A t'PublicAddress' only comes from this check, so a function that connects to nothing else can’t skip it.
-'publicAddress' returns the address to connect to.
 
 An IPv6 address is public if it is a global unicast address outside of the special-purpose blocks, so every kind of address that this module doesn’t know is refused.
-An IPv4 address is public if it is in none of the refused blocks, because IPv4 has no range for global addresses.
 This refuses mapped, compatible, 6to4, and Teredo addresses and those of the two reserved prefixes for NAT64, whatever IPv4 address they contain.
-If a network translates a prefix of its own addresses to IPv4, nothing in such an address shows it.
+An IPv4 address is public if it is in none of the refused blocks, because IPv4 has no range for global addresses.
 
-The caller supplies the t'ServerAddresses', since a server can have public addresses of its own, which are refused too.
-Other hosts of the operator with a public address look like websites to this module.
+Two kinds of internal hosts look public: IPv4 hosts that a network makes reachable under an IPv6 prefix of its own, and hosts of the operator with a public address, except for the server itself.
 
 > checkAnswer server [IPv4 10 0 0 1] == Left NotPublic
 > checkAnswer server [IPv4 9 9 9 9, IPv4 10 0 0 1] == Left NotPublic
@@ -33,20 +29,17 @@ import Data.Bits (shiftL, shiftR, (.|.))
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.Word (Word16, Word8)
 
--- | An address in the groups of its usual notation, without the zone of an IPv6 address.
 data Address
     = IPv4 Word8 Word8 Word8 Word8
     | IPv6 Word16 Word16 Word16 Word16 Word16 Word16 Word16 Word16
     deriving stock (Eq, Ord, Show)
 
--- | An address that 'checkAnswer' accepted.
 newtype PublicAddress = PublicAddress Address
     deriving stock (Eq, Show)
 
 publicAddress :: PublicAddress -> Address
 publicAddress (PublicAddress address) = address
 
--- | All known addresses of the server that connects.
 data ServerAddresses = ServerAddresses
     { interfaceAddresses :: [Address]
     -- ^ For IPv6, the rest of their @\/64@ networks is refused too.
@@ -63,7 +56,6 @@ data AnswerRefusal
       NotPublic
     deriving stock (Eq, Show)
 
--- | Accept the addresses of a host in their order if there are any and none of them is refused.
 checkAnswer :: ServerAddresses -> [Address] -> Either AnswerRefusal (NonEmpty PublicAddress)
 checkAnswer server = maybe (Left NoAddress) (traverse checkAddress) . nonEmpty
   where
@@ -87,7 +79,6 @@ unmapped = \case
     upper group = fromIntegral (group `shiftR` 8)
     lower = fromIntegral
 
--- | An address with those that are certainly in the same network, which for IPv4 is only itself.
 networkOf :: Address -> Block
 networkOf address = case address of
     IPv4{} -> address :/ 32
@@ -97,7 +88,6 @@ networkOf address = case address of
 -- Blocks
 ------------------------------------------------------------------------
 
--- | All addresses that share the given number of leading bits with an address.
 data Block = Address :/ Int
 
 isIn :: Address -> Block -> Bool
@@ -107,7 +97,6 @@ isIn address (start :/ prefix) = size == startSize && bits `shiftR` rest == star
     (startSize, startBits) = binary start
     rest = startSize - prefix
 
--- | The length of an address in bits and its value.
 binary :: Address -> (Int, Integer)
 binary = \case
     IPv4 a b c d -> (32, join 8 [a, b, c, d])
@@ -144,7 +133,6 @@ refusedIPv4 =
     , IPv4 240 0 0 0 :/ 4 -- reserved, and broadcast
     ]
 
--- | The block from which all global unicast addresses are assigned.
 globalUnicast :: Block
 globalUnicast = IPv6 0x2000 0 0 0 0 0 0 0 :/ 3
 

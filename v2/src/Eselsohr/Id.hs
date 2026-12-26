@@ -2,9 +2,8 @@
 Module      : Eselsohr.Id
 Description : Distinct UUIDv4 identifiers for collections, articles, and grants
 
-t'CollectionId', t'ArticleId', and t'CapabilityId' distinguish identifiers that would otherwise share the same UUID representation.
-Their parsers accept canonical lowercase UUIDv4 text with hyphens and return 'InvalidId' for other input.
-The corresponding renderers reproduce that canonical text.
+The types keep identifiers apart that share the same representation.
+Their parsers only accept what the renderers write, lowercase UUIDv4 text with hyphens.
 -}
 module Eselsohr.Id
     ( CollectionId

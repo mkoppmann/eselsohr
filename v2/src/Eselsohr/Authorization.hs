@@ -2,15 +2,10 @@
 Module      : Eselsohr.Authorization
 Description : Operation policy for grants and their targets
 
-An t'Operation' identifies a requested action and its target.
-'decide' revalidates the acting grant chain at the supplied time and checks the permissions and scope required by that operation.
-
-Describing the acting grant to its holder requires only the revalidated chain and no permission.
-Issuing a child requires validation of the extended grant chain.
-Link inspection and revocation require the target's ancestry to agree with the acting grant and its ancestors, and permit management of structurally valid expired descendants.
+'decide' revalidates the acting grant chain at the supplied time and checks the permissions and scope that an t'Operation' requires.
+Describing the acting grant to its holder requires no permission.
+Links below the acting grant can be inspected and revoked even after they have expired, but only if their chain is valid otherwise and contains exactly the one of the acting grant.
 'InspectDescendants' and 'RevokeDescendants' ask whether the acting grant can do this with any link at all, which a caller has to know before it looks for one.
-'inspectBelow' takes all links that a caller found below the acting grant and lets 'decide' inspect each of them.
-All decisions use the grants and time supplied by the caller.
 -}
 module Eselsohr.Authorization
     ( Operation (..)
@@ -30,7 +25,6 @@ import Data.Tree (Tree (..))
 import Eselsohr.Capability
 import Eselsohr.Id (ArticleId, CapabilityId, CollectionId)
 
--- | A requested operation with the inputs needed for its policy check.
 data Operation
     = DescribeOwnGrant
     | ReadArticlesIn Scope
@@ -54,7 +48,6 @@ data PolicyError
     | OperationDenied
     deriving stock (Eq, Show)
 
--- | Revalidate the supplied grant chain at the given time and check permission for the requested operation.
 decide :: UTCTime -> ValidChain -> Operation -> Either PolicyError ()
 decide instant chain operation = do
     _ <- first ActorChainRejected $ validateChain instant collection (grantId actor) grants

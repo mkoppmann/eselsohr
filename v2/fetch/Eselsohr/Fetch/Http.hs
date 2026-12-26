@@ -2,34 +2,22 @@
 Module      : Eselsohr.Fetch.Http
 Description : Requests for the page behind a URL and its title
 
-'fetchPage' requests a URL, follows its redirects, and returns the HTML of the page behind them.
-It starts one t'Eselsohr.Fetch.Visit.Visit' and always continues with the latest one, which ends the redirects, and requests each URL over a connection of its own from "Eselsohr.Fetch.Connect".
-So the target of a redirect passes the same checks as the submitted URL.
+'fetchPage' starts one t'Eselsohr.Fetch.Visit.Visit' and always continues with the latest one, so the redirects end.
+Each URL is requested over a connection of its own, so the target of a redirect passes the same checks as the submitted URL.
 
-A response redirects if its status is 301, 302, 303, 307, or 308 and it has a @Location@ header.
-Every other response is the last one, also an interim one other than 100 and 103, which @http-client@ doesn’t skip.
-It contains a page if its status is 200 and its type HTML or XHTML, whatever its body looks like.
+The last response contains a page if its status is 200 and its type HTML or XHTML, whatever its body looks like.
 Nothing that a page refers to is requested.
-
-A request names the host, Eselsohr, and the accepted types, and contains nothing about the holder, the previous URL, or the cookies of an earlier response.
-It asks for a body without compression, and one that is compressed regardless stays as it is.
+A request contains nothing about the holder, the previous URL, or the cookies of an earlier response.
 Proxies in the environment have no effect, because @http-client@ only reads them for connections that it opens itself.
 
 A fetch ends after five seconds, including every lookup and redirect.
-A response has at most 100 headers of 16 KiB each, and its body begins within the first 64 KiB of the connection.
-They include the TLS handshake and interim responses such as early hints, of which @http-client@ accepts any number.
-The body then gets one MiB, again counted at the socket.
-What arrived of a longer or interrupted body is still returned, because the title of a page is near its start, except for a last chunk without its end.
-
+A response has at most 100 headers of 16 KiB each, and its body begins within the first 64 KiB of the connection, because @http-client@ accepts any number of interim responses.
+The body then gets one MiB, and what arrived of a longer or interrupted one is still returned, except for a last chunk without its end, because the title of a page is near its start.
 A fetch also ends when it has allocated 32 MiB, because the libraries can need many times the size of what they receive, for example for a page in tiny chunks or a certificate with thousands of names.
-Both of these limits arrive as asynchronous exceptions, so the caller must not mask them.
-
+The limits of time and memory arrive as asynchronous exceptions, so the caller must not mask them.
 At most eight fetches run at once over the same t'Connector', and a further one fails at once, so parallel fetches can’t multiply the limits any further.
 
 A t'PageFailure' contains neither a URL nor an error message, because both could contain secrets.
-
-'publicWeb' is the handler of the capability in "Eselsohr.Fetch", which only returns the title of the page.
-Whoever makes it chooses the network of the t'Connector' and the host that belongs to Eselsohr.
 
 > fetchTitle (publicWeb io connector own) url
 -}
@@ -61,7 +49,7 @@ import Network.HTTP.Types.Status (statusCode)
 import System.Mem (disableAllocationLimit, enableAllocationLimit, setAllocationCounter)
 import System.Timeout (timeout)
 
--- | The capability to fetch titles through a connector.
+-- | Whoever makes this capability chooses the network of the t'Connector' and the host that belongs to Eselsohr.
 publicWeb :: IOE e -> Connector -> OwnHost -> PublicWeb e
 publicWeb io connector own = PublicWeb $ \url -> effIO io $ do
     fetched <- fetchPage connector own url
@@ -89,7 +77,6 @@ data PageFailure
       TooLarge
     deriving stock (Eq, Show)
 
--- | What the connection to one website led to.
 data Answer
     = Redirected ByteString
     | Finished (Either PageFailure ByteString)
@@ -105,11 +92,10 @@ fetchPage connector own url = fmap (fromMaybe (Left TooManyFetches)) . withFreeP
             Right (Redirected location) -> visiting (followRedirect visit location)
             Right (Finished result) -> pure result
 
--- | Limit what a fetch allocates, including memory that is free again, because the runtime only counts this sum.
+-- | The runtime counts all that this thread has allocated, including memory that is free again, and nothing of other threads.
 withinMemory :: IO (Either PageFailure a) -> IO (Either PageFailure a)
 withinMemory = handle (\AllocationLimitExceeded -> pure (Left TooLarge)) . bracket_ (setAllocationCounter 33554432 >> enableAllocationLimit) disableAllocationLimit
 
--- | Request the URL of a visit over a connection, and set the limit of the connection for the body once the headers are read.
 ask :: Visit -> Connection -> (Int -> IO ()) -> IO Answer
 ask visit connection allow = do
     answered <- tryJust connectionError (exchange connection visit)
@@ -130,7 +116,7 @@ isPage response = statusCode (responseStatus response) == 200 && maybe False isH
   where
     isHtml = (`elem` ["text/html", "application/xhtml+xml"]) . Char8.map toLower . Char8.strip . Char8.takeWhile (/= ';')
 
--- | Read a body until it ends or its connection fails, for example at the limit.
+-- | A connection fails at its limit, but what was read before can already contain the title.
 readBody :: BodyReader -> IO ByteString
 readBody body = ByteString.concat <$> chunks
   where
@@ -140,7 +126,6 @@ readBody body = ByteString.concat <$> chunks
             Right chunk | not (ByteString.null chunk) -> (chunk :) <$> chunks
             _ -> pure []
 
--- | Send the request of a visit and read the response up to its body.
 exchange :: Connection -> Visit -> IO (Response BodyReader)
 exchange connection visit = do
     connectionWrite connection (requestText (visitUrl visit))
@@ -150,7 +135,7 @@ exchange connection visit = do
     -- The library reads from it how to treat the body, but nothing about the destination.
     plain = defaultRequest{decompress = const False}
 
--- | Everything that a website learns from a request, apart from the address of the server.
+-- | All that a website learns from a request, apart from the address of the server.
 requestText :: WebUrl -> ByteString
 requestText url =
     ByteString.intercalate

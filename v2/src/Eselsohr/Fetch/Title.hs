@@ -2,18 +2,13 @@
 Module      : Eselsohr.Fetch.Title
 Description : The title of an HTML page
 
-'pageTitle' returns the text of the first @title@ element of a page, which browsers show too.
-It skips comments, attribute values, and the content of elements such as @script@ and @svg@, which can contain other titles.
-Apart from these, it knows nothing about the structure of a page, so the element may be anywhere.
-A page with a mistake that browsers repair, for example an image without an end, can have no title or another one than in a browser, and so can XHTML in which an empty element such as @script@ has no end tag.
-
-The page is untrusted, and a wrong title is the worst that it can cause.
-So this is a search instead of a parser for HTML, and it takes time in proportion to the size of the page, whatever the page contains.
+'pageTitle' returns the text of the first @title@ element that isn’t in a comment, an attribute value, or an element such as @script@ or @svg@.
+A wrong title is the worst that an untrusted page can cause, so this is a search instead of a parser for HTML, and it takes time in proportion to the size of the page.
+A page with a mistake that browsers repair can therefore have no title or another one than in a browser, and so can XHTML in which an empty element such as @script@ has no end tag.
 
 The text has to be UTF-8, whatever encoding the page declares, because a wrong guess would give an unreadable title.
-Character references are replaced if they are numeric or in a list of common names, and the others stay as they are.
-The result is a t'Title' and follows the same rules as one that a holder enters, so there is none if the text is empty or too long.
-There is also none if the end of the element is missing, for example because only a part of the page was read.
+Character references stay as they are unless they are numeric or in a list of common names.
+There is no title if the text breaks the rules of 'Eselsohr.Article.mkTitle' or if the end of the element is missing, for example because only a part of the page was read.
 
 > pageTitle "<title>Fish &amp; Chips</title>"
 -}
@@ -84,7 +79,6 @@ opaque = ["iframe", "noembed", "noframes", "noscript", "script", "style", "texta
 separate :: [ByteString]
 separate = ["svg", "template"]
 
--- | Split a text before the first end tag with this name, if there is one.
 breakEndTag :: ByteString -> ByteString -> Maybe (ByteString, ByteString)
 breakEndTag name text = search 0
   where
@@ -130,7 +124,6 @@ resolveReferences = Text.concat . pieces
                 resolved = (,) <$> reference name <*> Text.stripPrefix ";" rest
              in before : maybe (["&", name] <> pieces rest) (\(c, next) -> Text.singleton c : pieces next) resolved
 
--- | The character with this name or number.
 reference :: Text -> Maybe Char
 reference name = case Text.stripPrefix "#" name of
     Nothing -> lookup name namedCharacters
