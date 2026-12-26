@@ -71,6 +71,13 @@ A comment in a file MUST NOT turn a rule off.
 - **WHEN** a Markdown file contains a fenced code block without a language
 - **THEN** `scripts/check.sh quality` fails and names the line
 
+### Requirement: Links between the documents
+In every Markdown file except for those that OpenSpec generates, each relative link, also that of an image, SHALL lead to a file or directory of the repository, and to a heading if it names one.
+
+#### Scenario: Renamed heading
+- **WHEN** a heading gets another name, and a Markdown file still links to the old one
+- **THEN** `scripts/check.sh quality` fails and names this file and the link
+
 ### Requirement: Editor integration
 The root `hie.yaml` SHALL let HLS 2.15.0.0 typecheck every Haskell source.
 Its behavior inside an editor is not verified.
