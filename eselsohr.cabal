@@ -79,7 +79,7 @@ library sqlite-internal
         Eselsohr.Store.SQLite.Internal.GrantRows
         Eselsohr.Store.SQLite.Internal.Random
         Eselsohr.Store.SQLite.Internal.Transaction
-    hs-source-dirs:    persistence
+    hs-source-dirs:   persistence
     ghc-options:      -Wall
     build-depends:
         base ^>=4.21.3.0,
@@ -340,7 +340,6 @@ test-suite eselsohr-fetch-test
         eselsohr:test-support,
         filepath ^>=1.5.5.0,
         http-client ^>=0.7.19,
-        http-types ^>=0.12.6,
         network ^>=3.2.17.0,
         ram ^>=0.22.1,
         tasty ^>=1.5.4,
@@ -377,8 +376,8 @@ test-suite eselsohr-web-test
         StyleTests
         UnixSocketTests
         ViewTests
-        WordingTests
         WebFixtures
+        WordingTests
     build-tool-depends: eselsohr:eselsohr
     build-depends:
         base ^>=4.21.3.0,
@@ -397,7 +396,7 @@ test-suite eselsohr-web-test
         eselsohr:web,
         filepath ^>=1.5.5.0,
         http-types ^>=0.12.6,
-        network ^>=3.2.9.0,
+        network ^>=3.2.17.0,
         process ^>=1.6.30.0,
         sqlite-simple ^>=0.4.19.0,
         tasty ^>=1.5.4,
