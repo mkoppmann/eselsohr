@@ -93,6 +93,14 @@ A requirement in `openspec/specs/` MUST NOT have more than 500 characters before
 - **WHEN** a requirement in `openspec/specs/` has 501 characters
 - **THEN** `scripts/check.sh specs` fails and names it
 
+### Requirement: Builds during further work
+`scripts/check.sh build` SHALL build and test a copy of the sources as they were when it started.
+It MUST refuse to start while another build uses this copy.
+
+#### Scenario: Edit during a build
+- **WHEN** a source changes while `scripts/check.sh build` runs
+- **THEN** its result is that of the older sources
+
 ### Requirement: Native Linux continuous integration
 Pull requests and pushes to the default branch SHALL build and test Eselsohr 2 natively on x86-64 Linux with the pinned GHC and Cabal, and in a parallel job check the formatting, the lints, and the specs.
 A run MUST NOT succeed if one of these checks fails, or if a test suite selects no tests.
