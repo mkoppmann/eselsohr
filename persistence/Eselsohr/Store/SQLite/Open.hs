@@ -38,50 +38,54 @@ import Control.Concurrent (threadDelay)
 import Control.Exception (IOException, SomeException, catch, mask, throwIO, try)
 import Control.Monad (join, unless)
 import Data.Bifunctor (first)
+import Data.Bits ((.|.))
 import Data.IORef (newIORef)
 import Data.Maybe (mapMaybe)
 import Data.Text qualified as Text
 import Database.SQLite.Simple (Connection (..), SQLData (..))
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite3 qualified as SQLite
+import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Id (CollectionId, parseCollectionId, renderCollectionId)
 import Eselsohr.Store.SQLite.Codec (catchConversionErrors, fromCollectionBytes)
+import Eselsohr.Store.SQLite.Internal.Files (fileName, nameText, pathBytes, pathStatus)
 import Eselsohr.Store.SQLite.Schema qualified as Schema
 import GHC.Clock (getMonotonicTime)
-import System.Directory (canonicalizePath, listDirectory, makeAbsolute)
-import System.FilePath (isAbsolute, (</>))
+import System.Directory.OsPath (canonicalizePath, listDirectory, makeAbsolute)
 import System.IO.Error (isDoesNotExistError)
-import System.Posix.Files (fileAccess, getSymbolicLinkStatus, isDirectory, isRegularFile)
+import System.OsPath (OsPath, isAbsolute, isValid, (</>))
+import System.OsString.Internal.Types (getOsString)
+import System.Posix.Files.PosixString (fileAccess, isDirectory, isRegularFile)
 
 ------------------------------------------------------------------------
 -- Collection opening
 ------------------------------------------------------------------------
 
-newtype CollectionDirectory = CollectionDirectory FilePath
+newtype CollectionDirectory = CollectionDirectory OsPath
 
 data OpenError = Missing | Unavailable | InvalidMetadata | UnsupportedSchema | Busy | DatabaseFault
     deriving stock (Eq, Show)
 
-mkCollectionDirectory :: FilePath -> IO (Either OpenError CollectionDirectory)
+mkCollectionDirectory :: OsPath -> IO (Either OpenError CollectionDirectory)
 mkCollectionDirectory input
-    | not (validPath input) = pure (Left Unavailable)
+    | not (isValid input) = pure (Left Unavailable)
     | otherwise = filesystemCheck $ do
         root <- makeAbsolute input >>= canonicalizePath
-        status <- getSymbolicLinkStatus root
+        status <- pathStatus root
         pure $ if isDirectory status then Right (CollectionDirectory root) else Left Unavailable
 
 -- | An absolute path without links.
-directoryPath :: CollectionDirectory -> FilePath
+directoryPath :: CollectionDirectory -> OsPath
 directoryPath (CollectionDirectory root) = root
 
-collectionPath :: CollectionDirectory -> CollectionId -> FilePath
-collectionPath directory collection = directoryPath directory </> Text.unpack (renderCollectionId collection) <> ".sqlite"
+collectionPath :: CollectionDirectory -> CollectionId -> OsPath
+collectionPath directory collection = directoryPath directory </> fileName (renderCollectionId collection <> ".sqlite")
 
 -- | The collections whose names are those of files in the directory. Nothing looks at these files, so they can be damaged or something else.
 storedCollections :: CollectionDirectory -> IO (Either OpenError [CollectionId])
 storedCollections directory = filesystemCheck (Right . mapMaybe collectionOf <$> listDirectory (directoryPath directory))
   where
-    collectionOf name = Text.stripSuffix ".sqlite" (Text.pack name) >>= either (const Nothing) Just . parseCollectionId
+    collectionOf name = nameText name >>= Text.stripSuffix ".sqlite" >>= either (const Nothing) Just . parseCollectionId
 
 withExistingCollection :: CollectionDirectory -> CollectionId -> (Connection -> IO a) -> IO (Either OpenError a)
 withExistingCollection = withPatience requestWait
@@ -114,7 +118,7 @@ recoverCollection directory collection = withCheckedFile path lockWritable
   where
     path = collectionPath directory collection
     lockWritable connection = do
-        writable <- try @IOException (fileAccess path False True False)
+        writable <- try @IOException (fileAccess (getOsString path) False True False)
         if writable == Right True then lockAlone connection else pure (Left Unavailable)
     -- With the usual locking mode, SQLite would ignore the readers of a write-ahead log.
     lockAlone connection = databaseCheck $ do
@@ -125,7 +129,7 @@ recoverCollection directory collection = withCheckedFile path lockWritable
         _ <- SQL.query_ connection "PRAGMA main.wal_checkpoint(TRUNCATE)" :: IO [[SQLData]]
         pure ()
 
-withCheckedFile :: FilePath -> (Connection -> IO (Either OpenError ())) -> (Connection -> IO a) -> IO (Either OpenError a)
+withCheckedFile :: OsPath -> (Connection -> IO (Either OpenError ())) -> (Connection -> IO a) -> IO (Either OpenError a)
 withCheckedFile path check use = do
     regular <- checkCollectionFile path
     case regular of
@@ -136,11 +140,11 @@ withCheckedFile path check use = do
                 Left err -> pure (Left err)
                 Right () -> Right <$> use connection
 
-checkCollectionFile :: FilePath -> IO (Either OpenError ())
+checkCollectionFile :: OsPath -> IO (Either OpenError ())
 checkCollectionFile path = check `catch` (pure . Left . classify)
   where
     check = do
-        status <- getSymbolicLinkStatus path
+        status <- pathStatus path
         pure $ if isRegularFile status then Right () else Left Unavailable
     classify exception = if isDoesNotExistError exception then Missing else Unavailable
 
@@ -166,9 +170,9 @@ schemaError = \case
 {- | Open the file at a literal absolute path, without a check of what it contains.
 SQLite may fall back to a read-only connection when it can’t open the file for writing.
 -}
-withExistingFile :: FilePath -> (Connection -> IO a) -> IO (Either OpenError a)
+withExistingFile :: OsPath -> (Connection -> IO a) -> IO (Either OpenError a)
 withExistingFile path use
-    | not (isAbsolute path && validPath path) = pure (Left Unavailable)
+    | not (isAbsolute path && isValid path) = pure (Left Unavailable)
     | otherwise = mask $ \restore -> do
         acquired <- openConnection path
         case acquired of
@@ -177,11 +181,18 @@ withExistingFile path use
                 outcome <- try @SomeException $ restore (useConfiguredConnection connection use)
                 closeConnection connection outcome
 
-openConnection :: FilePath -> IO (Either OpenError Connection)
-openConnection path = databaseCheck $ do
-    counter <- newIORef 0
-    database <- SQLite.open2 (Text.pack path) [SQLite.SQLOpenReadWrite, SQLite.SQLOpenPrivateCache, SQLite.SQLOpenNoFollow] SQLite.SQLVFSDefault
-    pure (Connection database counter)
+-- | SQLite passes the bytes of the path to the operating system, whereas "Database.SQLite3" would take a text, which not every path is.
+openConnection :: OsPath -> IO (Either OpenError Connection)
+openConnection path = do
+    opened <- Direct.open2 (Direct.Utf8 (pathBytes path)) (readWrite .|. privateCache .|. noFollow) Nothing
+    case opened of
+        Left (err, _) -> pure (Left (databaseError err))
+        Right database -> Right . Connection database <$> newIORef 0
+  where
+    -- SQLITE_OPEN_READWRITE, SQLITE_OPEN_PRIVATECACHE, and SQLITE_OPEN_NOFOLLOW, because "Database.SQLite3.Direct" has no names for them.
+    readWrite = 0x00000002
+    privateCache = 0x00040000
+    noFollow = 0x01000000
 
 useConfiguredConnection :: Connection -> (Connection -> IO a) -> IO (Either OpenError a)
 useConfiguredConnection connection use = do
@@ -248,22 +259,20 @@ decodeIdentity :: [[SQLData]] -> Either OpenError CollectionId
 decodeIdentity [[SQLInteger 1, SQLBlob bytes]] = first (const InvalidMetadata) (fromCollectionBytes bytes)
 decodeIdentity _ = Left InvalidMetadata
 
-validPath :: FilePath -> Bool
-validPath path = not (null path) && all (\c -> c /= '\0' && (c < '\xD800' || c > '\xDFFF')) path
-
 filesystemCheck :: IO (Either OpenError a) -> IO (Either OpenError a)
 filesystemCheck action = action `catch` \(_ :: IOException) -> pure (Left Unavailable)
 
 databaseCheck :: IO a -> IO (Either OpenError a)
-databaseCheck action = (Right <$> action) `catch` \exception -> pure . Left . classify $ SQLite.sqlError exception
-  where
-    classify = \case
-        SQLite.ErrorBusy -> Busy
-        SQLite.ErrorLocked -> Busy
-        SQLite.ErrorCan'tOpen -> Unavailable
-        SQLite.ErrorNotADatabase -> InvalidMetadata
-        SQLite.ErrorCorrupt -> InvalidMetadata
-        _ -> DatabaseFault
+databaseCheck action = (Right <$> action) `catch` \exception -> pure . Left . databaseError $ SQLite.sqlError exception
+
+databaseError :: SQLite.Error -> OpenError
+databaseError = \case
+    SQLite.ErrorBusy -> Busy
+    SQLite.ErrorLocked -> Busy
+    SQLite.ErrorCan'tOpen -> Unavailable
+    SQLite.ErrorNotADatabase -> InvalidMetadata
+    SQLite.ErrorCorrupt -> InvalidMetadata
+    _ -> DatabaseFault
 
 ------------------------------------------------------------------------
 -- Waiting for locks

@@ -23,6 +23,7 @@
   lucid,
   network,
   network-uri,
+  os-string,
   process,
   ram,
   sqlite-simple,
@@ -63,6 +64,7 @@ mkDerivation {
     lucid
     network
     network-uri
+    os-string
     sqlite-simple
     tasty
     text
@@ -82,6 +84,7 @@ mkDerivation {
     crypton-x509-store
     crypton-x509-system
     directory
+    filepath
     text
     time
     unix

@@ -64,7 +64,7 @@ A host name MUST be one that IDNA 2008 allows, like the host of an article, beca
 
 ### Requirement: Existing data directories
 `ESELSOHR_DATA_DIR` SHALL name an existing directory that contains a directory `collections` for the files of the collections.
-Its value is read as UTF-8, whatever the locale is, and a path in another encoding is rejected.
+Like the directories in the arguments of a command, its value SHALL be used byte for byte, whatever the locale is and even if it isn’t UTF-8.
 If one of the directories is missing or is a file, the command MUST fail without creating or changing anything in its place.
 
 #### Scenario: Missing collections directory
@@ -73,6 +73,10 @@ If one of the directories is missing or is a file, the command MUST fail without
 
 #### Scenario: Name with an umlaut
 - **WHEN** the name of the data directory contains an umlaut and the environment sets no locale
+- **THEN** the commands use this directory
+
+#### Scenario: Name that isn’t UTF-8
+- **WHEN** the name of the data directory contains a byte that isn’t UTF-8
 - **THEN** the commands use this directory
 
 ### Requirement: Process environment preserved

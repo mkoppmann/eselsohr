@@ -149,7 +149,7 @@ Link 2 expires after 90 seconds, and link 3 after 60.
 -}
 withHolder :: [Permission] -> Scope -> (Connection -> CollectionHost -> IO a) -> IO a
 withHolder permissions scope use = withGrants grants $ \path connection -> do
-    directory <- requireRight =<< mkCollectionDirectory (takeDirectory path)
+    directory <- requireRight =<< mkCollectionDirectory (osPath (takeDirectory path))
     host <- hostAt instant directory
     use connection host{hostQuota = 3}
   where

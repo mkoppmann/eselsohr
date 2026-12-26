@@ -33,7 +33,8 @@ import Eselsohr.Store.SQLite.Lock (ExclusiveLock, lockedDirectory)
 import Eselsohr.Store.SQLite.Open (OpenError (..), collectionPath, directoryPath, recoverCollection, storedCollections)
 import Eselsohr.Store.SQLite.Restore (copyPath)
 import System.IO (hClose)
-import System.Posix.IO (OpenMode (..), defaultFileFlags)
+import System.OsPath (OsPath)
+import System.Posix.IO.PosixString (OpenMode (..), defaultFileFlags)
 
 data Cleaned
     = Removed
@@ -59,7 +60,7 @@ data CleanupError
     deriving stock (Eq, Show)
 
 -- | Remove the files of deleted collections, except those with a backup in the directory at the path, and return what happened to each collection that can’t be used anymore.
-cleanUp :: ExclusiveLock -> Maybe FilePath -> IO (Either CleanupError [(CollectionId, Either CleanupProblem Cleaned)])
+cleanUp :: ExclusiveLock -> Maybe OsPath -> IO (Either CleanupError [(CollectionId, Either CleanupProblem Cleaned)])
 cleanUp lock target =
     try @IOException (maybe (pure []) backupFiles target) >>= \case
         Left _ -> pure (Left NoBackups)

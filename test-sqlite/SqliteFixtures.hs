@@ -22,6 +22,13 @@ module SqliteFixtures
     , valid
     , replaceByte
 
+      -- * Paths
+    , osPath
+    , filePath
+    , directoryOf
+    , pathOf
+    , withFileAt
+
       -- * Database setup
     , collectionFile
     , withDirectory
@@ -89,6 +96,7 @@ import Eselsohr.Store.SQLite.Open
 import Eselsohr.Store.SQLite.Schema (installSchema)
 import Eselsohr.WebUrl (parseWebUrl)
 import GHC.Conc (BlockReason (..), ThreadStatus (..), threadStatus)
+import Paths (filePath, osPath)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import System.Timeout (timeout)
@@ -141,6 +149,19 @@ replaceByte :: Int -> Word8 -> ByteString.ByteString -> ByteString.ByteString
 replaceByte index byte input = ByteString.take index input <> ByteString.singleton byte <> ByteString.drop (index + 1) input
 
 ------------------------------------------------------------------------
+-- Paths
+------------------------------------------------------------------------
+
+directoryOf :: CollectionDirectory -> FilePath
+directoryOf = filePath . directoryPath
+
+pathOf :: CollectionDirectory -> CollectionId -> FilePath
+pathOf root = filePath . collectionPath root
+
+withFileAt :: FilePath -> (Connection -> IO a) -> IO (Either OpenError a)
+withFileAt = withExistingFile . osPath
+
+------------------------------------------------------------------------
 -- Database setup
 ------------------------------------------------------------------------
 
@@ -151,7 +172,7 @@ collectionFile directory owner = directory </> Text.unpack (renderCollectionId o
 -- | Supply an empty temporary directory, first with the path under which it was created.
 withDirectory :: (FilePath -> CollectionDirectory -> IO a) -> IO a
 withDirectory use = withSystemTempDirectory "eselsohr-sqlite" $ \directory -> do
-    root <- requireRight =<< mkCollectionDirectory directory
+    root <- requireRight =<< mkCollectionDirectory (osPath directory)
     use directory root
 
 withEmptyDatabase :: (FilePath -> CollectionDirectory -> Connection -> IO a) -> IO a
@@ -162,7 +183,7 @@ withEmptyDatabaseFor owner use = withDirectory $ \directory root -> do
     let path = collectionFile directory owner
     ByteString.writeFile path ByteString.empty
 
-    requireRight =<< withExistingFile path (use path root)
+    requireRight =<< withFileAt path (use path root)
 
 withDatabase :: (Connection -> IO a) -> IO a
 withDatabase use = withEmptyDatabase $ \_ _ connection -> do

@@ -33,9 +33,10 @@ import Eselsohr.Store.SQLite.Internal.Random (randomUuidBytes)
 import Eselsohr.Store.SQLite.Internal.Transaction (StoreError (..), runOperatorTransaction)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, collectionPath, requestWait, withExistingFile)
 import Eselsohr.Store.SQLite.Schema (installSchema)
-import System.Directory (removeFile)
+import System.Directory.OsPath (removeFile)
 import System.IO (hClose)
 import System.IO.Error (isAlreadyExistsError)
+import System.OsPath (OsPath)
 
 -- | 'CollectionExists' reports an existing path, 'CreateUnavailable' a directory that can’t hold the file, and 'CreateFault' any later failure.
 data CreateError = CollectionExists | CreateUnavailable | CreateFault
@@ -87,13 +88,13 @@ createCollectionWith directory collection root = mask $ \restore -> do
                 Left _ -> Left CreateUnavailable <$ discard path
 
 -- | Fail if anything, including a symbolic link, exists at the path.
-createExclusive :: FilePath -> IO (Either CreateError ())
+createExclusive :: OsPath -> IO (Either CreateError ())
 createExclusive path = (Right () <$ (createPrivate path >>= \file -> hClose file `onException` discard path)) `catch` (pure . Left . classify)
   where
     classify exception = if isAlreadyExistsError exception then CollectionExists else CreateUnavailable
 
 -- | A failure to remove the file leaves the original error in place.
-discard :: FilePath -> IO ()
+discard :: OsPath -> IO ()
 discard path = removeFile path `catch` \(_ :: IOException) -> pure ()
 
 ------------------------------------------------------------------------

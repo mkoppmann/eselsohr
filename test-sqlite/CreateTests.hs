@@ -25,7 +25,7 @@ import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, newBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromTimestamp)
 import Eselsohr.Store.SQLite.Create
-import Eselsohr.Store.SQLite.Open (CollectionDirectory, collectionPath, mkCollectionDirectory, withExistingCollection)
+import Eselsohr.Store.SQLite.Open (CollectionDirectory, mkCollectionDirectory, withExistingCollection)
 import SqliteFixtures
 import System.Directory (createDirectory, createDirectoryIfMissing, doesPathExist, listDirectory, removeDirectory)
 import System.FilePath ((</>))
@@ -43,13 +43,13 @@ createTests =
             rows @?= ([[SQLBlob (bearerHash bearer), SQLNull, SQLNull, SQLNull, SQLInteger 0, SQLNull]], [Only 9])
         , testCase "the file is readable and writable by its owner only" . withDirectory $ \_ root -> do
             bearer <- requireRight =<< createCollection getEntropy root
-            status <- getFileStatus (collectionPath root (bearerCollection bearer))
+            status <- getFileStatus (pathOf root (bearerCollection bearer))
             fileMode status .&. 0o777 @?= 0o600
         , testCase "the database holds no copy of the secret" . withDirectory $ \_ root -> do
             bearer <- requireRight =<< createCollection getEntropy root
             let encoded = encodedSecret bearer
             secret <- requireRight (Base64.decodeUnpadded encoded)
-            contents <- ByteString.readFile (collectionPath root (bearerCollection bearer))
+            contents <- ByteString.readFile (pathOf root (bearerCollection bearer))
             ByteString.length secret @?= 32
             assertBool "raw secret stored" . not $ secret `ByteString.isInfixOf` contents
             assertBool "encoded secret stored" . not $ encoded `ByteString.isInfixOf` contents
@@ -82,32 +82,32 @@ createTests =
                 createCollection (getEntropy . wrong) root >>= assertLeft CreateFault
                 listDirectory directory >>= (@?= [])
         , testCase "an existing file or link at the path is left unchanged" . withDirectory $ \directory root -> do
-            let path = collectionPath root collection
+            let path = pathOf root collection
             ByteString.writeFile path "keep"
             createCollectionWith root collection (validRoot collection) >>= (@?= Left CollectionExists)
             ByteString.readFile path >>= (@?= "keep")
 
             let target = directory </> "target"
-                linked = collectionPath root otherCollection
+                linked = pathOf root otherCollection
             ByteString.writeFile target "target"
             createSymbolicLink target linked
             createCollectionWith root otherCollection (validRoot otherCollection) >>= (@?= Left CollectionExists)
             ByteString.readFile target >>= (@?= "target")
         , testCase "a missing directory is unavailable" . withDirectory $ \directory _ -> do
             createDirectory (directory </> "gone")
-            root <- requireRight =<< mkCollectionDirectory (directory </> "gone")
+            root <- requireRight =<< mkCollectionDirectory (osPath (directory </> "gone"))
             removeDirectory (directory </> "gone")
             createCollectionWith root collection (validRoot collection) >>= (@?= Left CreateUnavailable)
         , testCase "a path that is too long for SQLite leaves no file" . withDirectory $ \directory _ -> do
             let deep = foldl (</>) directory (replicate 3 (replicate 200 'd'))
             createDirectoryIfMissing True deep
-            root <- requireRight =<< mkCollectionDirectory deep
+            root <- requireRight =<< mkCollectionDirectory (osPath deep)
             createCollectionWith root collection (validRoot collection) >>= (@?= Left CreateUnavailable)
             listDirectory deep >>= (@?= [])
         , testCase "a failure inside the creation transaction leaves no file" . withDirectory $ \directory root ->
             forM_ invalidRoots $ \invalid -> do
                 createCollectionWith root collection invalid >>= (@?= Left CreateFault)
-                doesPathExist (collectionPath root collection) >>= (@?= False)
+                doesPathExist (pathOf root collection) >>= (@?= False)
                 listDirectory directory >>= (@?= [])
         , testCase "an exception inside the creation transaction leaves no file and propagates" . withDirectory $ \directory root -> do
             -- The hash is evaluated only when the root grant is inserted, after the file and the schema exist.

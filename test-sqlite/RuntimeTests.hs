@@ -40,7 +40,7 @@ import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer (renderBearer)
 import Eselsohr.Store.SQLite.Codec (StoredArticle (..), StoredGrant (..), fromTimestamp, toCapabilityBytes)
 import Eselsohr.Store.SQLite.Create qualified as Create
-import Eselsohr.Store.SQLite.Open (OpenError, withExistingFile)
+import Eselsohr.Store.SQLite.Open (OpenError)
 import Eselsohr.Store.SQLite.Open qualified as Open
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)
 import OwnedCollection
@@ -197,7 +197,7 @@ operationTests =
                 drawing byte = Holder host{hostRandomBytes = \count -> pure (ByteString.replicate count byte)}
                 holder = flip drawing zeroToken
                 owner = flip drawing goldenToken
-                inserted grant = requireRight =<< withExistingFile path (\connection -> insertGrant connection collection grant)
+                inserted grant = requireRight =<< withFileAt path (\connection -> insertGrant connection collection grant)
             inserted (StoredGrant (GrantSnapshot childIdentifier (Just rootIdentifier) (WholeCollection collection) (Set.singleton Delegate) (Just deadline) 1) zeroDigest Nothing)
             request <- LinkRequest Set.empty LinkToCollection <$> requireRight (mkLifetime 1) <*> pure Nothing
             let assertIssued bearer =
@@ -292,7 +292,7 @@ operationTests =
             let reader = Holder host zeroToken
 
             listWith reader >>= assertSame (Right [revised articleFixture])
-            requireRight =<< withExistingFile path revokeChild
+            requireRight =<< withFileAt path revokeChild
             listWith reader >>= assertLeft Denied
         , testCase "expiry between calls through an advancing clock denies the later call" . withCollections $ \directory host -> do
             addDelegatedReader (collectionFile directory collection)
@@ -303,7 +303,7 @@ operationTests =
             writeIORef now afterDeadline
             listWith reader >>= assertLeft Denied
         , testCase "a malformed stored row is corruption" . withCollections $ \directory host -> do
-            requireRight =<< withExistingFile (collectionFile directory collection) (`SQL.execute_` "UPDATE article SET url = 'invalid'")
+            requireRight =<< withFileAt (collectionFile directory collection) (`SQL.execute_` "UPDATE article SET url = 'invalid'")
             let owner = Holder host goldenToken
 
             listWith owner >>= assertLeft (Fault Corrupt)
@@ -481,7 +481,7 @@ assertUnchangedAndReleased :: FilePath -> CollectionHost -> Assertion
 assertUnchangedAndReleased directory host = do
     let owner = Holder host goldenToken
     listWith owner >>= assertSame (Right [revised articleFixture])
-    released <- withExistingFile (collectionFile directory collection) $ \other ->
+    released <- withFileAt (collectionFile directory collection) $ \other ->
         bracket_ (SQL.execute_ other "BEGIN EXCLUSIVE") (SQL.execute_ other "ROLLBACK") (pure ())
     requireRight released
 
@@ -540,7 +540,7 @@ withCollections use = withHostDirectory $ \directory host -> do
 createCollection :: FilePath -> CollectionId -> StoredGrant -> [StoredArticle] -> IO ()
 createCollection path owner grant articles = do
     writeFile path ""
-    created <- withExistingFile path $ \connection -> do
+    created <- withFileAt path $ \connection -> do
         createSchema connection owner
         insertGrant connection owner grant
         mapM_ (insertArticle connection) articles
@@ -551,7 +551,7 @@ addDelegatedReader :: FilePath -> IO ()
 addDelegatedReader path = do
     grandchild <- requireRight (parseCapabilityId "123e4567-e89b-42d3-a456-426614174005")
     let delegated identifier parent permissions depth digest = StoredGrant (GrantSnapshot identifier (Just parent) (WholeCollection collection) (Set.fromList permissions) (Just deadline) depth) digest Nothing
-    inserted <- withExistingFile path $ \connection -> do
+    inserted <- withFileAt path $ \connection -> do
         insertGrant connection collection (delegated childIdentifier rootIdentifier [ReadArticles, Delegate] 1 (ByteString.replicate 32 2))
         insertGrant connection collection (delegated grandchild childIdentifier [ReadArticles] 2 zeroDigest)
     requireRight inserted
@@ -560,7 +560,7 @@ addDelegatedReader path = do
 addLinks :: FilePath -> Int -> IO ()
 addLinks path count = do
     parent <- requireRight (toCapabilityBytes rootIdentifier)
-    requireRight =<< withExistingFile path (\connection -> SQL.execute connection statement (count, parent))
+    requireRight =<< withFileAt path (\connection -> SQL.execute connection statement (count, parent))
   where
     statement = "WITH RECURSIVE number(value) AS (SELECT 1 UNION ALL SELECT value + 1 FROM number WHERE value < ?) INSERT INTO capability (id, token_hash, parent_id, expires_at, depth) SELECT randomblob(16), randomblob(32), ?, 0, 1 FROM number"
 

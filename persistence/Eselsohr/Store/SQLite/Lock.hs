@@ -24,15 +24,16 @@ module Eselsohr.Store.SQLite.Lock
     ) where
 
 import Control.Exception (IOException, handle, onException, try)
-import Eselsohr.Store.SQLite.Internal.Files (openRegular)
+import Eselsohr.Store.SQLite.Internal.Files (fileName, openRegular, pathStatus)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, directoryPath)
 import Foreign.StablePtr (newStablePtr)
 import GHC.IO.Handle (LockMode (..), hTryLock)
-import System.FilePath ((</>))
 import System.IO (Handle, hClose)
 import System.IO.Error (isAlreadyInUseError)
-import System.Posix.Files (FileStatus, deviceID, fileID, fileOwner, getFdStatus, getFileStatus, getSymbolicLinkStatus, ownerReadMode, ownerWriteMode, unionFileModes)
-import System.Posix.IO (OpenFileFlags (..), OpenMode (..), defaultFileFlags)
+import System.OsPath (OsPath, (</>))
+import System.OsString.Internal.Types (getOsString)
+import System.Posix.Files.PosixString (FileStatus, deviceID, fileID, fileOwner, getFdStatus, getFileStatus, ownerReadMode, ownerWriteMode, unionFileModes)
+import System.Posix.IO.PosixString (OpenFileFlags (..), OpenMode (..), defaultFileFlags)
 import System.Posix.User (getEffectiveUserID)
 
 -- | 'ForeignDirectory' reports a directory of another user, who couldn’t open the files that this command would create there, 'LockHeld' a lock of another command, and 'LockUnavailable' a file that can’t be opened or locked.
@@ -45,7 +46,7 @@ The locked file stays open, so no other file can get its number in the meantime.
 holdSharedLock :: CollectionDirectory -> IO (Either LockError (IO Bool))
 holdSharedLock directory = fmap isInPlace <$> hold SharedLock ReadOnly directory
   where
-    isInPlace locked = either (const False) (sameFile locked) <$> try @IOException (getSymbolicLinkStatus (lockPath directory))
+    isInPlace locked = either (const False) (sameFile locked) <$> try @IOException (pathStatus (lockPath directory))
     sameFile one other = deviceID one == deviceID other && fileID one == fileID other
 
 newtype ExclusiveLock = Locked CollectionDirectory
@@ -67,7 +68,7 @@ hold lockMode openMode directory = do
 
 acquire :: LockMode -> OpenMode -> CollectionDirectory -> IO (Either LockError (FileStatus, Handle))
 acquire lockMode openMode directory = handle (pure . Left . classify) $ do
-    owner <- fileOwner <$> getFileStatus (directoryPath directory)
+    owner <- fileOwner <$> getFileStatus (getOsString (directoryPath directory))
     user <- getEffectiveUserID
     if owner == user
         then openLockFile openMode (lockPath directory) >>= tryLock
@@ -81,10 +82,10 @@ acquire lockMode openMode directory = handle (pure . Left . classify) $ do
     classify :: IOException -> LockError
     classify exception = if isAlreadyInUseError exception then LockHeld else LockUnavailable
 
-lockPath :: CollectionDirectory -> FilePath
-lockPath directory = directoryPath directory </> "lock"
+lockPath :: CollectionDirectory -> OsPath
+lockPath directory = directoryPath directory </> fileName "lock"
 
-openLockFile :: OpenMode -> FilePath -> IO (FileStatus, Handle)
+openLockFile :: OpenMode -> OsPath -> IO (FileStatus, Handle)
 openLockFile mode path = do
     (descriptor, file) <- openRegular path mode defaultFileFlags{creat = Just (unionFileModes ownerReadMode ownerWriteMode)}
     (,file) <$> getFdStatus descriptor `onException` hClose file

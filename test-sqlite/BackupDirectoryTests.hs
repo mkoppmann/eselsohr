@@ -31,7 +31,7 @@ import Eselsohr.Store.SQLite.BackupDirectory
 import Eselsohr.Store.SQLite.Check (CopyError (..), checkCopy)
 import Eselsohr.Store.SQLite.Codec (toCollectionBytes)
 import Eselsohr.Store.SQLite.Delete (deleteCollection)
-import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..), collectionPath, withExistingFile)
+import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..))
 import LinkTree (bearerOf)
 import Numeric.Natural (Natural)
 import SqliteFixtures
@@ -56,15 +56,18 @@ nameTests =
     testGroup
         "Names"
         [ testCase "a name contains the collection and the time in UTC" $ do
-            backupFileName (BackupFile collection now Complete) @?= "123e4567-e89b-42d3-a456-426614174000.2026-12-25T20-14-01Z.sqlite"
-            backupFileName (BackupFile collection now Incomplete) @?= "123e4567-e89b-42d3-a456-426614174000.2026-12-25T20-14-01Z.tmp"
+            nameOf (BackupFile collection now Complete) @?= "123e4567-e89b-42d3-a456-426614174000.2026-12-25T20-14-01Z.sqlite"
+            nameOf (BackupFile collection now Incomplete) @?= "123e4567-e89b-42d3-a456-426614174000.2026-12-25T20-14-01Z.tmp"
             -- No backup may seem to be from the future.
             backupFileName (BackupFile collection (addUTCTime 0.9 now) Complete) @?= backupFileName (BackupFile collection now Complete)
         , testProperty "every name is read back" . forAll someFiles $ \files ->
             map (parseBackupFileName . backupFileName) files === map Just files
         , testCase "other names are none" . forM_ foreignNames $ \name ->
-            (name, parseBackupFileName name) @?= (name, Nothing)
+            (name, parseBackupFileName (osPath name)) @?= (name, Nothing)
         ]
+
+nameOf :: BackupFile -> FilePath
+nameOf = filePath . backupFileName
 
 -- | Names that somebody else gave.
 foreignNames :: [FilePath]
@@ -142,18 +145,18 @@ runTests =
     testGroup
         "Whole runs"
         [ testCase "each run stores a backup of every collection that a restore accepts" . withCollections $ \root target -> do
-            before <- mapM (Char8.readFile . collectionPath root) [collection, otherCollection]
+            before <- mapM (Char8.readFile . pathOf root) [collection, otherCollection]
             forM_ [now, addUTCTime 86400 now] $ \time -> runAt time root target >>= (@?= Just [])
 
             files <- sort <$> listDirectory target
-            files @?= sort [backupFileName (BackupFile stored time Complete) | stored <- [collection, otherCollection], time <- [now, addUTCTime 86400 now]]
+            files @?= sort [nameOf (BackupFile stored time Complete) | stored <- [collection, otherCollection], time <- [now, addUTCTime 86400 now]]
             forM_ files $ \name -> do
                 let path = target </> name
-                checked <- withBinaryFile path ReadMode (withExistingFile path . checkCopy)
-                checked @?= Right (maybe (Left NotDatabase) (Right . backedUp) (parseBackupFileName name))
+                checked <- withBinaryFile path ReadMode (withFileAt path . checkCopy)
+                checked @?= Right (maybe (Left NotDatabase) (Right . backedUp) (parseBackupFileName (osPath name)))
                 mode <- fileMode <$> getFileStatus path
                 mode @?= 0o100600
-            mapM (Char8.readFile . collectionPath root) [collection, otherCollection] >>= assertSame before
+            mapM (Char8.readFile . pathOf root) [collection, otherCollection] >>= assertSame before
         , testCase "a backup is deleted once the next one is older than 30 days" . withCollections $ \root target -> do
             place target [daysAgo 32, daysAgo 31, daysAgo 29, (daysAgo 31){completeness = Incomplete}, (daysAgo 1){completeness = Incomplete}]
             runAt now root target >>= (@?= Just [])
@@ -164,32 +167,32 @@ runTests =
             remaining target >>= (@?= map daysAgo [61, 0])
         , testCase "another number of days" . withCollections $ \root target -> do
             place target [daysAgo 4, daysAgo 3, daysAgo 1]
-            backUpAll (pure now) 0 2 root target >>= (@?= Just [])
+            backUpAll (pure now) 0 2 root (osPath target) >>= (@?= Just [])
             remaining target >>= (@?= [daysAgo 3, daysAgo 1, daysAgo 0])
         , testCase "a damaged collection keeps all backups, and the other one gets a new one" . withCollections $ \root target -> do
-            SQL.withConnection (collectionPath root collection) $ \connection -> SQL.execute_ connection "CREATE VIEW additional AS SELECT * FROM article"
+            SQL.withConnection (pathOf root collection) $ \connection -> SQL.execute_ connection "CREATE VIEW additional AS SELECT * FROM article"
             place target (map daysAgo [33, 32, 31])
             runAt now root target >>= (@?= Just [(collection, NotBackedUp (Refused ForeignSchema))])
             remaining target >>= (@?= map daysAgo [33, 32, 31])
             remainingOf otherCollection target >>= (@?= [now])
         , testCase "a journal that names a backup as part of the same write doesn’t delete it" . withCollections $ \root target -> do
             place target [daysAgo 2, daysAgo 1]
-            let path = collectionPath root collection
-            Char8.readFile path >>= Char8.writeFile (path <> "-journal") . journalNaming (target </> backupFileName (daysAgo 1))
+            let path = pathOf root collection
+            Char8.readFile path >>= Char8.writeFile (path <> "-journal") . journalNaming (target </> nameOf (daysAgo 1))
             finished <- runAt now root target
             remaining target >>= (@?= [daysAgo 2, daysAgo 1])
             finished @?= Just [(collection, NotBackedUp Interrupted)]
             remainingOf otherCollection target >>= (@?= [now])
         , testCase "a missing collection keeps all backups" . withCollections $ \root target -> do
-            removeFile (collectionPath root collection)
+            removeFile (pathOf root collection)
             place target (map daysAgo [33, 32, 31])
             runAt now root target >>= (@?= Just [(collection, NotBackedUp (NotOpened Missing))])
             remaining target >>= (@?= map daysAgo [33, 32, 31])
             remainingOf otherCollection target >>= (@?= [now])
         , testCase "a deleted collection keeps its last backup for 30 days after the deletion" . withCollections $ \root target -> do
-            deleted <- withExistingFile (collectionPath root collection) $ \connection -> deleteCollection connection (bearerOf 1) (pure now)
+            deleted <- withFileAt (pathOf root collection) $ \connection -> deleteCollection connection (bearerOf 1) (pure now)
             deleted @?= Right (Right ())
-            setModificationTime (collectionPath root collection) (begun (daysAgo 1))
+            setModificationTime (pathOf root collection) (begun (daysAgo 1))
             place target (map daysAgo [33, 32])
             let inDays number = addUTCTime (number * nominalDay) now
 
@@ -200,19 +203,19 @@ runTests =
             runAt (inDays 30) root target >>= (@?= Just [])
             remaining target >>= (@?= [])
         , testCase "a collection that is deleted during the run keeps its backup" . withCollections $ \root target -> do
-            removeFile (collectionPath root otherCollection)
-            deleted <- withExistingFile (collectionPath root collection) $ \connection -> deleteCollection connection (bearerOf 1) (pure now)
+            removeFile (pathOf root otherCollection)
+            deleted <- withFileAt (pathOf root collection) $ \connection -> deleteCollection connection (bearerOf 1) (pure now)
             deleted @?= Right (Right ())
-            setModificationTime (collectionPath root collection) (addUTCTime 5 now)
+            setModificationTime (pathOf root collection) (addUTCTime 5 now)
             place target [daysAgo 1]
             clock <- newIORef now
-            backUpAll (atomicModifyIORef' clock (\time -> (addUTCTime 10 time, time))) 0 days root target >>= (@?= Just [])
+            backUpAll (atomicModifyIORef' clock (\time -> (addUTCTime 10 time, time))) 0 days root (osPath target) >>= (@?= Just [])
             remaining target >>= (@?= [daysAgo 1])
         , testCase "the deletion of another collection, whose file has this name, keeps all backups" . withCollections $ \root target -> do
-            deleted <- withExistingFile (collectionPath root collection) $ \connection -> deleteCollection connection (bearerOf 1) (pure now)
+            deleted <- withFileAt (pathOf root collection) $ \connection -> deleteCollection connection (bearerOf 1) (pure now)
             deleted @?= Right (Right ())
-            setIdentity (collectionPath root collection) otherCollection
-            setModificationTime (collectionPath root collection) (begun (daysAgo 31))
+            setIdentity (pathOf root collection) otherCollection
+            setModificationTime (pathOf root collection) (begun (daysAgo 31))
             place target [daysAgo 32]
             runAt now root target >>= (@?= Just [(collection, NotBackedUp (Refused InvalidIdentity))])
             remaining target >>= (@?= [daysAgo 32])
@@ -241,39 +244,39 @@ runTests =
         , testCase "a link in the place of a backup is removed, and its target stays" . withCollections $ \root target -> do
             let precious = target </> "precious"
             Char8.writeFile precious "precious"
-            createSymbolicLink precious (target </> backupFileName (daysAgo 32))
+            createSymbolicLink precious (target </> nameOf (daysAgo 32))
             place target [daysAgo 31]
             runAt now root target >>= (@?= Just [])
             remaining target >>= (@?= [daysAgo 31, daysAgo 0])
             Char8.readFile precious >>= (@?= "precious")
         , testCase "an old backup that can’t be deleted is reported" . withCollections $ \root target -> do
-            createDirectory (target </> backupFileName (daysAgo 32))
+            createDirectory (target </> nameOf (daysAgo 32))
             place target [daysAgo 31]
             runAt now root target >>= (@?= Just [(collection, NotDeleted)])
             remaining target >>= (@?= map daysAgo [32, 31, 0])
         , testCase "a missing directory is an error" . withCollections $ \root target ->
             runAt now root (target </> "missing") >>= (@?= Nothing)
         , testCase "a missing directory of the collections is an error" . withCollections $ \root target -> do
-            renameDirectory (takeDirectory (collectionPath root collection)) (target </> "moved")
+            renameDirectory (takeDirectory (pathOf root collection)) (target </> "moved")
             runAt now root target >>= (@?= Nothing)
         , testCase "a copy that can’t be read completely leaves no file" . withSystemTempDirectory "eselsohr-backups" $ \target -> do
             copy <- openFile "/dev/null" ReadMode
             hClose copy
-            stored <- try @IOException (storeFile (target </> "complete") (target </> "incomplete") copy)
+            stored <- try @IOException (storeFile (osPath (target </> "complete")) (osPath (target </> "incomplete")) copy)
             isLeft stored @?= True
             listDirectory target >>= (@?= [])
         ]
   where
-    runAt time = backUpAll (pure time) 0 days
-    place target files = forM_ files $ \file -> Char8.writeFile (target </> backupFileName file) (Char8.pack (backupFileName file))
+    runAt time root = backUpAll (pure time) 0 days root . osPath
+    place target files = forM_ files $ \file -> Char8.writeFile (target </> nameOf file) (Char8.pack (nameOf file))
     remaining target = sortOn begun . filter ((== collection) . backedUp) <$> backupsIn target
     remainingOf owner target = map begun . filter ((== owner) . backedUp) <$> backupsIn target
-    backupsIn target = concatMap (maybe [] pure . parseBackupFileName) <$> listDirectory target
+    backupsIn target = concatMap (maybe [] pure . parseBackupFileName . osPath) <$> listDirectory target
 
 withCollections :: (CollectionDirectory -> FilePath -> IO a) -> IO a
 withCollections use = withStoredFile $ \_ root -> do
-    let path = collectionPath root otherCollection
-    copyFile (collectionPath root collection) path
+    let path = pathOf root otherCollection
+    copyFile (pathOf root collection) path
     setIdentity path otherCollection
     withSystemTempDirectory "eselsohr-backups" (use root)
 

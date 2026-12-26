@@ -27,7 +27,6 @@ import Eselsohr.Store (AddResult (..))
 import Eselsohr.Store.SQLite.Articles
 import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Codec
-import Eselsohr.Store.SQLite.Open (withExistingFile)
 import Eselsohr.WebUrl (WebUrl, parseWebUrl, renderWebUrl)
 import Numeric.Natural (Natural)
 import OwnedCollection
@@ -194,7 +193,7 @@ quotaTests =
 
             bracket (forkFinally first (putMVar finished)) killThread $ \_ -> do
                 await (takeMVar entered)
-                second <- withExistingFile path $ \other ->
+                second <- withFileAt path $ \other ->
                     blockedUntil (putMVar release ()) (addArticle other owner (pure instant) 3 (assertFailure "an identifier was generated") lastUrl newTitle)
                 requireRight second >>= (@?= Right CollectionFull)
                 await (takeMVar finished) >>= either throwIO (@?= Right Accepted)

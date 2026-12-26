@@ -11,8 +11,8 @@ import Control.Concurrent (threadDelay)
 import Control.Monad (forM_, unless, void)
 import Data.Bits ((.&.))
 import Eselsohr.Store.SQLite.Lock
-import Eselsohr.Store.SQLite.Open (CollectionDirectory, directoryPath, mkCollectionDirectory)
-import SqliteFixtures (requireRight, withDirectory)
+import Eselsohr.Store.SQLite.Open (CollectionDirectory, mkCollectionDirectory)
+import SqliteFixtures (directoryOf, osPath, requireRight, withDirectory)
 import System.Directory (createDirectory, listDirectory, removeDirectoryRecursive, renameDirectory, renameFile)
 import System.FilePath ((</>))
 import System.Info (os)
@@ -28,7 +28,7 @@ lockTests =
         "Lock of the collections directory"
         [ testCase "the lock file is created for its owner only, and stays" . withDirectory $ \_ directory -> do
             shared directory >>= (@?= Right ())
-            listDirectory (directoryPath directory) >>= (@?= ["lock"])
+            listDirectory (directoryOf directory) >>= (@?= ["lock"])
             status <- getSymbolicLinkStatus (lockFile directory)
             fileMode status .&. 0o777 @?= 0o600
         , testCase "an existing lock file keeps its contents" . forM_ [shared, exclusive] $ \hold -> withDirectory $ \_ directory -> do
@@ -36,13 +36,13 @@ lockTests =
             hold directory >>= (@?= Right ())
             getSymbolicLinkStatus (lockFile directory) >>= (@?= 4) . fileSize
         , testCase "something else in the place of the lock file is an error and stays" . forM_ obstacles $ \(name, obstruct) -> withDirectory $ \_ directory -> do
-            obstruct (directoryPath directory)
-            before <- listDirectory (directoryPath directory)
+            obstruct (directoryOf directory)
+            before <- listDirectory (directoryOf directory)
 
             together <- shared directory
             alone <- exclusive directory
             (name, together, alone) @?= (name, Left LockUnavailable, Left LockUnavailable)
-            listDirectory (directoryPath directory) >>= (@?= before)
+            listDirectory (directoryOf directory) >>= (@?= before)
         , testCase "a lock file that can’t be read is an error" . withDirectory $ \_ directory -> do
             writeFile (lockFile directory) ""
             setFileMode (lockFile directory) ownerWriteMode
@@ -55,11 +55,11 @@ lockTests =
             user <- getEffectiveUserID
             foreignDirectory <-
                 if user == 0
-                    then directory <$ setOwnerAndGroup (directoryPath directory) 1 1
-                    else mkCollectionDirectory (if os == "linux" then "/proc" else "/") >>= requireRight
+                    then directory <$ setOwnerAndGroup (directoryOf directory) 1 1
+                    else mkCollectionDirectory (osPath (if os == "linux" then "/proc" else "/")) >>= requireRight
             shared foreignDirectory >>= (@?= Left ForeignDirectory)
             exclusive foreignDirectory >>= (@?= Left ForeignDirectory)
-            listDirectory (directoryPath directory) >>= (@?= [])
+            listDirectory (directoryOf directory) >>= (@?= [])
         , testCase "shared locks go together and exclude an exclusive one, also after a garbage collection" . withDirectory $ \_ directory -> do
             shared directory >>= (@?= Right ())
             shared directory >>= (@?= Right ())
@@ -67,15 +67,15 @@ lockTests =
             exclusive directory >>= (@?= Left LockHeld)
         , testCase "an exclusive lock excludes all others, also after a garbage collection" . withDirectory $ \_ directory -> do
             lock <- requireRight =<< holdExclusiveLock directory
-            directoryPath (lockedDirectory lock) @?= directoryPath directory
+            directoryOf (lockedDirectory lock) @?= directoryOf directory
             collectGarbage
             shared directory >>= (@?= Left LockHeld)
             exclusive directory >>= (@?= Left LockHeld)
         , testCase "a shared lock tells whether the directory is in its place" . withDirectory $ \_ parent -> do
-            let path = directoryPath parent </> "collections"
-                elsewhere = directoryPath parent </> "elsewhere"
+            let path = directoryOf parent </> "collections"
+                elsewhere = directoryOf parent </> "elsewhere"
             createDirectory path
-            directory <- requireRight =<< mkCollectionDirectory path
+            directory <- requireRight =<< mkCollectionDirectory (osPath path)
             inPlace <- requireRight =<< holdSharedLock directory
             inPlace >>= (@?= True)
 
@@ -94,9 +94,9 @@ lockTests =
             inPlace >>= (@?= False)
         , testCase "the lock file of a removed directory is not taken for another one" . withDirectory $ \_ parent -> do
             -- A file system can give the number of a removed file to the next one, but not while the file is open.
-            let path = directoryPath parent </> "collections"
+            let path = directoryOf parent </> "collections"
             createDirectory path
-            directory <- requireRight =<< mkCollectionDirectory path
+            directory <- requireRight =<< mkCollectionDirectory (osPath path)
             inPlace <- requireRight =<< holdSharedLock directory
             collectGarbage
 
@@ -119,7 +119,7 @@ collectGarbage :: IO ()
 collectGarbage = performMajorGC >> threadDelay 20000
 
 lockFile :: CollectionDirectory -> FilePath
-lockFile directory = directoryPath directory </> "lock"
+lockFile directory = directoryOf directory </> "lock"
 
 shared, exclusive :: CollectionDirectory -> IO (Either LockError ())
 shared = fmap void . holdSharedLock

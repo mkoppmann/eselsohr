@@ -100,6 +100,7 @@ import ListingModel (listingOf)
 import Network.HTTP.Types (ResponseHeaders, statusCode)
 import Network.Wai (Application, Request, RequestBodyLength (..), defaultRequest, pathInfo, queryString, requestBodyLength, requestHeaders, requestMethod, responseHeaders, responseStatus, responseToStream, setRequestBodyChunks)
 import Network.Wai.Internal (ResponseReceived (..))
+import Paths (filePath, osPath)
 import System.Directory (copyFile, doesFileExist, renameFile)
 import System.IO (BufferMode (..), SeekMode (..), hClose, hSeek, hSetBuffering, stderr)
 import System.IO.Temp (withSystemTempDirectory, withSystemTempFile)
@@ -117,9 +118,12 @@ data Collection = Collection
 
 withCollections :: (FilePath -> CollectionHost -> IO a) -> IO a
 withCollections use = withSystemTempDirectory "eselsohr-web" $ \path -> do
-    directory <- mkCollectionDirectory path >>= requireRight
+    directory <- mkCollectionDirectory (osPath path) >>= requireRight
     turns <- newTurns 100 5000000
     use path (CollectionHost directory (pure True) getCurrentTime getEntropy 5000 turns)
+
+pathOf :: Collection -> FilePath
+pathOf collection = filePath (collectionPath (collectionDirectory collection) (collectionIdentifier collection))
 
 newCollection :: CollectionHost -> IO Collection
 newCollection host = do
@@ -230,13 +234,13 @@ holdAfterFirstTransaction collection host action = do
         SQL.execute_ holder "BEGIN EXCLUSIVE"
         action host{hostClock = replace >> hostClock host}
   where
-    path = collectionPath (collectionDirectory collection) (collectionIdentifier collection)
+    path = pathOf collection
     locked = path <> ".locked"
     replace = doesFileExist locked >>= flip when (renameFile locked path)
 
 holdTransaction :: SQL.Query -> Collection -> IO a -> IO a
 holdTransaction begin collection action =
-    SQL.withConnection (collectionPath (collectionDirectory collection) (collectionIdentifier collection)) $ \holder -> do
+    SQL.withConnection (pathOf collection) $ \holder -> do
         SQL.execute_ holder begin
         result <- action
         SQL.execute_ holder "ROLLBACK"

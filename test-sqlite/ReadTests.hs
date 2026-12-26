@@ -24,7 +24,6 @@ import Eselsohr.Listing (Filter (..), Listing (..), unlimited)
 import Eselsohr.Store.SQLite.Articles
 import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Codec
-import Eselsohr.Store.SQLite.Open (withExistingFile)
 import OwnedCollection
 import SqliteFixtures
 import Test.Tasty (TestTree, testGroup)
@@ -240,7 +239,7 @@ transactionTests =
                 assertAutocommit connection
         , testCase "a connection that has read nothing yet waits as well" . withReadDatabase $ \path connection bearer ->
             void . requireRight
-                =<< withExistingFile
+                =<< withFileAt
                     path
                     ( \fresh -> do
                         SQL.execute_ connection "BEGIN EXCLUSIVE"
@@ -282,10 +281,10 @@ transactionTests =
                     Right _ -> assertFailure "cancellation was swallowed"
 
             assertAutocommit connection
-            requireRight =<< withExistingFile path (`SQL.execute_` "UPDATE article SET revision = revision + 1")
+            requireRight =<< withFileAt path (`SQL.execute_` "UPDATE article SET revision = revision + 1")
         , testCase "COMMIT Busy rolls back a controlled clock-side write" . withReadDatabase $ \path connection bearer -> do
             requireRight
-                =<< withExistingFile
+                =<< withFileAt
                     path
                     ( \reader -> bracket_ (SQL.execute_ reader "BEGIN") (SQL.execute_ reader "ROLLBACK") $ do
                         void (SQL.query_ reader "SELECT id FROM article" :: IO [Only ByteString.ByteString])
@@ -324,7 +323,7 @@ transactionTests =
             bracket (forkFinally (readWithClock clock connection bearer articleIdentifier) (putMVar finished)) killThread $ \_ -> do
                 await (takeMVar entered)
                 requireRight
-                    =<< withExistingFile
+                    =<< withFileAt
                         path
                         ( \writer -> do
                             SQL.execute_ writer "BEGIN IMMEDIATE"

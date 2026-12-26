@@ -34,6 +34,7 @@ import Eselsohr.Store.SQLite.Open (Wait (..), mkCollectionDirectory, requestWait
 import Eselsohr.Version (version)
 import Network.Socket (Family (..), PortNumber, SockAddr (..), Socket, SocketType (..), bind, close, connect, defaultProtocol, listen, socket, tupleToHostAddress, withFdSocket)
 import Network.Wai.Handler.Warp (openFreePort)
+import Paths (filePath, osPath)
 import RawHttp (RawResponse, exchange, exchangeLate, exchangeMaybe, exchangeThrough, header, rawBody, rawStatus, request)
 import System.Directory (copyFile, createDirectory, createDirectoryIfMissing, doesDirectoryExist, doesFileExist, findExecutable, listDirectory, removeDirectory, removeFile, renameDirectory, renameFile, setModificationTime)
 import System.Environment (getEnv)
@@ -137,13 +138,18 @@ creationTests =
             sort files @?= sort ("lock" : map collectionFile owners)
             length (nub files) @?= 4
             length (nub (map secret owners)) @?= 3
-        , testCase "the locale doesn’t change the path of the data directory" . withData $ \directory -> do
+        , testCase "the locale doesn’t change the paths, which can have any bytes" . withData $ \directory ->
             -- The executable gets no variable for the locale, so its encoding would be ASCII.
-            let umlaut = directory </> "f\252r sp\228ter"
-            createDirectoryIfMissing True (umlaut </> "collections")
-            owner <- createOwner umlaut
-            files <- listDirectory (umlaut </> "collections")
-            sort files @?= sort ["lock", collectionFile owner]
+            -- GHC writes the second name as the byte FF, which isn’t UTF-8 and which macOS doesn’t accept.
+            forM_ ("f\252r sp\228ter" : ["\xDCFF" | os /= "darwin"]) $ \name -> do
+                let other = directory </> name
+                    backups = other </> "backups"
+                forM_ [other </> "collections", backups] (createDirectoryIfMissing True)
+                owner <- createOwner other
+                runAs withBackups [dataDirectory other, publicOrigin] ["backup-all"] >>= (@?= Finished ExitSuccess "" "")
+                runAs withBackups [dataDirectory other, publicOrigin] ["cleanup", "--backups"] >>= (@?= Finished ExitSuccess "There are no files of deleted collections.\n" "")
+                listDirectory (other </> "collections") >>= (@?= sort ["lock", collectionFile owner]) . sort
+                listDirectory backups >>= (@?= 1) . length
         , testCase "a failed creation is an error and leaves no file" . withData $ \directory -> do
             -- SQLite opens no file with a path this long, although the file system does.
             let long = foldl (</>) directory (replicate 3 (replicate 200 'x'))
@@ -162,6 +168,10 @@ creationTests =
                 _ -> assertFailure (name <> " left " <> show files)
         ]
   where
+    -- The shell adds the last argument, because @process@ leaves out the bytes of an argument that aren’t UTF-8.
+    withBackups command = case cmdspec command of
+        RawCommand path arguments -> command{cmdspec = RawCommand "/bin/sh" (["-c", "exec \"$0\" \"$@\" \"$ESELSOHR_DATA_DIR/backups\"", path] <> arguments)}
+        ShellCommand _ -> command
     secret = Text.takeWhileEnd (/= '.') . renderBearer
 
 -- | macOS has no device that behaves like a full disk.
@@ -624,7 +634,7 @@ storedBackupTests =
         , testCase "backups are deleted after 30 days, or another number of days" . forM_ [([], [32, 31, 29], [31, 29]), ([], [32, 30.5, 29], [30.5, 29]), (["--days", "28"], [32, 31, 29], [29])] $ \(arguments, ages, left) -> withBackups $ \directory -> do
             owner <- createOwner directory
             time <- getCurrentTime
-            let old number = backupFileName (BackupFile (bearerCollection owner) (addUTCTime (negate (number * nominalDay)) time) Complete)
+            let old number = nameOf (BackupFile (bearerCollection owner) (addUTCTime (negate (number * nominalDay)) time) Complete)
             forM_ ages $ \number -> writeFile (backups directory </> old number) ""
             backUpAll directory arguments >>= (@?= Finished ExitSuccess "" "")
             files <- listDirectory (backups directory)
@@ -637,7 +647,7 @@ storedBackupTests =
             -- Nobody writes to this pipe, so the command must not wait for it.
             removeFile (storedPath directory piped)
             createNamedPipe (storedPath directory piped) ownerModes
-            let file number owner = backups directory </> backupFileName (BackupFile (bearerCollection owner) (addUTCTime (number * nominalDay) time) Complete)
+            let file number owner = backups directory </> nameOf (BackupFile (bearerCollection owner) (addUTCTime (number * nominalDay) time) Complete)
                 missing = backups directory </> someCollection <> ".2026-01-01T00-00-00Z.sqlite"
             mapM_ (`writeFile` "") [missing, file 1 ahead]
             createDirectory (file (-32) stuck)
@@ -667,7 +677,7 @@ storedBackupTests =
             owner <- createOwner directory
             time <- getCurrentTime
             let file = storedPath directory owner
-                old = backupFileName (BackupFile (bearerCollection owner) (addUTCTime (-(31 * nominalDay)) time) Complete)
+                old = nameOf (BackupFile (bearerCollection owner) (addUTCTime (-(31 * nominalDay)) time) Complete)
             SQL.withConnection file $ \connection ->
                 mapM_ (SQL.execute_ connection) ["DELETE FROM capability_permission", "DELETE FROM capability", "DELETE FROM article"]
             writeFile (backups directory </> old) ""
@@ -721,7 +731,7 @@ storedBackupTests =
     backups directory = directory </> "backups"
     withBackups use = withData $ \directory -> createDirectory (backups directory) >> use directory
     backUpAll directory arguments = run [dataDirectory directory, publicOrigin] ("backup-all" : arguments <> [backups directory])
-    parsed files = [(name', file) | name' <- files, Just file <- [parseBackupFileName name']]
+    parsed files = [(name', file) | name' <- files, Just file <- [parseBackupFileName (osPath name')]]
     name = encodeUtf8 . renderCollectionId . bearerCollection
 
     -- With so little memory, SQLite writes changed pages to the file before the commit.
@@ -1135,7 +1145,7 @@ signal number process = getPid process >>= mapM_ (signalProcess number)
 -- | Hold the lock alone in this process, which never releases it.
 holdAlone :: FilePath -> IO (Either LockError ())
 holdAlone directory = do
-    collections <- mkCollectionDirectory (directory </> "collections") >>= either (assertFailure . show) pure
+    collections <- mkCollectionDirectory (osPath (directory </> "collections")) >>= either (assertFailure . show) pure
     void <$> holdExclusiveLock collections
 
 ------------------------------------------------------------------------
@@ -1214,6 +1224,9 @@ releasedLate release = bracket (forkIO (threadDelay (ceiling (1.4 * waitSeconds 
 -- | The arguments of every command that opens collections.
 collectionCommands :: [[String]]
 collectionCommands = [["serve"], ["create-collection"], ["backup", someCollection], ["backup-all", "."], ["export", someCollection], ["reset-owner", someCollection], ["restore"], ["cleanup"]]
+
+nameOf :: BackupFile -> FilePath
+nameOf = filePath . backupFileName
 
 -- | An identifier that no test stores.
 someCollection :: String

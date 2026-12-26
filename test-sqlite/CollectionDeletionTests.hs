@@ -28,7 +28,6 @@ import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Delete (deleteCollection)
 import Eselsohr.Store.SQLite.Descendants (listLinks, revokeLink)
 import Eselsohr.Store.SQLite.Grants (describeGrant)
-import Eselsohr.Store.SQLite.Open (withExistingFile)
 import Eselsohr.WebUrl (WebUrl, parseWebUrl, renderWebUrl)
 import LinkTree
 import SqliteFixtures
@@ -116,27 +115,27 @@ orderTests =
         "Order with other operations"
         [ testCase "writes that wait for a deletion are denied" $
             forM_ (writes 5) $ \(name, write) -> withTreeFile $ \path connection -> do
-                result <- withExistingFile path $ \other ->
+                result <- withFileAt path $ \other ->
                     interleaved (deleteCollection connection (bearerOf 1)) (write other (pure instant))
                 (deleted, written) <- requireRight result
                 (name, deleted, written) @?= (name, Right (), Left StoreDenied)
                 assertDeleted connection
         , testCase "a second deletion that waits for the first one is denied" . withTreeFile $ \path connection -> do
-            result <- withExistingFile path $ \other ->
+            result <- withFileAt path $ \other ->
                 interleaved (deleteCollection connection (bearerOf 1)) (deleteCollection other (bearerOf 1) (pure instant))
             requireRight result >>= (@?= (Right (), Left StoreDenied))
             assertDeleted connection
         , testCase "reads that wait for a deletion are denied" $
             forM_ (reads 5) $ \(name, readStored) -> withTreeFile $ \path connection ->
                 deletingWhileRead path connection $ \release finished -> do
-                    result <- withExistingFile path $ \other -> do
+                    result <- withFileAt path $ \other -> do
                         awaitBlocked other
                         blockedUntil release (readStored other (pure instant))
                     (name, result) @?= (name, Right (Left StoreDenied))
                     finished >>= (@?= Right ())
         , testCase "operations that began before a deletion finish, and it deletes what they stored" $
             forM_ (reads 5 <> writes 5) $ \(name, operation) -> withTreeFile $ \path connection -> do
-                result <- withExistingFile path $ \other ->
+                result <- withFileAt path $ \other ->
                     interleaved (operation other) (deleteCollection connection (bearerOf 1) (pure instant))
                 (finished, deleted) <- requireRight result
                 (name, finished, deleted) @?= (name, Right (), Right ())
@@ -146,7 +145,7 @@ orderTests =
             SQL.withConnection path $ \idle -> do
                 complete <- rowCounts idle
                 deletingWhileRead path connection $ \release finished -> do
-                    requireRight =<< withExistingFile path awaitBlocked
+                    requireRight =<< withFileAt path awaitBlocked
                     release
                     finished >>= (@?= Right ())
                 complete @?= completeCounts
@@ -189,7 +188,7 @@ failureTests =
                 rowCounts reader >>= (@?= completeCounts)
                 bracket (forkFinally (deleteCollection connection (bearerOf 1) (pure instant)) (putMVar finished)) killThread $ \worker -> do
                     -- New reads are only kept out after every row has been deleted and the commit waits.
-                    requireRight =<< withExistingFile path awaitBlocked
+                    requireRight =<< withFileAt path awaitBlocked
                     killThread worker
                     outcome <- await (takeMVar finished)
                     either ((@?= Just ThreadKilled) . fromException) (const (assertFailure "the deletion was not cancelled")) outcome

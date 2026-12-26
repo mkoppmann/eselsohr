@@ -28,7 +28,6 @@ import Eselsohr.Store.SQLite.Bearer (Bearer, bearerHash, parseBearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Grants (describeGrant)
 import Eselsohr.Store.SQLite.Links
-import Eselsohr.Store.SQLite.Open (withExistingFile)
 import LinkTree (everyPermission, instant, named, otherIdentifier, storedGrants, withGrants)
 import OwnedCollection (bearerFor, goldenDigest, goldenToken, ownerFixture, zeroDigest, zeroToken)
 import SqliteFixtures
@@ -250,7 +249,7 @@ limitTests =
 
             bracket (forkFinally (issueLink connection owner (pure instant) twoLinks holding readRequest) (putMVar finished)) killThread $ \_ -> do
                 await (takeMVar entered)
-                second <- withExistingFile path $ \other ->
+                second <- withFileAt path $ \other ->
                     blockedUntil (putMVar release ()) (issueLink other owner (pure instant) twoLinks (fmap (ByteString.map (+ 1)) . fixedBytes) readRequest)
                 requireRight second >>= assertSame (Right LinkLimitReached)
                 await (takeMVar finished) >>= either throwIO (void . requireIssued)
