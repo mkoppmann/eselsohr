@@ -1,4 +1,4 @@
-name: rewrite
+name: ci
 
 on:
   push:
@@ -38,7 +38,7 @@ jobs:
     with:
       runner: ubuntu-24.04
 
-  # The ruleset of the rewrite branch requires this job by its name.
+  # The ruleset of the default branch requires this job by its name.
   gate:
     # A skipped check would count as passed.
     if: always()
