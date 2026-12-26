@@ -1,6 +1,6 @@
 cabal-version:      3.12
 name:               eselsohr
-version:            0.1.0.0
+version:            2.0.0
 synopsis:           Eselsohr 2 bookmark manager
 license:            EUPL-1.2
 license-file:       LICENSE
