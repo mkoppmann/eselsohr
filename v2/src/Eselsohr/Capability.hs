@@ -2,17 +2,12 @@
 Module      : Eselsohr.Capability
 Description : Grant permissions, delegation limits, and ancestry validation
 
-Grants associate permission sets with a collection or article and, for delegated grants, an expiration time.
-'permissionsSubsetOf' and 'scopeSubsetOf' compare a candidate permission set or scope with its containing parent, and 'scopeCollection' names the collection of either kind of scope.
-
-'attenuates' checks the delegation limits for one parent and child.
-'validateChain' checks a supplied path from a grant back to its root, including every ancestor's expiration, and returns a t'ValidChain'.
-'validateGrantStructure' performs ancestry validation while allowing expired grants for link management.
+'attenuates' checks the delegation limits between one parent and its child, and 'validateChain' a whole path from a grant to its root, including every expiration.
+'validateGrantStructure' checks the same path but allows expired grants, because the management of links needs them.
 
 A grant can hold permissions that it can’t use: Delegate, InspectLinks, and RevokeLinks are about the links below a grant, and a grant without Delegate or at the last depth has none.
-'effectivePermissions' leaves them out, and 'issuablePermissions' are those that a child of a grant could hold, without the ones that it couldn’t use for this reason.
-Whether a child can use the others depends on its scope and on each other.
-Both functions serve to describe a grant to its holder, and the operation policy uses the first one to decide whether the grant can inspect or revoke links at all; validation and the other decisions look at the held permissions.
+'effectivePermissions' and 'issuablePermissions' leave these three out in this case, for describing a grant to its holder, but no other useless ones, such as AddArticles for a single article.
+The operation policy also uses the first one to decide whether the grant can inspect or revoke links at all, while validation and all other decisions look at the held permissions.
 -}
 module Eselsohr.Capability
     ( -- * Permissions and scopes
@@ -65,10 +60,9 @@ data Permission
     | RevokeLinks
     deriving stock (Eq, Ord, Enum, Bounded, Show)
 
--- Permission ordering serves set storage; inclusion uses permissionsSubsetOf.
+-- The order of permissions has no meaning, so use 'permissionsSubsetOf' to compare them.
 type Permissions = Set Permission
 
--- | The collection or article targeted by a grant or operation.
 data Scope
     = WholeCollection CollectionId
     | OneArticle CollectionId ArticleId
@@ -79,11 +73,9 @@ scopeCollection = \case
     WholeCollection collection -> collection
     OneArticle collection _ -> collection
 
--- | Check whether every candidate permission belongs to the parent set.
 permissionsSubsetOf :: Permissions -> Permissions -> Bool
 permissionsSubsetOf = Set.isSubsetOf
 
--- | Check a candidate scope against a containing parent in the same collection.
 scopeSubsetOf :: Scope -> Scope -> Bool
 scopeSubsetOf (WholeCollection candidate) (WholeCollection parent) = candidate == parent
 scopeSubsetOf (OneArticle candidate _) (WholeCollection parent) = candidate == parent
@@ -95,7 +87,7 @@ scopeSubsetOf (OneArticle candidate article) (OneArticle parent parentArticle) =
 -- Delegation
 ------------------------------------------------------------------------
 
--- | Unvalidated grant fields supplied to the policy checks.
+-- | Unvalidated fields of a grant.
 data GrantSnapshot = GrantSnapshot
     { grantId :: CapabilityId
     , grantParentId :: Maybe CapabilityId
@@ -124,7 +116,6 @@ data AttenuationError
 maxDelegationDepth :: Int
 maxDelegationDepth = 4
 
--- | Check one parent-child edge at the supplied time, not the complete ancestry.
 attenuates :: UTCTime -> GrantSnapshot -> GrantSnapshot -> Either AttenuationError ()
 attenuates instant = attenuatesWith (CheckExpiry instant)
 
@@ -173,7 +164,6 @@ validChildShape grant = case (grantParentId grant, grantExpiresAt grant) of
             && grantDepth grant <= maxDelegationDepth
     _ -> False
 
--- | The permissions of a grant without those about links below it if it can’t have any.
 effectivePermissions :: GrantSnapshot -> Permissions
 effectivePermissions grant
     | Delegate `Set.member` permissions && grantDepth grant < maxDelegationDepth = permissions
@@ -181,7 +171,7 @@ effectivePermissions grant
   where
     permissions = grantPermissions grant
 
--- | The effective permissions of a child that gets as many as possible, which are none if the grant can’t have one.
+-- | The effective permissions of a child that gets as many as possible, or none if the grant can’t have a child.
 issuablePermissions :: GrantSnapshot -> Permissions
 issuablePermissions grant
     | Delegate `Set.member` effectivePermissions grant = effectivePermissions grant{grantDepth = grantDepth grant + 1}
@@ -191,11 +181,11 @@ issuablePermissions grant
 -- Grant chains
 ------------------------------------------------------------------------
 
--- | A grant and its ancestors, validated at the supplied time.
+-- | A grant and its ancestors, which were valid at the time of 'chainCheckedAt'.
 data ValidChain = ValidChain UTCTime (NonEmpty GrantSnapshot)
     deriving stock (Eq, Show)
 
--- | Reasons to reject a chain, in the order in which they are checked, with the edges from the root to the requested grant.
+-- | Reasons to reject a chain, in the order in which they are checked. The edges are checked from the root to the requested grant.
 data ChainError
     = EmptyChain
     | ChainTooLong
@@ -207,19 +197,17 @@ data ChainError
     | InvalidEdge AttenuationError
     deriving stock (Eq, Show)
 
--- | Return the checked grants from the requested grant back to the root.
+-- | The checked grants from the requested grant back to the root.
 chainGrants :: ValidChain -> NonEmpty GrantSnapshot
 chainGrants (ValidChain _ grants) = grants
 
 chainCheckedAt :: ValidChain -> UTCTime
 chainCheckedAt (ValidChain instant _) = instant
 
--- | Validate the requested grant and every supplied ancestor without repairing the path.
 validateChain :: UTCTime -> CollectionId -> CapabilityId -> [GrantSnapshot] -> Either ChainError ValidChain
 validateChain instant collection requested snapshots =
     ValidChain instant <$> checkGrantChain (CheckExpiry instant) collection requested snapshots
 
--- | Check parent links and delegation limits while allowing expired grants.
 validateGrantStructure :: CollectionId -> CapabilityId -> [GrantSnapshot] -> Either ChainError (NonEmpty GrantSnapshot)
 validateGrantStructure = checkGrantChain AllowExpired
 

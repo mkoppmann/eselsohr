@@ -2,30 +2,16 @@
 Module      : Main
 Description : Command entry point
 
-@--version@ prints the package name and version.
-@serve@ loads the configuration from the environment, locks the collections directory, and runs the web server with the system clock and the random generator of the operating system.
-SIGTERM or SIGINT stops it with a successful exit status after at most nine seconds, in which running requests can end.
-The server fetches titles through the network of the operating system, and trusts the authorities whose certificates the system has at the start, or the variables @SSL_CERT_FILE@ and @SSL_CERT_DIR@ name.
-If there are none, it reports this and runs without fetching titles.
-If it can’t resolve the host of the public origin for a fetch, it reports this once.
-@create-collection@ loads the same configuration, locks the same directory, creates a collection in it with the same generator, and prints its identifier and its owner URL once on standard output, formed as the public origin, @/b/@, and the owner bearer.
-@backup@ takes the identifier of a collection, loads the same configuration, locks the same directory, and writes the database of 'withBackup' to standard output, unless this is a terminal.
-@backup-all@ takes a directory, loads the same configuration, locks the same directory as these commands, and lets 'backUpAll' store the backups of all collections and delete those that nobody needs to go back 30 days, or the number after @--days@.
-It prints nothing after a success, and a problem with one collection doesn’t stop it, but leads to a failing exit status.
-@export@ takes the identifier of a collection too, loads the same configuration, locks the same directory, and writes the articles to standard output, as a file of 'renderBookmarkFile'.
-@reset-owner@ starts in the same way, revokes every link to the collection with 'resetOwner', and prints its new owner URL like @create-collection@.
-These six share the lock of "Eselsohr.Store.SQLite.Lock", so they can run at the same time.
-@restore@ loads the same configuration, holds this lock alone, reads a backup from standard input, unless this is a terminal, stores it with 'restoreCollection', and prints the identifier of its collection.
-With @--replace@ and an identifier, it may replace this collection, and restores no other one.
-@cleanup@ loads the same configuration, holds this lock alone too, removes the files of deleted collections with 'Cleanup.cleanUp', and prints their identifiers.
-With @--backups@ and a directory, it keeps those of which this directory contains backups.
-A problem with one collection doesn’t stop it, but leads to a failing exit status.
-A configuration error, a collections directory that is unusable, belongs to another user, or is locked by a command that it can’t share the lock with, or a listener that cannot be resolved or bound is reported on standard error with a failing exit status before any request is served, collection created, changed, replaced, or removed, or backup or export written.
-If the owner URL cannot be printed, the command fails too and names the collection, because nobody can open it without this URL.
-A backup or an export that cannot be written completely is a failure as well, but what arrived of it remains where it was written.
-Paths are read as UTF-8 in every locale.
-Every command stops at once if standard output or standard error isn’t open for writing, and @restore@ also if standard input isn’t open.
-Other arguments produce a usage message on standard error and a failing exit status.
+Every command except @--version@ loads the configuration from the environment and locks the collections directory with "Eselsohr.Store.SQLite.Lock".
+@restore@ and @cleanup@ hold this lock alone, while the others share it and can run at the same time.
+A problem with the configuration, the directory, or the listener ends a command with a failing exit status, before it changes a collection, writes a backup or an export, or serves a request.
+
+@serve@ ends with a successful status at most nine seconds after SIGTERM or SIGINT, of which running requests have six to end.
+For fetching titles, it trusts the authorities whose certificates the system has at the start, or the variables @SSL_CERT_FILE@ and @SSL_CERT_DIR@ name.
+
+A command that can’t print an owner URL fails and names the collection, because nobody can open it without this URL.
+What arrived of an incomplete backup or export remains where it was written, although the command fails.
+A problem with one collection doesn’t stop @backup-all@ or @cleanup@, but leads to a failing exit status.
 -}
 module Main (main) where
 
@@ -106,10 +92,9 @@ main = do
 
 If one of them is closed, the runtime of GHC takes its descriptor for itself before this program starts, on Linux for its timer.
 A handle then waits forever until it can write there, whereas a direct attempt to write nothing fails at once.
-A full disk or a pipe without a reader passes, because the messages themselves fail there without waiting.
+A full disk or a pipe without a reader passes, because writing there fails without waiting.
 
-The server needs standard output too, although it prints nothing there.
-If standard input is closed as well, standard error can be a pipe of the runtime that accepts text, and only standard output reveals this.
+The server needs standard output too, although it prints nothing there: if standard input is closed as well, standard error can be a pipe of the runtime that accepts text, and only standard output reveals this.
 -}
 requireOutputs :: IO ()
 requireOutputs = do
@@ -134,22 +119,18 @@ requireInput = do
         Right file | fileMode file .&. fileTypeModes /= 0 -> pure ()
         _ -> failWith "Standard input is closed, so nothing was done."
 
--- | Run a command with the configured collections directory, whose lock it shares until it ends.
 withCollections :: (Config -> CollectionDirectory -> IO ()) -> IO ()
 withCollections run = withSharedLock (\config (directory, _) -> run config directory)
 
--- | The same with an action that tells whether the directory is still in its place.
 withSharedLock :: (Config -> (CollectionDirectory, IO Bool) -> IO ()) -> IO ()
 withSharedLock =
     withLock
         "Another command of Eselsohr is replacing or removing collections. Try again when it has ended."
         (\directory -> fmap (directory,) <$> holdSharedLock directory)
 
--- | Run a command that nothing else of Eselsohr can run beside.
 withCollectionsAlone :: (Config -> ExclusiveLock -> IO ()) -> IO ()
 withCollectionsAlone = withLock "Eselsohr or one of its commands is using the collections. Stop it and try again." holdExclusiveLock
 
--- | Take a lock of the configured collections directory for the command, or fail with the message if another command prevents it.
 withLock :: Text -> (CollectionDirectory -> IO (Either LockError lock)) -> (Config -> lock -> IO ()) -> IO ()
 withLock held hold run = withConfig $ \config -> do
     opened <- mkCollectionDirectory (collectionsDirectory config)
@@ -171,7 +152,7 @@ withConfig run = do
 
 {- | Make SIGTERM and SIGINT end the returned wait instead of the process, and ignore the later ones.
 Linux doesn’t even deliver SIGTERM to the first process of a container, unless this process handles it.
-The process ends nine seconds later in any case, for example if nobody reads its messages or the disk is slow.
+The process ends nine seconds later in any case, for example if nobody reads its messages.
 -}
 awaitingStop :: IO (IO ())
 awaitingStop = do
@@ -196,9 +177,7 @@ serve awaitStop config (directory, inPlace) = do
     own = publicHost (configPublicOrigin config)
 
 {- | The connector to public websites, or 'Nothing' without a certificate of an authority.
-
-Almost every website uses TLS, so nearly all fetches would fail then, and their articles would get the URL as a title.
-With 'Nothing', the add form asks for a title instead.
+Nearly all fetches would fail then, because almost every website uses TLS, so the add form asks for a title instead.
 -}
 openWeb :: IO (Maybe Connector)
 openWeb = do
@@ -234,7 +213,7 @@ resetOwnerUrl collection config directory = do
                 ("All previous links to collection " <> renderCollectionId collection <> " have ended. Its new owner URL grants full access to it and cannot be shown again:")
                 ("The new owner URL could not be printed, and all previous links to collection " <> renderCollectionId collection <> " have ended. Run the command again to get another URL.")
 
--- | Print the introduction and the owner URL, or stop with the last message. The flush is explicit, because GHC ignores its failure at the end of the process.
+-- | Print the owner URL after the introduction, or stop with the last message. The flush is explicit, because GHC ignores its failure at the end of the process.
 showOwnerUrl :: PublicOrigin -> Bearer -> Text -> Text -> IO ()
 showOwnerUrl origin bearer introduction failure = do
     printed <- try @IOException (Text.putStr (Text.unlines [introduction, "", bearerUrl origin (renderBearer bearer)]) >> hFlush stdout)
@@ -283,7 +262,7 @@ writeExport collection directory = do
                 Left _ -> failWith "The articles could not be written completely. Delete what was written."
                 Right () -> pure ()
 
--- | How many seconds a command waits for a blocked collection, longer than a request, since nobody waits for a page and a missing backup is worse than a late one.
+-- | How many seconds a command waits for a blocked collection, longer than a request, because a missing backup is worse than a late one.
 patience :: Double
 patience = 10
 

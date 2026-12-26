@@ -2,15 +2,11 @@
 Module      : Eselsohr.Fetch.Network
 Description : The access to the network that fetching needs
 
-A t'Network' holds the three actions with which "Eselsohr.Fetch.Connect" reaches a website: one resolves a host, one names the addresses of the server itself, and one opens a TCP connection.
-'systemNetwork' contains those of the operating system, which the executable passes on.
-Tests replace single actions, for example to record each connection or to lead it to a local listener.
-
+"Eselsohr.Fetch.Connect" reaches a website with the actions of a t'Network', of which tests replace single ones.
 An action reports a failure as an 'IOError', whose text can contain the host.
 
 'openConnection' only takes a t'PublicAddress', so whoever holds a t'Network' can’t connect to an address that "Eselsohr.Fetch.Address" refuses.
-'openAddress' is the same action without this restriction.
-Only tests use it, because every listener that they can start has a local address, and the lint check keeps it out of the other modules.
+'openAddress' lacks this restriction for the tests, whose listeners have local addresses, and the lint check keeps it out of the other modules.
 
 > addresses <- resolveHost systemNetwork "example.org"
 -}
@@ -71,16 +67,12 @@ sourceAddress destination =
         connect probe (toSockAddr destination 443)
         fromSockAddr <$> getSocketName probe
 
-{- | Whether an address belongs to the server.
-
-'sourceAddress' doesn’t tell this for the second address of an interface, because the system connects to it from the first one.
--}
+-- | Whether the server has this address, which 'sourceAddress' doesn’t tell for the second one of an interface, because the system connects to it from the first one.
 isOwnAddress :: Address -> IO Bool
 isOwnAddress address =
     recovering [eAFNOSUPPORT, eADDRNOTAVAIL] False . withProbe address $ \probe ->
         True <$ bind probe (toSockAddr address defaultPort)
 
--- | Return a value instead if the action fails with one of these errors, and pass on every other error.
 recovering :: [Errno] -> a -> IO a -> IO a
 recovering errors value = handleJust expected (const (pure value))
   where

@@ -3,18 +3,15 @@ Module      : Eselsohr.Fetch.Visit
 Description : Which URLs a fetch requests
 
 A fetch requests the submitted URL and then the target of each redirect, up to five of them.
-A t'Visit' is one of these requests, and 'visitUrl' its URL.
-'startVisit' makes the first one, and 'followRedirect' the next one from the @Location@ header of the response, so no URL is requested without the checks of this module.
-The number of redirects only ends if a fetch starts one visit and always continues with the latest one.
+Each request needs a t'Visit', so no URL is requested without the checks of this module.
+The redirects only end if a fetch starts one visit and always continues with the latest one.
 
 Every URL is a t'WebUrl', which excludes other schemes, user information, and other ports than the default one of the scheme.
 A redirect may lead to another host and from HTTPS to HTTP.
 
 No visit goes to the host of Eselsohr itself, because such a URL usually contains a bearer.
-This compares names, in the form of 'urlHost' and without the dot at the end of a complete domain name; another name of the same host, its address, or another notation of this address isn’t recognized.
-
-A visit says nothing about the addresses of its host, which "Eselsohr.Fetch.Address" decides about.
-This decision also needs the addresses of Eselsohr itself, so 'visitOwnHost' returns the host that the visit was compared with.
+This compares names, in the form of 'urlHost' and without the dot at the end of a complete domain name; another name, address, or notation of the same host isn’t recognized.
+"Eselsohr.Fetch.Address" decides about the addresses of the host, and needs those of 'visitOwnHost' too, because it refuses them.
 
 > startVisit own page >>= (`followRedirect` "/article")
 -}
@@ -37,7 +34,6 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8')
 import Eselsohr.WebUrl (WebUrl, WebUrlError, parseWebUrl, resolveReference, urlHost)
 
--- | The host of Eselsohr itself.
 newtype OwnHost = OwnHost Text
     deriving stock (Eq, Show)
 
@@ -67,11 +63,10 @@ data VisitRefusal
       InvalidRedirect
     deriving stock (Eq, Show)
 
--- | Visit a submitted URL.
 startVisit :: OwnHost -> WebUrl -> Either VisitRefusal Visit
 startVisit own = visit own 5
 
--- | Visit the target of a redirect, which the response to a visit names in its @Location@ header.
+-- | Visit the target in the @Location@ header of the response to a visit.
 followRedirect :: Visit -> ByteString -> Either VisitRefusal Visit
 followRedirect previous location
     | redirectsLeft previous == 0 = Left TooManyRedirects

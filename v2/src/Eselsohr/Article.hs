@@ -2,24 +2,13 @@
 Module      : Eselsohr.Article
 Description : Articles, validated titles and tags, and pure edits
 
-An t'Article' contains an identifier, title, bookmark URL, tags, read state, and creation time.
-
-'mkTitle' constructs validated titles by normalizing whitespace and checking input limits and characters.
-A title contains at least one visible character, because it is also the text of the link to its article.
-'urlTitle' is the title of an article for which nobody entered or found one.
-
-A t'Tag' is a short text that several articles can share, such as their topic.
-'mkTag' checks it like a title and writes it in lower case, because phones capitalize the first letter of a field and one topic would otherwise get two tags.
-It contains no comma, which separates tags where several of them stand in one text.
-t'Tags' are those of one article, each of them once.
-'parseTags' reads them from such a text, in which empty places don’t count, and 'renderTags' writes them in a fixed order, so equal tags have equal texts.
+'mkTitle' normalizes whitespace and requires at least one visible character, because a title is also the text of the link to its article.
+'mkTag' checks a tag like a title, and writes it in lower case, because phones capitalize the first letter of a field and one topic would otherwise get two tags.
+'parseTags' ignores empty places between commas, and 'renderTags' writes tags in a fixed order, so equal t'Tags' have equal texts.
 
 > (renderTags <$> parseTags "Security,  functional  programming,,security") == Right "functional programming, security"
 
-'newArticle' creates an unread article without tags from the supplied values.
-
-'rename', 'retag', and 'setReadState' change only their corresponding field, preserving the remaining article data.
-A t'Change' names one of the first two with its new value, and 'applyChange' applies it, so that one edit can consist of several.
+An edit can consist of several t'Change's.
 -}
 module Eselsohr.Article
     ( -- * Titles
@@ -75,7 +64,6 @@ data TitleError
     | InvalidTitleCharacter
     deriving stock (Eq, Show)
 
--- | Normalize Unicode whitespace without changing other characters.
 mkTitle :: Text -> Either TitleError Title
 mkTitle input
     | Text.compareLength input 4096 == GT = Left TitleInputTooLong
@@ -86,7 +74,7 @@ mkTitle input
   where
     normalized = Text.intercalate " " . filter (not . Text.null) $ Text.split isWhitespace input
 
--- | The URL, or its beginning if it is too long. Every rule for titles allows this, because a URL consists of visible ASCII characters.
+-- | The title of an article for which nobody entered or found one: the URL, or its beginning if it is too long. Every rule for titles allows this, because a URL consists of visible ASCII characters.
 urlTitle :: WebUrl -> Title
 urlTitle = Title . Text.take maxTitleLength . renderWebUrl
 
@@ -98,7 +86,7 @@ isWhitespace :: Char -> Bool
 isWhitespace c = isSpace c || c `elem` ['\x85', '\x2028', '\x2029']
 
 {- | Whether a character is known to show nothing by itself, such as a zero-width space or a Hangul filler.
-These are Unicode’s default ignorable code points, the interlinear annotation characters, and the blank braille pattern; whether a font shows any other character is up to the font.
+These are Unicode’s default ignorable code points, the interlinear annotation characters, and the blank braille pattern.
 The ranges are written out, because a stored title must stay valid with a newer version of Unicode.
 -}
 isInvisible :: Char -> Bool
@@ -143,7 +131,7 @@ data TagError
     | TagInputTooLong
     deriving stock (Eq, Show)
 
--- | A tag of at most 50 characters without a comma, which is normalized and checked like a title and written in lower case.
+-- | A tag of at most 50 characters without a comma.
 mkTag :: Text -> Either TagError Tag
 mkTag input = case Text.toLower . renderTitle <$> mkTitle input of
     Right tag | Text.compareLength tag 50 /= GT && Text.all (/= ',') tag -> Right (Tag tag)
@@ -160,7 +148,6 @@ newtype Tags = Tags (Set Tag)
 noTags :: Tags
 noTags = Tags Set.empty
 
--- | The tags between the commas of a text.
 parseTags :: Text -> Either TagError Tags
 parseTags input
     | Text.compareLength input 4096 == GT = Left TagInputTooLong
@@ -168,7 +155,6 @@ parseTags input
         tags <- Set.fromList <$> sequence (filter (/= Left EmptyTag) (map mkTag (Text.split (== ',') input)))
         if Set.size tags > 10 then Left TooManyTags else Right (Tags tags)
 
--- | The tags in the order of their characters, separated by a comma and a space.
 renderTags :: Tags -> Text
 renderTags = Text.intercalate ", " . map renderTag . tagList
 
@@ -204,7 +190,6 @@ retag tags article = article{articleTags = tags}
 setReadState :: ArticleState -> Article -> Article
 setReadState state article = article{articleState = state}
 
--- | A new title or new tags for an article.
 data Change = NewTitle Title | NewTags Tags
     deriving stock (Eq, Show)
 

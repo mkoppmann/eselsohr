@@ -2,15 +2,12 @@
 Module      : Eselsohr.BookmarkFile
 Description : Articles in a file that browsers and bookmark managers import
 
-'renderBookmarkFile' writes articles in the format in which browsers exchange bookmarks, encoded as UTF-8.
-This format is HTML that goes back to Netscape and has no specification, so the file only uses what browsers and bookmark managers write themselves.
+The format in which browsers exchange bookmarks is HTML without a specification, so the file only uses what browsers and bookmark managers write themselves.
 Chromium finds one bookmark in each line, and its time only if the names are in upper case.
 
 The unread and the read articles are in two folders, because browsers store no read state.
 The attribute @TOREAD@ repeats it for bookmark managers without folders, such as linkding.
-A folder without articles is left out, and each folder keeps the order of the articles in the argument.
 
-A bookmark contains the title, the URL, the tags, and the time of the addition in whole seconds, but not the identifier of the article.
 Titles, URLs, and tags are escaped, so a text that somebody else chose stays one text, also if a browser shows the file as a page.
 -}
 module Eselsohr.BookmarkFile (renderBookmarkFile) where
@@ -38,7 +35,7 @@ renderBookmarkFile articles = Lazy.fromChunks . map (encodeUtf8 . (<> "\n")) $ h
         listed -> ("<DT><H3>" <> name <> "</H3>") : list (map bookmark listed)
     list entries = ["<DL><p>"] <> entries <> ["</DL><p>"]
 
--- | The line of an article, whose title contains no line break.
+-- | The article is one line, because its title contains no line break.
 bookmark :: Article -> Text
 bookmark article = "<DT><A" <> Text.concat [" " <> name <> "=\"" <> escape value <> "\"" | (name, value) <- attributes] <> ">" <> escape (renderTitle (articleTitle article)) <> "</A>"
   where
