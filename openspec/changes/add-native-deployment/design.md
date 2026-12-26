@@ -9,7 +9,7 @@ The legacy [server](../../../src/Lib/Ui/Server.hs) trusts a forwarded client-IP 
 The replacement already avoids most of this:
 
 - The [NixOS module](../../../nix/module.nix) and the [container image](../../../nix/image.nix) run it as an unprivileged user with one writable directory, and tests check their restrictions; see the design of [add-nix-flake](../add-nix-flake/design.md).
-- [Backups and restores](../add-offline-maintenance/design.md) have commands and a guide for both.
+- [Backups and restores](../archive/2026-12-26-add-offline-maintenance/design.md) have commands and a guide for both.
 - Its [configuration](../../specs/runtime-configuration/spec.md) consists of four environment variables, and a malformed value stops the start.
 - Links start with the configured public origin, plain HTTP is only accepted for loopback hosts, and no forwarded header is trusted; see the [web interface](../../specs/web-interface/spec.md).
 - The pages contain their stylesheet, so there is no directory for static files.

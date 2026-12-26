@@ -155,4 +155,6 @@ A migration has no task, because it waits for the second schema version.
 
 ## 6. Exit review
 
-- [ ] 6.1 Review failure recovery, other schema versions, unchanged neighboring collections, and restored revocation semantics; verified by Build, Test, Quality, HLS, Specs, and Diff checks.
+- [x] 6.1 Review failure recovery, other schema versions, unchanged neighboring collections, and restored revocation semantics; verified by Build, Test, Quality, HLS, Specs, and Diff checks.
+  - Verified on x86-64 Linux, also by about 36,000 random steps of all commands beside a server, each compared with a model, and by killing `backup-all`, `restore`, `reset-owner`, and `cleanup` at each of their system calls.
+  - Found and fixed: messages and guidance that led operators to delete the last backup or to replace a damaged file without a copy, and a warning about the clock after a deletion during `backup-all`.
