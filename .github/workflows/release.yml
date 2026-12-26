@@ -53,6 +53,7 @@ jobs:
 
       - name: Compare the tag with the version
         if: github.ref_type == 'tag'
+        working-directory: dist-check/build
         run: |
           version=$(cabal run -v0 --project-file=cabal-v2.project eselsohr-v2 -- --version)
           echo "The tag $GITHUB_REF_NAME has to belong to $version."
@@ -60,7 +61,7 @@ jobs:
 
       - name: Pack the archive
         run: |
-          archive=$(scripts/pack-release.sh)
+          archive=$(dist-check/build/scripts/pack-release.sh)
           echo "ARCHIVE=$archive" >> "$GITHUB_ENV"
 
       - name: Install the archive
