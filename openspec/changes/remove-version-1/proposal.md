@@ -35,4 +35,4 @@ Whether something replaces the scan of the image is the open decision [image-sca
 
 - `app/`, `src/`, `static/`, `test/`, `contrib/`, `eselsohr.cabal`, `cabal.project`, `Setup.hs`, `CHANGELOG.md`, `Dockerfile`, and `.dockerignore`.
 - The workflows `ci.yml` and `code-scanning.yml`, and the jobs of `rewrite.yml` that call them.
-- `AGENTS.md`, `openspec/config.yaml`, the README, and the links of archived changes to files of version 1.
+- `hie.yaml`, `AGENTS.md`, `openspec/config.yaml`, the README, and the links of archived changes to files of version 1.

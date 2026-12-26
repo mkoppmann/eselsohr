@@ -1,34 +1,26 @@
 cradle:
-  multi:
-    - path: "./v2"
-      config:
-        cradle:
-          cabal:
-            cabalProject: "./cabal-v2.project"
-            components:
-              - path: "./v2/src"
-                component: "lib:eselsohr-v2"
-              - path: "./v2/app"
-                component: "exe:eselsohr-v2"
-              - path: "./v2/test"
-                component: "test:eselsohr-v2-test"
-              - path: "./v2/test-support"
-                component: "eselsohr-v2:lib:test-support"
-              - path: "./v2/persistence"
-                component: "eselsohr-v2:lib:sqlite-internal"
-              - path: "./v2/runtime"
-                component: "eselsohr-v2:lib:store-runtime"
-              - path: "./v2/fetch"
-                component: "eselsohr-v2:lib:fetch"
-              - path: "./v2/test-fetch"
-                component: "test:eselsohr-v2-fetch-test"
-              - path: "./v2/test-sqlite"
-                component: "test:eselsohr-v2-sqlite-test"
-              - path: "./v2/web"
-                component: "eselsohr-v2:lib:web"
-              - path: "./v2/test-web"
-                component: "test:eselsohr-v2-web-test"
-    - path: "./"
-      config:
-        cradle:
-          none:
+  cabal:
+    cabalProject: "./cabal-v2.project"
+    components:
+      - path: "./v2/src"
+        component: "lib:eselsohr-v2"
+      - path: "./v2/app"
+        component: "exe:eselsohr-v2"
+      - path: "./v2/test"
+        component: "test:eselsohr-v2-test"
+      - path: "./v2/test-support"
+        component: "eselsohr-v2:lib:test-support"
+      - path: "./v2/persistence"
+        component: "eselsohr-v2:lib:sqlite-internal"
+      - path: "./v2/runtime"
+        component: "eselsohr-v2:lib:store-runtime"
+      - path: "./v2/fetch"
+        component: "eselsohr-v2:lib:fetch"
+      - path: "./v2/test-fetch"
+        component: "test:eselsohr-v2-fetch-test"
+      - path: "./v2/test-sqlite"
+        component: "test:eselsohr-v2-sqlite-test"
+      - path: "./v2/web"
+        component: "eselsohr-v2:lib:web"
+      - path: "./v2/test-web"
+        component: "test:eselsohr-v2-web-test"
