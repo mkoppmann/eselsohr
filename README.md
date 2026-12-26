@@ -11,7 +11,8 @@ There are no user accounts: whoever has a link has its access.
 The owner URL of a collection allows everything, so keep it as safe as a password.
 With it, you can create links that allow less, for example only reading for a week, and revoke them again.
 
-This page describes Eselsohr 2, the rewrite in `v2/`, which can’t open the collections of [version 1](https://github.com/mkoppmann/eselsohr/tree/0ea57063ffea77251e83331b81a1fe87cf4294f0).
+This page describes Eselsohr 2, the rewrite in `v2/`, which can’t open the collections of version 1.
+[Version 1](https://github.com/mkoppmann/eselsohr/tree/0ea57063ffea77251e83331b81a1fe87cf4294f0) shows the code base before LLMs touched it.
 
 ## Try Eselsohr
 

@@ -22,6 +22,16 @@ The README SHALL link to the last commit of version 1, `0ea57063ffea77251e83331b
 - **WHEN** a reader follows the link in the README
 - **THEN** GitHub shows the files of version 1, which the default branch no longer contains
 
+## MODIFIED Requirements
+
+### Requirement: Editor integration
+The root `hie.yaml` SHALL let HLS 2.15.0.0 typecheck every Haskell source.
+Its behavior inside an editor is not verified.
+
+#### Scenario: Typecheck every replacement source
+- **WHEN** a contributor runs `rg --files v2 -g '*.hs' -0 | xargs -0 haskell-language-server-wrapper -j 2`
+- **THEN** HLS reports every v2 file worked and zero failures
+
 ## REMOVED Requirements
 
 ### Requirement: Independent replacement package

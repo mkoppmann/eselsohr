@@ -5,7 +5,7 @@ Eselsohr 2 should stay small enough for one developer to understand the complete
 
 ## Project map
 
-- `v2/` contains Eselsohr 2, the package `eselsohr-v2`. The legacy package in the root shows requirements and experiments, not an architecture to preserve, and its data and URLs don’t have to keep working.
+- `v2/` contains Eselsohr 2, the package `eselsohr-v2`.
 - [openspec/specs/](openspec/specs/) describes what Eselsohr 2 does now, and its limits.
 - [openspec/changes/](openspec/changes/) contains one change per milestone, with its design and tasks. Finished ones are in `archive/`.
 - [openspec/decisions/](openspec/decisions/) contains the questions that are open for the author.
@@ -141,7 +141,6 @@ cabal run --project-file=cabal-v2.project eselsohr-v2 -- --version
 ```
 
 The [development-workflow spec](openspec/specs/development-workflow/spec.md) describes the tools, the pins, and the workflows.
-The `cabal build` and `cabal test` of the legacy package fail with this GHC and say nothing about Eselsohr 2.
 
 After a change of `v2/eselsohr-v2.cabal`, `cabal-v2.project`, `cabal-v2.project.freeze`, or `flake.lock`, run `scripts/update-nix.sh` and `nix flake check`.
 After a change of the code that fetches titles, `nix build .#checks.x86_64-linux.fetch` runs only its test in virtual machines.

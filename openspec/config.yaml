@@ -6,13 +6,12 @@ context: |
   It is also a reference for domain-driven design, secure functional software, and object-capability ideas.
   It remains a bookmark manager, not an archiving service or account platform.
 
-  The legacy package `eselsohr` in the repository root is evidence of requirements and experiments, not an architecture to preserve.
-  Its root `cabal build` and `cabal test` are not a passing baseline.
-  The replacement is the independent `eselsohr-v2` package in `v2/`, selected by `cabal-v2.project`; it imports nothing from the legacy `Lib` tree.
-  There is no legacy data or URL compatibility requirement.
+  Eselsohr 2 is the package `eselsohr-v2` in `v2/`, selected by `cabal-v2.project`.
+  Version 1, last at https://github.com/mkoppmann/eselsohr/tree/0ea57063ffea77251e83331b81a1fe87cf4294f0, is evidence of requirements and experiments, not an architecture to preserve.
+  Its data and URLs do not have to keep working.
 
   Approved decisions:
-  D1: build the replacement as the independent `v2/` package and cut over to the root later.
+  D1: build Eselsohr 2 as the independent `v2/` package and cut over to the root later.
   D2: the first usable version supports manually entered URLs and titles; automatic metadata fetching does not block it.
   D3: protected operations seal their exact inputs in private, operation-specific requests that execute only in the transaction that checked them; no generic authorized-action framework or dispatcher.
   D4: use the SQLite engine bundled with `direct-sqlite`, with `systemlib` disabled.
@@ -65,7 +64,7 @@ rules:
     - Cite the test module that verifies an implemented requirement where that helps a reviewer.
   design:
     - Record the alternatives considered, each with the reason against it in one sentence.
-    - Put evidence from the legacy application here, citing the legacy source files it concerns.
+    - Put evidence from version 1 here, and link to the files it concerns at its last commit.
     - Keep open decisions visibly open; do not treat examples or proposals as approval.
   tasks:
     - Before applying an outlined change, expand its next slice into tasks of roughly an hour of focused work or a few hundred meaningful lines, and settle the decisions that slice consumes.

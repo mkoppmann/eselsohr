@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepare a cloud environment (Ubuntu 24.04, root) for the replacement.
+# Prepare a cloud environment (Ubuntu 24.04, root) for Eselsohr.
 #
 # The environment is only cached when its setup ends within about five minutes.
 # The toolchain comes first, and the dependencies are built in the time that is left.

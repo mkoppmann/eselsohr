@@ -2,7 +2,7 @@
 # Compare the pinned packages, GHC, Cabal, and the SQLite inside direct-sqlite with the published advisories.
 #
 # This needs x86-64 Linux and the network, so it isn’t part of scripts/check.sh.
-# scripts/osv-scanner.toml lists the advisories that don’t affect the replacement.
+# scripts/osv-scanner.toml lists the advisories that don’t affect Eselsohr.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

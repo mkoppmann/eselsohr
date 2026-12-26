@@ -1,4 +1,4 @@
-# Advisories that don’t affect the replacement, for scripts/check-advisories.sh.
+# Advisories that don’t affect Eselsohr, for scripts/check-advisories.sh.
 # Each one is named alone and with its reason, so that a new advisory for the same package still fails the check.
 # SQLite is the exception, because it sometimes gets dozens in a month, and all so far have preconditions that don’t apply.
 
