@@ -36,8 +36,10 @@ module Eselsohr.Store
 
       -- * Describing grants
     , GrantReader (..)
-    , GrantView (..)
+    , GrantDescription (..)
     , DescribedGrant (..)
+    , DescribedUnopened (..)
+    , GrantView (..)
     , grantView
     , describeGrant
 
@@ -129,7 +131,7 @@ data EditFailure
 ------------------------------------------------------------------------
 
 newtype GrantReader e = GrantReader
-    { describeGrantImpl :: Eff e (Either Failure DescribedGrant)
+    { describeGrantImpl :: Eff e (Either Failure GrantDescription)
     }
     deriving stock (Generic)
     deriving (Handle) via OneWayCoercibleHandle GrantReader
@@ -137,7 +139,13 @@ newtype GrantReader e = GrantReader
 instance (e <: es) => OneWayCoercible (GrantReader e) (GrantReader es) where
     oneWayCoercibleImpl = gOneWayCoercible
 
--- | What a grant permits, without its identifier, parent, depth, or petname.
+-- | A caller has to ask which of the two it got, so it can’t take an unopened grant for a usable one.
+data GrantDescription
+    = UsableGrant DescribedGrant
+    | UnopenedGrant DescribedUnopened
+    deriving stock (Eq, Show)
+
+-- | What a grant permits, or will permit once it is opened, without its identifier, parent, depth, or petname.
 data GrantView = GrantView
     { viewPermissions :: Permissions
     -- ^ The 'effectivePermissions', so they contain Delegate exactly if the grant can issue a link.
@@ -159,8 +167,16 @@ data DescribedGrant = DescribedGrant
     }
     deriving stock (Eq, Show)
 
+-- | A one-time grant that nobody has opened yet, which permits nothing, whatever the grant holds.
+data DescribedUnopened = DescribedUnopened
+    { unopenedDescribedAt :: UTCTime
+    -- ^ The time of the transaction, which was before the expiration.
+    , unopenedExpiresAt :: UTCTime
+    }
+    deriving stock (Eq, Show)
+
 -- | This requires no permission, only a valid grant.
-describeGrant :: (e <: es) => GrantReader e -> Eff es (Either Failure DescribedGrant)
+describeGrant :: (e <: es) => GrantReader e -> Eff es (Either Failure GrantDescription)
 describeGrant = describeGrantImpl . mapHandle
 
 ------------------------------------------------------------------------

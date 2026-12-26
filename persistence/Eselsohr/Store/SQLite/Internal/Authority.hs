@@ -108,7 +108,7 @@ loadChain incomplete remaining grant = case grantParentId grant of
 findGrant :: SQL.Query -> ByteString -> Tx mode tx (Maybe GrantSnapshot)
 findGrant column bytes = do
     bearer <- askBearer
-    rows <- reading $ \connection -> SQL.query connection ("SELECT id, token_hash, parent_id, scope_article_id, expires_at, depth, petname FROM capability WHERE " <> column <> " = ? LIMIT 2") (Only bytes)
+    rows <- reading $ \connection -> SQL.query connection ("SELECT id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time FROM capability WHERE " <> column <> " = ? LIMIT 2") (Only bytes)
     case rows of
         [] -> pure Nothing
         [row] -> do

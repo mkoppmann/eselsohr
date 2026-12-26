@@ -295,7 +295,9 @@ secrecyTests =
         [ testCase "a denied bearer" . withStored $ \host owner -> do
             unknown <- unknownBearer owner
             expired <- addGrant owner 2 (Set.fromList [minBound .. maxBound]) (WholeCollection (collectionIdentifier owner)) (day 0)
-            forM_ [ownerToken owner <> ".", wellFormed, unknown, expired] $ \bearer -> allFail host bearer 404 ""
+            unopened <- addGrant owner 3 (Set.fromList [minBound .. maxBound]) (WholeCollection (collectionIdentifier owner)) later
+            closeGrant owner unopened
+            forM_ [ownerToken owner <> ".", wellFormed, unknown, expired, unopened] $ \bearer -> allFail host bearer 404 ""
         , testCase "a path or method outside the route table" . withStored $ \host owner ->
             forM_ [("GET", "/"), ("GET", "/unknown"), ("PUT", "/add"), ("POST", ""), ("DELETE", ""), ("POST", "/unknown")] $ \(method, path) ->
                 assertSecret host (ownerToken owner) (requestTo "evil.example" method (bearerPath (ownerToken owner) <> path) ("Content-Length: 0" : foreignOrigin) "") (Just 404) ""

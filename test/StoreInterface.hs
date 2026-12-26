@@ -37,9 +37,12 @@ storeInterfaceTests =
         ]
 
 _mayAdd :: (e <: es) => GrantReader e -> Eff es (Either Failure Bool)
-_mayAdd grants = fmap (allowed . describedGrant) <$> describeGrant grants
+_mayAdd grants = fmap allowed <$> describeGrant grants
   where
-    allowed view = AddArticles `Set.member` viewPermissions view && isWhole (viewScope view)
+    allowed = \case
+        UsableGrant (DescribedGrant _ view) -> mayAdd view
+        UnopenedGrant _ -> False
+    mayAdd view = AddArticles `Set.member` viewPermissions view && isWhole (viewScope view)
     isWhole = \case
         WholeCollection _ -> True
         OneArticle _ _ -> False

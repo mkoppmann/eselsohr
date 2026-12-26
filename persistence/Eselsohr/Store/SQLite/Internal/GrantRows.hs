@@ -15,7 +15,7 @@ import Eselsohr.Store.SQLite.Codec (GrantRow, PermissionRow)
 
 insertGrantRows :: Connection -> (GrantRow, [PermissionRow]) -> IO ()
 insertGrantRows connection (row, permissions) = do
-    SQL.execute connection "INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname) VALUES (?, ?, ?, ?, ?, ?, ?)" row
+    SQL.execute connection "INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?)" row
     SQL.executeMany connection "INSERT INTO capability_permission (capability_id, permission) VALUES (?, ?)" permissions
 
 {- | Delete all rows of both tables, because following the references of the owner’s grant could leave malformed rows behind.

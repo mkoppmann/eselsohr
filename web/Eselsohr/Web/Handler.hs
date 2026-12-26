@@ -5,6 +5,7 @@ Description : Application functions behind the web routes
 Each function receives only the capabilities that it needs, and those of the Store are bound to the presented bearer, so a function that shows a page can’t change anything.
 The grant decides what 'showPage' reads, and a t'View' changes nothing there for a grant limited to one article or without ReadArticles.
 A page that only some holders get is replaced by the page of the bearer for all others.
+A one-time link that nobody has opened is denied everywhere, like an invalid one.
 
 Each submission is first checked against the bound grant with "Eselsohr.Web.Offer", so a grant that doesn’t permit it is denied for every input and never starts a write transaction or a fetch.
 This check grants nothing, because the protected operation authorizes the submission again.
@@ -70,7 +71,8 @@ withGrant grants continue = do
     described <- describeGrant grants
     case described of
         Left failure -> pure (Left failure)
-        Right own -> continue own
+        Right (UnopenedGrant _) -> pure (Left Denied)
+        Right (UsableGrant own) -> continue own
 
 -- | What a page needs that only some holders get, or the page of the bearer for the others.
 data Reserved content

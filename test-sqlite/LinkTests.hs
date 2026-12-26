@@ -22,7 +22,7 @@ import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Capability
 import Eselsohr.Id (ArticleId, CapabilityId, parseArticleId, parseCapabilityId)
 import Eselsohr.Link
-import Eselsohr.Store (DescribedGrant (..), GrantView (..), IssueResult (..), IssuedLink (..))
+import Eselsohr.Store (DescribedGrant (..), GrantDescription (..), GrantView (..), IssueResult (..), IssuedLink (..))
 import Eselsohr.Store.SQLite.Articles (StoreError (..), runWriteTransaction)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerHash, parseBearer)
 import Eselsohr.Store.SQLite.Codec
@@ -57,7 +57,7 @@ storedTests =
                 view @?= GrantView (requestedPermissions request) scope (Just (daysAfter 7 instant)) issuable
 
                 issued <- requireRight (parseBearer text)
-                describeGrant connection issued (pure instant) >>= (@?= Right (DescribedGrant instant view))
+                describeGrant connection issued (pure instant) >>= (@?= Right (UsableGrant (DescribedGrant instant view)))
                 describeGrant connection issued (pure (daysAfter 7 instant)) >>= (@?= Left StoreDenied)
 
                 added <- filter (`notElem` before) <$> storedGrants connection
@@ -141,8 +141,8 @@ boundTests =
             depths <- map (grantDepth . storedGrant) <$> storedGrants connection
             depths @?= [0, 1, 2, 3, 4]
 
-            described <- describeGrant connection fourth (pure instant) >>= requireRight
-            (viewPermissions (describedGrant described), viewIssuable (describedGrant described)) @?= (Set.fromList [ReadArticles, AddArticles, ChangeTitles, ChangeTags, ChangeReadState, DeleteArticles], Set.empty)
+            view <- describeGrant connection fourth (pure instant) >>= requireRight >>= requireUsable
+            (viewPermissions view, viewIssuable view) @?= (Set.fromList [ReadArticles, AddArticles, ChangeTitles, ChangeTags, ChangeReadState, DeleteArticles], Set.empty)
         , testCase "expired and revoked bearers issue nothing" . withLinkDatabase $ \_ connection _ -> do
             holder <- installHolder connection everyPermission (WholeCollection collection) parentDeadline
             issueLink connection holder (pure parentDeadline) linkLimits fixedBytes readRequest >>= assertLeft StoreDenied
@@ -200,7 +200,7 @@ orderTests =
             IssuedLink text _ view <- requireIssued result
             view @?= GrantView (Set.singleton ReadArticles) (WholeCollection collection) (Just (daysAfter 7 instant)) Set.empty
             issued <- requireRight (parseBearer text)
-            describeGrant connection issued (pure instant) >>= (@?= Right (DescribedGrant instant view))
+            describeGrant connection issued (pure instant) >>= (@?= Right (UsableGrant (DescribedGrant instant view)))
         ]
 
 ------------------------------------------------------------------------
@@ -223,7 +223,7 @@ limitTests =
             let below bearer = issue connection bearer readRequest{requestedPermissions = everyPermission} >>= requireIssued >>= requireRight . parseBearer . issuedBearer
             second <- below holder
             third <- below second
-            insertGrant connection collection (StoredGrant (GrantSnapshot expiredIdentifier (Just rootIdentifier) (OneArticle collection articleIdentifier) Set.empty (Just (addUTCTime (-1) instant)) 1) (ByteString.replicate 32 9) Nothing)
+            insertGrant connection collection (StoredGrant (GrantSnapshot expiredIdentifier (Just rootIdentifier) (OneArticle collection articleIdentifier) Set.empty (Just (addUTCTime (-1) instant)) 1 Nothing) (ByteString.replicate 32 9) Nothing)
 
             -- A full collection doesn’t tell whether an article exists.
             let assertFull bearer limits = forM_ [LinkToCollection, LinkToArticle articleIdentifier, LinkToArticle missingIdentifier] $ \scope ->
@@ -325,7 +325,7 @@ withLinkDatabase use = withGrants [ownerFixture collection goldenDigest] $ \path
 
 installHolder :: Connection -> Permissions -> Scope -> UTCTime -> IO Bearer
 installHolder connection permissions scope deadline = do
-    insertGrant connection collection (StoredGrant (GrantSnapshot childIdentifier (Just rootIdentifier) scope permissions (Just deadline) 1) zeroDigest Nothing)
+    insertGrant connection collection (StoredGrant (GrantSnapshot childIdentifier (Just rootIdentifier) scope permissions (Just deadline) 1 Nothing) zeroDigest Nothing)
     bearerFor zeroToken
 
 -- | Issue a link with a new identifier and secret.

@@ -234,13 +234,13 @@ permittedBy permissions scope operation = isRight (decide (day 0) chain operatio
   where
     child = delegated permissions scope
     chain = valid (validateChain (day 0) collection (grantId child) [child, root])
-    root = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174004")) Nothing (WholeCollection collection) (Set.fromList [minBound .. maxBound]) Nothing 0
+    root = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174004")) Nothing (WholeCollection collection) (Set.fromList [minBound .. maxBound]) Nothing 0 Nothing
 
 delegated :: Permissions -> Scope -> GrantSnapshot
-delegated permissions scope = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174005")) (Just (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174004"))) scope permissions (Just (day 1)) 1
+delegated permissions scope = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174005")) (Just (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174004"))) scope permissions (Just (day 1)) 1 Nothing
 
 linkBelow :: Permissions -> Scope -> GrantSnapshot
-linkBelow permissions scope = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174006")) (Just (grantId (delegated permissions scope))) scope Set.empty (Just (day 1)) 2
+linkBelow permissions scope = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174006")) (Just (grantId (delegated permissions scope))) scope Set.empty (Just (day 1)) 2 Nothing
 
 collection :: CollectionId
 collection = valid (parseCollectionId "123e4567-e89b-42d3-a456-426614174000")

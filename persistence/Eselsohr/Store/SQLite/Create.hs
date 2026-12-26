@@ -65,7 +65,7 @@ newOwner randomBytes collection = do
 ownerGrant :: CollectionId -> CapabilityId -> Bearer -> StoredGrant
 ownerGrant collection identifier bearer =
     StoredGrant
-        { storedGrant = GrantSnapshot identifier Nothing (WholeCollection collection) (Set.fromList [minBound .. maxBound]) Nothing 0
+        { storedGrant = GrantSnapshot identifier Nothing (WholeCollection collection) (Set.fromList [minBound .. maxBound]) Nothing 0 Nothing
         , storedTokenHash = bearerHash bearer
         , storedPetname = Nothing
         }

@@ -806,7 +806,7 @@ resetTests =
             neighbor <- createOwner directory
             child <- either (assertFailure . show) pure (newBearer (bearerCollection owner) (ByteString.replicate 32 1))
             SQL.withConnection (storedPath directory owner) $ \connection -> do
-                SQL.execute connection "INSERT INTO capability SELECT x'123e4567e89b42d3a456426614174001', ?, id, NULL, 4000000000000000, 1, 'Shared' FROM capability WHERE parent_id IS NULL" (SQL.Only (bearerHash child))
+                SQL.execute connection "INSERT INTO capability SELECT x'123e4567e89b42d3a456426614174001', ?, id, NULL, 4000000000000000, 1, 'Shared', NULL FROM capability WHERE parent_id IS NULL" (SQL.Only (bearerHash child))
                 SQL.execute_ connection "INSERT INTO capability_permission VALUES (x'123e4567e89b42d3a456426614174001', 'read')"
 
             port <- freePort

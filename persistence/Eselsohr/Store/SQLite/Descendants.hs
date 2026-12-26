@@ -69,7 +69,7 @@ checkInspection = do
 selectLinks :: InspectionRequest tx -> ReadTx tx (ValidChain, [LinkRow])
 selectLinks (InspectionRequest chain mayRead) = do
     identifier <- decoded (toCapabilityBytes (grantId (NonEmpty.head (chainGrants chain))))
-    rows <- reading $ \connection -> SQL.query connection "WITH RECURSIVE below (id) AS (SELECT id FROM capability WHERE parent_id = ? UNION SELECT child.id FROM below JOIN capability AS child ON child.parent_id = below.id) SELECT link.id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, (SELECT group_concat(permission, ' ') FROM capability_permission WHERE capability_id = link.id), CASE WHEN ? THEN (SELECT title FROM article WHERE article.id = scope_article_id) END FROM below CROSS JOIN capability AS link ON link.id = below.id ORDER BY link.rowid DESC" (identifier, mayRead)
+    rows <- reading $ \connection -> SQL.query connection "WITH RECURSIVE below (id) AS (SELECT id FROM capability WHERE parent_id = ? UNION SELECT child.id FROM below JOIN capability AS child ON child.parent_id = below.id) SELECT link.id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time, (SELECT group_concat(permission, ' ') FROM capability_permission WHERE capability_id = link.id), CASE WHEN ? THEN (SELECT title FROM article WHERE article.id = scope_article_id) END FROM below CROSS JOIN capability AS link ON link.id = below.id ORDER BY link.rowid DESC" (identifier, mayRead)
     pure (chain, rows)
 
 describeLinks :: ValidChain -> [LinkRow] -> Either StoreError LinkList

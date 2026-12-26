@@ -18,7 +18,7 @@ import Database.SQLite.Simple (Connection)
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Scope (..))
 import Eselsohr.Id (CollectionId)
-import Eselsohr.Store (DescribedGrant (..), GrantView (..))
+import Eselsohr.Store (GrantView (..))
 import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer
 import Eselsohr.Store.SQLite.Codec
@@ -173,7 +173,7 @@ lookupTests =
 present :: Connection -> Text -> IO (Either StoreError GrantView)
 present connection token = do
     bearer <- bearerFor token
-    fmap describedGrant <$> describeGrant connection bearer (pure (fromTimestamp 0))
+    describeGrant connection bearer (pure (fromTimestamp 0)) >>= traverse requireUsable
 
 withBearerDatabase :: CollectionId -> ByteString -> (Connection -> IO a) -> IO a
 withBearerDatabase owner digest use = withEmptyDatabaseFor owner $ \_ _ connection -> do
@@ -186,7 +186,7 @@ withLooseDatabase use = withBearerDatabase collection goldenDigest $ \connection
     SQL.execute_ connection "PRAGMA foreign_keys = OFF"
     SQL.execute_ connection "DROP TABLE capability_permission"
     SQL.execute_ connection "DROP TABLE capability"
-    SQL.execute_ connection "CREATE TABLE capability (id ANY, token_hash ANY, parent_id ANY, scope_article_id ANY, expires_at ANY, depth ANY, petname ANY) STRICT"
+    SQL.execute_ connection "CREATE TABLE capability (id ANY, token_hash ANY, parent_id ANY, scope_article_id ANY, expires_at ANY, depth ANY, petname ANY, one_time ANY) STRICT"
     SQL.execute_ connection "CREATE TABLE capability_permission (capability_id ANY, permission ANY) STRICT"
     SQL.execute_ connection "PRAGMA foreign_keys = ON"
 

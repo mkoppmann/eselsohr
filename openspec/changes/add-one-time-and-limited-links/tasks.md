@@ -7,7 +7,7 @@ Tasks 1.1 and 2.1 change the schema, so the stored backup of the tests has to be
 
 Nobody can create a one-time link before 1.5, so an unfinished slice changes nothing for holders.
 
-- [ ] 1.1 Let grants be unopened, and deny them everything.
+- [x] 1.1 Let grants be unopened, and deny them everything.
   - Goal: the safe half comes first, so that no later task can forget the state.
   - Scope: the state in `Eselsohr.Capability`, the policy with an operation for the opening, the column, the codec, and the description of an unopened grant, which every page treats as an invalid link until 1.3.
   - Non-goals: opening and creating such links.

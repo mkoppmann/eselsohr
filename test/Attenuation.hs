@@ -42,8 +42,8 @@ examples f =
             maxDelegationDepth @?= 4
             attenuates now root parent @?= Right ()
             attenuates now parent child @?= Right ()
-        , testCase "a root requires whole collection, no expiry, and depth zero" $
-            forM_ [root{grantScope = articleScope}, root{grantExpiresAt = Just (at 100)}, root{grantParentId = Just (grantId parent)}] $
+        , testCase "a root requires whole collection, no expiry, and depth zero, and is not one-time" $
+            forM_ [root{grantScope = articleScope}, root{grantExpiresAt = Just (at 100)}, root{grantParentId = Just (grantId parent)}, root{grantOneTime = Just Unopened}, root{grantOneTime = Just Opened}] $
                 \invalid -> attenuates now invalid parent @?= Left InvalidParent
         , testCase "every root permission is required" $
             forM_ [minBound .. maxBound] $ \permission ->
@@ -73,6 +73,11 @@ examples f =
             attenuates now parent{grantPermissions = Set.delete Delegate (grantPermissions parent)} child @?= Left DelegateRequired
             attenuates now parent{grantPermissions = Set.fromList [AddArticles, Delegate]} child{grantPermissions = Set.singleton AddArticles} @?= Right ()
             attenuates now parent child{grantPermissions = Set.insert ChangeTitles (grantPermissions child)} @?= Left PermissionsIncreased
+        , testCase "every child may be one-time, but an unopened grant has no children" $ do
+            forM_ oneTimeStates $ \state -> attenuates now parent child{grantOneTime = state} @?= Right ()
+            attenuates now parent{grantOneTime = Just Opened} child @?= Right ()
+            forM_ oneTimeStates $ \state ->
+                attenuates now parent{grantOneTime = Just Unopened} child{grantOneTime = state} @?= Left ParentUnopened
         , testCase "scope may narrow but cannot cross articles or collections" $ do
             attenuates now parent child{grantScope = articleScope} @?= Right ()
             attenuates now parent{grantScope = articleScope} child{grantScope = articleScope} @?= Right ()
@@ -105,8 +110,10 @@ examples f =
                     , child{grantPermissions = Set.empty}
                     , child{grantExpiresAt = Just (at 51)}
                     , child{grantDepth = 3}
+                    , child{grantOneTime = Just Unopened}
+                    , child{grantOneTime = Just Opened}
                     ]
-                rebuilt = GrantSnapshot (grantId child) (grantParentId child) (grantScope child) (grantPermissions child) (grantExpiresAt child) (grantDepth child)
+                rebuilt = GrantSnapshot (grantId child) (grantParentId child) (grantScope child) (grantPermissions child) (grantExpiresAt child) (grantDepth child) (grantOneTime child)
 
             rebuilt @?= child
             forM_ variants $ \different -> assertBool (show different) (child /= different)
@@ -123,7 +130,8 @@ examples f =
     extraRights = Set.insert ChangeTitles (grantPermissions child)
     precedence =
         [ (InvalidParent, parent{grantDepth = 0, grantExpiresAt = Just now}, child)
-        , (ParentExpired, parent{grantExpiresAt = Just now, grantPermissions = Set.empty}, child)
+        , (ParentExpired, parent{grantExpiresAt = Just now, grantOneTime = Just Unopened}, child)
+        , (ParentUnopened, parent{grantOneTime = Just Unopened, grantPermissions = Set.empty}, child)
         , (DelegateRequired, parent{grantDepth = 4, grantPermissions = Set.empty}, child)
         , (DepthExhausted, parent{grantDepth = 4}, child{grantExpiresAt = Nothing})
         , (InvalidChild, parent, child{grantDepth = 0, grantExpiresAt = Just now})
@@ -165,14 +173,16 @@ genValidEdge f = do
     childSeconds <- chooseInteger (1, parentSeconds)
     rights <- Set.insert Delegate . Set.fromList <$> sublistOf [minBound .. maxBound]
     scope <- genNarrowScope f (grantScope (rootGrant f))
+    parentState <- elements [Nothing, Just Opened]
     let parent =
             if depth == 0
                 then rootGrant f
-                else (parentGrant f){grantDepth = depth, grantPermissions = rights, grantScope = scope, grantExpiresAt = Just (addUTCTime (fromInteger parentSeconds) instant)}
+                else (parentGrant f){grantDepth = depth, grantPermissions = rights, grantScope = scope, grantExpiresAt = Just (addUTCTime (fromInteger parentSeconds) instant), grantOneTime = parentState}
 
     childRights <- Set.fromList <$> sublistOf (Set.toList (grantPermissions parent))
     childScope <- genNarrowScope f (grantScope parent)
-    let child = (childGrant f){grantParentId = Just (grantId parent), grantDepth = depth + 1, grantPermissions = childRights, grantScope = childScope, grantExpiresAt = Just (addUTCTime (fromInteger childSeconds) instant)}
+    childState <- elements oneTimeStates
+    let child = (childGrant f){grantParentId = Just (grantId parent), grantDepth = depth + 1, grantPermissions = childRights, grantScope = childScope, grantExpiresAt = Just (addUTCTime (fromInteger childSeconds) instant), grantOneTime = childState}
     pure (instant, parent, child)
 
 genNarrowScope :: Fixtures -> Scope -> Gen Scope
@@ -204,6 +214,7 @@ genCandidateEdge f = do
             , (parent, child{grantParentId = Nothing})
             , (parent, child{grantParentId = Just (grantId child)})
             , (parent, child{grantScope = WholeCollection (collectionB f)})
+            , (parent{grantOneTime = Just Unopened}, child)
             , (parent, rootGrant f)
             ]
     pure (instant, p, c)
@@ -212,6 +223,7 @@ edgeLaws :: UTCTime -> GrantSnapshot -> GrantSnapshot -> Bool
 edgeLaws instant parent child =
     parentShape
         && Delegate `Set.member` grantPermissions parent
+        && grantOneTime parent /= Just Unopened
         && grantId parent /= grantId child
         && grantParentId child == Just (grantId parent)
         && grantDepth parent >= 0
@@ -224,7 +236,7 @@ edgeLaws instant parent child =
             Just deadline -> instant < deadline && maybe True (deadline <=) (grantExpiresAt parent)
   where
     parentShape = case grantParentId parent of
-        Nothing -> grantDepth parent == 0 && isNothing (grantExpiresAt parent) && grantPermissions parent == allPermissions && wholeCollection (grantScope parent)
+        Nothing -> grantDepth parent == 0 && isNothing (grantExpiresAt parent) && isNothing (grantOneTime parent) && grantPermissions parent == allPermissions && wholeCollection (grantScope parent)
         Just identifier -> identifier /= grantId parent && grantDepth parent >= 1 && maybe False (instant <) (grantExpiresAt parent)
     wholeCollection (WholeCollection _) = True
     wholeCollection (OneArticle _ _) = False
@@ -250,13 +262,16 @@ fixtures = do
     secondArticle <- parseArticleId "123e4567-e89b-42d3-a456-426614174201"
 
     let scope = WholeCollection collection
-        root = GrantSnapshot rootId Nothing scope allPermissions Nothing 0
-        parent = GrantSnapshot parentId (Just rootId) scope (Set.fromList [ReadArticles, AddArticles, Delegate]) (Just (at 100)) 1
-        child = GrantSnapshot childId (Just parentId) scope (Set.singleton ReadArticles) (Just (at 50)) 2
+        root = GrantSnapshot rootId Nothing scope allPermissions Nothing 0 Nothing
+        parent = GrantSnapshot parentId (Just rootId) scope (Set.fromList [ReadArticles, AddArticles, Delegate]) (Just (at 100)) 1 Nothing
+        child = GrantSnapshot childId (Just parentId) scope (Set.singleton ReadArticles) (Just (at 50)) 2 Nothing
     pure (Fixtures root parent child collection otherCollection firstArticle secondArticle)
 
 allPermissions :: Permissions
 allPermissions = Set.fromList [minBound .. maxBound]
+
+oneTimeStates :: [Maybe OneTime]
+oneTimeStates = [Nothing, Just Unopened, Just Opened]
 
 now :: UTCTime
 now = UTCTime (ModifiedJulianDay 60000) 0

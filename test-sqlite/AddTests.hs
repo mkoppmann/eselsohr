@@ -144,7 +144,7 @@ addTests =
         identifiers @?= [articleIdentifier, newIdentifier]
     contributor scope =
         StoredGrant
-            { storedGrant = GrantSnapshot childIdentifier (Just rootIdentifier) scope (Set.singleton AddArticles) (Just deadline) 1
+            { storedGrant = GrantSnapshot childIdentifier (Just rootIdentifier) scope (Set.singleton AddArticles) (Just deadline) 1 Nothing
             , storedTokenHash = zeroDigest
             , storedPetname = Nothing
             }
@@ -434,7 +434,7 @@ withDeletionDatabase = withOwner [articleFixture, otherArticle]
 
 installHolder :: Connection -> [Permission] -> Scope -> IO Bearer
 installHolder connection permissions scope = do
-    insertGrant connection collection (StoredGrant (GrantSnapshot childIdentifier (Just rootIdentifier) scope (Set.fromList permissions) (Just deadline) 1) zeroDigest Nothing)
+    insertGrant connection collection (StoredGrant (GrantSnapshot childIdentifier (Just rootIdentifier) scope (Set.fromList permissions) (Just deadline) 1 Nothing) zeroDigest Nothing)
     bearerFor zeroToken
 
 removeHolder :: Connection -> IO ()
@@ -444,7 +444,7 @@ removeHolder connection = SQL.execute connection "DELETE FROM capability WHERE t
 installTree :: Connection -> IO ()
 installTree connection =
     forM_ (zip [1 ..] tree) $ \(seed, (identifier, parent, scope, depth)) ->
-        insertGrant connection collection (StoredGrant (GrantSnapshot identifier (Just parent) scope (Set.fromList [DeleteArticles, Delegate]) (Just deadline) depth) (ByteString.replicate 32 seed) Nothing)
+        insertGrant connection collection (StoredGrant (GrantSnapshot identifier (Just parent) scope (Set.fromList [DeleteArticles, Delegate]) (Just deadline) depth Nothing) (ByteString.replicate 32 seed) Nothing)
   where
     tree =
         [ (wholeGrant, rootIdentifier, WholeCollection collection, 1)

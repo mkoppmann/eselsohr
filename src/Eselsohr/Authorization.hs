@@ -4,6 +4,7 @@ Description : Operation policy for grants and their targets
 
 'decide' revalidates the acting grant chain at the supplied time and checks the permissions and scope that an t'Operation' requires.
 Describing the acting grant to its holder requires no permission.
+An unopened grant can only describe and open itself, whatever it holds, and no other grant can open it.
 Links below the acting grant can be inspected and revoked even after they have expired, but only if their chain is valid otherwise and contains exactly the one of the acting grant.
 'InspectDescendants' and 'RevokeDescendants' ask whether the acting grant can do this with any link at all, which a caller has to know before it looks for one.
 -}
@@ -27,6 +28,7 @@ import Eselsohr.Id (ArticleId, CapabilityId, CollectionId)
 
 data Operation
     = DescribeOwnGrant
+    | OpenOwnGrant
     | ReadArticlesIn Scope
     | AddArticle CollectionId
     | RenameArticle CollectionId ArticleId
@@ -51,9 +53,11 @@ data PolicyError
 decide :: UTCTime -> ValidChain -> Operation -> Either PolicyError ()
 decide instant chain operation = do
     _ <- first ActorChainRejected $ validateChain instant collection (grantId actor) grants
+    allow (not (isUnopened actor) || operation `elem` [DescribeOwnGrant, OpenOwnGrant])
 
     case operation of
         DescribeOwnGrant -> Right ()
+        OpenOwnGrant -> allow (isUnopened actor)
         ReadArticlesIn scope -> require [ReadArticles] scope
         AddArticle target -> require [AddArticles] (WholeCollection target)
         RenameArticle target article -> require [ReadArticles, ChangeTitles] (OneArticle target article)
@@ -61,7 +65,7 @@ decide instant chain operation = do
         ChangeArticleReadState target article -> require [ReadArticles, ChangeReadState] (OneArticle target article)
         DeleteArticle target article -> require [DeleteArticles] (OneArticle target article)
         IssueChild child -> do
-            allow (has Delegate)
+            allow (has Delegate && grantOneTime child /= Just Opened)
             void . first ChildChainRejected $ validateChain instant collection (grantId child) (child : grants)
         InspectDescendants -> allow (InspectLinks `Set.member` effectivePermissions actor)
         RevokeDescendants -> allow (RevokeLinks `Set.member` effectivePermissions actor)
