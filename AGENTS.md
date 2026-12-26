@@ -78,6 +78,7 @@ After the answer, move the decision into the `design.md` of its change, delete t
 - Read the error and fix its cause. Repeating the same command more than twice is not a fix.
 - Note what failed or cost time in the project memory. Whatever is there for the second time gets its own pull request before the next task: a script, a cache, a clearer instruction, or a faster check.
 - Run long builds in the background with a log file and a timeout. While CI runs, work on something independent or end the turn, instead of polling.
+- Put `timeout 60` before any short command that could wait, such as a server or a `cat` with a variable, and quote its variables.
 - Push unfinished work to its branch regularly, since a cloud sandbox can disappear between turns.
 - `scripts/cloud-setup.sh` prepares the cloud environment and takes effect when the environment’s cache is rebuilt. Only the author can change domains and environment variables, so record them as a decision.
 
