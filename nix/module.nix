@@ -52,9 +52,9 @@ let
       map readSection (lib.tail (lib.splitString "\n[" ("\n" + builtins.readFile file)))
     );
 
-  serviceFile = readUnit ../v2/contrib/systemd/eselsohr.service;
-  socketFile = readUnit ../v2/contrib/systemd/eselsohr.socket;
-  backupFile = readUnit ../v2/contrib/systemd/eselsohr-backup.service;
+  serviceFile = readUnit ../contrib/systemd/eselsohr.service;
+  socketFile = readUnit ../contrib/systemd/eselsohr.socket;
+  backupFile = readUnit ../contrib/systemd/eselsohr-backup.service;
 
   # On NixOS, the variables come from the options, and the programs are in other places.
   withoutVariables =

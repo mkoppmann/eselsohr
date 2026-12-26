@@ -4,11 +4,11 @@
 
 [[IgnoredVulns]]
 id = "HSEC-2023-0007"
-reason = "Only readFloat in base is affected, which neither v2 nor the pinned packages use, and no version fixes it."
+reason = "Only readFloat in base is affected, which neither Eselsohr nor the pinned packages use, and no version fixes it."
 
 [[IgnoredVulns]]
 id = "HSEC-2026-0006"
-reason = "Cabal before 3.18.1.0 can delete C headers of the project that it builds, and v2 has none."
+reason = "Cabal before 3.18.1.0 can delete C headers of the project that it builds, and Eselsohr has none."
 
 # From this date on, the check fails and lists all of them.
 # Go through those published since the review, then move both dates.

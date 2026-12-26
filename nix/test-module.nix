@@ -32,7 +32,7 @@ let
   replace =
     let
       start = "systemctl stop eselsohr\n(umask 077; ";
-      afterStart = lib.elemAt (lib.splitString "\n```shell\n${start}" (builtins.readFile ../v2/OPERATING.md)) 1;
+      afterStart = lib.elemAt (lib.splitString "\n```shell\n${start}" (builtins.readFile ../OPERATING.md)) 1;
     in
     pkgs.writeText "replace" "${start}${lib.head (lib.splitString "```" afterStart)}";
 in

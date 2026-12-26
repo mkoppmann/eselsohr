@@ -33,6 +33,12 @@ let
       ) pins.packages
     );
 
+  # cabal2nix needs a directory.
+  manifest = lib.fileset.toSource {
+    root = ../.;
+    fileset = ../eselsohr.cabal;
+  };
+
   # GHC with everything that Eselsohr and its tests depend on, directly or not.
   environment = haskellPackages.ghcWithPackages (
     _: haskellPackages.eselsohr.getBuildInputs.haskellBuildInputs
@@ -64,9 +70,9 @@ pkgs.runCommand "eselsohr-generated-files"
       problems+="$package isn’t pinned."$'\n'
     done
 
-    cabal2nix --system x86_64-linux --src-expression ../v2 ${../v2} | nixfmt - > expected.nix
+    cabal2nix --system x86_64-linux --src-expression ../. ${manifest} | nixfmt - > expected.nix
     diff ${./eselsohr.nix} expected.nix ||
-      problems+="nix/eselsohr.nix doesn’t match v2/eselsohr.cabal."$'\n'
+      problems+="nix/eselsohr.nix doesn’t match eselsohr.cabal."$'\n'
 
     if [ -n "$problems" ]; then
       echo "$problems" >&2

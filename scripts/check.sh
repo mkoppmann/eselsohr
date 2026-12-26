@@ -5,7 +5,7 @@
 #
 # mutations SUITE COMMAND... breaks this copy with one COMMAND after the other, and shows which mistakes the tests of SUITE notice.
 # TASTY_PATTERN limits these tests, for example:
-#   TASTY_PATTERN=days scripts/check.sh mutations eselsohr-test 'perl -pi -e "s/days >= 1/days >= 2/" v2/src/Eselsohr/Link.hs'
+#   TASTY_PATTERN=days scripts/check.sh mutations eselsohr-test 'perl -pi -e "s/days >= 1/days >= 2/" src/Eselsohr/Link.hs'
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -18,23 +18,27 @@ die() {
     exit 1
 }
 
+# Print the names of the Haskell files that Git doesn’t ignore, each followed by a zero byte.
+haskell_files() { # [PATHSPEC...]
+    git ls-files -z --cached --others --exclude-standard '*.hs' "$@"
+}
+
 quality() {
-    git ls-files -z --cached --others --exclude-standard 'v2/*.hs' | xargs -0 fourmolu --mode check
-    hlint -j v2
+    haskell_files | xargs -0 fourmolu --mode check
+    haskell_files | xargs -0 hlint -j
     module_rules
     # Compared with the empty tree, so that committed whitespace errors fail too.
     git diff --check "$(git hash-object -t tree /dev/null)"
 }
 
-# Check the restrictions of v2/.hlint.yaml in everything except the tests.
+# Check the restrictions of scripts/module-rules.yaml in everything except the tests.
 # With --show, a comment in a module can’t turn them off, and --only hides the default hints.
 module_rules() {
     local kind only=()
     for kind in module identifiers function extensions flags; do
         only+=(--only="Avoid restricted $kind")
     done
-    git ls-files -z --cached --others --exclude-standard 'v2/*.hs' ':!v2/test*' |
-        xargs -0 hlint -j --hint=v2/.hlint.yaml --show "${only[@]}"
+    haskell_files ':!test*' | xargs -0 hlint -j --hint=scripts/module-rules.yaml --show "${only[@]}"
 }
 
 specs() {

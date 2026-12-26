@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Write the Nix expressions of Eselsohr and of its dependencies to nix/.
 #
-# Run this after a change of v2/eselsohr.cabal, cabal.project, its freeze file, or flake.lock.
+# Run this after a change of eselsohr.cabal, cabal.project, its freeze file, or flake.lock.
 # It needs Nix and the package index of Hackage, which `cabal update` downloads.
 set -euo pipefail
 
@@ -53,7 +53,7 @@ newest=$(bsdtar -cf - --newer-mtime "$time -1 second" "@$index" | bsdtar -tf - |
         done
     echo "}; }"
 } | nixfmt - >"$work/hackage.nix"
-cabal2nix --system x86_64-linux --src-expression ../v2 v2 | nixfmt - >"$work/eselsohr.nix"
+cabal2nix --system x86_64-linux --src-expression ../. . | nixfmt - >"$work/eselsohr.nix"
 
 cp "$work/hackage.nix" "$work/eselsohr.nix" nix/
 

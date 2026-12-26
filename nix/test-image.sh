@@ -45,7 +45,7 @@ request() { # PATH [ARGUMENT...]
 }
 
 # The commands of OPERATING.md for a second container, with the names of this test.
-documented=$(sed -e "s|--volumes-from eselsohr |--volumes-from $name |" -e "s|/var/backups/eselsohr|$backups|" v2/OPERATING.md)
+documented=$(sed -e "s|--volumes-from eselsohr |--volumes-from $name |" -e "s|/var/backups/eselsohr|$backups|" OPERATING.md)
 definition=$(sed -n '/^offline() {$/,/^}$/p' <<<"$documented")
 daily=$(sed -n '/^ *docker run/{:a;/\\$/{N;ba};/ backup-all /p}' <<<"$documented")
 for command in "$definition" "$daily"; do
@@ -55,7 +55,7 @@ done
 # Those for an update, whose first line begins with START.
 update() { # START
     local commands
-    commands=$(sed -n "/^$1/,/^\`\`\`/p" v2/OPERATING.md | sed '$d' |
+    commands=$(sed -n "/^$1/,/^\`\`\`/p" OPERATING.md | sed '$d' |
         sed -e "s/eselsohr-previous/$name-previous/g" -e "s/ eselsohr\([ )]\|\$\)/ $name\1/g")
     [[ $commands == *"$name-previous"* ]] || die "OPERATING.md contains no update that begins with: $1"
     bash -ec "$commands" >/dev/null

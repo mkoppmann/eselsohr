@@ -130,13 +130,13 @@ let
   caddyfileWith =
     options:
     lib.replaceStrings [ "\n{\n" ] [ "\n{\n${options}\n" ] (
-      builtins.readFile ../v2/contrib/caddy/Caddyfile
+      builtins.readFile ../contrib/caddy/Caddyfile
     );
 
   # The files of the repository with other websites of Caddy.
   repository = pkgs.runCommand "repository" { } ''
-    mkdir -p $out/v2
-    cp -r --no-preserve=mode ${../v2/contrib} $out/v2/contrib
+    mkdir $out
+    cp -r --no-preserve=mode ${../contrib} $out/contrib
     cp ${pkgs.writeText "Caddyfile" ''
       ${caddyfileWith caddyOptions}
       another.example.org {
@@ -151,14 +151,14 @@ let
         }
         respond Any
       }
-    ''} $out/v2/contrib/caddy/Caddyfile
+    ''} $out/contrib/caddy/Caddyfile
   '';
 
   # The block of OPERATING.md that begins with this command.
   install =
     let
       start = "usermod --append --groups eselsohr ${user}";
-      afterStart = lib.elemAt (lib.splitString "\n```shell\n${start}" (builtins.readFile ../v2/OPERATING.md)) 1;
+      afterStart = lib.elemAt (lib.splitString "\n```shell\n${start}" (builtins.readFile ../OPERATING.md)) 1;
     in
     pkgs.writeText "install" (
       start

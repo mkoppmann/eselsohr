@@ -43,8 +43,7 @@ if [[ $source == *.tar.gz ]]; then
     cp "$source" "$work/"
     installation=$(commands 'tar ')$'\n'$installation
 else
-    mkdir "$work/v2"
-    cp -r v2/contrib "$work/v2/"
+    cp -r contrib "$work/"
     cp "$source" "$work/eselsohr"
 fi
 (cd "$work" && sh -ec "$installation")
@@ -76,7 +75,7 @@ page=$(request "$owner")
 [[ $page == *'Migratory birds'* && $page != *'Freshwater fish'* ]] || die "The page contains: $page"
 
 echo "The commands of OPERATING.md update the service, which then checks and opens the collection"
-update=$(commands 'install -m 755' v2/OPERATING.md)
+update=$(commands 'install -m 755' OPERATING.md)
 directory=$(dirname "$(find "$work" -name eselsohr -type f)")
 invocation=$(systemctl show --property=InvocationID --value eselsohr)
 rm /usr/local/bin/eselsohr

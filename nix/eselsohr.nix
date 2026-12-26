@@ -42,7 +42,7 @@
 mkDerivation {
   pname = "eselsohr";
   version = "2.0.0";
-  src = ../v2;
+  src = ../.;
   isLibrary = true;
   isExecutable = true;
   libraryHaskellDepends = [
