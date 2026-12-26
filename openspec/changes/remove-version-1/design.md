@@ -3,7 +3,7 @@
 ## Context
 
 Version 1 needs GHC 9.8, and nothing in `v2/`, `nix/`, or `scripts/` reads its files.
-The job `changes` in [rewrite.yml](../../../.github/workflows/rewrite.yml) decides whether a pull request builds it, and `gate` accepts its jobs only if they succeeded or weren’t needed.
+Before 1.1, a job of `rewrite.yml` decided whether a pull request builds it, and `gate` accepted its jobs only if they succeeded or weren’t needed.
 
 ## Goals / Non-Goals
 
@@ -33,7 +33,7 @@ The README links to the commit `0ea57063ffea77251e83331b81a1fe87cf4294f0`, the l
 This commit stays in the history of `rewrite`, so the link works without `main` and without a tag, which only the author can set.
 A tag gives it a readable name later, as [cut-over-to-root-package](../cut-over-to-root-package/design.md#what-only-the-author-can-do) describes.
 
-Archived designs cite files of version 1 as evidence, so their relative links become links to the same commit.
+Archived designs cite files of version 1 as evidence, so their relative links become links to the same commit, or to a later one that matches the text.
 Those to workflows have to change before `rewrite.yml` gets the free name `ci.yml`, because they would then lead to the wrong file.
 
 ### No scan of the new image

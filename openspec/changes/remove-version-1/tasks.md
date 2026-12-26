@@ -4,7 +4,7 @@ One pull request each, in this order.
 
 ## 1. Removal
 
-- [ ] 1.1 Remove the workflows of version 1.
+- [x] 1.1 Remove the workflows of version 1.
   - Goal: no pull request builds version 1 or its image anymore.
   - Scope: `ci.yml`, `code-scanning.yml`, and the jobs `changes`, `legacy`, and `image` of `rewrite.yml`; the exceptions for whitespace in `scripts/check.sh`, with a correction of `scorecards.yml`; the sentences about the legacy build in `AGENTS.md`; the links to both workflows in `openspec/`.
   - Checks: `gate` fails in a draft for a failed and a skipped job, and its script also for a cancelled one; no job of a pull request may write.

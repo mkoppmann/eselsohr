@@ -47,8 +47,6 @@ If a task is blocked, record what is missing and take the next one.
 ### Pull requests
 
 Each task gets its own branch from `rewrite`, with a short kebab-case name, and one pull request that a person can review in about ten minutes.
-A change outside the paths that the job `changes` in `rewrite.yml` lists also builds the legacy package, which takes half an hour.
-Open such a change first and on its own, without files that most tasks edit, because a conflict starts this build again.
 
 1. Run `scripts/check.sh`, which is also what CI runs. If the change replaces tests, also break the code in the ways that the old ones caught, and check that the new ones fail.
 2. Let a subagent with a fresh context review the diff. It gets the spec and this file, but not the reasoning behind the change.

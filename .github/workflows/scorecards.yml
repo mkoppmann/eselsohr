@@ -63,4 +63,3 @@ jobs:
         uses: github/codeql-action/upload-sarif@87557b9c84dde89fdd9b10e88954ac2f4248e463 # tag=v1.0.26
         with:
           sarif_file: results.sarif
-

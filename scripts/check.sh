@@ -11,9 +11,7 @@ quality() {
     hlint v2
     module_rules
     # Compared with the empty tree, so that committed whitespace errors fail too.
-    # The excluded files belong to the legacy package and have such errors.
-    git diff --check "$(git hash-object -t tree /dev/null)" -- . \
-        ':!.github/workflows/code-scanning.yml' ':!.github/workflows/scorecards.yml'
+    git diff --check "$(git hash-object -t tree /dev/null)"
 }
 
 # Check the restrictions of v2/.hlint.yaml in everything except the tests.
