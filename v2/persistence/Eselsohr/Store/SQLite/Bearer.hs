@@ -1,26 +1,20 @@
 {- |
 Module      : Eselsohr.Store.SQLite.Bearer
-Description : Bearer token parsing and stored grant lookup
+Description : Bearer token parsing
 
 A t'Bearer' is a canonical token in the format @v2.\<collection\>.\<secret\>@, of whose secret storage keeps only the hash.
 -}
 module Eselsohr.Store.SQLite.Bearer
-    ( -- * Bearer format
-      Bearer
+    ( Bearer
     , BearerError (..)
     , parseBearer
     , newBearer
     , renderBearer
     , bearerCollection
     , bearerHash
-
-      -- * Grant lookup
-    , LookupError (..)
-    , lookupBearer
     ) where
 
-import Control.Exception (catch)
-import Control.Monad (join, unless)
+import Control.Monad (unless)
 import Crypto.Hash.SHA256 qualified as SHA256
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
@@ -29,17 +23,8 @@ import Data.ByteString.Base64.URL qualified as Base64
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
-import Database.SQLite.Simple (Connection (..), Only (..))
-import Database.SQLite.Simple qualified as SQL
-import Database.SQLite3 qualified as SQLite
-import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Id (CollectionId)
-import Eselsohr.Store.SQLite.Codec
-import Eselsohr.Store.SQLite.Open qualified as Open
-
-------------------------------------------------------------------------
--- Bearer format
-------------------------------------------------------------------------
+import Eselsohr.Store.SQLite.Codec (fromCollectionBytes, toCollectionBytes)
 
 data Bearer = Bearer Text CollectionId !ByteString
 
@@ -87,53 +72,3 @@ bearerHash (Bearer _ _ digest) = digest
 -- | The input is fixed, since a change would invalidate every link, and binds the secret to its collection.
 tokenHash :: ByteString -> ByteString -> ByteString
 tokenHash collectionBytes secret = SHA256.hash ("eselsohr:bearer:v2\0" <> collectionBytes <> secret)
-
-------------------------------------------------------------------------
--- Grant lookup
-------------------------------------------------------------------------
-
-data LookupError = TransactionRequired | CorruptData | LookupBusy | LookupFault
-    deriving stock (Eq, Show)
-
-{- | Find the grant and its permissions in an active transaction, or 'Nothing' if no grant has the hash of the bearer.
-This checks neither the parent chain, nor the expiration, nor the permission for an operation.
--}
-lookupBearer :: Connection -> Bearer -> IO (Either LookupError (Maybe StoredGrant))
-lookupBearer connection (Bearer _ collection digest) = fmap join . lookupCheck $ do
-    ready <- checkLookup connection collection
-    case ready of
-        Left err -> pure (Left err)
-        Right () -> findStoredGrant connection collection digest
-
-checkLookup :: Connection -> CollectionId -> IO (Either LookupError ())
-checkLookup connection collection = do
-    autocommit <- Direct.getAutoCommit (connectionHandle connection)
-    if autocommit
-        then pure (Left TransactionRequired)
-        else do
-            result <- Open.checkCollection connection collection
-            pure (first collectionError result)
-
-collectionError :: Open.OpenError -> LookupError
-collectionError = \case
-    Open.InvalidMetadata -> CorruptData
-    Open.Busy -> LookupBusy
-    _ -> LookupFault
-
-findStoredGrant :: Connection -> CollectionId -> ByteString -> IO (Either LookupError (Maybe StoredGrant))
-findStoredGrant connection collection digest = do
-    rows <- SQL.query connection "SELECT id, token_hash, parent_id, scope_article_id, expires_at, depth, petname FROM capability WHERE token_hash = ? LIMIT 2" (Only digest)
-    case rows of
-        [] -> pure (Right Nothing)
-        [row] -> do
-            permissions <- SQL.query connection "SELECT capability_id, permission FROM capability_permission WHERE capability_id = ? LIMIT 10" (Only (rowGrantId row))
-            pure . fmap Just . first (const CorruptData) $ fromGrantRows collection row permissions
-        _ -> pure (Left CorruptData)
-
-lookupCheck :: IO a -> IO (Either LookupError a)
-lookupCheck action =
-    fmap (first (const CorruptData)) (catchConversionErrors action) `catch` \err ->
-        pure . Left $ case SQL.sqlError err of
-            SQLite.ErrorBusy -> LookupBusy
-            SQLite.ErrorLocked -> LookupBusy
-            _ -> LookupFault

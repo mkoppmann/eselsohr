@@ -1,6 +1,6 @@
 {- |
 Module      : BearerTests
-Description : Bearer parsing and digest lookup tests
+Description : Tests of parsing bearers and finding their grants
 -}
 module BearerTests
     ( bearerTests
@@ -14,23 +14,25 @@ module BearerTests
     , otherDigest
     ) where
 
-import Control.Exception (bracket_, evaluate)
-import Control.Monad (forM_)
+import Control.Exception (evaluate)
+import Control.Monad (forM_, (>=>))
 import Data.Bits ((.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Base64.URL qualified as Base64
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8)
-import Database.SQLite.Simple (Connection (..), Only (..))
+import Database.SQLite.Simple (Connection)
 import Database.SQLite.Simple qualified as SQL
-import Database.SQLite3.Direct qualified as Direct
-import Eselsohr.Capability (GrantSnapshot (..), Scope (..))
+import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Scope (..))
 import Eselsohr.Id (CollectionId)
+import Eselsohr.Store (DescribedGrant (..), GrantView (..))
+import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer
 import Eselsohr.Store.SQLite.Codec
-import Eselsohr.Store.SQLite.Open (withExistingCollection, withExistingFile)
+import Eselsohr.Store.SQLite.Grants (describeGrant)
 import Eselsohr.Store.SQLite.Schema (initializeSchema)
 import SqliteFixtures
 import Test.Tasty (TestTree, localOption, testGroup)
@@ -112,101 +114,40 @@ parserTests =
         ]
 
 ------------------------------------------------------------------------
--- Digest lookup
+-- Grant lookup
 ------------------------------------------------------------------------
 
 lookupTests :: TestTree
 lookupTests =
     testGroup
-        "Digest lookup"
-        [ testCase "golden digest resolves through a checked collection opening" . withEmptyDatabaseFor collection $ \_ root connection -> do
-            requireRight =<< initializeSchema connection collection
-            insertGrant connection collection (grantFixture collection goldenDigest)
-            bearer <- requireRight (parseBearer goldenToken)
-            result <- requireRight =<< withExistingCollection root collection (\opened -> inTransaction opened (lookupBearer opened bearer))
-            assertSame (Right (Just (grantFixture collection goldenDigest))) result
-        , testCase "independent golden hashes distinguish secrets" . withDatabase $ \connection -> do
-            forM_ [(goldenToken, goldenDigest), (zeroToken, zeroDigest), (ffToken, ffDigest)] $ \(token, digest) -> do
-                SQL.execute_ connection "DELETE FROM capability"
-                let grant = grantFixture collection digest
-                insertGrant connection collection grant
-                bearer <- requireRight (parseBearer token)
-                inTransaction connection (lookupBearer connection bearer) >>= assertSame (Right (Just grant))
-        , testCase "unknown digest is absence and does not load permissions" . withBearerDatabase collection goldenDigest $ \_ connection -> do
-            bearer <- requireRight (parseBearer zeroToken)
-            SQL.execute_ connection "DROP TABLE capability_permission"
-            inTransaction connection (lookupBearer connection bearer) >>= assertSame (Right Nothing)
-        , testCase "an active transaction is required before reading metadata" . withEmptyDatabase $ \_ _ connection -> do
-            bearer <- requireRight (parseBearer goldenToken)
-            lookupBearer connection bearer >>= assertLeft TransactionRequired
-            Direct.getAutoCommit (connectionHandle connection) >>= (@?= True)
-        , testCase "same IDs and secrets in different collections resolve independently" $
-            withBearerDatabase collection goldenDigest $ \_ first -> withBearerDatabase otherCollection otherDigest $ \_ second -> do
-                firstBearer <- requireRight (parseBearer goldenToken)
-                secondBearer <- requireRight (parseBearer otherToken)
-
-                inTransaction first (lookupBearer first firstBearer) >>= assertSame (Right (Just (grantFixture collection goldenDigest)))
-                inTransaction second (lookupBearer second secondBearer) >>= assertSame (Right (Just (grantFixture otherCollection otherDigest)))
-
-                inTransaction second (lookupBearer second firstBearer) >>= assertLeft CorruptData
-                inTransaction first (lookupBearer first secondBearer) >>= assertLeft CorruptData
-        , testCase "copying a digest into another collection does not transfer the bearer" $
-            withBearerDatabase otherCollection goldenDigest $ \_ connection -> do
-                original <- requireRight (parseBearer goldenToken)
-                relocated <- requireRight (parseBearer otherToken)
-
-                inTransaction connection (lookupBearer connection original) >>= assertLeft CorruptData
-                inTransaction connection (lookupBearer connection relocated) >>= assertSame (Right Nothing)
-        , testCase "lookup returns an expired grant" . withBearerDatabase collection goldenDigest $ \_ connection -> do
+        "Grant lookup"
+        [ testCase "a bearer finds the grant with the hash of its secret" $
+            forM_ [(goldenToken, goldenDigest), (zeroToken, zeroDigest), (ffToken, ffDigest)] $ \(token, digest) -> withBearerDatabase collection digest $ \connection -> do
+                present connection token >>= (@?= Right ownerView)
+                forM_ (filter (/= token) [goldenToken, zeroToken, ffToken]) $ present connection >=> (@?= Left StoreDenied)
+        , testCase "two grants of one collection are told apart" . withBearerDatabase collection goldenDigest $ \connection -> do
             insertArticle connection articleFixture
-            let child = childFixture{storedTokenHash = zeroDigest}
-            insertGrant connection collection child
-            bearer <- requireRight (parseBearer zeroToken)
-            inTransaction connection (lookupBearer connection bearer) >>= assertSame (Right (Just child))
-        , testCase "identity and version are checked again in the caller's transaction" . withBearerDatabase collection goldenDigest $ \_ connection -> do
-            bearer <- requireRight (parseBearer goldenToken)
-            inTransaction connection $ do
-                lookupBearer connection bearer >>= assertSame (Right (Just (grantFixture collection goldenDigest)))
-
-                SQL.execute_ connection "PRAGMA user_version = 2"
-                lookupBearer connection bearer >>= assertLeft LookupFault
-
-                SQL.execute connection "UPDATE collection_meta SET collection_id = ?" (Only (replaceByte 15 1 collectionBytes))
-                lookupBearer connection bearer >>= assertLeft CorruptData
-                assertTransaction connection
-        , testCase "success preserves uncommitted changes and caller rollback" . withBearerDatabase collection goldenDigest $ \_ connection -> do
-            bearer <- requireRight (parseBearer goldenToken)
-            inTransaction connection $ do
-                SQL.execute_ connection "UPDATE capability SET petname = 'uncommitted'"
-                let changed = (grantFixture collection goldenDigest){storedPetname = Just "uncommitted"}
-                lookupBearer connection bearer >>= assertSame (Right (Just changed))
-                assertTransaction connection
-
-            inTransaction connection (lookupBearer connection bearer) >>= assertSame (Right (Just (grantFixture collection goldenDigest)))
-        , testCase "missing storage is a fault without ending the transaction" . withBearerDatabase collection goldenDigest $ \_ connection -> do
-            bearer <- requireRight (parseBearer goldenToken)
-            inTransaction connection $ do
-                SQL.execute_ connection "DROP TABLE capability_permission"
-                lookupBearer connection bearer >>= assertLeft LookupFault
-                assertTransaction connection
-        , testCase "exclusive contention fails promptly and the caller can retry" . withBearerDatabase collection goldenDigest $ \path connection -> do
-            bearer <- requireRight (parseBearer goldenToken)
-            SQL.withConnection path $ \holder -> bracket_ (SQL.execute_ holder "BEGIN EXCLUSIVE") (SQL.execute_ holder "ROLLBACK") $
-                inTransaction connection $ do
-                    await (lookupBearer connection bearer) >>= assertLeft LookupBusy
-                    assertTransaction connection
-
-            inTransaction connection (lookupBearer connection bearer) >>= assertSame (Right (Just (grantFixture collection goldenDigest)))
-        , testCase "a fresh transaction observes committed deletion from another connection" . withBearerDatabase collection goldenDigest $ \path connection -> do
-            bearer <- requireRight (parseBearer goldenToken)
-            inTransaction connection (lookupBearer connection bearer) >>= assertSame (Right (Just (grantFixture collection goldenDigest)))
-            requireRight =<< withExistingFile path (`SQL.execute_` "DELETE FROM capability")
-            inTransaction connection (lookupBearer connection bearer) >>= assertSame (Right Nothing)
-        , testCase "duplicate digest matches are corruption" . withLooseDatabase $ \connection -> do
+            insertGrant connection collection childFixture{storedGrant = (storedGrant childFixture){grantExpiresAt = Just deadline}, storedTokenHash = zeroDigest}
+            present connection goldenToken >>= (@?= Right ownerView)
+            present connection zeroToken >>= (@?= Right (GrantView (Set.singleton ReadArticles) (OneArticle collection articleIdentifier) (Just deadline) Set.empty))
+        , testCase "an unknown bearer is denied before any permission is loaded" . withBearerDatabase collection goldenDigest $ \connection -> do
+            SQL.execute_ connection "DROP TABLE capability_permission"
+            present connection zeroToken >>= (@?= Left StoreDenied)
+            present connection goldenToken >>= (@?= Left StoreFault)
+        , testCase "a bearer is only valid for the collection in it" $
+            withBearerDatabase collection goldenDigest $ \first -> withBearerDatabase otherCollection otherDigest $ \second -> do
+                present first goldenToken >>= (@?= Right ownerView)
+                present second otherToken >>= (@?= Right ownerView{viewScope = WholeCollection otherCollection})
+                present first otherToken >>= (@?= Left StoreCorrupt)
+                present second goldenToken >>= (@?= Left StoreCorrupt)
+        , testCase "a hash that was copied into another collection is worth nothing there" . withBearerDatabase otherCollection goldenDigest $ \connection -> do
+            present connection goldenToken >>= (@?= Left StoreCorrupt)
+            present connection otherToken >>= (@?= Left StoreDenied)
+        , testCase "two grants with the same hash are corruption" . withLooseDatabase $ \connection -> do
             SQL.execute_ connection "INSERT INTO capability SELECT * FROM capability"
-            assertCorruptLookup connection
-        , testCase "invalid matched row types and grant fields are corruption" . withLooseDatabase $ \connection ->
-            forM_
+            present connection goldenToken >>= (@?= Left StoreCorrupt)
+        , testCase "malformed fields of the grant are corruption" $
+            corrupting
                 [ "UPDATE capability SET id = NULL"
                 , "UPDATE capability SET id = x'00'"
                 , "UPDATE capability SET depth = 'private stored value'"
@@ -215,13 +156,8 @@ lookupTests =
                 , "UPDATE capability SET parent_id = id"
                 , "UPDATE capability SET petname = CAST(x'ff' AS TEXT)"
                 ]
-                $ \mutation -> inTransaction connection $ do
-                    SQL.execute_ connection mutation
-                    bearer <- requireRight (parseBearer goldenToken)
-                    lookupBearer connection bearer >>= assertLeft CorruptData
-                    assertTransaction connection
-        , testCase "unknown, duplicate, missing, null, and oversized permissions are corruption" . withLooseDatabase $ \connection ->
-            forM_
+        , testCase "unknown, duplicate, missing, and malformed permissions are corruption" $
+            corrupting
                 [ "UPDATE capability_permission SET permission = 'unknown' WHERE permission = 'read'"
                 , "UPDATE capability_permission SET permission = 'read' WHERE permission = 'add'"
                 , "DELETE FROM capability_permission WHERE permission = 'read'"
@@ -229,36 +165,34 @@ lookupTests =
                 , "UPDATE capability_permission SET capability_id = x'00' WHERE permission = 'read'"
                 , "INSERT INTO capability_permission SELECT * FROM capability_permission"
                 ]
-                $ \mutation -> inTransaction connection $ do
-                    SQL.execute_ connection mutation
-                    bearer <- requireRight (parseBearer goldenToken)
-                    await (lookupBearer connection bearer) >>= assertLeft CorruptData
-                    assertTransaction connection
         ]
+  where
+    corrupting mutations = forM_ mutations $ \mutation -> withLooseDatabase $ \connection -> do
+        SQL.execute_ connection mutation
+        result <- present connection goldenToken
+        (mutation, result) @?= (mutation, Left StoreCorrupt)
+    ownerView = GrantView everyPermission (WholeCollection collection) Nothing everyPermission
+    everyPermission = Set.fromList [minBound .. maxBound]
+    deadline = fromTimestamp 1
 
 ------------------------------------------------------------------------
 -- Fixtures and database checks
 ------------------------------------------------------------------------
 
-inTransaction :: Connection -> IO a -> IO a
-inTransaction connection = bracket_ (SQL.execute_ connection "BEGIN") (SQL.execute_ connection "ROLLBACK")
+-- | What the grant of this bearer permits at the time zero.
+present :: Connection -> Text -> IO (Either StoreError GrantView)
+present connection token = do
+    bearer <- requireRight (parseBearer token)
+    fmap describedGrant <$> describeGrant connection bearer (pure (fromTimestamp 0))
 
-assertTransaction :: Connection -> IO ()
-assertTransaction connection = Direct.getAutoCommit (connectionHandle connection) >>= (@?= False)
-
-assertCorruptLookup :: Connection -> IO ()
-assertCorruptLookup connection = do
-    bearer <- requireRight (parseBearer goldenToken)
-    inTransaction connection (lookupBearer connection bearer) >>= assertLeft CorruptData
-
-withBearerDatabase :: CollectionId -> ByteString -> (FilePath -> Connection -> IO a) -> IO a
-withBearerDatabase owner digest use = withEmptyDatabaseFor owner $ \path _ connection -> do
+withBearerDatabase :: CollectionId -> ByteString -> (Connection -> IO a) -> IO a
+withBearerDatabase owner digest use = withEmptyDatabaseFor owner $ \_ _ connection -> do
     requireRight =<< initializeSchema connection owner
-    insertGrant connection owner (grantFixture owner digest)
-    use path connection
+    insertGrant connection owner (ownerFixture owner digest)
+    use connection
 
 withLooseDatabase :: (Connection -> IO a) -> IO a
-withLooseDatabase use = withBearerDatabase collection goldenDigest $ \_ connection -> do
+withLooseDatabase use = withBearerDatabase collection goldenDigest $ \connection -> do
     SQL.execute_ connection "PRAGMA foreign_keys = OFF"
     SQL.execute_ connection "DROP TABLE capability_permission"
     SQL.execute_ connection "DROP TABLE capability"
@@ -266,12 +200,12 @@ withLooseDatabase use = withBearerDatabase collection goldenDigest $ \_ connecti
     SQL.execute_ connection "CREATE TABLE capability_permission (capability_id ANY, permission ANY) STRICT"
     SQL.execute_ connection "PRAGMA foreign_keys = ON"
 
-    insertGrant connection collection (grantFixture collection goldenDigest)
+    insertGrant connection collection (ownerFixture collection goldenDigest)
 
     use connection
 
-grantFixture :: CollectionId -> ByteString -> StoredGrant
-grantFixture owner digest = rootFixture{storedGrant = (storedGrant rootFixture){grantScope = WholeCollection owner}, storedTokenHash = digest}
+ownerFixture :: CollectionId -> ByteString -> StoredGrant
+ownerFixture owner digest = rootFixture{storedGrant = (storedGrant rootFixture){grantScope = WholeCollection owner}, storedTokenHash = digest}
 
 ------------------------------------------------------------------------
 -- Token fixtures
