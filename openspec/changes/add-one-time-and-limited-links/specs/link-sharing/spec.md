@@ -63,8 +63,8 @@ If a request names a number but not AddArticles, the link can’t add anything, 
 
 ### Requirement: Counted additions
 Every addition that the holder’s page reports as received SHALL count, in the transaction that stores the article, and no other submission.
-Without ReadArticles, this includes one with a stored URL, because the number would otherwise reveal that it is stored.
-A repeated submission counts again, and a deleted article gives no addition back.
+Without ReadArticles, this includes one with a stored URL, because the number would otherwise reveal that it is stored, and so a repeated submission.
+A deleted article gives no addition back.
 Everyone who has the link sees the number, and so when others use it.
 Once none is left, the link is used up, and an addition MUST store and fetch nothing.
 

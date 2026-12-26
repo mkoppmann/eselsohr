@@ -4,7 +4,7 @@ Description : Entry point of the SQLite adapter test suite
 -}
 module Main (main) where
 
-import AddTests (addTests, deletionTests, previewTests, quotaTests)
+import AddTests (addTests, deletionTests, limitTests, previewTests, quotaTests)
 import BackupDirectoryTests (backupDirectoryTests)
 import BackupTests (backupTests)
 import BearerTests (bearerTests)
@@ -50,4 +50,4 @@ main = do
         -- A build that ignores the flags of cabal.project contains full-text search and other unused parts.
         [option | Only option <- options, any (`Text.isPrefixOf` option) ["ENABLE_", "USE_URI"]] @?= []
 
-    suiteMain . localOption (mkTimeout 5000000) $ testGroup "SQLite" [openingTests, metadataTests, lifetimeTests, lockTests, schemaTests, codecTests, bearerTests, createTests, grantTests, readTests, listingTests, addTests, quotaTests, previewTests, titleTests, stateTests, deletionTests, linkTests, oneTimeLinkTests, descendantTests, collectionDeletionTests, checkTests, backupTests, backupDirectoryTests, restoreTests, cleanupTests, exportTests, resetTests, turnTests, runtimeTests, fetchedAdditionTests]
+    suiteMain . localOption (mkTimeout 5000000) $ testGroup "SQLite" [openingTests, metadataTests, lifetimeTests, lockTests, schemaTests, codecTests, bearerTests, createTests, grantTests, readTests, listingTests, addTests, quotaTests, limitTests, previewTests, titleTests, stateTests, deletionTests, linkTests, oneTimeLinkTests, descendantTests, collectionDeletionTests, checkTests, backupTests, backupDirectoryTests, restoreTests, cleanupTests, exportTests, resetTests, turnTests, runtimeTests, fetchedAdditionTests]

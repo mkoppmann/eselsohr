@@ -235,6 +235,8 @@ data AddResult
       AlreadyStored
     | -- | The collection has as many articles as the operator allows, or more, so nothing was added, whether it stores the URL or not.
       CollectionFull
+    | -- | The bound grant has no addition left, so nothing was added, whatever the collection contains.
+      LinkUsedUp
     deriving stock (Eq, Show)
 
 {- | The result that 'addArticle' would have now, without adding anything, so that a caller knows it before slow work such as a fetch.
@@ -243,7 +245,8 @@ It authorizes nothing, because the later addition checks everything again and ca
 previewAddition :: (e <: es) => ArticleWriter e -> WebUrl -> Eff es (Either Failure AddResult)
 previewAddition = previewAdditionImpl . mapHandle
 
-{- | Add an article, unless the collection is full or already stores the URL.
+{- | Add an article, unless the link is used up, the collection is full, or it already stores the URL.
+Each 'Accepted' addition uses up one of those that a limited grant has left.
 One result tells an add-only holder nothing else about the collection than whether it is full.
 Many additions tell more: how many places are free, roughly how many articles there are, and at the last free place which URLs are stored.
 -}

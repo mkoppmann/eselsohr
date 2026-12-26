@@ -6,9 +6,9 @@ The URL takes the place of a title that can’t be found, so an unreachable webs
 
 'addWithFetchedTitle' fetches nothing unless 'previewAddition' says that the addition would be accepted, so nobody without the permission to add can make Eselsohr visit a website.
 A fault ends the addition too, because the Store can report a busy collection before it has checked the bearer.
-The fetch lies between two operations of the Store, so no transaction is open meanwhile, and 'addArticle' checks authority, quota, and stored URLs again.
+The fetch lies between two operations of the Store, so no transaction is open meanwhile, and 'addArticle' checks authority, limits, and stored URLs again.
 
-If the collection has a free place, a holder with ReadArticles learns without a fetch that a URL is already stored.
+Unless the link is used up or the collection full, a holder with ReadArticles learns without a fetch that a URL is already stored.
 For any other holder, a stored URL is fetched like a new one, because a missing request or a shorter response time would tell that it is stored.
 
 > addWithFetchedTitle web (presentedWriter presented) url

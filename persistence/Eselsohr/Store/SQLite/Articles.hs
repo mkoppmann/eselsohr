@@ -8,9 +8,10 @@ Each check produces a request that only this module can construct, that retains 
 'readArticle' and 'listArticles' validate the stored articles after their transaction has ended, because no other connection can commit a change before.
 One malformed article among those that they return, also one with a malformed tag, fails the whole read, while the tags in use only leave out such a tag.
 
-'addArticle' creates the article at the instant of its authorization truncated to the whole microseconds that storage keeps, and changes nothing if the collection already stores the URL.
-At the quota, it returns 'CollectionFull' without comparing the URL with the stored ones, because different results would reveal them.
+'addArticle' creates the article at the instant of its authorization truncated to the whole microseconds that storage keeps, and changes no article if the collection already stores the URL.
+Without an addition left or at the quota, it returns 'LinkUsedUp' or 'CollectionFull' without comparing the URL with the stored ones, because different results would reveal them.
 A stored URL gives 'AlreadyStored' only to a grant with ReadArticles, so the result can’t tell an add-only holder whether the URL was new.
+Neither can the number of additions left, because every 'Accepted' addition decreases it.
 'previewAddition' returns what 'addArticle' would return, after the same authorization but in a read transaction.
 
 'deleteArticle' removes the article whatever its revision and contents are.
@@ -63,6 +64,7 @@ import Data.ByteString (ByteString)
 import Data.Foldable (toList)
 import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty)
+import Data.Maybe (isJust)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text.Encoding (decodeUtf8')
@@ -227,69 +229,78 @@ decodeListing rows = do
 -- Adding articles
 ------------------------------------------------------------------------
 
-data Disclosure = Disclosed | Withheld
-
-disclosureTo :: GrantSnapshot -> Disclosure
-disclosureTo acting
-    | ReadArticles `Set.member` grantPermissions acting = Disclosed
-    | otherwise = Withheld
-
 type role PreviewRequest nominal
-data PreviewRequest tx = PreviewRequest WebUrl Disclosure
+
+-- | The grant is the acting one.
+data PreviewRequest tx = PreviewRequest WebUrl GrantSnapshot
 
 previewAddition :: Connection -> Bearer -> IO UTCTime -> Natural -> WebUrl -> IO (Either StoreError AddResult)
 previewAddition connection bearer clock quota url =
     runReadTransaction connection bearer clock $ do
-        request <- checkPreview url
-        full <- hasReached quota
-        if full then pure CollectionFull else expectResult request
+        request@(PreviewRequest _ acting) <- checkPreview url
+        refused <- refusal quota acting
+        maybe (expectResult request) pure refused
 
 checkPreview :: WebUrl -> ReadTx tx (PreviewRequest tx)
 checkPreview url = do
     bearer <- askBearer
     (acting, _) <- authorizeAt (AddArticle (bearerCollection bearer))
-    pure (PreviewRequest url (disclosureTo acting))
+    pure (PreviewRequest url acting)
 
 -- | Look for the URL only if the result may say that it is stored, because the time of the query would reveal it otherwise.
 expectResult :: PreviewRequest tx -> ReadTx tx AddResult
-expectResult = \case
-    PreviewRequest _ Withheld -> pure Accepted
-    PreviewRequest url Disclosed -> do
+expectResult (PreviewRequest url acting)
+    | mayLearn acting = do
         stored <- reading (\connection -> SQL.query connection "SELECT id FROM article WHERE url = ? LIMIT 1" (Only (renderWebUrl url))) :: ReadTx tx [Only ByteString]
         pure (if null stored then Accepted else AlreadyStored)
+    | otherwise = pure Accepted
 
 type role AddRequest nominal
-data AddRequest tx = AddRequest WebUrl Title UTCTime Disclosure
+
+-- | The time is that of the check, and the grant the acting one.
+data AddRequest tx = AddRequest WebUrl Title UTCTime GrantSnapshot
 
 addArticle :: Connection -> Bearer -> IO UTCTime -> Natural -> IO ArticleId -> WebUrl -> Title -> IO (Either StoreError AddResult)
 addArticle connection bearer clock quota generate url title =
     runWriteTransaction connection bearer clock $ do
-        request <- checkAdd url title
-        full <- hasReached quota
-        if full then pure CollectionFull else writeArticle generate request
+        request@(AddRequest _ _ _ acting) <- checkAdd url title
+        refused <- refusal quota acting
+        maybe (writeArticle generate request) pure refused
 
 checkAdd :: WebUrl -> Title -> WriteTx tx (AddRequest tx)
 checkAdd url title = do
     bearer <- askBearer
     (acting, instant) <- authorizeAt (AddArticle (bearerCollection bearer))
-    pure (AddRequest url title instant (disclosureTo acting))
+    pure (AddRequest url title instant acting)
 
-hasReached :: Natural -> Tx mode tx Bool
-hasReached quota = do
-    counts <- reading (`SQL.query_` "SELECT count(*) FROM article")
-    checked $ case counts of
-        [Only count] -> Right (count >= toInteger quota)
-        _ -> Left StoreCorrupt
+-- | Whether the grant may learn that a URL is stored.
+mayLearn :: GrantSnapshot -> Bool
+mayLearn acting = ReadArticles `Set.member` grantPermissions acting
+
+-- | The result of an addition that is refused whatever its URL is.
+refusal :: Natural -> GrantSnapshot -> Tx mode tx (Maybe AddResult)
+refusal quota acting
+    | grantAdditionsLeft acting == Just 0 = pure (Just LinkUsedUp)
+    | otherwise = do
+        counts <- reading (`SQL.query_` "SELECT count(*) FROM article")
+        checked $ case counts of
+            [Only count] -> Right (if count >= toInteger quota then Just CollectionFull else Nothing)
+            _ -> Left StoreCorrupt
 
 writeArticle :: IO ArticleId -> AddRequest tx -> WriteTx tx AddResult
-writeArticle generate (AddRequest url title instant disclosure) = do
+writeArticle generate (AddRequest url title instant acting) = do
     identifier <- liftTxIO generate
     row <- decoded . toArticleRow $ StoredArticle (newArticle identifier title url (wholeMicroseconds instant)) 0
     -- A stored URL is replaced by itself, because a commit that writes nothing is much faster and would reveal it.
     stored <- writing $ \connection -> SQL.query connection "INSERT INTO article (id, title, title_folded, url, state, created_at, revision) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (url) DO UPDATE SET url = excluded.url RETURNING id" row
-    pure $ case disclosure of
-        Disclosed | stored /= [Only (rowArticleId row)] -> AlreadyStored
-        _ -> Accepted
+    if mayLearn acting && stored /= [Only (rowArticleId row)]
+        then pure AlreadyStored
+        else Accepted <$ countAddition acting
+
+countAddition :: GrantSnapshot -> WriteTx tx ()
+countAddition acting = when (isJust (grantAdditionsLeft acting)) $ do
+    identifier <- decoded (toCapabilityBytes (grantId acting))
+    updateRow "UPDATE capability SET additions_left = additions_left - 1 WHERE id = ?" (Only identifier)
 
 randomArticleId :: (Int -> IO ByteString) -> IO ArticleId
 randomArticleId randomBytes = do
@@ -358,10 +369,7 @@ storeEdit identifier expected edit = do
         updated <- decoded (toArticleRow result)
         let parameters = (rowTitle updated, foldText (rowTitle updated), rowState updated, rowRevision updated, bytes, rowRevision row)
 
-        count <- writing $ \connection -> do
-            SQL.execute connection "UPDATE article SET title = ?, title_folded = ?, state = ?, revision = ? WHERE id = ? AND revision = ?" parameters
-            SQL.changes connection
-        checked $ unless (count == 1) (Left StoreCorrupt)
+        updateRow "UPDATE article SET title = ?, title_folded = ?, state = ?, revision = ? WHERE id = ? AND revision = ?" parameters
         when (tagsOf result /= tagsOf current) . writing $ \connection -> do
             SQL.execute connection "DELETE FROM article_tag WHERE article_id = ?" (Only bytes)
             SQL.executeMany connection "INSERT INTO article_tag (article_id, tag) VALUES (?, ?)" [(bytes, renderTag tag) | tag <- tagsOf result]
@@ -369,6 +377,12 @@ storeEdit identifier expected edit = do
     pure result
   where
     tagsOf = tagList . articleTags . storedArticle
+
+-- | Update one row that the transaction has read before, so any other number of changed rows is corruption.
+updateRow :: (SQL.ToRow parameters) => SQL.Query -> parameters -> WriteTx tx ()
+updateRow statement parameters = do
+    count <- writing $ \connection -> SQL.execute connection statement parameters >> SQL.changes connection
+    checked $ unless (count == 1) (Left StoreCorrupt)
 
 applyEdit :: (Article -> Article) -> Integer -> StoredArticle -> Either StoreError StoredArticle
 applyEdit edit expected current

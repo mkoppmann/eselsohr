@@ -17,7 +17,7 @@ import Data.IORef (IORef, modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Tree (Tree (..))
-import Database.SQLite.Simple (Connection)
+import Database.SQLite.Simple (Connection, Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Article (Article (..), Title, mkTitle, renderTitle, urlTitle)
 import Eselsohr.Capability
@@ -68,6 +68,11 @@ requestTests =
         , testCase "a full collection causes no request" $
             forM_ [[AddArticles], [minBound .. maxBound]] $ \permissions -> withHolder permissions whole $ \_ host ->
                 forM_ [freshUrl, storedUrl] $ add host{hostQuota = 2} holder titled >=> (@?= (Right CollectionFull, []))
+        , testCase "a used-up link causes no request, but its last addition does" $
+            forM_ [[AddArticles], [minBound .. maxBound]] $ \permissions -> withHolder permissions whole $ \connection host -> do
+                limitTo 1 connection
+                add host holder titled freshUrl >>= (@?= (Right Accepted, [renderWebUrl freshUrl]))
+                forM_ [freshUrl, storedUrl, otherUrl] $ add host{hostQuota = 4} holder titled >=> (@?= (Right LinkUsedUp, []))
         , testCase "a busy and a corrupt collection cause no request" . withHolder [AddArticles] whole $ \connection host -> do
             SQL.execute_ connection "BEGIN EXCLUSIVE"
             forM_ [holder, bearerOf 8] $ \bearer -> add host bearer titled freshUrl >>= (@?= (Left (Fault Busy), []))
@@ -101,6 +106,11 @@ eventTests =
         , event "the link above it is revoked" (\connection _ -> revoke 2 connection) (Left Denied) (const [])
         , event "the link expires" (\_ expire -> expire) (Left Denied) (const [])
         , event "the last free place is taken" (\connection _ -> addByOwner connection otherUrl) (Right CollectionFull) (const [(otherUrl, ownTitle)])
+        , testCase "the last addition is used" . withHolder [AddArticles] whole $ \connection host -> do
+            limitTo 1 connection
+            let race = addArticle connection holder (pure instant) 4 (pure otherNewIdentifier) otherUrl ownTitle >>= (@?= Right Accepted)
+            add host{hostQuota = 4} holder (race >> titled) freshUrl >>= (@?= (Right LinkUsedUp, [renderWebUrl freshUrl]))
+            assertArticles connection [(otherUrl, ownTitle)]
         , testCase "the collection is deleted" . withHolder [AddArticles] whole $ \connection host -> do
             add host holder (deleteCollection connection (bearerOf 1) (pure instant) >>= (@?= Right ()) >> titled) freshUrl >>= (@?= (Left Denied, [renderWebUrl freshUrl]))
             storedArticles connection >>= assertSame []
@@ -180,6 +190,10 @@ assertArticles connection added = do
     (before, new) <- splitAt 2 <$> storedArticles connection
     assertSame [articleFixture, otherArticle] before
     [(renderWebUrl (articleUrl article), renderTitle (articleTitle article)) | StoredArticle article _ <- new] @?= [(renderWebUrl url, renderTitle title) | (url, title) <- added]
+
+-- | Set how many additions the 'holder' has left.
+limitTo :: Int -> Connection -> IO ()
+limitTo number connection = SQL.execute connection "UPDATE capability SET additions_left = ? WHERE depth = 2" (Only number)
 
 revoke :: Int -> Connection -> Assertion
 revoke number connection = revokeLink connection (bearerOf 1) (pure instant) (identifierOf number) >>= (@?= Right ())

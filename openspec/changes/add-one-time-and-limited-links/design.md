@@ -129,7 +129,7 @@ Two submissions at the same moment run one after the other, so only one gets the
 | Stored URL, without ReadArticles | Yes, because the number would otherwise reveal that the collection contains the URL. |
 | Stored URL, with ReadArticles | No, since the holder is told that nothing was added. |
 | Invalid value, full collection, busy or damaged storage | No |
-| The same submission again, such as a double click | Yes, like the first one |
+| The same submission again, such as a double click, without ReadArticles | Yes, like the first one |
 
 So everything counts that the holder’s page reports as received.
 Once no addition is left, the Store says so before it looks at the quota or the URL, and nothing is fetched.

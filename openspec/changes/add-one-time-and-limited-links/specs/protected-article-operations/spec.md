@@ -29,7 +29,7 @@ A preview reports the same, but decreases nothing.
 
 ### Requirement: Adding an article
 Unless no addition is left, an authorized one to a full collection SHALL store nothing and report that it is full, before the URL is compared with the stored ones.
-Below the quota, it inserts an unread article at revision zero with a random identifier, or changes no stored value if the canonical URL is already stored.
+Below the quota, it inserts an unread article at revision zero with a random identifier, or changes no stored article if one has the same canonical URL.
 Without ReadArticles, the result MUST NOT tell which of the two happened, and both write to the file, because a commit without a write is so fast that it reveals a stored URL.
 
 #### Scenario: Add a stored URL without ReadArticles
