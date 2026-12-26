@@ -46,7 +46,7 @@ Any other proxy has to:
 
 * belong to the group `eselsohr` if it connects to the Unix socket
 * offer HTTPS with [HSTS](https://en.wikipedia.org/wiki/HTTP_Strict_Transport_Security), and speak HTTP/1.1 to Eselsohr
-* log no paths and queries, also not in messages about failed requests, and write no page to a temporary file
+* log no paths, queries, or `Location` headers, also not in messages about failed requests, and write no page to a temporary file
 * leave the pages uncompressed, because their length could reveal parts of the path
 * reject forms of more than 160 KiB, and connect to Eselsohr only once it has received the whole form, whose `Content-Length` it passes on
 * read a page without waiting for the browser, because Eselsohr ends slow connections
@@ -136,7 +136,7 @@ If you send it through a pipe, for example to encrypt it, use Bash with `set -o 
 Don’t copy the files in the directory `collections` while Eselsohr runs, because a copy that is made during a write can be damaged.
 For a moment, each backup needs as much memory as the file of the collection, and as much space beside it, or beside the stored backups.
 
-Whoever can read a backup can read all articles in it, but it contains only the hashes, names, and permissions of the links.
+Whoever can read a backup can read all articles in it, but it contains only the hashes, names, permissions, and limits of the links.
 Save the directory with the backups to another machine, in case this one is lost or somebody takes it over.
 Deleted articles, deleted collections, and revoked links stay in earlier backups and come back when one is restored, so delete these copies and single backups after 30 days too.
 
@@ -146,7 +146,8 @@ A restore discards every change since the backup.
 Links that were created since then stop working, and links that were revoked since then work again.
 A one-time link that was opened since then is unopened again, so its new address stops working, and whoever has the sent one can open it.
 A link that can add only a limited number of articles gets back the additions that it has used since then.
-So ask the owner to look through the list of links afterward and to revoke those that should no longer work, for example a one-time link that it calls unopened although somebody had opened it.
+So ask the owner to look through the list of links afterward and to revoke those that should no longer work.
+The list can’t show that a one-time link was opened after the backup, so the owner should also revoke each one that it calls unopened and create another, unless nobody can have opened it.
 A collection that its owner deleted comes back with its links too.
 If the [owner link was replaced](#replacing-the-owner-link) since the backup, for example because it was stolen, replace it again before you start Eselsohr, with Docker by `offline reset-owner COLLECTION`.
 
@@ -268,7 +269,7 @@ If the origin changes, replace it at the start of each link.
 3. Copy the backup to the new server, stop Eselsohr there, and restore the backup without `--replace COLLECTION`, so that it can’t replace anything.
 4. Once the owner can open the collection on the new server, delete the moved files, but the backups only after 30 days.
 
-Never let both servers have the collection, because each accepts all of its links, even those that are revoked on the other one.
+Never let both servers have the collection, because each accepts all of its links, even those that are revoked or were opened on the other one.
 If the new server already has the collection, an earlier attempt succeeded, or its copy is older and has to be replaced.
 If it refuses the backup for another reason, restore it on the old server again.
 

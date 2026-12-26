@@ -67,12 +67,12 @@ If the collection is busy or damaged, all of them get an error page instead, whi
 ## One-time links
 
 A sent link stays in the history of a chat or a mailbox, where it works for everyone who finds it.
-A one-time link is worthless there once somebody has opened it.
+A one-time link is worthless there once somebody has opened it, unless a backup from before is restored.
 
-Until then, it permits nothing.
+Until then, it permits nothing except opening it.
 Only the button on its page opens it, so the preview of a chat doesn’t use it up, but a mail filter that presses buttons does.
 The button replaces the hash of the secret, so of two people only one gets access, and leads to a new address with the same permissions and deadline.
-The new secret is derived from the previous one and a random value in the page, so a double click leads to the same address again.
+The new secret is derived from the previous one and a random value in the page, which is another one each time the page is loaded, so only the same submission leads to the same address again, for example after a double click.
 
 Whoever has the sent link can still be faster than the recipient, who then finds an invalid link.
 The list of links says that somebody opened it, but not who, and revoking it ends this access too.
@@ -118,7 +118,7 @@ A server in the operator’s network that has a public address still looks like 
 
 - Whoever gets a link can use it until it expires or somebody revokes it, or until somebody else has opened it if it is a one-time link.
   If this is the owner link, the operator can [replace it](../OPERATING.md#replacing-the-owner-link).
-- Revoking a link doesn’t take back what somebody has already read, and restoring a backup brings back the links that it contains, also one-time links that were opened and additions that were used since then.
+- Revoking a link doesn’t take back what somebody has already read, and restoring a backup undoes the revocations, the openings of one-time links, and the limited additions since then.
 - The operator can read and change every collection, and so can an attacker who controls the process or the data directory.
   Types and separate files only limit mistakes.
   The NixOS module, the service for systemd, and the container keep such a process from changing other files, but not from using the network.
