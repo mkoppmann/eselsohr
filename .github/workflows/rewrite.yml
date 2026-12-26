@@ -65,7 +65,8 @@ jobs:
             ':!AGENTS.md' ':!CLAUDE.md' ':!README.md' \
             ':!flake.nix' ':!flake.lock' ':!nix' ':!.gitattributes' \
             ':!.github/workflows/advisories.yml' ':!.github/workflows/build.yml' \
-            ':!.github/workflows/macos.yml' ':!.github/workflows/nix.yml'
+            ':!.github/workflows/macos.yml' ':!.github/workflows/nix.yml' \
+            ':!.github/workflows/release.yml'
           then legacy=false
           fi
           echo "legacy=$legacy" | tee -a "$GITHUB_OUTPUT"
