@@ -241,8 +241,13 @@ On NixOS and in the container, the package brings its libraries along.
 
 ### Updates
 
-An update is a new version of the flake input or of the image, and a restart.
-The guide asks for a backup first, because until somebody uses Eselsohr 2, an update can change the format of collections without a migration.
+An update is a new version of the flake input, of the image, or of the executable with its files for systemd, and a restart.
+Until somebody uses Eselsohr 2, it can change the format of collections without a migration.
+The schema version stays the same then, so the server still opens such a collection, and only some requests fail.
+`backup-all` compares the tables of each collection with those of its own version, so the guide runs it before the update and again afterward, instead of a command of its own for this check.
+
+The way back uses the present collections, because a restore would discard the changes since the backup, and let revoked links work again.
+Each installation therefore keeps its previous version: on NixOS through the previous lock file, with Docker in the stopped container, whose options come back with it, and otherwise in the directory of the release.
 
 ## Risks / Trade-offs
 

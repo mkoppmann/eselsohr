@@ -36,7 +36,7 @@ Replace `https://bookmarks.example.org` below by the origin under which browsers
 In each case, one command creates a collection and prints its name and its owner URL, which can’t be shown again.
 Note who owns this collection, because you can [replace a lost or stolen owner URL](v2/OPERATING.md#replacing-the-owner-link), but nothing else tells you whose it is.
 
-[Operating Eselsohr](v2/OPERATING.md) also describes backups and other tasks.
+[Operating Eselsohr](v2/OPERATING.md) also describes backups, updates, and other tasks.
 
 ### NixOS
 
@@ -111,8 +111,8 @@ Every user of the host can connect to this port.
 If only the reverse proxy should, prepare a directory for a Unix socket, here for the group `www-data`, with `install -d -m 2750 -o 65532 -g www-data /srv/eselsohr-socket`.
 Then replace `--publish 127.0.0.1:6979:6979` by `--volume /srv/eselsohr-socket:/run/eselsohr --env ESELSOHR_LISTEN=/run/eselsohr/socket`, and connect the proxy to `/srv/eselsohr-socket/socket`.
 
-The image isn’t in any registry, so for an update, also of its C libraries and certificates, build and load it again, and then replace the container.
-The collections stay in the volume `eselsohr`.
+The image isn’t in any registry.
+The collections stay in the volume `eselsohr`, also after an [update](v2/OPERATING.md#updating-eselsohr).
 To use the directory `/srv/eselsohr` instead, prepare it with `install -d -m 700 -o 65532 -g 65532 /srv/eselsohr /srv/eselsohr/collections`, and write `--volume /srv/eselsohr:/data`.
 
 ### Executable

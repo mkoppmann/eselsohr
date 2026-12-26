@@ -174,7 +174,77 @@ A failed restore leaves an intact collection as it was, unless the message says 
 An interrupted one leaves either the previous collection or the complete backup, and can continue in the background after Ctrl+C.
 After an interruption, start over with another file as `PREVIOUS`, or run a [cleanup](#removing-deleted-collections), because the copy of the backup can remain in the directory `collections`.
 
-As long as Eselsohr 2 is in development, an update can change the format of the collections without converting them, and a restore then refuses earlier backups.
+A restore refuses the backups of a version whose collections have [another format](#updating-eselsohr).
+
+## Updating Eselsohr
+
+An update also brings fixes of the libraries that Eselsohr contains, and new certificates for the container, which nothing else updates.
+
+1. Back up all collections with `systemctl start eselsohr-backup`, or with the container by the command for the daily [backups](#backups).
+   On NixOS, this service only exists with `backup.enable`.
+   Continue only if the backup succeeds.
+2. Install the new version as described below.
+   If you installed a file for [nginx or Caddy](#reverse-proxy), compare it with the new one.
+3. Open a collection, and repeat the backup, with which the new version checks the format of all collections.
+   If one of them fails, look for the reason with `journalctl --unit eselsohr` or `docker logs eselsohr`, or go back to the previous version.
+
+As long as Eselsohr 2 is in development, an update can change the format of the collections without converting them.
+The second backup then says that their tables differ, and only the previous version can use them, for example to [export](#exporting-the-articles) the articles.
+
+Going back keeps all changes, because the previous version opens the present collections.
+Only if it can’t open one anymore, [restore](#restoring-a-backup) the first backup, which discards the changes since then and lets revoked links work again.
+
+### NixOS
+
+Keep the present `flake.lock` for the way back, for example in Git, and run these commands in the directory of your configuration, here for the server `server`:
+
+```shell
+nix flake update eselsohr
+nixos-rebuild switch --flake .#server
+```
+
+Without the name, the first one updates all inputs, also Eselsohr, so make a backup before that too.
+To go back, restore the previous `flake.lock`, and repeat the second one.
+
+### Container
+
+Build and load the image as for the [installation](../README.md#container-image).
+These commands then stop the container and keep it for the way back:
+
+```shell
+docker rename eselsohr eselsohr-previous &&
+  docker stop eselsohr-previous
+```
+
+Start a new container with the `docker run` of the installation and the same options as before, but with `--volumes-from eselsohr-previous` instead of each `--volume`, so that it uses the same collections.
+
+These commands go back, and let `eselsohr-v2` name the previous image again:
+
+```shell
+docker inspect eselsohr-previous > /dev/null && {
+  docker stop eselsohr
+  docker rm eselsohr
+  docker rename eselsohr-previous eselsohr
+}
+docker tag "$(docker inspect --format '{{.Image}}' eselsohr)" eselsohr-v2
+docker start eselsohr
+```
+
+Before the next update, remove the previous container with `docker rm eselsohr-previous`, and then its image with `docker image prune`.
+
+### Executable
+
+Download or build the new version as for the [installation](../README.md#executable), but in another directory than the previous one, which you keep.
+With systemd, root runs these commands in the new directory instead of those of the installation, or in the previous one to go back:
+
+```shell
+install -m 755 eselsohr-v2 /usr/local/bin/ &&
+  install -m 644 v2/contrib/systemd/eselsohr* /etc/systemd/system/ &&
+  systemctl daemon-reload &&
+  systemctl restart eselsohr
+```
+
+Without systemd, only the first one is necessary, and you restart the server yourself.
 
 ## Moving a collection
 
