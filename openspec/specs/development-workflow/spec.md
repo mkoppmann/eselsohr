@@ -156,7 +156,6 @@ Not observed yet are legacy checks that pass on a push to `rewrite`, a pull requ
 ### Requirement: Scans of the legacy image
 The scanners SHALL check the `Dockerfile` and its image for every change that starts the legacy checks, and those of the default branch every week.
 They report their findings without failing a run, and scanner coverage MUST remain for whatever is deployed.
-A weekly scan of `rewrite` has not been observed yet.
 
 #### Scenario: Weekly scan
 - **WHEN** the weekly schedule starts the code scanning workflow
