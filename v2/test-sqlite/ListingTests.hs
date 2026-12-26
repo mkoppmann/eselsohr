@@ -26,7 +26,7 @@ import Eselsohr.WebUrl (WebUrl, parseWebUrl)
 import ListingModel (isFoundIn, listingOf, newestFirst)
 import OwnedCollection
 import SqliteFixtures
-import Test.Tasty (DependencyType (..), TestTree, localOption, sequentialTestGroup, testGroup)
+import Test.Tasty (DependencyType (..), TestTree, dependentTestGroup, localOption, testGroup)
 import Test.Tasty.HUnit (assertBool, testCase, (@?=))
 import Test.Tasty.QuickCheck (Gen, QuickCheckTests (..), choose, elements, forAllShow, ioProperty, oneof, shuffle, testProperty, vectorOf)
 
@@ -40,7 +40,7 @@ listingTests = testGroup "Protected listing" [pageTests, tagTests, searchTests, 
 pageTests :: TestTree
 pageTests =
     -- The properties share a processor and have a time limit, so they wait for each other.
-    sequentialTestGroup
+    dependentTestGroup
         "Pages"
         AllFinish
         [ localOption (QuickCheckTests 40) . testProperty "every page equals the one cut from a filtered and sorted list" . forAllShow limited summary $ \(limit, articles) ->
