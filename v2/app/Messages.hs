@@ -1,0 +1,162 @@
+{- |
+Module      : Messages
+Description : What the commands tell the operator about problems and removed files
+
+'backupFailure' and 'exportFailure' only give the reason, before which the command says what it didn’t do.
+-}
+module Messages
+    ( -- * Locking the collections
+      lockFailure
+
+      -- * Creating a collection and resetting its owner
+    , creationFailure
+    , resetFailure
+
+      -- * Copying collections
+    , backupFailure
+    , storingFailure
+    , exportFailure
+
+      -- * Replacing and removing collections
+    , restoreFailure
+    , cleanedMessage
+    , cleanupFailure
+    ) where
+
+import Data.Text (Text)
+import Eselsohr.Id (CollectionId, renderCollectionId)
+import Eselsohr.Store.SQLite.Backup (BackupError (..))
+import Eselsohr.Store.SQLite.BackupDirectory (BackupProblem (..))
+import Eselsohr.Store.SQLite.Check (CopyError (..))
+import Eselsohr.Store.SQLite.Cleanup (Cleaned (..), CleanupProblem)
+import Eselsohr.Store.SQLite.Cleanup qualified as Cleanup
+import Eselsohr.Store.SQLite.Create (CreateError (..))
+import Eselsohr.Store.SQLite.Export (ExportError (..))
+import Eselsohr.Store.SQLite.Lock (LockError (..))
+import Eselsohr.Store.SQLite.Open (OpenError (..))
+import Eselsohr.Store.SQLite.Reset (ResetError (..))
+import Eselsohr.Store.SQLite.Restore (RestoreError (..))
+
+------------------------------------------------------------------------
+-- Locking the collections
+------------------------------------------------------------------------
+
+lockFailure :: Text -> LockError -> Text
+lockFailure held = \case
+    ForeignDirectory -> "The collections directory belongs to another user, and only this user can run the command."
+    LockHeld -> held
+    LockUnavailable -> "The file collections/lock in the data directory cannot be opened or locked."
+
+------------------------------------------------------------------------
+-- Creating a collection and resetting its owner
+------------------------------------------------------------------------
+
+creationFailure :: CreateError -> Text
+creationFailure = \case
+    CollectionExists -> "A collection file with the new identifier already exists; nothing was changed."
+    CreateUnavailable -> "The collections directory cannot hold a new collection file."
+    CreateFault -> "Creating the collection failed, and no collection file was kept."
+
+resetFailure :: ResetError -> Text
+resetFailure = \case
+    Unopened err -> unchanged (openFailure err)
+    NoOwnerGrant -> unchanged ownerless
+    NotStored -> unchanged "The new owner link could not be stored, because the command lacks space or write access, or because the collection is damaged."
+    Unconfirmed -> "Storing the new owner link ended with an error, and all previous links to the collection may have ended. Run the command again to get a new owner URL."
+  where
+    unchanged reason = "The links were not changed. " <> reason
+
+------------------------------------------------------------------------
+-- Copying collections
+------------------------------------------------------------------------
+
+backupFailure :: BackupError -> Text
+backupFailure = \case
+    NotOpened err -> openFailure err
+    Interrupted -> "A change of the collection was interrupted. To undo it, open the collection in the browser or back it up with the command backup."
+    NotCopied -> "The collection could not be copied. The command needs write access to the collections directory, space for a temporary copy there, and enough memory for another copy."
+    Refused err -> copyFailure err
+
+storingFailure :: CollectionId -> BackupProblem -> Text
+storingFailure collection = \case
+    NotBackedUp (NotOpened Missing) -> "There are backups of collection " <> name <> ", but it has no file. If its owner deleted it or you removed it, move or delete all files with its name in the directory for the backups. Otherwise, restore the newest one, which also brings back links that were revoked since then."
+    NotBackedUp NotCopied -> missing "It could not be copied. The command needs write access to the directory for the backups, space for two copies there, and enough memory for another one."
+    NotBackedUp err -> missing (backupFailure err)
+    FileNotWritten -> missing "It could not be written to the directory for the backups."
+    WrongBackupTime -> "There is a backup of collection " <> name <> " from the future, so no old one was deleted. If the clock is right now, move the backups with a wrong time to another directory."
+    WrongDeletionTime -> "Collection " <> name <> " seems to have been deleted in the future or before its last backup, so no old one was deleted. If the clock is right now, set the time of the deletion to the present by running this in the data directory: touch -h collections/" <> name <> ".sqlite"
+    NotDeleted -> "The old backups of collection " <> name <> " could not be deleted."
+  where
+    name = renderCollectionId collection
+    missing reason = "There is no new backup of collection " <> name <> ". " <> reason
+
+exportFailure :: ExportError -> Text
+exportFailure = \case
+    CopyFailed err -> backupFailure err
+    MalformedArticle -> damaged
+
+------------------------------------------------------------------------
+-- Replacing and removing collections
+------------------------------------------------------------------------
+
+restoreFailure :: RestoreError -> Text
+restoreFailure = \case
+    NotRead -> unchanged "The input could not be read to its end."
+    NotWritten -> unchanged "The backup could not be copied. The command needs write access to the collections directory and space for the backup there."
+    InvalidBackup NotDatabase -> unchanged "The input is not a backup."
+    InvalidBackup WrongLength -> unchanged "The backup is incomplete or damaged."
+    InvalidBackup UnsupportedVersion -> unchanged "This version of Eselsohr does not support the schema version of the backup."
+    InvalidBackup UnsupportedJournal -> unchanged foreignBackup
+    InvalidBackup ForeignSchema -> unchanged foreignBackup
+    InvalidBackup err | err `elem` [Deleted, NoOwner] -> unchanged "The backup contains no owner link, so nobody could open the collection."
+    InvalidBackup _ -> unchanged "The backup is damaged."
+    AlreadyStored collection -> unchanged ("There is already a collection " <> renderCollectionId collection <> ". To replace it and lose its changes since the backup, add --replace " <> renderCollectionId collection <> ".")
+    OtherCollection collection -> unchanged ("The backup contains another collection, " <> renderCollectionId collection <> ".")
+    NotRecovered Busy -> unchanged "Another program is using the collection. Stop it and try again."
+    NotRecovered _ -> unchanged "The present file of the collection cannot be opened, read, or written. If it is damaged, move it away together with its journal and try again."
+    OtherStored collection -> unchanged ("The present file of the collection contains another one, " <> renderCollectionId collection <> ". Move it away and try again.")
+    NotReplaced -> unchanged "The backup could not be put in the place of the collection. The command has to be able to remove, rename, and synchronize files in the collections directory."
+    NotSynchronized collection -> "Restored collection " <> renderCollectionId collection <> ", but a power loss could undo this, because the file system did not confirm it."
+  where
+    unchanged reason = "Nothing was restored. " <> reason
+    foreignBackup = "The input differs from the backups of this version of Eselsohr."
+
+cleanedMessage :: CollectionId -> Cleaned -> Text
+cleanedMessage collection = \case
+    Removed -> "Removed the file of the deleted collection " <> renderCollectionId collection <> "."
+    Kept -> "Kept the file of the deleted collection " <> renderCollectionId collection <> ", because there are still backups of it. Run the command again once backup-all has deleted them."
+
+cleanupFailure :: CollectionId -> CleanupProblem -> Text
+cleanupFailure collection = \case
+    Cleanup.NotOpened err -> unusable (openFailure err)
+    Cleanup.Refused err -> unusable (copyFailure err)
+    Cleanup.NotRemoved -> "The file of the deleted collection " <> name <> " could not be removed."
+  where
+    name = renderCollectionId collection
+    unusable reason = "There is a problem with collection " <> name <> ". " <> reason
+
+------------------------------------------------------------------------
+-- Unusable collections
+------------------------------------------------------------------------
+
+openFailure :: OpenError -> Text
+openFailure = \case
+    Missing -> "There is no collection with this identifier."
+    Busy -> "Another program is using the collection. Try again later."
+    UnsupportedSchema -> "This version of Eselsohr does not support the schema version of the collection."
+    InvalidMetadata -> "The file of the collection is damaged or contains another collection."
+    _ -> "The file of the collection cannot be opened or read."
+
+copyFailure :: CopyError -> Text
+copyFailure = \case
+    UnsupportedJournal -> "Another program has changed the collection to use a write-ahead log, which Eselsohr does not support."
+    UnsupportedVersion -> openFailure UnsupportedSchema
+    ForeignSchema -> "The tables of the collection differ from those that this version of Eselsohr creates."
+    InvalidIdentity -> openFailure InvalidMetadata
+    Deleted -> "The collection has no owner link, because its owner deleted it."
+    NotDatabase -> "Its file is not a database. Restore a backup of it. If there is none and the file is empty, which an interrupted create-collection can cause, you can delete it."
+    _ -> damaged
+
+ownerless, damaged :: Text
+ownerless = "The collection has no owner link, because its owner deleted it or because it is damaged."
+damaged = "The collection is damaged."
