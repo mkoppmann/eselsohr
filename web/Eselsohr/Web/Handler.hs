@@ -152,6 +152,7 @@ submitArticle grants reader writer available view url title =
                 Right Accepted -> pure (Right Submitted)
                 Right AlreadyStored -> reject [StoredUrl] (Just (FindUrl validUrl))
                 Right CollectionFull -> reject [FullCollection] Nothing
+                Right LinkUsedUp -> reject [FullCollection] Nothing
   where
     reject problems focus = fmap (SubmitRejected (AddInput url title problems)) <$> withGrant grants (showPage reader view focus)
 

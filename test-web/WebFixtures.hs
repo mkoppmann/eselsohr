@@ -22,6 +22,7 @@ module WebFixtures
     , removeGrant
     , closeGrant
     , openGrant
+    , limitGrant
     , corruptArticle
     , exhaustRevision
     , damage
@@ -229,6 +230,13 @@ closeGrant collection token = do
     bearer <- requireRight (parseBearer token)
     withDatabase collection $ \connection ->
         SQL.execute connection "UPDATE capability SET one_time = 'unopened' WHERE token_hash = ?" (Only (bearerHash bearer))
+
+-- | Set how many additions the grant of a bearer has left.
+limitGrant :: Collection -> Text -> Int -> IO ()
+limitGrant collection token number = do
+    bearer <- requireRight (parseBearer token)
+    withDatabase collection $ \connection ->
+        SQL.execute connection "UPDATE capability SET additions_left = ? WHERE token_hash = ?" (number, bearerHash bearer)
 
 -- | Open the one-time link of a bearer and return its new one.
 openGrant :: Collection -> Text -> IO Text

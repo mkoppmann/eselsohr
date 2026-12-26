@@ -4,7 +4,7 @@ Description : Protected article addition and deletion tests
 
 Where one test covers many sets of permissions, a single database serves all of them, because every commit waits for the disk.
 -}
-module AddTests (addTests, quotaTests, previewTests, deletionTests) where
+module AddTests (addTests, quotaTests, limitTests, previewTests, deletionTests) where
 
 import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (AsyncException (..), ErrorCall (..), bracket, fromException, throwIO, try)
@@ -28,6 +28,7 @@ import Eselsohr.Store.SQLite.Articles
 import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.WebUrl (WebUrl, parseWebUrl, renderWebUrl)
+import LinkTree qualified
 import Numeric.Natural (Natural)
 import OwnedCollection
 import SqliteFixtures
@@ -184,22 +185,92 @@ quotaTests =
             holder <- installHolder connection (filter (/= AddArticles) [minBound .. maxBound]) (WholeCollection collection)
             SQL.execute_ connection "ALTER TABLE article RENAME TO hidden"
             addArticle connection holder (pure instant) 2 (pure missingIdentifier) freshUrl newTitle >>= (@?= Left StoreDenied)
-        , testCase "only one of two connections gets the last free place" . withDeletionDatabase $ \path connection owner -> do
-            entered <- newEmptyMVar
-            release <- newEmptyMVar
-            finished <- newEmptyMVar
-            let generate = putMVar entered () >> takeMVar release >> pure missingIdentifier
-                first = addArticle connection owner (pure instant) 3 generate freshUrl newTitle
-
-            bracket (forkFinally first (putMVar finished)) killThread $ \_ -> do
-                await (takeMVar entered)
-                second <- withFileAt path $ \other ->
-                    blockedUntil (putMVar release ()) (addArticle other owner (pure instant) 3 (assertFailure "an identifier was generated") lastUrl newTitle)
-                requireRight second >>= (@?= Right CollectionFull)
-                await (takeMVar finished) >>= either throwIO (@?= Right Accepted)
-            urls <- map (articleUrl . storedArticle) <$> storedArticles connection
-            assertSame [storedUrl, newUrl, freshUrl] urls
+        , testCase "only one of two connections gets the last free place" . withDeletionDatabase $ \path connection owner ->
+            competing path connection owner 3 >>= (@?= (Right Accepted, Right CollectionFull))
         ]
+
+------------------------------------------------------------------------
+-- Limited additions
+------------------------------------------------------------------------
+
+limitTests :: TestTree
+limitTests =
+    testGroup
+        "Limited additions"
+        [ testCase "without ReadArticles, every accepted addition counts, also with a stored URL" $
+            forM_ [[AddArticles], filter (/= ReadArticles) [minBound .. maxBound]] $ \permissions ->
+                checkAdditions permissions 3 [(freshUrl, Accepted, 2), (freshUrl, Accepted, 1), (storedUrl, Accepted, 0), (lastUrl, LinkUsedUp, 0), (storedUrl, LinkUsedUp, 0)]
+        , testCase "with ReadArticles, a stored URL doesn’t count until the link is used up" $
+            forM_ [[AddArticles, ReadArticles], [minBound .. maxBound]] $ \permissions ->
+                checkAdditions permissions 2 [(storedUrl, AlreadyStored, 2), (freshUrl, Accepted, 1), (freshUrl, AlreadyStored, 1), (lastUrl, Accepted, 0), (missingUrl, LinkUsedUp, 0), (storedUrl, LinkUsedUp, 0)]
+        , testCase "an addition changes no other field and no other grant" . withDeletionDatabase $ \_ connection _ -> do
+            installTree connection
+            SQL.execute_ connection "INSERT INTO capability_permission SELECT id, 'add' FROM capability WHERE depth = 1"
+            SQL.execute_ connection "UPDATE capability SET additions_left = 2 WHERE depth = 1"
+            holder <- installLimited connection (Just 2) [AddArticles] (WholeCollection collection)
+            before <- LinkTree.storedGrants connection
+
+            addArticle connection holder (pure instant) quota (pure missingIdentifier) freshUrl newTitle >>= (@?= Right Accepted)
+            LinkTree.storedGrants connection >>= assertSame [if storedTokenHash stored == zeroDigest then stored{storedGrant = (storedGrant stored){grantAdditionsLeft = Just 1}} else stored | stored <- before]
+        , testCase "without ReadArticles, a new and a stored URL run the same statements" . withDeletionDatabase $ \_ connection _ -> do
+            holder <- installLimited connection (Just 2) (filter (/= ReadArticles) [minBound .. maxBound]) (WholeCollection collection)
+            [stored, fresh] <- forM [storedUrl, freshUrl] $ \url ->
+                map (Text.replace (renderWebUrl url) "URL") <$> statementsOf connection (addArticle connection holder (pure instant) quota (pure missingIdentifier) url newTitle)
+            fresh @?= stored
+            additionsLeft connection >>= (@?= Just 0)
+        , testCase "a used-up link is refused before the articles are counted" . withDeletionDatabase $ \_ connection _ -> do
+            holder <- installLimited connection (Just 0) [minBound .. maxBound] (WholeCollection collection)
+            SQL.execute_ connection "ALTER TABLE article RENAME TO hidden"
+            previewAddition connection holder (pure instant) 2 freshUrl >>= (@?= Right LinkUsedUp)
+            addArticle connection holder (pure instant) 2 (assertFailure "an identifier was generated") freshUrl newTitle >>= (@?= Right LinkUsedUp)
+            assertAutocommit connection
+        , testCase "an addition that stores nothing doesn’t count" . withDeletionDatabase $ \path connection _ -> do
+            holder <- installLimited connection (Just 1) [AddArticles] (WholeCollection collection)
+            let add limit generate = addArticle connection holder (pure instant) limit generate freshUrl newTitle
+
+            add 2 (pure missingIdentifier) >>= (@?= Right CollectionFull)
+            add quota (pure articleIdentifier) >>= (@?= Left StoreFault)
+            try (add quota (throwIO CallbackFailure)) >>= (@?= Left CallbackFailure)
+            SQL.withConnection path $ \reader -> do
+                SQL.execute_ reader "BEGIN DEFERRED"
+                storedArticles reader >>= assertSame [articleFixture, otherArticle]
+                await (add quota (pure missingIdentifier)) >>= (@?= Left StoreBusy)
+                SQL.execute_ reader "ROLLBACK"
+            storedArticles connection >>= assertSame [articleFixture, otherArticle]
+            additionsLeft connection >>= (@?= Just 1)
+
+            add quota (pure missingIdentifier) >>= (@?= Right Accepted)
+            additionsLeft connection >>= (@?= Just 0)
+        , testCase "an addition that can’t be counted is corruption and stores nothing" . withDeletionDatabase $ \_ connection _ -> do
+            holder <- installLimited connection (Just 1) [AddArticles] (WholeCollection collection)
+            -- A damaged index has the same effect as this trigger: the statement changes no row and doesn’t fail.
+            SQL.execute_ connection "CREATE TRIGGER uncounted BEFORE UPDATE OF additions_left ON capability BEGIN SELECT RAISE(IGNORE); END"
+            addArticle connection holder (pure instant) quota (pure missingIdentifier) freshUrl newTitle >>= (@?= Left StoreCorrupt)
+            storedArticles connection >>= assertSame [articleFixture, otherArticle]
+            assertAutocommit connection
+        , testCase "a deleted article gives no addition back" . withDeletionDatabase $ \_ connection owner -> do
+            holder <- installLimited connection (Just 1) [AddArticles] (WholeCollection collection)
+            addArticle connection holder (pure instant) quota (pure missingIdentifier) freshUrl newTitle >>= (@?= Right Accepted)
+            deleteArticle connection owner (pure instant) missingIdentifier >>= (@?= Right ())
+            addArticle connection holder (pure instant) quota (pure missingIdentifier) freshUrl newTitle >>= (@?= Right LinkUsedUp)
+        , testCase "only one of two connections gets the last addition" $
+            forM_ [[AddArticles], [minBound .. maxBound]] $ \permissions -> withDeletionDatabase $ \path connection _ -> do
+                holder <- installLimited connection (Just 1) permissions (WholeCollection collection)
+                competing path connection holder quota >>= (@?= (Right Accepted, Right LinkUsedUp))
+                additionsLeft connection >>= (@?= Just 0)
+        ]
+  where
+    -- Each addition comes after its preview, which has to return the same and to leave the number as it is.
+    checkAdditions permissions limit additions = withDeletionDatabase $ \_ connection _ -> do
+        holder <- installLimited connection (Just limit) permissions (WholeCollection collection)
+        results <- forM (zip identifiers additions) $ \(identifier, (url, _, _)) -> do
+            previewed <- previewAddition connection holder (pure instant) quota url
+            before <- additionsLeft connection
+            added <- addArticle connection holder (pure instant) quota (pure identifier) url newTitle
+            after <- additionsLeft connection
+            pure ((previewed, before), (added, after))
+        results @?= [((Right result, Just before), (Right result, Just after)) | (before, (_, result, after)) <- zip (limit : [after | (_, _, after) <- additions]) additions]
+    identifiers = [valid (parseArticleId ("123e4567-e89b-42d3-a456-42661417403" <> Text.show number)) | number <- [0 .. 9 :: Int]]
 
 ------------------------------------------------------------------------
 -- Preview
@@ -238,12 +309,7 @@ previewTests =
                 removeHolder connection
         , testCase "a preview looks for the URL only for a grant with ReadArticles and only if there is a free place" . withDeletionDatabase $ \_ connection owner -> do
             contributor <- installHolder connection (filter (/= ReadArticles) [minBound .. maxBound]) (WholeCollection collection)
-            let statements holder limit url = do
-                    recorded <- newIORef []
-                    SQL.setTrace connection (Just (\statement -> modifyIORef' recorded (statement :)))
-                    _ <- previewAddition connection holder (pure instant) limit url >>= requireRight
-                    SQL.setTrace connection Nothing
-                    readIORef recorded
+            let statements holder limit url = statementsOf connection (previewAddition connection holder (pure instant) limit url)
 
             fresh <- statements contributor 3 freshUrl
             statements contributor 3 storedUrl >>= (@?= fresh)
@@ -396,10 +462,11 @@ newIdentifier, missingIdentifier :: ArticleId
 missingIdentifier = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174099")
 newIdentifier = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174010")
 
-newUrl, storedUrl, freshUrl, lastUrl :: WebUrl
+newUrl, storedUrl, freshUrl, lastUrl, missingUrl :: WebUrl
 newUrl = valid (parseWebUrl "https://example.com/new")
 freshUrl = valid (parseWebUrl "https://example.com/fresh")
 lastUrl = valid (parseWebUrl "https://example.com/last")
+missingUrl = valid (parseWebUrl "https://example.com/missing")
 storedUrl = articleUrl (storedArticle articleFixture)
 
 newTitle :: Title
@@ -433,9 +500,20 @@ withDeletionDatabase :: (FilePath -> Connection -> Bearer -> IO a) -> IO a
 withDeletionDatabase = withOwner [articleFixture, otherArticle]
 
 installHolder :: Connection -> [Permission] -> Scope -> IO Bearer
-installHolder connection permissions scope = do
-    insertGrant connection collection (StoredGrant (GrantSnapshot childIdentifier (Just rootIdentifier) scope (Set.fromList permissions) (Just deadline) 1 Nothing Nothing) zeroDigest Nothing)
+installHolder connection = installLimited connection Nothing
+
+installLimited :: Connection -> Maybe Natural -> [Permission] -> Scope -> IO Bearer
+installLimited connection additions permissions scope = do
+    insertGrant connection collection (StoredGrant (GrantSnapshot childIdentifier (Just rootIdentifier) scope (Set.fromList permissions) (Just deadline) 1 Nothing additions) zeroDigest Nothing)
     bearerFor zeroToken
+
+-- | How many additions the grant of 'installLimited' has left.
+additionsLeft :: Connection -> IO (Maybe Natural)
+additionsLeft connection = do
+    rows <- SQL.query connection "SELECT additions_left FROM capability WHERE token_hash = ?" (Only zeroDigest)
+    case rows of
+        [Only left] -> pure (fromInteger <$> left)
+        _ -> assertFailure "there is not one such grant"
 
 removeHolder :: Connection -> IO ()
 removeHolder connection = SQL.execute connection "DELETE FROM capability WHERE token_hash = ?" (Only zeroDigest)
@@ -457,3 +535,30 @@ storedGrants :: Connection -> IO [CapabilityId]
 storedGrants connection = do
     rows <- SQL.query_ connection "SELECT id FROM capability ORDER BY id" :: IO [Only ByteString]
     traverse (\(Only bytes) -> requireRight (fromCapabilityBytes bytes)) rows
+
+-- | The statements that a successful operation runs, with their parameters.
+statementsOf :: (Show e) => Connection -> IO (Either e a) -> IO [Text]
+statementsOf connection operation = do
+    recorded <- newIORef []
+    SQL.setTrace connection (Just (\statement -> modifyIORef' recorded (statement :)))
+    _ <- operation >>= requireRight
+    SQL.setTrace connection Nothing
+    reverse <$> readIORef recorded
+
+-- | Hold an addition inside its transaction until one with another URL waits for it on a second connection, and return both results.
+competing :: FilePath -> Connection -> Bearer -> Natural -> IO (Either StoreError AddResult, Either StoreError AddResult)
+competing path connection bearer limit = do
+    entered <- newEmptyMVar
+    release <- newEmptyMVar
+    finished <- newEmptyMVar
+    let generate = putMVar entered () >> takeMVar release >> pure missingIdentifier
+        first = addArticle connection bearer (pure instant) limit generate freshUrl newTitle
+
+    bracket (forkFinally first (putMVar finished)) killThread $ \_ -> do
+        await (takeMVar entered)
+        second <- withFileAt path $ \other ->
+            blockedUntil (putMVar release ()) (addArticle other bearer (pure instant) limit (assertFailure "an identifier was generated") lastUrl newTitle)
+        results <- (,) <$> (await (takeMVar finished) >>= either throwIO pure) <*> requireRight second
+        urls <- map (articleUrl . storedArticle) <$> storedArticles connection
+        assertSame [storedUrl, newUrl, freshUrl] urls
+        pure results

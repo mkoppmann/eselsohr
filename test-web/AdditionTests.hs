@@ -102,6 +102,23 @@ formTests =
                     fresh <- submit full holder (addition "https://example.com/unseen")
                     assertSameResponse stored fresh{exchangeBody = replaceValue "unseen" "stored" (exchangeBody fresh)}
                 assertDenied full blind [validAddition, invalidAddition]
+        , testCase "a link for one article stores only the first of two submissions, and an invalid one doesn’t count" . withCollections $ \_ host ->
+            forM_ [Set.singleton AddArticles, Set.fromList [ReadArticles, AddArticles]] $ \permissions -> do
+                owner <- newCollection host
+                _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Stored article" "https://example.com/stored" (day 1)
+                holder <- addGrant owner 1 permissions (WholeCollection (collectionIdentifier owner)) later
+                limitGrant owner holder 1
+
+                statuses <- forM [invalidAddition, validAddition, validAddition] $ fmap exchangeStatus . submit host holder
+                statuses @?= [422, 303, 409]
+                withUnchangedPage host owner $ do
+                    let used url = submitFinding (Just "Found") host holder [("url", "https://example.com/" <> url)]
+                    (stored, storedRequests) <- used "stored"
+                    (fresh, freshRequests) <- used "unseen"
+                    (exchangeStatus stored, storedRequests, freshRequests) @?= (409, [], [])
+                    assertContains (exchangeBody stored) "so nothing was added."
+                    assertMissing (exchangeBody stored) "already contains"
+                    assertSameResponse stored fresh{exchangeBody = replaceValue "unseen" "stored" (exchangeBody fresh)}
         , testCase "invalid and empty fields give 422 with escaped values and store nothing" . withCollections $ \_ host -> do
             owner <- newCollection host
             rejected <- submit host (ownerToken owner) [("url", "\"><script>alert(1)</script>"), ("title", "")]
