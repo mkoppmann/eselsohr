@@ -142,6 +142,13 @@ It doesn’t cover requests that are malformed or don’t name the host, and, as
 - **WHEN** the operator changes the general log of Caddy in the NixOS module without the settings that redact it
 - **THEN** the configuration isn’t built, and the message contains these settings
 
+### Requirement: No temporary files with pages
+The documented reverse proxies and those of the NixOS module MUST NOT write a page or a form to a temporary file, because the pages contain bearers.
+
+#### Scenario: Slow browser
+- **WHEN** a browser slowly reads a page that is larger than the usual buffers of nginx
+- **THEN** nginx writes no temporary file
+
 ### Requirement: Uncompressed pages
 The documented reverse proxies and those of the NixOS module SHALL NOT compress the pages of the server, because the length of a compressed page can reveal parts of the bearer it contains to someone who adds titles and observes the traffic.
 
