@@ -67,7 +67,7 @@ One pull request each, whose checks and reviews follow `AGENTS.md`.
   - Settle first: limits that a browser with several full pages doesn’t reach, and how they count IPv6 addresses.
   - Checks: the scenarios of the spec in virtual machines, with a second website, gzip, and Brotli.
   - Review: requests that reach a log, such as malformed, oversized, redirected, cut off, and rejected ones, also while the server is stopped or slow.
-- [ ] 4.2 Configure Caddy through the NixOS module.
+- [x] 4.2 Configure Caddy through the NixOS module.
   - Goal: `reverseProxy = "caddy"` gives the same as 4.1 without limits for clients, and Caddy gets the certificate.
   - Scope: the second value of the option, the test of 4.1 for both, and the README, which recommends nginx if strangers can reach the server.
   - Non-goals: a Caddy with plugins.
