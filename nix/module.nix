@@ -219,8 +219,6 @@ in
         Restart = "on-failure";
         # Without this pause, systemd would give up after five attempts.
         RestartSec = 5;
-        # Each connection needs a descriptor, and the usual limit of 1024 is meant for programs that call select.
-        LimitNOFILE = 16384;
       };
     };
 
