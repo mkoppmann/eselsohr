@@ -15,7 +15,7 @@ import Data.Foldable (toList)
 import Data.List (subsequences, tails)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (mapMaybe, maybeToList)
+import Data.Maybe (isNothing, mapMaybe, maybeToList)
 import Data.Set qualified as Set
 import Data.Text qualified as Text
 import Data.Time (Day (..), NominalDiffTime, UTCTime (..), addUTCTime, diffUTCTime, nominalDay)
@@ -24,6 +24,7 @@ import Eselsohr.Authorization
 import Eselsohr.Capability
 import Eselsohr.Id
 import Eselsohr.Link
+import Numeric.Natural (Natural)
 import System.Timeout (timeout)
 import Test.Tasty (TestTree, localOption, testGroup)
 import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure, testCase, (@?=))
@@ -42,25 +43,28 @@ permissionTable :: Fixtures -> TestTree
 permissionTable f =
     testGroup
         "Permission table"
-        [ testCase "every operation agrees with the table over all 512 permission sets, also for one-time grants" $
-            forM_ allRights $ \rights -> forM_ scopes $ \scope -> forM_ [Nothing, Just Unopened, Just Opened] $ \state -> do
-                let path = inState state (actorPath f rights scope)
+        [ testCase "every operation agrees with the table over all 512 permission sets, also for one-time and limited grants" $
+            forM_ allRights $ \rights -> forM_ scopes $ \scope -> forM_ [Nothing, Just Unopened, Just Opened] $ \state -> forM_ (limits rights) $ \additions -> do
+                let path = withAdditions additions (inState state (actorPath f rights scope))
                 forM_ (cases f path) $ \(operation, expected) ->
-                    assertEqual (show (rights, scope, state, operation)) expected (policy now path operation == Right ())
+                    assertEqual (show (rights, scope, state, additions, operation)) expected (policy now path operation == Right ())
         , -- What holds for one permission holds for several, which are removed one after the other.
           testCase "removing a permission never enables an operation when shared grants agree" $
             forM_ allRights $ \strong -> forM_ [Set.delete permission strong | permission <- Set.toList strong] $ \weak ->
-                forM_ scopes $ \scope -> do
-                    let strongPath = actorPath f strong scope
-                        weakPath = actorPath f weak scope
+                forM_ scopes $ \scope -> forM_ (limits strong) $ \additions -> do
+                    let strongPath = withAdditions additions (actorPath f strong scope)
+                        -- A limit without AddArticles would deny everything.
+                        weakPath = withAdditions (if AddArticles `Set.member` weak then additions else Nothing) (actorPath f weak scope)
 
+                    policy now weakPath DescribeOwnGrant @?= Right ()
                     forM_ (zip (cases f strongPath) (cases f weakPath)) $ \((strongOp, _), (weakOp, _)) ->
                         assertBool
-                            (show (strong, weak, scope, weakOp))
+                            (show (strong, weak, scope, additions, weakOp))
                             (policy now weakPath weakOp /= Right () || policy now strongPath strongOp == Right ())
         ]
   where
     allRights = map Set.fromList (subsequences [minBound .. maxBound])
+    limits rights = if AddArticles `Set.member` rights then [Nothing, Just 0, Just 1] else [Nothing]
     scopes = [WholeCollection (collectionA f), OneArticle (collectionA f) (articleA f), OneArticle (collectionA f) (articleB f)]
 
 cases :: Fixtures -> NonEmpty GrantSnapshot -> [(Operation, Bool)]
@@ -86,6 +90,7 @@ usableCases f path =
             , article <- [articleA f, articleB f]
             ]
         ++ [ (IssueChild child, has Delegate)
+           , (IssueChild child{grantPermissions = Set.singleton AddArticles}, has Delegate && has AddArticles && isNothing (grantAdditionsLeft actor))
            , (InspectDescendants, has InspectLinks && has Delegate)
            , (RevokeDescendants, has RevokeLinks && has Delegate)
            , (InspectLink (grantId child) target, has InspectLinks && has Delegate)
@@ -121,7 +126,7 @@ examples f =
             lifetime <- either (assertFailure . show) pure (mkLifetime 1)
             forM_ (treePaths (standardTree f)) $ \path -> do
                 let actor' = NonEmpty.head path
-                    proposed = proposeChild now actor' (otherRootId f) (LinkRequest allPermissions LinkToCollection lifetime Nothing False)
+                    proposed = proposeChild now actor' (otherRootId f) (LinkRequest allPermissions LinkToCollection lifetime Nothing False Nothing)
                 (grantDepth actor', policy now path (IssueChild proposed) == Right ()) @?= (grantDepth actor', grantDepth actor' < 4)
         , testCase "the permissions about links have an effect only with Delegate and above depth four, and for a child above depth three" $
             forM_ (treePaths (standardTree f)) $ \path -> do
@@ -187,6 +192,16 @@ examples f =
         , testCase "a new link can be unopened, but not opened" $ do
             policy now full (IssueChild child{grantOneTime = Just Unopened}) @?= Right ()
             policy now full (IssueChild child{grantOneTime = Just Opened}) @?= Left OperationDenied
+        , testCase "a grant with limited additions may add, also if none is left, but can’t pass this on" $ do
+            forM_ [0, 1, 1000] $ \left -> do
+                let limited = withAdditions (Just left) full
+                    acting = NonEmpty.head limited
+                policy now limited (AddArticle collection) @?= Right ()
+                issuablePermissions acting @?= Set.delete AddArticles allPermissions
+                policy now limited (IssueChild child{grantPermissions = issuablePermissions acting}) @?= Right ()
+                forM_ [Nothing, Just 1] $ \additions ->
+                    policy now limited (IssueChild child{grantAdditionsLeft = additions}) @?= Left (ChildChainRejected (InvalidEdge PermissionsIncreased))
+            policy now full (IssueChild child{grantAdditionsLeft = Just 1}) @?= Right ()
         , testCase "one-time links are manageable in both states, but nothing below an unopened one is" $ do
             forM_ [Unopened, Opened] $ \state -> do
                 let target = inState (Just state) (child :| grants)
@@ -391,7 +406,7 @@ properties f =
         , testProperty "a requested link is issued exactly if the acting grant covers it, and never outlives this grant" $
             forAll (genTree f) $ \(instant, tree) -> forAll (elements (treePaths tree)) $ \path ->
                 let actor = NonEmpty.head path
-                 in forAll (genRequest f actor) $ \(days, request) ->
+                 in forAll (genRequest f actor) $ \(days, additions, request) ->
                         let child = proposeChild instant actor (otherRootId f) request
                             requested = addUTCTime (fromInteger days * nominalDay) instant
                             deadlines = requested : maybeToList (grantExpiresAt actor)
@@ -400,13 +415,14 @@ properties f =
                                     [ (policy instant path (IssueChild child) == Right ()) === covers actor request
                                     , grantExpiresAt child === Just (minimum deadlines)
                                     , grantOneTime child === if requestedOneTime request then Just Unopened else Nothing
+                                    , grantAdditionsLeft child === if AddArticles `Set.member` requestedPermissions request then additions else Nothing
                                     ]
         , testProperty "a grant without its ineffective permissions gets the same decisions" $
             forAll (genTree f) $ \(instant, tree) -> forAll (elements (treePaths tree)) $ \path ->
                 let actor = NonEmpty.head path
                     reduced = actor{grantPermissions = effectivePermissions actor}
                     reduce = fmap (\grant -> if grantId grant == grantId actor then reduced else grant)
-                 in forAll (genRequest f actor) $ \(_, request) ->
+                 in forAll (genRequest f actor) $ \(_, _, request) ->
                         let issuance = IssueChild (proposeChild instant actor (otherRootId f) request)
                             operations grants = OpenOwnGrant : issuance : fixtureOperations f ++ concatMap (management . grants) (treePaths tree)
                             allowed path' operation = policy instant path' operation == Right ()
@@ -420,13 +436,14 @@ properties f =
                     [ counterexample (show actor) $
                         conjoin
                             [ (policy instant path (IssueChild (child issuable)) == Right ()) === (mayIssue && grantOneTime actor /= Just Unopened)
-                            , issuable === if mayIssue then effectivePermissions (child (grantPermissions actor)) else Set.empty
+                            , issuable === if mayIssue then effectivePermissions (child inheritable) else Set.empty
                             , effectivePermissions (child issuable) === issuable
                             ]
                     | path <- treePaths tree
                     , let actor = NonEmpty.head path
                           child rights = childOf (otherRootId f) rights (addUTCTime 0.5 instant) actor
                           issuable = issuablePermissions actor
+                          inheritable = (if isNothing (grantAdditionsLeft actor) then id else Set.delete AddArticles) (grantPermissions actor)
                           mayIssue = Delegate `Set.member` effectivePermissions actor
                     ]
         , testProperty "corrupting any generated target ancestor is rejected" $
@@ -442,6 +459,7 @@ properties f =
                         , changeAt index (\grant -> grant{grantDepth = maxBound}) grants
                         , changeAt index (\grant -> grant{grantParentId = Just (grantId grant)}) grants
                         , changeAt index (\grant -> grant{grantScope = WholeCollection (collectionB f)}) grants
+                        , changeAt index (\grant -> grant{grantAdditionsLeft = Just 1001}) grants
                         ]
                             <> [changeAt index (\grant -> grant{grantOneTime = Just Unopened}) grants | index > 0]
                     ]
@@ -485,11 +503,14 @@ actorPath f rights scope = (childOf (actorId f) rights (at 100) (rootGrant f)){g
 inState :: Maybe OneTime -> NonEmpty GrantSnapshot -> NonEmpty GrantSnapshot
 inState state (actor :| ancestors) = actor{grantOneTime = state} :| ancestors
 
+withAdditions :: Maybe Natural -> NonEmpty GrantSnapshot -> NonEmpty GrantSnapshot
+withAdditions additions (actor :| ancestors) = actor{grantAdditionsLeft = additions} :| ancestors
+
 rootGrant :: Fixtures -> GrantSnapshot
-rootGrant f = GrantSnapshot (rootId f) Nothing (WholeCollection (collectionA f)) allPermissions Nothing 0 Nothing
+rootGrant f = GrantSnapshot (rootId f) Nothing (WholeCollection (collectionA f)) allPermissions Nothing 0 Nothing Nothing
 
 childOf :: CapabilityId -> Permissions -> UTCTime -> GrantSnapshot -> GrantSnapshot
-childOf identifier rights deadline parent = GrantSnapshot identifier (Just (grantId parent)) (grantScope parent) rights (Just deadline) (grantDepth parent + 1) Nothing
+childOf identifier rights deadline parent = GrantSnapshot identifier (Just (grantId parent)) (grantScope parent) rights (Just deadline) (grantDepth parent + 1) Nothing Nothing
 
 genTree :: Fixtures -> Gen (UTCTime, Tree GrantSnapshot)
 genTree f = do
@@ -500,7 +521,7 @@ genTree f = do
     descend instant parent branches = do
         count <- if Delegate `Set.member` grantPermissions parent && grantOneTime parent /= Just Unopened then chooseInt (0, length branches) else pure 0
         children <- forM (take count branches) $ \(Node identifier grandchildren) -> do
-            rights <- Set.fromList <$> sublistOf (Set.toList (grantPermissions parent))
+            rights <- Set.fromList <$> sublistOf [permission | permission <- Set.toList (grantPermissions parent), permission /= AddArticles || isNothing (grantAdditionsLeft parent)]
             scope <- case grantScope parent of
                 WholeCollection collection -> elements [WholeCollection collection, OneArticle collection (articleA f), OneArticle collection (articleB f)]
                 scope@(OneArticle _ _) -> pure scope
@@ -508,18 +529,20 @@ genTree f = do
             let upper = maybe 1000000 (floor . (`diffUTCTime` instant)) (grantExpiresAt parent)
             seconds <- chooseInteger (1, upper)
             state <- elements [Nothing, Nothing, Just Opened, Just Unopened]
-            let child = (childOf identifier rights (addUTCTime (fromInteger seconds) instant) parent){grantScope = scope, grantOneTime = state}
+            additions <- if AddArticles `Set.member` rights then elements [Nothing, Nothing, Just 0, Just 1, Just 1000] else pure Nothing
+            let child = (childOf identifier rights (addUTCTime (fromInteger seconds) instant) parent){grantScope = scope, grantOneTime = state, grantAdditionsLeft = additions}
             descend instant child grandchildren
         pure (Node parent children)
 
--- | A request with its lifetime in days, whose permissions are often within those of the acting grant.
-genRequest :: Fixtures -> GrantSnapshot -> Gen (Integer, LinkRequest)
+-- | A request with its lifetime in days and its limit of additions, whose permissions are often within those of the acting grant.
+genRequest :: Fixtures -> GrantSnapshot -> Gen (Integer, Maybe Natural, LinkRequest)
 genRequest f actor = do
     permissions <- Set.fromList <$> oneof [sublistOf (Set.toList (grantPermissions actor)), sublistOf (Set.toList allPermissions)]
     scope <- elements [LinkToCollection, LinkToArticle (articleA f), LinkToArticle (articleB f)]
     (days, lifetime) <- elements [(days, lifetime) | days <- [1 .. 20], Right lifetime <- [mkLifetime days]]
     oneTime <- elements [False, True]
-    pure (days, LinkRequest permissions scope lifetime Nothing oneTime)
+    (additions, limit) <- elements ((Nothing, Nothing) : [(Just (fromInteger count), Just limit) | count <- [1, 2, 1000], Right limit <- [mkAdditionLimit count]])
+    pure (days, additions, LinkRequest permissions scope lifetime Nothing oneTime limit)
 
 -- | Whether a grant allows a link with the requested permissions and scope, without the production policy helpers.
 covers :: GrantSnapshot -> LinkRequest -> Bool
@@ -528,6 +551,7 @@ covers actor request =
         && Delegate `Set.member` grantPermissions actor
         && grantDepth actor < 4
         && all (`Set.member` grantPermissions actor) (requestedPermissions request)
+        && (AddArticles `Set.notMember` requestedPermissions request || isNothing (grantAdditionsLeft actor))
         && case (grantScope actor, requestedScope request) of
             (WholeCollection _, _) -> True
             (OneArticle _ held, LinkToArticle article) -> article == held
@@ -538,7 +562,7 @@ standardTree f = build Nothing 0 (identifiers f)
   where
     build parent depth (Node identifier children) =
         let deadline = if depth == 0 then Nothing else Just (at (100 - 10 * toInteger depth))
-            grant = GrantSnapshot identifier parent (WholeCollection (collectionA f)) allPermissions deadline depth Nothing
+            grant = GrantSnapshot identifier parent (WholeCollection (collectionA f)) allPermissions deadline depth Nothing Nothing
          in Node grant (map (build (Just identifier) (depth + 1)) children)
 
 treePaths :: Tree a -> [NonEmpty a]

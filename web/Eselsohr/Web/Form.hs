@@ -201,7 +201,7 @@ decodeLinkForm body = do
     scope <- singleField "scope" body >>= parseScope
     lifetime <- singleField "days" body >>= parseLifetime
     name <- textFields "name" body >>= parseName
-    pure (LinkRequest (Set.fromList permissions) scope lifetime name False)
+    pure (LinkRequest (Set.fromList permissions) scope lifetime name False Nothing)
 
 permissionName :: Permission -> Text
 permissionName = \case

@@ -98,6 +98,7 @@ import Eselsohr.Id (ArticleId, CapabilityId)
 import Eselsohr.Link (LinkName, LinkRequest, OpeningValue)
 import Eselsohr.Listing (Focus, Listing, View)
 import Eselsohr.WebUrl (WebUrl)
+import Numeric.Natural (Natural)
 
 ------------------------------------------------------------------------
 -- Revisions
@@ -161,11 +162,13 @@ data GrantView = GrantView
     -- ^ Only the owner’s grant has none.
     , viewIssuable :: Permissions
     -- ^ The 'issuablePermissions', of which there are none if the grant can’t issue a link.
+    , viewAdditionsLeft :: Maybe Natural
+    -- ^ How many articles the grant can still add, if there is a limit. This can be zero although the grant has AddArticles.
     }
     deriving stock (Eq, Show)
 
 grantView :: GrantSnapshot -> GrantView
-grantView grant = GrantView (effectivePermissions grant) (grantScope grant) (grantExpiresAt grant) (issuablePermissions grant)
+grantView grant = GrantView (effectivePermissions grant) (grantScope grant) (grantExpiresAt grant) (issuablePermissions grant) (grantAdditionsLeft grant)
 
 data DescribedGrant = DescribedGrant
     { describedAt :: UTCTime
@@ -290,7 +293,7 @@ data IssuedLink = IssuedLink
     deriving stock (Eq)
 
 {- | Issue a link below the bound grant, which requires Delegate.
-Permissions and a scope beyond the bound grant are denied, while a lifetime beyond its deadline ends there.
+Permissions and a scope beyond the bound grant are denied, also AddArticles if its additions are limited, while a lifetime beyond its deadline ends there.
 Nothing stores the new bearer, so a caller that loses it can’t get it again.
 -}
 issueLink :: (e <: es) => LinkIssuer e -> LinkRequest -> Eff es (Either Failure IssueResult)

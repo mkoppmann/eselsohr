@@ -131,7 +131,7 @@ constraintTests =
             insertArticle connection articleFixture
             insertGrant connection collection rootFixture
             assertConstraint (insertGrant connection collection rootFixture)
-            assertConstraint (SQL.execute_ connection "INSERT INTO capability SELECT randomblob(16), randomblob(32), NULL, NULL, NULL, 0, NULL, NULL FROM capability")
+            assertConstraint (SQL.execute_ connection "INSERT INTO capability SELECT randomblob(16), randomblob(32), NULL, NULL, NULL, 0, NULL, NULL, NULL FROM capability")
             insertGrant connection collection childFixture
             forM_
                 [ "UPDATE capability SET id = x'00' WHERE parent_id IS NOT NULL"
@@ -150,6 +150,8 @@ constraintTests =
                 , "UPDATE capability SET one_time = 'other' WHERE parent_id IS NOT NULL"
                 , "UPDATE capability SET one_time = 'unopened' WHERE parent_id IS NULL"
                 , "UPDATE capability SET one_time = 'opened' WHERE parent_id IS NULL"
+                , "UPDATE capability SET additions_left = -1 WHERE parent_id IS NOT NULL"
+                , "UPDATE capability SET additions_left = 1 WHERE parent_id IS NULL"
                 ]
                 $ assertConstraint . SQL.execute_ connection
         , testCase "permission rows reject duplicates, unknown names, and missing grants" . withDatabase $ \connection -> do
@@ -164,7 +166,7 @@ constraintTests =
             insertArticle connection articleFixture
             insertGrant connection collection rootFixture
             insertGrant connection collection childFixture
-            SQL.execute_ connection "INSERT INTO capability SELECT randomblob(16), randomblob(32), id, scope_article_id, expires_at, 2, NULL, NULL FROM capability WHERE parent_id IS NOT NULL"
+            SQL.execute_ connection "INSERT INTO capability SELECT randomblob(16), randomblob(32), id, scope_article_id, expires_at, 2, NULL, NULL, NULL FROM capability WHERE parent_id IS NOT NULL"
             SQL.execute_ connection "INSERT INTO capability_permission SELECT id, 'read' FROM capability WHERE depth = 2"
 
             SQL.execute_ connection "DELETE FROM article"

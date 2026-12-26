@@ -8,7 +8,8 @@ Description : Grant permissions, delegation limits, and ancestry validation
 A grant can hold permissions that it can’t use: Delegate, InspectLinks, and RevokeLinks are about the links below a grant, and a grant without Delegate or at the last depth has none.
 'effectivePermissions' and 'issuablePermissions' leave these three out in this case, for describing a grant to its holder, but no other useless ones, such as AddArticles for a single article.
 The operation policy also uses the first one to decide whether the grant can inspect or revoke links at all, while validation and all other decisions look at the held permissions.
-None of this tells whether the grant is 'Unopened', in which case the operation policy denies almost everything.
+But a grant whose additions are limited can’t pass on AddArticles, because its child could add more.
+None of this tells whether the grant is 'Unopened', in which case the operation policy denies almost everything, or whether it can still add an article.
 -}
 module Eselsohr.Capability
     ( -- * Permissions and scopes
@@ -25,6 +26,7 @@ module Eselsohr.Capability
     , isUnopened
     , AttenuationError (..)
     , maxDelegationDepth
+    , maxAdditions
     , hasValidShape
     , attenuates
     , effectivePermissions
@@ -47,6 +49,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Time (UTCTime)
 import Eselsohr.Id (ArticleId, CapabilityId, CollectionId)
+import Numeric.Natural (Natural)
 
 ------------------------------------------------------------------------
 -- Permissions and scopes
@@ -101,6 +104,8 @@ data GrantSnapshot = GrantSnapshot
     , grantDepth :: Int
     , grantOneTime :: Maybe OneTime
     -- ^ There is no value for a usual grant, such as the root.
+    , grantAdditionsLeft :: Maybe Natural
+    -- ^ How many articles a grant with AddArticles can still add, if there is a limit, which the root never has.
     }
     deriving stock (Eq, Show)
 
@@ -130,6 +135,9 @@ data AttenuationError
 maxDelegationDepth :: Int
 maxDelegationDepth = 4
 
+maxAdditions :: Natural
+maxAdditions = 1000
+
 attenuates :: UTCTime -> GrantSnapshot -> GrantSnapshot -> Either AttenuationError ()
 attenuates instant = attenuatesWith (CheckExpiry instant)
 
@@ -151,7 +159,7 @@ attenuatesWith expiry parent child
     | grantParentId child /= Just (grantId parent) || grantId child == grantId parent = Left ParentMismatch
     | grantDepth child /= grantDepth parent + 1 = Left DepthMismatch
     | not (scopeSubsetOf (grantScope child) (grantScope parent)) = Left ScopeWidened
-    | not (permissionsSubsetOf (grantPermissions child) (grantPermissions parent)) = Left PermissionsIncreased
+    | not (permissionsSubsetOf (grantPermissions child) (delegablePermissions parent)) = Left PermissionsIncreased
     | Just parentDeadline <- grantExpiresAt parent
     , Just childDeadline <- grantExpiresAt child
     , childDeadline > parentDeadline =
@@ -170,6 +178,7 @@ validRootShape grant = case (grantParentId grant, grantScope grant) of
         grantDepth grant == 0
             && isNothing (grantExpiresAt grant)
             && isNothing (grantOneTime grant)
+            && isNothing (grantAdditionsLeft grant)
             && grantPermissions grant == Set.fromList [minBound .. maxBound]
     _ -> False
 
@@ -179,7 +188,16 @@ validChildShape grant = case (grantParentId grant, grantExpiresAt grant) of
         parent /= grantId grant
             && grantDepth grant >= 1
             && grantDepth grant <= maxDelegationDepth
+            && maybe True validAdditions (grantAdditionsLeft grant)
     _ -> False
+  where
+    validAdditions left = left <= maxAdditions && AddArticles `Set.member` grantPermissions grant
+
+-- | The permissions that a child can have, whether or not they are effective.
+delegablePermissions :: GrantSnapshot -> Permissions
+delegablePermissions grant
+    | isJust (grantAdditionsLeft grant) = Set.delete AddArticles (grantPermissions grant)
+    | otherwise = grantPermissions grant
 
 effectivePermissions :: GrantSnapshot -> Permissions
 effectivePermissions grant
@@ -191,7 +209,7 @@ effectivePermissions grant
 -- | The effective permissions of a child that gets as many as possible, or none if the grant can’t have a child.
 issuablePermissions :: GrantSnapshot -> Permissions
 issuablePermissions grant
-    | Delegate `Set.member` effectivePermissions grant = effectivePermissions grant{grantDepth = grantDepth grant + 1}
+    | Delegate `Set.member` effectivePermissions grant = effectivePermissions grant{grantDepth = grantDepth grant + 1, grantPermissions = delegablePermissions grant}
     | otherwise = Set.empty
 
 ------------------------------------------------------------------------

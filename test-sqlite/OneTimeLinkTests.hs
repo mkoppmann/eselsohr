@@ -21,7 +21,7 @@ import Database.SQLite.Simple qualified as SQL
 import Database.SQLite.Simple.Function (createFunction)
 import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Capability
-import Eselsohr.Link (LinkRequest (..), OpeningValue (..), renderOpeningValue)
+import Eselsohr.Link (LinkRequest (..), OpeningValue (..), mkAdditionLimit, renderOpeningValue)
 import Eselsohr.Store (DescribedGrant (..), DescribedUnopened (..), GrantDescription (..), GrantView (..), IssuedLink (..), LinkList (..), ListedLink (..))
 import Eselsohr.Store.SQLite.Articles (StoreError (..), runWriteTransaction)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerHash, openedBearer, parseBearer, renderBearer)
@@ -55,7 +55,7 @@ resultTests =
                 articleRows connection >>= (@?= articles)
         , testCase "the new bearer has the grant of the link, and the previous one is denied everything" . withUnopened $ \_ connection -> do
             opened <- openLink connection (bearerOf 5) (pure instant) value >>= requireBearer
-            describeGrant connection opened (pure instant) >>= (@?= Right (UsableGrant (DescribedGrant instant (GrantView everyPermission (WholeCollection collection) (Just (later 60)) everyPermission))))
+            describeGrant connection opened (pure instant) >>= (@?= Right (UsableGrant (DescribedGrant instant (GrantView everyPermission (WholeCollection collection) (Just (later 60)) everyPermission Nothing))))
             describeGrant connection opened (pure (later 60)) >>= (@?= Left StoreDenied)
             forM_ (("deletion", \again clock -> deleteCollection again (bearerOf 5) clock) : readsOf 5 <> everyWriteOf 5) $ \(name, operation) -> do
                 result <- operation connection (pure instant)
@@ -77,13 +77,14 @@ resultTests =
         , testCase "a requested one-time link is unopened, and permits once it is opened what the issuer was told" . withTree $ \connection ->
             forM_ (zip [1, 2] [LinkRequest everyPermission, LinkRequest (Set.singleton ReadArticles)]) $ \(issuer, request) -> do
                 let generate count = pure (ByteString.replicate count (0x30 + fromIntegral issuer))
-                IssuedLink text _ view <- issueLink connection (bearerOf issuer) (pure instant) linkLimits generate (request (requestedScope readRequest) (requestedLifetime readRequest) (Just (named "Phone")) True) >>= requireIssued
+                IssuedLink text _ view <- issueLink connection (bearerOf issuer) (pure instant) linkLimits generate (request (requestedScope readRequest) (requestedLifetime readRequest) (Just (named "Phone")) True (Just (valid (mkAdditionLimit 3)))) >>= requireIssued
                 sent <- requireRight (parseBearer text)
                 expiry <- maybe (fail "the link never expires") pure (viewExpiresAt view)
                 describeGrant connection sent (pure instant) >>= (@?= Right (UnopenedGrant (DescribedUnopened instant expiry)))
 
                 opened <- openLink connection sent (pure instant) value >>= requireBearer
                 describeGrant connection opened (pure instant) >>= (@?= Right (UsableGrant (DescribedGrant instant view)))
+                viewAdditionsLeft view @?= if issuer == 1 then Just 3 else Nothing
         , testCase "the file contains the new hash, but neither the new secret nor the value" . withUnopened $ \path connection -> do
             opened <- openLink connection (bearerOf 5) (pure instant) value >>= requireBearer
             let secret = secretOf opened

@@ -5,6 +5,7 @@ Description : Operation policy for grants and their targets
 'decide' revalidates the acting grant chain at the supplied time and checks the permissions and scope that an t'Operation' requires.
 Describing the acting grant to its holder requires no permission.
 An unopened grant can only describe and open itself, whatever it holds, and no other grant can open it.
+A grant with limited additions may add an article even if none is left, so whoever stores it has to check the number.
 Links below the acting grant can be inspected and revoked even after they have expired, but only if their chain is valid otherwise and contains exactly the one of the acting grant.
 'InspectDescendants' and 'RevokeDescendants' ask whether the acting grant can do this with any link at all, which a caller has to know before it looks for one.
 -}

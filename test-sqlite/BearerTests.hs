@@ -134,7 +134,7 @@ lookupTests =
             insertArticle connection articleFixture
             insertGrant connection collection childFixture{storedGrant = (storedGrant childFixture){grantExpiresAt = Just expiry}, storedTokenHash = zeroDigest}
             present connection goldenToken >>= (@?= Right ownerView)
-            present connection zeroToken >>= (@?= Right (GrantView (Set.singleton ReadArticles) (OneArticle collection articleIdentifier) (Just expiry) Set.empty))
+            present connection zeroToken >>= (@?= Right (GrantView (Set.singleton ReadArticles) (OneArticle collection articleIdentifier) (Just expiry) Set.empty Nothing))
         , testCase "an unknown bearer is denied before any permission is loaded" . withBearerDatabase collection goldenDigest $ \connection -> do
             SQL.execute_ connection "DROP TABLE capability_permission"
             present connection zeroToken >>= (@?= Left StoreDenied)
@@ -159,6 +159,8 @@ lookupTests =
                 , "UPDATE capability SET depth = 9223372036854775807"
                 , "UPDATE capability SET expires_at = 0"
                 , "UPDATE capability SET parent_id = id"
+                , "UPDATE capability SET additions_left = 1"
+                , "UPDATE capability SET additions_left = 'private stored value'"
                 , "UPDATE capability SET petname = CAST(x'ff' AS TEXT)"
                 ]
         , testCase "unknown, duplicate, missing, and malformed permissions are corruption" $
@@ -176,7 +178,7 @@ lookupTests =
         SQL.execute_ connection mutation
         result <- present connection goldenToken
         (mutation, result) @?= (mutation, Left StoreCorrupt)
-    ownerView = GrantView everyPermission (WholeCollection collection) Nothing everyPermission
+    ownerView = GrantView everyPermission (WholeCollection collection) Nothing everyPermission Nothing
     everyPermission = Set.fromList [minBound .. maxBound]
     expiry = fromTimestamp 1
 
@@ -201,7 +203,7 @@ withLooseDatabase use = withBearerDatabase collection goldenDigest $ \connection
     SQL.execute_ connection "PRAGMA foreign_keys = OFF"
     SQL.execute_ connection "DROP TABLE capability_permission"
     SQL.execute_ connection "DROP TABLE capability"
-    SQL.execute_ connection "CREATE TABLE capability (id ANY, token_hash ANY, parent_id ANY, scope_article_id ANY, expires_at ANY, depth ANY, petname ANY, one_time ANY) STRICT"
+    SQL.execute_ connection "CREATE TABLE capability (id ANY, token_hash ANY, parent_id ANY, scope_article_id ANY, expires_at ANY, depth ANY, petname ANY, one_time ANY, additions_left ANY) STRICT"
     SQL.execute_ connection "CREATE TABLE capability_permission (capability_id ANY, permission ANY) STRICT"
     SQL.execute_ connection "PRAGMA foreign_keys = ON"
 

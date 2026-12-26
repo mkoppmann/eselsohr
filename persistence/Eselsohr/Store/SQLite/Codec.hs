@@ -48,6 +48,7 @@ module Eselsohr.Store.SQLite.Codec
 import Control.Exception (Handler (..), SomeException, catches, fromException, throwIO)
 import Control.Monad (unless)
 import Data.Bifunctor (first)
+import Data.Bits (toIntegralSized)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Lazy qualified as Lazy
@@ -98,14 +99,15 @@ data GrantRow = GrantRow
     , rowDepth :: Int64
     , rowPetname :: Maybe Text
     , rowOneTime :: Maybe Text
+    , rowAdditionsLeft :: Maybe Int64
     }
     deriving stock (Eq)
 
 instance FromRow GrantRow where
-    fromRow = GrantRow <$> field <*> field <*> field <*> field <*> field <*> field <*> field <*> field
+    fromRow = GrantRow <$> field <*> field <*> field <*> field <*> field <*> field <*> field <*> field <*> field
 
 instance ToRow GrantRow where
-    toRow GrantRow{..} = toRow (rowGrantId, rowTokenHash, rowParentId, rowScopeArticleId, rowExpiresAt, rowDepth, rowPetname, rowOneTime)
+    toRow GrantRow{..} = toRow (rowGrantId, rowTokenHash, rowParentId, rowScopeArticleId, rowExpiresAt, rowDepth, rowPetname, rowOneTime, rowAdditionsLeft)
 
 data PermissionRow = PermissionRow
     { rowPermissionGrantId :: ByteString
@@ -190,7 +192,7 @@ toGrantRows collection StoredGrant{storedGrant = grant@GrantSnapshot{..}, ..} = 
     parent <- traverse (toUuidBytes . renderCapabilityId) grantParentId
     expires <- traverse toTimestamp grantExpiresAt
     let permissions = [PermissionRow identifier (permissionText permission) | permission <- Set.toAscList grantPermissions]
-    pure (GrantRow identifier storedTokenHash parent article expires (fromIntegral grantDepth) storedPetname (oneTimeText <$> grantOneTime), permissions)
+    pure (GrantRow identifier storedTokenHash parent article expires (fromIntegral grantDepth) storedPetname (oneTimeText <$> grantOneTime) (fromIntegral <$> grantAdditionsLeft), permissions)
 
 fromGrantRows :: CollectionId -> GrantRow -> [PermissionRow] -> Either CodecError StoredGrant
 fromGrantRows collection GrantRow{..} rows = do
@@ -206,9 +208,10 @@ fromGrantRows collection GrantRow{..} rows = do
         "unopened" -> Right Unopened
         "opened" -> Right Opened
         _ -> Left InvalidValue
+    additions <- traverse (maybe (Left InvalidValue) Right . toIntegralSized) rowAdditionsLeft
 
     let permissionSet = Set.fromList permissions
-        grant = GrantSnapshot identifier parent scope permissionSet (fromTimestamp <$> rowExpiresAt) (fromIntegral rowDepth) oneTime
+        grant = GrantSnapshot identifier parent scope permissionSet (fromTimestamp <$> rowExpiresAt) (fromIntegral rowDepth) oneTime additions
     unless (Set.size permissionSet == length permissions && hasValidShape grant) (Left InvalidValue)
     pure (StoredGrant grant rowTokenHash rowPetname)
   where

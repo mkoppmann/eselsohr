@@ -150,6 +150,10 @@ corruptionTests =
             , ("an unknown permission", [1, 2], ["PRAGMA ignore_check_constraints = ON", "UPDATE capability_permission SET permission = '' WHERE permission = 'read' AND capability_id IN (SELECT id FROM capability WHERE depth = 3)"])
             , ("an unknown state of a one-time link", [1, 2], ["PRAGMA ignore_check_constraints = ON", "UPDATE capability SET one_time = '' WHERE depth = 3"])
             , ("a link below one that nobody has opened", [1, 2], ["UPDATE capability SET one_time = 'unopened' WHERE depth = 2 AND petname = 'Tablet'"])
+            , ("a negative number of additions", [1, 2], ["PRAGMA ignore_check_constraints = ON", "UPDATE capability SET additions_left = -1 WHERE petname = 'Tablet' AND depth = 2"])
+            , ("too many additions", [1, 2], ["UPDATE capability SET additions_left = 1001 WHERE petname = 'Tablet' AND depth = 2"])
+            , ("a number of additions without AddArticles", [1, 2], ["UPDATE capability SET additions_left = 1 WHERE depth = 3"])
+            , ("AddArticles below a link with limited additions", [1, 2], ["UPDATE capability SET additions_left = 1 WHERE petname = 'Tablet' AND depth = 1"])
             , ("a malformed title of its article, but not without ReadArticles", [1], ["UPDATE article SET title = ' ' || title"])
             ]
         ]
