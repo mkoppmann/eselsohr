@@ -52,7 +52,6 @@ import Eselsohr.Store.SQLite.Bearer (Bearer, bearerHash, newBearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Descendants (revokeLink)
 import Eselsohr.Store.SQLite.Links (issueLink, linkLimits)
-import Eselsohr.Store.SQLite.Schema (initializeSchema)
 import Eselsohr.WebUrl (parseWebUrl)
 import SqliteFixtures
 
@@ -120,7 +119,7 @@ withTreeFile = withGrants (toList grantTree)
 
 withGrants :: [StoredGrant] -> (FilePath -> Connection -> IO a) -> IO a
 withGrants grants use = withEmptyDatabase $ \path _ connection -> do
-    requireRight =<< initializeSchema connection collection
+    createSchema connection collection
     mapM_ (insertArticle connection) [articleFixture, otherArticle]
     insertGrants connection collection grants
     use path connection

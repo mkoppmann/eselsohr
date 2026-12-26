@@ -1,9 +1,8 @@
 {- |
 Module      : Eselsohr.Store.SQLite.Schema
-Description : Initial collection schema and initialization transactions
+Description : Installing and checking the schema of a collection
 
-'installSchema' runs in a transaction of the caller, so that a collection never exists without its owner grant.
-The identity and the version are stored in the same transaction.
+'installSchema' stores the schema, the identity, and the version in a transaction of the caller, so that a collection never exists without its owner grant.
 
 Two unique indexes allow one root grant per collection and one article per stored URL.
 Two others find the children of a grant and the grants scoped to an article, which SQLite looks for whenever it deletes one of them, and the last one leads from a tag to its articles.
@@ -15,18 +14,14 @@ A backup of version 1 belongs to the tests, as @test-sqlite\/backup-1.sqlite@, s
 module Eselsohr.Store.SQLite.Schema
     ( -- * Schema installation
       SchemaError (..)
-    , initializeSchema
     , installSchema
 
       -- * Schema checks
     , checkSchemaVersion
     , checkSchemaObjects
-
-      -- * Initialization transaction
-    , withSchemaTransaction
     ) where
 
-import Control.Exception (SomeException, catch, mask, throwIO, try)
+import Control.Exception (catch)
 import Control.Monad (join, unless)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
@@ -43,14 +38,10 @@ import Eselsohr.Store.SQLite.Codec (catchConversionErrors, toCollectionBytes)
 -- Schema installation
 ------------------------------------------------------------------------
 
-data SchemaError = TransactionActive | NoTransaction | NonEmptyDatabase | UnsupportedVersion | ForeignSchema | SchemaBusy | SchemaFault
+data SchemaError = NoTransaction | NonEmptyDatabase | UnsupportedVersion | ForeignSchema | SchemaBusy | SchemaFault
     deriving stock (Eq, Show)
 
--- | Install version 1 without an owner grant.
-initializeSchema :: Connection -> CollectionId -> IO (Either SchemaError ())
-initializeSchema connection = withSchemaTransaction connection . installSchema connection
-
--- | SQL exceptions propagate, so the caller’s transaction decides how they end it.
+-- | Install version 1 without an owner grant. SQL exceptions propagate, so the caller’s transaction decides how they end it.
 installSchema :: Connection -> CollectionId -> IO (Either SchemaError ())
 installSchema connection collection = do
     autocommit <- Direct.getAutoCommit (connectionHandle connection)
@@ -102,67 +93,6 @@ readObjects connection = do
     encoding <- SQL.query_ connection "PRAGMA main.encoding"
     objects <- SQL.query_ connection "SELECT type, name, tbl_name, sql FROM main.sqlite_schema ORDER BY type, name, tbl_name, sql"
     pure (encoding, objects)
-
-------------------------------------------------------------------------
--- Initialization transaction
-------------------------------------------------------------------------
-
-{- | Commit on success.
-Roll back on failure, after which the caller must leave its opening callback, so that the connection closes.
-An existing transaction is rejected without committing it or rolling it back.
--}
-withSchemaTransaction :: Connection -> IO (Either SchemaError a) -> IO (Either SchemaError a)
-withSchemaTransaction connection action = mask $ \restore -> do
-    begun <- beginTransaction connection
-    case begun of
-        Left err -> pure (Left err)
-        Right () -> do
-            outcome <- try @SomeException $ do
-                result <- restore (join <$> schemaCheck action)
-                commitOnSuccess connection result
-
-            finishTransaction connection outcome
-
-beginTransaction :: Connection -> IO (Either SchemaError ())
-beginTransaction connection = do
-    ready <- join <$> schemaCheck (checkReady connection)
-    case ready of
-        Left err -> pure (Left err)
-        Right () -> schemaCheck (SQL.execute_ connection "BEGIN IMMEDIATE")
-
-checkReady :: Connection -> IO (Either SchemaError ())
-checkReady connection = do
-    autocommit <- Direct.getAutoCommit (connectionHandle connection)
-    if not autocommit
-        then pure (Left TransactionActive)
-        else do
-            foreignKeys <- SQL.query_ connection "PRAGMA foreign_keys"
-            journal <- SQL.query_ connection "PRAGMA main.journal_mode"
-            pure (validateSettings foreignKeys journal)
-
-validateSettings :: [Only Int64] -> [Only Text] -> Either SchemaError ()
-validateSettings [Only 1] [Only journal]
-    | journal `elem` ["delete", "truncate", "persist", "memory", "wal"] = Right ()
-validateSettings _ _ = Left SchemaFault
-
-commitOnSuccess :: Connection -> Either SchemaError a -> IO (Either SchemaError a)
-commitOnSuccess _ (Left err) = pure (Left err)
-commitOnSuccess connection (Right value) = do
-    committed <- schemaCheck (SQL.execute_ connection "COMMIT")
-    pure (value <$ committed)
-
-finishTransaction :: Connection -> Either SomeException (Either SchemaError a) -> IO (Either SchemaError a)
-finishTransaction _ (Right (Right value)) = pure (Right value)
-finishTransaction connection outcome = do
-    rolledBack <- rollbackIfActive connection
-    case outcome of
-        Left exception -> throwIO exception
-        Right result -> pure (either (const (Left SchemaFault)) (const result) rolledBack)
-
-rollbackIfActive :: Connection -> IO (Either SchemaError ())
-rollbackIfActive connection = schemaCheck $ do
-    autocommit <- Direct.getAutoCommit (connectionHandle connection)
-    unless autocommit (SQL.execute_ connection "ROLLBACK")
 
 schemaCheck :: IO a -> IO (Either SchemaError a)
 schemaCheck action =

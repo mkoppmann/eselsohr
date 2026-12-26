@@ -33,7 +33,6 @@ import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Grants (describeGrant)
-import Eselsohr.Store.SQLite.Schema (initializeSchema)
 import SqliteFixtures
 import Test.Tasty (TestTree, localOption, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
@@ -187,7 +186,7 @@ present connection token = do
 
 withBearerDatabase :: CollectionId -> ByteString -> (Connection -> IO a) -> IO a
 withBearerDatabase owner digest use = withEmptyDatabaseFor owner $ \_ _ connection -> do
-    requireRight =<< initializeSchema connection owner
+    createSchema connection owner
     insertGrant connection owner (ownerFixture owner digest)
     use connection
 

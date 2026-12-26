@@ -14,6 +14,7 @@ module Eselsohr.Store.SQLite.Create
     ( CreateError (..)
     , createCollection
     , createCollectionWith
+    , storeCollection
     , newOwner
     , ownerGrant
     ) where
@@ -26,14 +27,15 @@ import Eselsohr.Capability (GrantSnapshot (..), Scope (..))
 import Eselsohr.Id (CapabilityId, CollectionId)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerHash, newBearer)
 import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromCapabilityBytes, fromCollectionBytes, toGrantRows)
+import Eselsohr.Store.SQLite.Internal.Files (createPrivate)
 import Eselsohr.Store.SQLite.Internal.GrantRows (insertGrantRows)
 import Eselsohr.Store.SQLite.Internal.Random (randomUuidBytes)
-import Eselsohr.Store.SQLite.Open (CollectionDirectory, collectionPath, withExistingFile)
-import Eselsohr.Store.SQLite.Schema (SchemaError (..), installSchema, withSchemaTransaction)
+import Eselsohr.Store.SQLite.Internal.Transaction (StoreError (..), runOperatorTransaction)
+import Eselsohr.Store.SQLite.Open (CollectionDirectory, collectionPath, requestWait, withExistingFile)
+import Eselsohr.Store.SQLite.Schema (installSchema)
 import System.Directory (removeFile)
+import System.IO (hClose)
 import System.IO.Error (isAlreadyExistsError)
-import System.Posix.Files (ownerReadMode, ownerWriteMode, unionFileModes)
-import System.Posix.IO (OpenFileFlags (..), OpenMode (..), closeFd, defaultFileFlags, openFd)
 
 -- | 'CollectionExists' reports an existing path, 'CreateUnavailable' a directory that can’t hold the file, and 'CreateFault' any later failure.
 data CreateError = CollectionExists | CreateUnavailable | CreateFault
@@ -78,16 +80,16 @@ createCollectionWith directory collection root = mask $ \restore -> do
     case created of
         Left err -> pure (Left err)
         Right () -> do
-            result <- restore (initialize path collection root) `onException` discard path
-            case result of
-                Right () -> pure (Right ())
-                Left err -> Left err <$ discard path
+            stored <- restore (withExistingFile path (\connection -> storeCollection connection collection root)) `onException` discard path
+            case stored of
+                Right (Right ()) -> pure (Right ())
+                Right (Left _) -> Left CreateFault <$ discard path
+                Left _ -> Left CreateUnavailable <$ discard path
 
 -- | Fail if anything, including a symbolic link, exists at the path.
 createExclusive :: FilePath -> IO (Either CreateError ())
-createExclusive path = (Right () <$ (openFd path WriteOnly flags >>= closeFd)) `catch` (pure . Left . classify)
+createExclusive path = (Right () <$ (createPrivate path >>= \file -> hClose file `onException` discard path)) `catch` (pure . Left . classify)
   where
-    flags = defaultFileFlags{exclusive = True, creat = Just (unionFileModes ownerReadMode ownerWriteMode)}
     classify exception = if isAlreadyExistsError exception then CollectionExists else CreateUnavailable
 
 -- | A failure to remove the file leaves the original error in place.
@@ -98,19 +100,10 @@ discard path = removeFile path `catch` \(_ :: IOException) -> pure ()
 -- Initializing the database
 ------------------------------------------------------------------------
 
-initialize :: FilePath -> CollectionId -> StoredGrant -> IO (Either CreateError ())
-initialize path collection root = do
-    opened <- withExistingFile path $ \connection -> withSchemaTransaction connection $ do
-        installed <- installSchema connection collection
-        case installed of
-            Left err -> pure (Left err)
-            Right () -> insertRoot connection collection root
-    pure $ case opened of
-        Left _ -> Left CreateUnavailable
-        Right (Left _) -> Left CreateFault
-        Right (Right ()) -> Right ()
-
-insertRoot :: Connection -> CollectionId -> StoredGrant -> IO (Either SchemaError ())
-insertRoot connection collection root = case toGrantRows collection root of
-    Left _ -> pure (Left SchemaFault)
-    Right rows -> Right <$> insertGrantRows connection rows
+-- | Store the schema and the owner grant, or nothing.
+storeCollection :: Connection -> CollectionId -> StoredGrant -> IO (Either StoreError ())
+storeCollection connection collection root = runOperatorTransaction requestWait connection $ do
+    installed <- installSchema connection collection
+    case (installed, toGrantRows collection root) of
+        (Right (), Right rows) -> Right <$> insertGrantRows connection rows
+        _ -> pure (Left StoreFault)

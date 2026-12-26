@@ -43,7 +43,6 @@ import Eselsohr.Store.SQLite.Codec (StoredArticle (..), StoredGrant (..), fromTi
 import Eselsohr.Store.SQLite.Create qualified as Create
 import Eselsohr.Store.SQLite.Open (OpenError, withExistingFile)
 import Eselsohr.Store.SQLite.Open qualified as Open
-import Eselsohr.Store.SQLite.Schema (initializeSchema)
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)
 import SqliteFixtures
 import System.Directory (listDirectory, renameFile)
@@ -542,7 +541,7 @@ createCollection :: FilePath -> CollectionId -> StoredGrant -> [StoredArticle] -
 createCollection path owner grant articles = do
     writeFile path ""
     created <- withExistingFile path $ \connection -> do
-        requireRight =<< initializeSchema connection owner
+        createSchema connection owner
         insertGrant connection owner grant
         mapM_ (insertArticle connection) articles
     requireRight created

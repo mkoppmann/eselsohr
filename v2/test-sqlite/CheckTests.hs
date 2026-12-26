@@ -30,7 +30,6 @@ import Eselsohr.Store.SQLite.Check
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Create (createCollectionWith)
 import Eselsohr.Store.SQLite.Open (collectionPath, withExistingCollection, withExistingFile)
-import Eselsohr.Store.SQLite.Schema (initializeSchema)
 import Eselsohr.WebUrl (parseWebUrl)
 import LinkTree (grantTree, identifierOf, later, otherArticle, storedGrants, withTreeFile)
 import SqliteFixtures
@@ -148,7 +147,7 @@ schemaTests =
             ]
         , testCase "another text encoding" . withEmptyDatabase $ \path _ connection -> do
             SQL.execute_ connection "PRAGMA encoding = 'UTF-16le'"
-            initializeSchema connection collection >>= (@?= Right ())
+            createSchema connection collection
             insertGrant connection collection rootFixture
             check path >>= (@?= Left ForeignSchema)
         ]

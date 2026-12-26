@@ -27,7 +27,6 @@ import Eselsohr.Store.SQLite.Articles
 import Eselsohr.Store.SQLite.Bearer (Bearer, parseBearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Open (withExistingFile)
-import Eselsohr.Store.SQLite.Schema (initializeSchema)
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)
 import SqliteFixtures
 import System.Timeout (timeout)
@@ -173,7 +172,7 @@ authorityTests =
             assertStored connection articleFixture
         , testCase "two files bind repeated IDs and revision counters to their own bearer" . withTitleDatabase $ \_ first firstBearer ->
             withEmptyDatabaseFor otherCollection $ \_ _ second -> do
-                requireRight =<< initializeSchema second otherCollection
+                createSchema second otherCollection
                 insertArticle second articleFixture{storedRevision = 19}
                 insertGrant second otherCollection rootFixture{storedGrant = (storedGrant rootFixture){grantScope = WholeCollection otherCollection}, storedTokenHash = otherDigest}
                 secondBearer <- requireRight (parseBearer otherToken)
@@ -775,7 +774,7 @@ marked state revision current = StoredArticle (setReadState state (storedArticle
 
 withTitleDatabase :: (FilePath -> Connection -> Bearer -> IO a) -> IO a
 withTitleDatabase use = withEmptyDatabase $ \path _ connection -> do
-    requireRight =<< initializeSchema connection collection
+    createSchema connection collection
     insertGrant connection collection rootFixture{storedTokenHash = goldenDigest}
     insertArticle connection articleFixture
     insertArticle connection secondArticle

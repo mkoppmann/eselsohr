@@ -29,7 +29,6 @@ import Eselsohr.Store.SQLite.Articles
 import Eselsohr.Store.SQLite.Bearer (Bearer, parseBearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Open (withExistingFile)
-import Eselsohr.Store.SQLite.Schema (initializeSchema)
 import Eselsohr.WebUrl (WebUrl, parseWebUrl, renderWebUrl)
 import Numeric.Natural (Natural)
 import SqliteFixtures
@@ -434,14 +433,14 @@ deadline = fromTimestamp 2000000
 
 withAddDatabase :: (Connection -> Bearer -> IO a) -> IO a
 withAddDatabase use = withEmptyDatabase $ \_ _ connection -> do
-    requireRight =<< initializeSchema connection collection
+    createSchema connection collection
     insertGrant connection collection rootFixture{storedTokenHash = goldenDigest}
     owner <- bearerFor goldenToken
     use connection owner
 
 withDeletionDatabase :: (FilePath -> Connection -> Bearer -> IO a) -> IO a
 withDeletionDatabase use = withEmptyDatabase $ \path _ connection -> do
-    requireRight =<< initializeSchema connection collection
+    createSchema connection collection
     insertGrant connection collection rootFixture{storedTokenHash = goldenDigest}
     mapM_ (insertArticle connection) [articleFixture, otherArticle]
     bearerFor goldenToken >>= use path connection
