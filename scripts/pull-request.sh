@@ -10,6 +10,7 @@
 #   merge NUMBER                          rebase-merge a pull request whose gate is green
 #
 # FILE contains the description. AGENTS.md limits its length and that of the commit messages.
+# open also refuses a commit whose formatting, lints, or specs fail in scripts/check.sh.
 # After open and ready, GitHub merges the pull request once its gate is green, unless it is a draft or blocked.
 # GitHub neither waits for the workflows nix and release nor knows the label blocked, so call merge if a pull request starts one of them,
 # and block instead of setting the label.
@@ -225,12 +226,13 @@ open() {
         shift
     fi
     [ $# -ge 2 ] || usage
-    local title=$1 description=$2 branch open existing="" active=0 number commit head state stored
+    local title=$1 description=$2 branch checks open existing="" active=0 number commit head state stored
     shift 2
     local labels=("$@")
     [ -s "$description" ] || die "$description is missing or empty."
     branch=$(topic_branch)
     check_lengths "$description"
+    checks=$({ scripts/check.sh quality && scripts/check.sh specs; } 2>&1) || die "$checks"
 
     open=$(pulls)
     while IFS=$'\t' read -r number commit head state _; do
