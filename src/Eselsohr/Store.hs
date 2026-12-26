@@ -93,7 +93,7 @@ import Data.Text (Text)
 import Data.Time (UTCTime)
 import Data.Tree (Tree)
 import Eselsohr.Article (Article, ArticleState, Change, Title)
-import Eselsohr.Capability (GrantSnapshot (..), Permissions, Scope, effectivePermissions, issuablePermissions)
+import Eselsohr.Capability (GrantSnapshot (..), OneTime, Permissions, Scope, effectivePermissions, issuablePermissions)
 import Eselsohr.Id (ArticleId, CapabilityId)
 import Eselsohr.Link (LinkName, LinkRequest, OpeningValue)
 import Eselsohr.Listing (Focus, Listing, View)
@@ -363,8 +363,11 @@ data ListedLink = ListedLink
     { linkId :: CapabilityId
     , linkName :: Maybe LinkName
     , linkPermissions :: Permissions
+    -- ^ What a one-time link permits once it is opened.
     , linkTarget :: LinkTarget
     , linkExpiresAt :: UTCTime
+    , linkOneTime :: Maybe OneTime
+    -- ^ There is no value for a usual link.
     }
     deriving stock (Eq, Show)
 

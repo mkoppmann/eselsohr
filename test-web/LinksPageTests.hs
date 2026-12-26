@@ -20,7 +20,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Data.Tree (Tree (..))
 import Eselsohr.Article (mkTitle)
-import Eselsohr.Capability (Permission (..), Scope (..))
+import Eselsohr.Capability (OneTime (..), Permission (..), Scope (..))
 import Eselsohr.Id (CapabilityId, parseCapabilityId, parseCollectionId, renderArticleId, renderCapabilityId)
 import Eselsohr.Link (mkLinkName)
 import Eselsohr.Store (LinkList (..), LinkTarget (..), ListedLink (..))
@@ -65,6 +65,24 @@ renderedTests =
                     , ["Link without a name", "Link to the collection", "Whoever had the link could do nothing with it.", "It expired on 2025-12-31 at 00:00 UTC."]
                     , ["Link 1", "Link to the collection", "Whoever has the link can", "add articles", "To change titles, the link also has to allow reading.", "It expires in 7 days, on 2026-01-08 at 00:00 UTC."]
                     ]
+        , testCase "an entry says whether a one-time link was opened, and what to do then as long as it can be used" $ do
+            let once state = (link 1){linkPermissions = Set.singleton AddArticles, linkOneTime = Just state}
+                expired entry = entry{linkExpiresAt = day 0}
+                article = (once Unopened){linkPermissions = Set.singleton ReadArticles, linkTarget = SingleArticle Nothing}
+                trees = [Node each [] | each <- [once Unopened, once Opened, expired (once Unopened), expired (once Opened), article, article{linkTarget = SingleArticle (Just (valid (mkTitle "Title")))}]]
+                sentences page = [takeWhile (not . Text.isPrefixOf "It expire") (map content (elements ["p"] [item])) | item <- listed page]
+                opened = "Someone opened the link and got a new address, and the one that was sent stopped working."
+                advice remedy = " If this wasn’t the person it was meant for, or the new address was lost, " <> remedy <> " and create another one."
+                expected remedy =
+                    [ ["One-time link to the collection", "Nobody has opened the link yet.", "Whoever opens the link can"]
+                    , ["One-time link to the collection", opened <> advice remedy, "Whoever has the new address can"]
+                    , ["One-time link to the collection", "Nobody opened the link.", "The link would have let whoever opened it"]
+                    , ["One-time link to the collection", opened, "Whoever had the new address could"]
+                    , ["One-time link to one article", "Nobody has opened the link yet.", "Whoever opens the link can"]
+                    , ["One-time link to one article:", "Title", "Nobody has opened the link yet.", "Whoever opens the link can"]
+                    ]
+            sentences (renderedFor owner 1 trees) @?= expected "revoke the link"
+            sentences (rendered 1 trees) @?= expected "ask the owner of the collection to revoke the link"
         , testCase "every element with a name or a title has an unknown language and direction, and a block of its own" $ do
             let named = (link 1){linkName = Just (valid (mkLinkName "<i>Name</i> \x2069\x202e")), linkTarget = SingleArticle (Just (valid (mkTitle "Title")))}
                 page = rendered 1 [Node named [Node (link 2) []]]
@@ -98,7 +116,7 @@ renderedTests =
             [attribute "href" back | back <- elements ["a"] page, content back == "Back to your page"] @?= [Just "/b/token"]
         , testCase "a page of 50 links with names of 60 characters is small" $ do
             let bearer = "v2." <> Text.replicate 22 "A" <> "." <> Text.replicate 43 "A"
-                named number = (link number){linkName = Just (valid (mkLinkName (Text.replicate 60 "a")))}
+                named number = (link number){linkName = Just (valid (mkLinkName (Text.replicate 60 "a"))), linkOneTime = Just Opened}
                 chain = foldr (\number below -> [Node (named number) below]) []
                 size = LazyByteString.length (renderLinksPage bearer 1 owner (LinkList (day 0) (concat [chain [number .. number + 3] | number <- [1, 5 .. 97]])))
             assertBool (show size <> " bytes") (size < 100000)
@@ -146,7 +164,7 @@ renderedTests =
     count item = filter (" on it." `Text.isSuffixOf`) (map content (elements ["p"] [item]))
 
 link :: Int -> ListedLink
-link number = ListedLink (numbered number) (Just (valid (mkLinkName ("Link " <> Text.show number)))) (Set.fromList [minBound .. maxBound]) EveryArticle (day 7)
+link number = ListedLink (numbered number) (Just (valid (mkLinkName ("Link " <> Text.show number)))) (Set.fromList [minBound .. maxBound]) EveryArticle (day 7) Nothing
 
 numbered :: Int -> CapabilityId
 numbered number = valid (parseCapabilityId ("123e4567-e89b-42d3-a456-" <> Text.justifyRight 12 '0' (Text.show number)))
@@ -265,6 +283,23 @@ revocationTests =
 
             revoke host (ownerToken owner) [("link", identifier)] >>= assertSameResponse revoked
             namesOf host (ownerToken owner) >>= (@?= ["Other"])
+        , testCase "a one-time link that was opened after the list was loaded is revoked from this list" . withCollections $ \_ host -> do
+            owner <- newCollection host
+            [_, sent, unread] <- forM ["Usual", "Opened", "Unopened"] $ \name -> issue host (ownerToken owner) name ["read"] "collection"
+            mapM_ (closeGrant owner) [sent, unread]
+            unknown <- unknownBearer owner >>= answerOf host . pageRequest
+            let states = map (\item -> take 2 (map content (elements ["p"] [item]))) . listed . parsePage . exchangeBody <$> linksPage host (ownerToken owner)
+                usual = ["Link to the collection", "Whoever has the link can"]
+                unopened = ["One-time link to the collection", "Nobody has opened the link yet."]
+            links <- parsedItems <$> linksPage host (ownerToken owner)
+            states >>= (@?= [unopened, unopened, usual])
+
+            opened <- openGrant owner sent
+            states >>= (@?= [unopened, ["One-time link to the collection", "Someone opened the link and got a new address"], usual]) . map (map (Text.takeWhile (/= ',')))
+            answerOf host (pageRequest opened) >>= (@?= 200) . exchangeStatus
+            revoke host (ownerToken owner) [("link", fromMaybe "" (lookup "Opened" links))] >>= (@?= 303) . exchangeStatus
+            forM_ [sent, opened] $ answerOf host . pageRequest >=> assertSameResponse unknown
+            namesOf host (ownerToken owner) >>= (@?= ["Unopened", "Usual"])
         , testCase "a holder revokes nothing but links below its own" . withCollections $ \_ host -> do
             owner <- newCollection host
             tablet <- issue host (ownerToken owner) "Tablet" everything "collection"

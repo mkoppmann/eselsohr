@@ -2,7 +2,7 @@
 Module      : Eselsohr.Store.SQLite.Descendants
 Description : Protected listing and revocation of the links below the presented grant
 
-'listLinks' returns what the links below the presented grant permit, including expired ones, and never a bearer or a hash.
+'listLinks' describes the links below the presented grant, including expired ones, and never returns a bearer or a hash.
 The query selects only these links, and 'inspectBelow' then lets the operation policy decide about each of them with its whole path.
 A query that also selected another grant would therefore fail the list instead of revealing this grant.
 A link that is malformed, or that permits more than its parent, fails the whole list as corruption instead of being left out.
@@ -89,7 +89,7 @@ describeLink collection (row :. (permissions, title)) = do
         WholeCollection _ -> pure EveryArticle
         OneArticle _ _ -> SingleArticle <$> traverse fromTitleText title
     deadline <- maybe (Left InvalidValue) Right (grantExpiresAt grant)
-    pure (grant, ListedLink (grantId grant) name (viewPermissions (grantView grant)) target deadline)
+    pure (grant, ListedLink (grantId grant) name (viewPermissions (grantView grant)) target deadline (grantOneTime grant))
 
 ------------------------------------------------------------------------
 -- Revoking links

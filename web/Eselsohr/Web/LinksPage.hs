@@ -6,6 +6,7 @@ Description : The page that lists the links below the presented one
 The title of an article appears only if the Store returned it, which it does for a holder who may read this article.
 Names and titles can come from another person, so a title looks different from the sentences of the page, and the heading of a link without a name different from a name that says the same.
 Every name has a block of its own, like a title in "Eselsohr.Web.Page".
+What to do about a one-time link that was opened stands at this link, where a sender looks for it once the recipient has reported a link that doesn’t work.
 
 The checkbox of a revocation says how many links end, and only the browser asks for this confirmation.
 The controls refer to the name, because their own text is the same at each link, and at a link without a name to the deadline too.
@@ -19,12 +20,13 @@ module Eselsohr.Web.LinksPage
 import Control.Monad (when, zipWithM_)
 import Data.ByteString.Lazy (LazyByteString)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isNothing)
+import Data.Maybe (isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Data.Tree (Tree (..))
 import Eselsohr.Article (renderTitle)
+import Eselsohr.Capability (OneTime (..))
 import Eselsohr.Id (renderCapabilityId)
 import Eselsohr.Link (renderLinkName)
 import Eselsohr.Store (GrantView, LinkList (..), LinkTarget (..), ListedLink (..))
@@ -91,15 +93,26 @@ linkItem :: UTCTime -> (ListedLink -> Text) -> Maybe Text -> Text -> Entry -> Ht
 linkItem now place revocation heading (Entry link parent below) = li_ [id_ (renderCapabilityId (linkId link))] $ do
     h2_ (id_ heading : maybe [class_ "quiet"] (const (nameAttributes link)) (linkName link)) (nameText link)
     subject <- case linkTarget link of
-        EveryArticle -> TheCollection <$ p_ "Link to the collection"
-        SingleArticle Nothing -> TheArticle <$ p_ "Link to one article"
-        SingleArticle (Just title) -> TheArticle <$ (p_ "Link to one article:" *> p_ unknownLanguage (strong_ (toHtml (renderTitle title))))
-    permitted (if linkExpiresAt link <= now then "Whoever had the link could" else "Whoever has the link can") subject (linkPermissions link)
+        EveryArticle -> TheCollection <$ p_ (kind <> " to the collection")
+        SingleArticle Nothing -> TheArticle <$ p_ (kind <> " to one article")
+        SingleArticle (Just title) -> TheArticle <$ (p_ (kind <> " to one article:") *> p_ unknownLanguage (strong_ (toHtml (renderTitle title))))
+    mapM_ (p_ . opening) (linkOneTime link)
+    permitted whoever subject (linkPermissions link)
     p_ (class_ "quiet" : [id_ deadline | nameless]) ("It " <> toHtml (expiration now (linkExpiresAt link)) <> ".")
     mapM_ createdWith parent
     when (below > 0) (p_ [class_ "quiet"] (toHtml (if below == 1 then "1 link depends on it." else Text.show below <> " links depend on it.")))
     mapM_ revokeForm revocation
   where
+    expired = linkExpiresAt link <= now
+    kind = if isJust (linkOneTime link) then "One-time link" else "Link"
+    opening = \case
+        Unopened -> if expired then "Nobody opened the link." else "Nobody has opened the link yet."
+        Opened -> "Someone opened the link and got a new address, and the one that was sent stopped working." <> (if expired then "" else remedy)
+    remedy = " If this wasn’t the person it was meant for, or the new address was lost, " <> (if isJust revocation then "revoke the link" else "ask the owner of the collection to revoke the link") <> " and create another one."
+    whoever = case linkOneTime link of
+        Nothing -> if expired then "Whoever had the link could" else "Whoever has the link can"
+        Just Unopened -> if expired then "The link would have let whoever opened it" else "Whoever opens the link can"
+        Just Opened -> if expired then "Whoever had the new address could" else "Whoever has the new address can"
     createdWith other = do
         p_ [class_ "quiet"] "It was created with:"
         p_ (a_ (href_ (place other) : nameAttributes other) (nameText other))

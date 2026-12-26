@@ -22,7 +22,7 @@ Nobody can create a one-time link before 1.5, so an unfinished slice changes not
   - Scope: the page, the route `open`, the redirect with its notice, and the reason on the page for invalid links.
   - Checks: HTTP tests of the scenarios in the delta for `web-interface`, of the operator message of an opening that fails, and of all routes with an unopened link; in Chromium, a double click with a response after 400 ms, and a reload after a busy one; screenshots.
   - Execution: a second reviewer tries to open a link with GET and HEAD requests, or twice.
-- [ ] 1.4 List whether one-time links were opened.
+- [x] 1.4 List whether one-time links were opened.
   - Goal: a sender finds out that someone else was faster, and what to do then.
   - Scope: the state in the Store’s list, and its words on the page of created links.
   - Checks: SQLite and HTTP tests of unopened, opened, and usual links; an opened link that is revoked from an older list; screenshots.

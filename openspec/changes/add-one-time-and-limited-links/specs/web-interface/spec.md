@@ -45,7 +45,7 @@ A malformed or repeated number MUST receive 400 and store nothing.
 
 ### Requirement: Descriptions of one-time and limited links
 The response with a new link and its entry in the list of issued links SHALL say whether it is a one-time link, how many articles it can add if this is limited, and, without ReadArticles, that a URL counts too if the collection already contains it.
-The list also says whether a one-time link was opened, and that if the intended person can’t use an opened one, someone else opened it or the response was lost, and to revoke it then.
+The list also says whether a one-time link was opened, that whoever opened it got a new address, and until it expires, that it should be revoked if this wasn’t the intended person or the new address was lost.
 
 #### Scenario: Link that was opened
 - **WHEN** a holder opens the list of links after a one-time link was opened

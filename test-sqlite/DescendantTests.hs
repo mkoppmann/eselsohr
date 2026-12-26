@@ -47,21 +47,21 @@ listTests =
         [ testCase "the owner sees each link above those issued below it, the newest first" . withTree $ \connection -> do
             let titled = SingleArticle . Just . articleTitle . storedArticle
                 expected =
-                    [ Node (ListedLink (identifierOf 6) Nothing (Set.fromList [AddArticles, Delegate, InspectLinks]) EveryArticle (later 80)) [Node (ListedLink (identifierOf 7) (Just (named "Contributor")) (Set.singleton AddArticles) (titled otherArticle) (later 70)) []]
+                    [ Node (ListedLink (identifierOf 6) Nothing (Set.fromList [AddArticles, Delegate, InspectLinks]) EveryArticle (later 80) Nothing) [Node (ListedLink (identifierOf 7) (Just (named "Contributor")) (Set.singleton AddArticles) (titled otherArticle) (later 70) Nothing) []]
                     , Node
-                        (ListedLink (identifierOf 2) (Just (named "Tablet")) everyPermission EveryArticle (later 90))
-                        [ Node (ListedLink (identifierOf 5) Nothing everyPermission EveryArticle (later 60)) []
-                        , Node (ListedLink (identifierOf 3) (Just (named "Tablet")) everyPermission (titled articleFixture) (later (-10))) [Node (ListedLink (identifierOf 4) Nothing (Set.fromList [ReadArticles, Delegate, InspectLinks]) (titled articleFixture) (later (-20))) []]
+                        (ListedLink (identifierOf 2) (Just (named "Tablet")) everyPermission EveryArticle (later 90) Nothing)
+                        [ Node (ListedLink (identifierOf 5) Nothing everyPermission EveryArticle (later 60) Nothing) []
+                        , Node (ListedLink (identifierOf 3) (Just (named "Tablet")) everyPermission (titled articleFixture) (later (-10)) Nothing) [Node (ListedLink (identifierOf 4) Nothing (Set.fromList [ReadArticles, Delegate, InspectLinks]) (titled articleFixture) (later (-20)) Nothing) []]
                         ]
                     ]
             listLinks connection (bearerOf 1) (pure instant) >>= (@?= Right (LinkList instant expected))
-        , testCase "a one-time link is listed and can be revoked, whether or not it was opened" $
-            forM_ [SQL.SQLText "unopened", SQL.SQLText "opened"] $ \state -> withTree $ \connection -> do
-                usual <- listLinks connection (bearerOf 2) (pure instant)
-                SQL.execute connection "UPDATE capability SET one_time = ? WHERE token_hash = ?" (state, bearerHash (bearerOf 5))
-                listLinks connection (bearerOf 2) (pure instant) >>= (@?= usual)
-                revokeLink connection (bearerOf 2) (pure instant) (identifierOf 5) >>= (@?= Right ())
-                storedGrants connection >>= (@?= [1, 2, 3, 4, 6, 7]) . map numberOfStored
+        , testCase "a one-time link is listed with its state, but otherwise like a usual one, and can be revoked" $ do
+            usual <- withTree (\connection -> listLinks connection (bearerOf 1) (pure instant) >>= requireRight)
+            forM_ [(5, Unopened), (5, Opened), (4, Unopened), (2, Opened)] $ \(number, state) -> withGrants (treeWith (Just state) number) $ \_ connection -> do
+                let marked entry = if linkId entry == identifierOf number then entry{linkOneTime = Just state} else entry
+                listLinks connection (bearerOf 1) (pure instant) >>= (@?= Right usual{listedLinks = map (fmap marked) (listedLinks usual)})
+                revokeLink connection (bearerOf 1) (pure instant) (identifierOf number) >>= (@?= Right ())
+                storedGrants connection >>= (@?= filter (`notElem` map numberOfStored (toList (subtree number))) [1 .. 7]) . map numberOfStored
         , testCase "every link sees exactly those below it, and nothing of any other" . withTree $ \connection ->
             forM_ (subtrees grantTree) $ \(Node (StoredGrant presented _ _) below) -> do
                 let expired = maybe False (<= instant) (grantExpiresAt presented)
@@ -71,9 +71,9 @@ listTests =
                     then requireRight result >>= (@?= map (fmap (grantId . storedGrant)) (reverse (map mirrored below))) . map (fmap linkId) . listedLinks
                     else assertLeft StoreDenied result
         , testCase "a title appears only if the presented link may read this article" $
-            forM_ [(permissions, scope) | permissions <- [everyPermission, Set.delete ReadArticles everyPermission], scope <- [WholeCollection collection, OneArticle collection articleIdentifier]] $ \(permissions, scope) -> withCollection $ \connection -> do
+            forM_ [(permissions, scope, state) | permissions <- [everyPermission, Set.delete ReadArticles everyPermission], scope <- [WholeCollection collection, OneArticle collection articleIdentifier], state <- [Nothing, Just Unopened, Just Opened]] $ \(permissions, scope, state) -> withCollection $ \connection -> do
                 insertGrant connection collection (grantBelow 1 2 permissions scope 90 Nothing)
-                insertGrant connection collection (grantBelow 2 3 Set.empty (OneArticle collection articleIdentifier) 80 Nothing)
+                insertGrant connection collection (inState state (grantBelow 2 3 Set.empty (OneArticle collection articleIdentifier) 80 Nothing))
                 links <- listLinks connection (bearerOf 2) (pure instant) >>= requireRight
                 let title = if ReadArticles `Set.member` permissions then Just (articleTitle (storedArticle articleFixture)) else Nothing
                 map (fmap linkTarget) (listedLinks links) @?= [Node (SingleArticle title) []]
