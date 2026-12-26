@@ -2,6 +2,10 @@
 # The checks that CI runs, for local use: quality, specs, build, or all.
 #
 # build uses a copy in dist-check, so the sources can be edited meanwhile.
+#
+# mutations SUITE COMMAND... breaks this copy with one COMMAND after the other, and shows which mistakes the tests of SUITE notice.
+# TASTY_PATTERN limits these tests, for example:
+#   TASTY_PATTERN=days scripts/check.sh mutations eselsohr-v2-test 'perl -pi -e "s/days >= 1/days >= 2/" v2/src/Eselsohr/Link.hs'
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -79,6 +83,40 @@ build() {
     cabal run -v0 "$project" eselsohr-v2 -- --version
 }
 
+mutations() {
+    [ $# -ge 2 ] || usage
+    local suite=$1 command problems=0 log=$PWD/dist-check/mutations.log
+    shift
+    enter_copy
+    cabal build -v1 "$project" "$suite"
+    cabal test "$project" "$suite" >"$log" 2>&1 || die "The tests already fail without a mistake, see $log."
+    for command; do
+        printf '\n%s\n' "$command"
+        restore_copy
+        GIT_CEILING_DIRECTORIES=${copy%/*} bash -euo pipefail -c "$command" || die "This command failed."
+        ! diff -r -U0 -x dist-newstyle "$sources" . || die "This command changed nothing in $copy, where it ran."
+        if ! cabal build "$project" "$suite" >"$log" 2>&1; then
+            echo "DOESN’T COMPILE:"
+            tail -n 20 "$log"
+        elif cabal test "$project" "$suite" >"$log" 2>&1; then
+            echo "NOT NOTICED"
+        elif grep -E '^ .* (FAIL|TIMEOUT)' "$log"; then
+            echo "noticed"
+            continue
+        else
+            echo "NO TEST FAILED, BUT THE RUN DID:"
+            tail -n 20 "$log"
+        fi
+        problems=$((problems + 1))
+    done
+    [ "$problems" = 0 ]
+}
+
+usage() {
+    echo "usage: scripts/check.sh [quality|specs|build|all|mutations SUITE COMMAND...]" >&2
+    exit 2
+}
+
 case ${1:-all} in
     quality) quality ;;
     specs) specs ;;
@@ -88,8 +126,6 @@ case ${1:-all} in
         specs
         build
         ;;
-    *)
-        echo "usage: scripts/check.sh [quality|specs|build|all]" >&2
-        exit 2
-        ;;
+    mutations) "$@" ;;
+    *) usage ;;
 esac

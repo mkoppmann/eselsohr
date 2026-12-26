@@ -49,7 +49,7 @@ If a task is blocked, record what is missing and take the next one.
 
 Each task gets its own branch from the default branch, with a short kebab-case name, and one pull request that a person can review in about ten minutes.
 
-1. Run `scripts/check.sh`, which is also what CI runs. If the change replaces tests, also break the code in the ways that the old ones caught, and check that the new ones fail.
+1. Run `scripts/check.sh`, which is also what CI runs. If the change replaces tests, let `scripts/check.sh mutations` break the code in the ways that the old ones caught, and show that the new ones fail.
 2. Let a subagent with a fresh context review the diff. It gets the spec and this file, but not the reasoning behind the change.
 3. For authorization, grants, bearers, storage, or fetching, a second subagent tries to break the property that the change should guarantee. Every hole it finds becomes a failing test first.
 4. Fold each fix into the commit it belongs to, since the rebase merge keeps every commit.

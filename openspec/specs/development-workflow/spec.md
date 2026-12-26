@@ -101,6 +101,14 @@ It MUST refuse to start while another build uses this copy.
 - **WHEN** a source changes while `scripts/check.sh build` runs
 - **THEN** its result is that of the older sources
 
+### Requirement: Tests of the tests
+`scripts/check.sh mutations` SHALL break a copy of the sources with each given command, and show whether a test suite notices the mistake.
+It MUST fail if the suite misses one, and if the comparison means nothing, because the tests fail without a mistake, the command changes nothing, or the result doesn’t compile.
+
+#### Scenario: Unnoticed mistake
+- **WHEN** the test suite passes with one of the mistakes
+- **THEN** the script shows what this command changed and fails
+
 ### Requirement: Native Linux continuous integration
 Pull requests and pushes to the default branch SHALL build and test Eselsohr 2 natively on x86-64 Linux with the pinned GHC and Cabal, and in a parallel job check the formatting, the lints, and the specs.
 A run MUST NOT succeed if one of these checks fails, or if a test suite selects no tests.
