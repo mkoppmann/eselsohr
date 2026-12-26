@@ -58,4 +58,4 @@ operations:
   archive:
     guidance:
       - Archive a change only after its exit review.
-      - Archiving moves the change one directory deeper; fix its relative links afterwards.
+      - Archiving moves the change one directory deeper; fix its relative links and those of the changed specs afterwards.

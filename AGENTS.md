@@ -135,7 +135,7 @@ The [security-boundaries spec](openspec/specs/security-boundaries/spec.md) state
 
 `scripts/check.sh` runs all checks, and `scripts/check.sh quality`, `specs`, or `build` a part of them.
 It needs Fourmolu, HLint, OpenSpec, and Markdownlint in the versions of `scripts/versions.env`, which `scripts/install-tools.sh DIRECTORY` installs on x86-64 Linux.
-For documentation, look at new files and relative links, since `scripts/pull-request.sh open` runs `quality` and `specs`.
+For documentation without commands, `quality` and `specs` are enough, and `scripts/pull-request.sh open` runs them.
 The single commands, which work on Linux and macOS without Nix or a container, are:
 
 ```sh

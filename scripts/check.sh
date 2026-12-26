@@ -28,6 +28,7 @@ quality() {
     haskell_files | xargs -0 hlint -j
     module_rules
     markdownlint-cli2
+    relative_links
     # Compared with the empty tree, so that committed whitespace errors fail too.
     git diff --check "$(git hash-object -t tree /dev/null)"
 }
@@ -40,6 +41,37 @@ module_rules() {
         only+=(--only="Avoid restricted $kind")
     done
     haskell_files ':!test*' | xargs -0 hlint -j --hint=scripts/module-rules.yaml --show "${only[@]}"
+}
+
+# Check that every relative link in a Markdown file, also that of an image, leads to a file or directory, and to a heading if it names one.
+# Markdownlint checks the links to headings of the same file.
+relative_links() {
+    git ls-files -z --cached --others --exclude-standard '*.md' ':!.agents' ':!.claude' | xargs -0 perl -CSD -0777 -ne '
+        # The inode stands for a file, since links from different directories name different paths.
+        my $inode = (stat $ARGV)[1];
+        my $directory = $ARGV =~ s{[^/]*$}{}r;
+        s/^ *```.*?^ *```$//gms;
+        for (/^#+ (.+)/gm) {
+            # GitHub also numbers repeated headings, so a link to the second one fails here.
+            my $anchor = lc s/\]\(.*?\)//gr;
+            $anchor =~ s/[^\w -]//g;
+            $anchor =~ tr/ /-/;
+            $targets{"$inode#$anchor"} = 1;
+        }
+        s/`.*?`//g;
+        while (/(?:\]\(|^\[(?!\^).*?\]: |\bsrc=")(?![a-z]+:)([^\s)"#]+)(#[^\s)"]*)?/gm) {
+            my $linked = (stat "$directory$1")[1];
+            $targets{$linked} = 1 if $linked;
+            push @links, [$linked . $2, "$ARGV: The link to $1$2 leads nowhere.\n"];
+        }
+        END {
+            for (@links) {
+                my ($target, $message) = @$_;
+                next if $targets{$target};
+                print STDERR $message;
+                $? = 1;
+            }
+        }'
 }
 
 specs() {
