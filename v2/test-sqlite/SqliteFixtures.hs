@@ -2,13 +2,8 @@
 Module      : SqliteFixtures
 Description : Shared database fixtures and SQLite test assertions
 
-'withDirectory' supplies an empty collections directory, 'withEmptyDatabase' an empty file inside it and a configured connection, and 'withDatabase' also installs the initial collection schema.
-They keep temporary files and connections within the test callback's lifetime.
-
+Most helpers keep their files and connections within the callback.
 A t'Holder' is a bearer text and the host it is presented to, and 'withPresented' runs an application function with the capabilities that the host yields for it, as the web server does.
-
-Shared article and grant values, insertion helpers, result assertions, and bounded waits support the SQLite test groups.
-'blockedUntil', 'commitWhileWaiting', and 'awaitBlocked' test how operations wait for the locks of other connections, 'awaitWaiting' how threads wait for each other, and 'failingOnSecondUse' interrupts a transaction after its first operation.
 -}
 module SqliteFixtures
     ( -- * Fixture values
@@ -120,15 +115,13 @@ rootFixture, childFixture :: StoredGrant
 rootFixture = StoredGrant (GrantSnapshot rootIdentifier Nothing (WholeCollection collection) (Set.fromList [minBound .. maxBound]) Nothing 0) (ByteString.replicate 32 1) Nothing
 childFixture = StoredGrant (GrantSnapshot childIdentifier (Just rootIdentifier) (OneArticle collection articleIdentifier) (Set.singleton ReadArticles) (Just (fromTimestamp (-1))) 1) (ByteString.replicate 32 2) (Just "phone")
 
--- | A link that reads the collection for seven days.
 readRequest :: LinkRequest
 readRequest = LinkRequest (Set.singleton ReadArticles) LinkToCollection (valid (mkLifetime 7)) Nothing
 
--- | A generator that returns the same bytes each time.
 fixedBytes :: Int -> IO ByteString.ByteString
 fixedBytes count = pure . ByteString.pack $ take count [0x20 ..]
 
--- | A value of a fixture, which a test can’t do without.
+-- | A value that a test can’t do without.
 valid :: (Show e) => Either e a -> a
 valid = either (error . show) id
 
@@ -193,7 +186,7 @@ insertGrants connection owner grants = do
 
 data Holder = Holder CollectionHost Text.Text
 
--- | A host for a directory in its place at a fixed time, with the generator 'fixedBytes'.
+-- | A host for a directory in its place, with the generator 'fixedBytes'.
 hostAt :: UTCTime -> CollectionDirectory -> IO CollectionHost
 hostAt now directory = CollectionHost directory (pure True) (pure now) fixedBytes 5000 <$> newTurns 100 1000000
 
@@ -225,18 +218,16 @@ assertLeft expected = either (@?= expected) (const (assertFailure "unexpected su
 await :: IO a -> IO a
 await action = timeout 2000000 action >>= maybe (assertFailure "timed out") pure
 
--- | The connection has no open transaction.
 assertAutocommit :: Connection -> Assertion
 assertAutocommit connection = Direct.getAutoCommit (connectionHandle connection) >>= (@?= True)
 
 data CallbackFailure = CallbackFailure deriving stock (Eq, Show)
 instance Exception CallbackFailure
 
--- | A callback for an operation that should fail before it.
 unexpectedCallback :: Connection -> IO ()
 unexpectedCallback _ = assertFailure "callback ran"
 
--- | A clock with a fixed time that also runs the action when it is used for the second time.
+-- | A clock that also runs the action when it is used for the second time.
 failingOnSecondUse :: UTCTime -> IO () -> IO (IO UTCTime)
 failingOnSecondUse instant action = do
     uses <- newIORef (0 :: Int)
@@ -249,7 +240,6 @@ failingOnSecondUse instant action = do
 -- Blocked operations
 ------------------------------------------------------------------------
 
--- | Return once the thread waits for an 'MVar'.
 awaitWaiting :: ThreadId -> IO ()
 awaitWaiting thread = do
     status <- threadStatus thread

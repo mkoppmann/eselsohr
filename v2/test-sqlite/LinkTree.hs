@@ -2,11 +2,8 @@
 Module      : LinkTree
 Description : A stored tree of links and operations that compete for it
 
-'grantTree' has every kind of scope and permission, names, and expired links, and 'withTree' and 'withTreeFile' store it with two articles.
+'grantTree' has every kind of scope and permission, names, and expired links.
 Its grants have numbers from 1, the owner’s, to 7, from which 'identifierOf' and 'bearerOf' compute the identifiers and the bearers, also those of links that 'grantBelow' adds.
-'withGrants' stores other grants with the same articles, and 'storedGrants' reads all grants back.
-
-'writesOf' are operations that change the collection with one of these bearers, and 'interleaved' lets one operation wait for another one on a second connection.
 -}
 module LinkTree
     ( -- * The tree
@@ -63,7 +60,6 @@ import SqliteFixtures
 -- The tree
 ------------------------------------------------------------------------
 
--- | The stored grants, whose numbers follow the order of their insertion.
 grantTree :: Tree StoredGrant
 grantTree =
     Node
@@ -79,7 +75,7 @@ grantTree =
     whole = WholeCollection collection
     article = OneArticle collection articleIdentifier
 
--- | A grant below another one, at depth one if this is the owner and otherwise at depth two.
+-- | The numbers are those of the parent and of the new grant, whose depth is 1 if the owner is the parent, and otherwise 2.
 grantBelow :: Int -> Int -> Permissions -> Scope -> Integer -> Maybe Text -> StoredGrant
 grantBelow parent number permissions scope seconds =
     StoredGrant (GrantSnapshot (identifierOf number) (Just (identifierOf parent)) scope permissions (Just (later seconds)) (if parent == 1 then 1 else 2)) (bearerHash (bearerOf number))
@@ -87,7 +83,7 @@ grantBelow parent number permissions scope seconds =
 atDepth :: Int -> StoredGrant -> StoredGrant
 atDepth depth stored = stored{storedGrant = (storedGrant stored){grantDepth = depth}}
 
--- | The identifiers of the numbers 1 to 9, in an order that differs from the one of the numbers.
+-- | Identifiers in another order than the numbers 1 to 9.
 identifierOf :: Int -> CapabilityId
 identifierOf number = valid (parseCapabilityId ("123e4567-e89b-42d3-a456-" <> Text.justifyRight 12 '0' (Text.show (number * 7 `mod` 10))))
 

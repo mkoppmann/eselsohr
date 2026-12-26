@@ -3,11 +3,7 @@ Module      : ListingTests
 Description : Protected listing tests
 
 'listingTests' compares the pages of generated collections with a filter and a sort of the same articles in Haskell.
-The generated articles were added at three different times, so many of them share one, and their number is often close to a multiple of the page size.
-Some of the lists are limited to a tag, to a searched text, or to both.
-The same comparison covers the sizes of both lists, the number of all articles, the tags in use, the articles beside a page, and both kinds of focus.
-
-Other cases cover the authority that a listing needs, malformed articles on and outside of the page, and the end of the transaction before the rows are checked.
+Many of the generated articles were added at the same time, and their number is often close to a multiple of the page size.
 -}
 module ListingTests (listingTests) where
 
@@ -54,10 +50,8 @@ pageTests =
                     let pages = listingPages (expected articles (View chosen limit 1))
                     listings <- forM [1 .. pages] $ \page -> requireRight =<< list connection bearer (View chosen limit page) Nothing
                     assertSame (map (expected articles . View chosen limit) [1 .. pages]) listings
-                    -- All pages together contain each article of the list once and in order.
                     let contained = [stored | stored <- newestFirst storedArticle articles, chosen == Everything || articleState (storedArticle stored) == Unread, matches limit (storedArticle stored)]
                     assertSame contained (concatMap listingArticles listings)
-                    -- Outside of the list, the nearest page counts.
                     forM_ [(minBound, 1), (0, 1), (pages + 1, pages), (maxBound, pages)] $ \(page, nearest) ->
                         list connection bearer (View chosen limit page) Nothing >>= assertSame (Right (expected articles (View chosen limit nearest)))
         , focusTest "an identifier finds the page of every kind of article" (ShowArticle . articleId)
@@ -154,7 +148,7 @@ searchTests =
   where
     revisedNumber = fromInteger :: Integer -> Int
     titles = ["Über Straßen", "ÜBER ALLES", "uber", "u\x308\&ber", "ΟΔΟΣ", "ﬁne", "Haskell", "Plain"]
-    -- The URLs are https://example.com/1 and so on, and the newest article comes first.
+    -- The newest article comes first.
     searches =
         [ ("über", [2, 1])
         , ("ÜBER", [2, 1])
@@ -221,17 +215,17 @@ storageTests =
     testGroup
         "Stored state"
         [ testCase "a malformed article fails only the pages that contain it or lie beside it" . withCollection (map numbered [1 .. 200]) $ \connection bearer -> do
-            -- The newest article has the number 200, so number 100 is the first one of the third page.
+            -- Number 100 is the first article of the third page.
             SQL.execute connection "UPDATE article SET url = 'invalid' WHERE id = ?" . Only =<< requireRight (toArticleBytes (articleId (storedArticle (numbered 100))))
             results <- forM [1 .. 4] $ \page -> either Just (const Nothing) <$> list connection bearer (unlimited Everything page) Nothing
             results @?= [Nothing, Just StoreCorrupt, Just StoreCorrupt, Nothing]
 
-            -- Number 1 is on the last page, but its URL is requested with the first one.
+            -- Number 1 is on the last page.
             SQL.execute_ connection "UPDATE article SET title = ' ' WHERE created_at = 1"
             list connection bearer (unlimited Everything 1) (Just (FindUrl (articleUrl (storedArticle (numbered 1))))) >>= assertLeft StoreCorrupt
         , testCase "duplicate articles are corruption" . withCollection (map numbered [1 .. 100]) $ \connection bearer -> do
             replaceArticles connection "SELECT * FROM article UNION ALL SELECT * FROM article WHERE created_at = 1"
-            -- One copy is the last article of the second page, and the other one comes after it.
+            -- The second copy comes after the second page.
             list connection bearer (unlimited Everything 2) Nothing >>= assertLeft StoreCorrupt
         , testCase "a focus on a duplicate article is corruption" . withCollection (map numbered [1 .. 100]) $ \connection bearer -> do
             replaceArticles connection "SELECT * FROM article UNION ALL SELECT * FROM article WHERE created_at = 60"
@@ -272,7 +266,6 @@ storageTests =
 -- The expected listings
 ------------------------------------------------------------------------
 
--- | The listing of an existing page without a focus, computed from all articles.
 expected :: [StoredArticle] -> View -> Listing StoredArticle
 expected articles view = listingOf storedArticle articles view Nothing
 
@@ -288,7 +281,6 @@ collections = do
     changes <- vectorOf count ((,,,,) <$> elements states <*> choose (0, 2) <*> elements ["", "haskell", "haskell, security", "functional programming, haskell"] <*> elements ["Article", "Über Straßen", "ΟΔΟΣ", "100% [a]*"] <*> elements ["", "Path/"])
     pure [stored{storedArticle = (setReadState state (retag (fixture (parseTags tags)) (storedArticle stored))){articleCreatedAt = fromTimestamp time}} | (number, (state, time, tags, title, path)) <- zip identifiers changes, let stored = titled title (addressed ("https://example.com/" <> path <> Text.show number) (numbered number))]
 
--- | A collection with the limits of its lists, which are often none.
 limited :: Gen (Limits, [StoredArticle])
 limited = (,) <$> oneof [pure noLimits, Limits <$> elements [Nothing, Just (tag "haskell"), Just (tag "security")] <*> oneof [pure Nothing, Just . searched <$> elements texts]] <*> collections
   where
@@ -319,11 +311,9 @@ numbered number = StoredArticle (newArticle identifier title url (fromTimestamp 
 tag :: Text -> Tag
 tag = fixture . mkTag
 
--- | A tag as the only limit.
 only :: Tag -> Limits
 only name = Limits (Just name) Nothing
 
--- | A text as the only limit.
 search :: Text -> Limits
 search text = Limits Nothing (Just (searched text))
 
@@ -345,7 +335,6 @@ fixture = either (error . show) id
 childOf :: [Permission] -> Scope -> StoredGrant
 childOf permissions scope = childFixture{storedGrant = (storedGrant childFixture){grantPermissions = Set.fromList permissions, grantScope = scope, grantExpiresAt = Just deadline}, storedTokenHash = zeroDigest}
 
--- | A collection with its owner grant and the articles, and the bearer of the owner.
 withCollection :: [StoredArticle] -> (Connection -> Bearer -> IO a) -> IO a
 withCollection articles use = withEmptyDatabase $ \_ _ connection -> do
     -- The properties create many collections, which don’t have to survive a power loss.

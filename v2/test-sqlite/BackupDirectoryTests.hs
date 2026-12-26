@@ -2,8 +2,7 @@
 Module      : BackupDirectoryTests
 Description : Tests of storing backups and deleting old ones
 
-The tests of whole runs use a directory with two filled collections, another one for the backups, and a clock that always shows the same time.
-The files that they place there before a run contain their own names, so that a changed one is noticed.
+The files that the tests place in the directory before a run contain their own names, so that a changed one is noticed.
 What the command prints is tested in @ExecutableTests@ of the web suite.
 -}
 module BackupDirectoryTests (backupDirectoryTests, withCollections) where
@@ -59,7 +58,7 @@ nameTests =
         [ testCase "a name contains the collection and the time in UTC" $ do
             backupFileName (BackupFile collection now Complete) @?= "123e4567-e89b-42d3-a456-426614174000.2026-12-25T20-14-01Z.sqlite"
             backupFileName (BackupFile collection now Incomplete) @?= "123e4567-e89b-42d3-a456-426614174000.2026-12-25T20-14-01Z.tmp"
-            -- A fraction of a second is left out, so that the backup isn’t from the future.
+            -- No backup may seem to be from the future.
             backupFileName (BackupFile collection (addUTCTime 0.9 now) Complete) @?= backupFileName (BackupFile collection now Complete)
         , testProperty "every name is read back" . forAll someFiles $ \files ->
             map (parseBackupFileName . backupFileName) files === map Just files
@@ -67,7 +66,7 @@ nameTests =
             (name, parseBackupFileName name) @?= (name, Nothing)
         ]
 
--- | Names that somebody else gave, most of which look almost like one of a backup.
+-- | Names that somebody else gave.
 foreignNames :: [FilePath]
 foreignNames =
     [ ""
@@ -131,7 +130,6 @@ choiceTests =
         ]
   where
     timesOf kind files = sort [begun file | file <- files, completeness file == kind]
-    -- As many runs as there are files are enough for all of them.
     repeated files = timesOf Complete (iterate again files !! length files)
     again files = either (const files) (\chosen -> filter (`notElem` chosen) files) (outdated now days Nothing files)
 
@@ -272,7 +270,6 @@ runTests =
     remainingOf owner target = map begun . filter ((== owner) . backedUp) <$> backupsIn target
     backupsIn target = concatMap (maybe [] pure . parseBackupFileName) <$> listDirectory target
 
--- | Supply a directory with two filled collections and an empty one for backups.
 withCollections :: (CollectionDirectory -> FilePath -> IO a) -> IO a
 withCollections use = withStoredFile $ \_ root -> do
     let path = collectionPath root otherCollection
@@ -313,7 +310,7 @@ days = 30
 daysAgo :: Integer -> BackupFile
 daysAgo number = BackupFile collection (addUTCTime (negate (fromInteger number * nominalDay)) now) Complete
 
--- | Files of one collection with different names, from the last 60 days or, in some cases, from the future.
+-- | Files of one collection with different names, in some cases also from the future.
 someFiles :: Gen [BackupFile]
 someFiles = do
     earliest <- frequency [(4, pure 0), (1, pure (-86400))]

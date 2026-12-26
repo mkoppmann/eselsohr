@@ -2,12 +2,8 @@
 Module      : CollectionDeletionTests
 Description : Protected deletion tests of a whole collection
 
-'collectionDeletionTests' delete the collection of 'grantTree' with the bearer of each of its grants, of which only the owner’s succeeds.
-A deletion leaves the identity and the schema version of an intact file, also if rows were malformed or referred to nothing, and every bearer is denied afterward like an unknown one.
+The tests try to delete the collection of 'grantTree' with the bearer of each of its grants.
 As a comparison, no other operation of the owner leaves a collection without its owner grant.
-
-Real connections with barriers cover operations that begin before a deletion or wait for it, and a connection that has the file open for the whole time.
-A deletion that fails, is cancelled, or can’t commit leaves every row in place.
 -}
 module CollectionDeletionTests (collectionDeletionTests) where
 
@@ -161,7 +157,7 @@ orderTests =
         ]
 
 {- | Start a deletion whose commit has to wait for a transaction that has read every row.
-The first action ends this transaction, after checking that it still reads the same, and the second one waits for the result of the deletion.
+The first action ends this transaction, and the second one waits for the result of the deletion.
 -}
 deletingWhileRead :: FilePath -> Connection -> (IO () -> IO (Either StoreError ()) -> IO a) -> IO a
 deletingWhileRead path connection use = SQL.withConnection path $ \reader -> do
@@ -240,14 +236,12 @@ newUrl = valid (parseWebUrl "https://example.com/new")
 -- Assertions
 ------------------------------------------------------------------------
 
--- | The numbers of articles, their tags, grants, and permissions, whatever they contain.
 rowCounts :: Connection -> IO [Int]
 rowCounts connection = concat <$> SQL.query_ connection "SELECT (SELECT count(*) FROM article), (SELECT count(*) FROM article_tag), (SELECT count(*) FROM capability), (SELECT count(*) FROM capability_permission)"
 
 completeCounts :: [Int]
 completeCounts = [2, sum (length . tagList . articleTags . storedArticle <$> [articleFixture, otherArticle]), length grantTree, sum (Set.size . grantPermissions . storedGrant <$> grantTree)]
 
--- | The file is intact and has its identity and schema version, but neither articles nor grants.
 assertDeleted :: Connection -> Assertion
 assertDeleted connection = do
     rowCounts connection >>= (@?= [0, 0, 0, 0])
@@ -256,7 +250,6 @@ assertDeleted connection = do
     SQL.query_ connection "PRAGMA integrity_check" >>= (@?= [Only ("ok" :: Text)])
     assertAutocommit connection
 
--- | Nothing of the tree or its articles has changed.
 assertComplete :: Connection -> Assertion
 assertComplete connection = do
     storedGrants connection >>= assertSame (toList grantTree)

@@ -2,16 +2,8 @@
 Module      : DescendantTests
 Description : Protected listing and revocation tests of the links below a grant
 
-'descendantTests' lists the stored 'grantTree' with the bearer of each of its grants.
-Each list must be exactly the part of the tree below the presented grant, and contain nothing about any other grant.
-Titles of articles appear only for a presented grant that may read them.
-
-A grant that can’t inspect links and an expired or revoked one are denied before any link is loaded, which a link whose name can’t be read shows.
-A malformed link fails every list that contains it, and no other.
-
-Each bearer of the tree also tries to revoke each of its grants and a missing one, which removes exactly the links below that a grant with RevokeLinks may reach.
-Real connections with barriers cover edits, issuances, and lists that begin before a revocation or wait for it.
-A revocation that fails, is cancelled, or can’t commit leaves every grant in place.
+The tests present each bearer of 'grantTree' and compare the listed and the revoked links with the part of the tree below its grant.
+A link whose name can’t be read shows whether an operation has loaded it.
 -}
 module DescendantTests (descendantTests) where
 
@@ -320,7 +312,7 @@ rollbackTests =
             assertComplete connection
         ]
   where
-    -- The second check uses the clock again, after the link has been deleted.
+    -- The second check uses the clock again.
     revokeAndCheck connection clock = runWriteTransaction connection (bearerOf 1) clock $ do
         checkRevocation (identifierOf 2) >>= mapM_ removeLink
         void (checkRevocation (identifierOf 6))
@@ -332,7 +324,6 @@ rollbackTests =
 -- Fixtures
 ------------------------------------------------------------------------
 
--- | An empty tree with only the owner’s grant, which has the number 1.
 withCollection :: (Connection -> IO a) -> IO a
 withCollection = withGrants [rootLabel grantTree] . const
 

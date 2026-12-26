@@ -2,8 +2,7 @@
 Module      : CleanupTests
 Description : Tests of removing the files of deleted collections
 
-The tests clean up a directory with a deleted collection beside one that is in use, or with files that only look like a deleted collection, and compare the files afterward.
-What the command prints, and that a running server prevents it, is tested with the executable, in @ExecutableTests@ of the web suite.
+What the command prints, and that a running server prevents it, is tested in @ExecutableTests@ of the web suite.
 -}
 module CleanupTests (cleanupTests) where
 
@@ -88,9 +87,7 @@ removalTests =
             contents directory >>= assertSame before
         ]
 
-{- | The journal of a write that changed every page of this database and was interrupted before its end.
-The format is described at <https://www.sqlite.org/fileformat2.html#the_rollback_journal>.
--}
+-- | The journal of an interrupted write that changed every page, in the format of <https://www.sqlite.org/fileformat2.html#the_rollback_journal>.
 journalOf :: ByteString -> ByteString
 journalOf database = Lazy.toStrict . toLazyByteString $ header <> byteString (ByteString.replicate (512 - 28) 0) <> foldMap record [1 .. pages]
   where
@@ -145,7 +142,6 @@ refusalTests =
     changing :: [SQL.Query] -> FilePath -> IO ()
     changing statements path = SQL.withConnection path $ \connection -> forM_ statements $ \statement -> SQL.query_ connection statement :: IO [[SQLData]]
 
--- | Change the file of a deleted collection, and expect that it stays with this problem.
 refused :: String -> CleanupProblem -> (FilePath -> IO ()) -> TestTree
 refused name problem change = testCase name . withDeleted $ \root _ -> change (pathIn root) >> staysWith problem root
 
@@ -163,7 +159,6 @@ staysWith problem root = do
 -- Helpers
 ------------------------------------------------------------------------
 
--- | Supply a directory with a deleted collection and one that is in use, and an empty one for backups.
 withDeleted :: (CollectionDirectory -> FilePath -> IO a) -> IO a
 withDeleted use = withCollections $ \root target -> deleteStored root >> use root target
 

@@ -2,18 +2,7 @@
 Module      : AddTests
 Description : Protected article addition and deletion tests
 
-'addTests' checks that adding requires AddArticles on the whole collection inside the write transaction, inserts an unread article at revision zero created at the authorization instant in whole microseconds, and stores at most one article per URL.
-Only a grant with ReadArticles may learn that a URL was already stored; every other grant must receive the same result for a new and a stored URL, and both must be written to the file.
-Failure cases cover a one-article grant, a primary-key collision from a fixed generator, and rollback after an exception and after cancellation.
-
-'quotaTests' checks that a full collection gives every grant with AddArticles the same result for a new and a stored URL and writes nothing, that it accepts additions again after a deletion, and that a grant without AddArticles is denied before the articles are counted.
-Two connections compete for the last free place.
-
-'previewTests' checks that a preview returns what the addition after it returns, for every grant with AddArticles, that it writes nothing, and that it is denied like the addition.
-A trace of the statements shows when a preview looks for the URL, which would take time that reveals a stored one.
-
-'deletionTests' checks that deleting requires only DeleteArticles on the article, removes the grants scoped to it with their descendants and no others, and has the same result for a missing article.
-Failure cases cover expiry, revocation, and rollback after an exception, a cancellation, and a blocked commit.
+Where one test covers many sets of permissions, a single database serves all of them, because every commit waits for the disk.
 -}
 module AddTests (addTests, quotaTests, previewTests, deletionTests) where
 
@@ -139,7 +128,6 @@ addTests =
             assertAutocommit connection
         ]
   where
-    -- All grants use one database, and each starts with a single commit, because every commit waits for the disk.
     checkAdditions known required = withAddDatabase $ \connection _ -> forM_ otherPermissionSets $ \others -> do
         let permissions = required <> others
         holder <- SQL.withTransaction connection $ do
@@ -263,7 +251,6 @@ previewTests =
             statements contributor 3 storedUrl >>= (@?= fresh)
             assertBool "the articles were not counted" (any (Text.isInfixOf "count(*)") fresh)
 
-            -- The trace contains the values of the parameters.
             forM_ [(2, False), (3, True)] $ \(limit, expected) -> forM_ [freshUrl, storedUrl] $ \url -> do
                 asked <- any (Text.isInfixOf (renderWebUrl url)) <$> statements owner limit url
                 (limit, asked) @?= (limit, expected)
@@ -420,7 +407,7 @@ storedUrl = articleUrl (storedArticle articleFixture)
 newTitle :: Title
 newTitle = either (error . show) id (mkTitle "A new article")
 
--- | A second article that is read and has another revision, with the identifier and URL that additions use.
+-- | A second article, with the identifier and URL that additions use.
 otherArticle :: StoredArticle
 otherArticle = articleFixture{storedArticle = setReadState Read (storedArticle articleFixture){articleId = newIdentifier, articleUrl = newUrl}, storedRevision = 7}
 
@@ -430,15 +417,14 @@ scopedGrant = either (error . show) id (parseCapabilityId "123e4567-e89b-42d3-a4
 scopedChild = either (error . show) id (parseCapabilityId "123e4567-e89b-42d3-a456-426614174023")
 otherGrant = either (error . show) id (parseCapabilityId "123e4567-e89b-42d3-a456-426614174024")
 
--- | Every set of the permissions that decide neither about an addition nor about its result, without ChangeTags.
+-- | Every set of the permissions that change neither whether an addition is allowed nor what it returns, without ChangeTags.
 otherPermissionSets :: [[Permission]]
 otherPermissionSets = filterM (const [False, True]) (filter (`notElem` [AddArticles, ReadArticles, ChangeTags]) [minBound .. maxBound])
 
--- | A test for the 'otherPermissionSets' and one for the same sets with ChangeTags, because one for all of them can take too long on a slow disk.
+-- | A test for the 'otherPermissionSets' and one for the same sets with ChangeTags, because a single one can take too long on a slow disk.
 withAndWithoutTags :: String -> ([Permission] -> Assertion) -> TestTree
 withAndWithoutTags name check = testGroup name [testCase "without ChangeTags" (check []), testCase "with ChangeTags" (check [ChangeTags])]
 
--- | A quota that none of the tests reaches.
 quota :: Natural
 quota = 5000
 
@@ -460,13 +446,11 @@ withDeletionDatabase use = withEmptyDatabase $ \path _ connection -> do
     mapM_ (insertArticle connection) [articleFixture, otherArticle]
     bearerFor goldenToken >>= use path connection
 
--- | Install a child of the root for 'zeroToken'.
 installHolder :: Connection -> [Permission] -> Scope -> IO Bearer
 installHolder connection permissions scope = do
     insertGrant connection collection (StoredGrant (GrantSnapshot childIdentifier (Just rootIdentifier) scope (Set.fromList permissions) (Just deadline) 1) zeroDigest Nothing)
     bearerFor zeroToken
 
--- | Revoke the grant of 'installHolder'.
 removeHolder :: Connection -> IO ()
 removeHolder connection = SQL.execute connection "DELETE FROM capability WHERE token_hash = ?" (Only zeroDigest)
 
@@ -491,7 +475,7 @@ storedGrants connection = do
 bearerFor :: Text -> IO Bearer
 bearerFor = requireRight . parseBearer
 
--- | A value that SQLite changes when another connection has written to the file.
+-- | A value that changes when another connection has written to the file.
 dataVersion :: Connection -> IO [Only Int64]
 dataVersion connection = SQL.query_ connection "PRAGMA data_version"
 

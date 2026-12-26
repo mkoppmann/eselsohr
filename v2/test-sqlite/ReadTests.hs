@@ -1,11 +1,6 @@
 {- |
 Module      : ReadTests
 Description : Protected article read tests
-
-'readTests' checks that stored grants authorize exactly the requested article or the lists of the collection, and that returned articles retain their revisions.
-Cases also cover malformed storage, grant changes between transactions, and the transaction clock.
-
-Concurrency and failure tests check lock release, rollback, cancellation, and preservation of the caller's exception masking state.
 -}
 module ReadTests (readTests) where
 
@@ -394,7 +389,6 @@ readWithClock clock connection bearer = readArticle connection bearer clock
 listAt :: Connection -> Bearer -> IO (Either StoreError [StoredArticle])
 listAt = listWithClock (pure instant)
 
--- | The first page of all articles, which contains both fixtures.
 listWithClock :: IO UTCTime -> Connection -> Bearer -> IO (Either StoreError [StoredArticle])
 listWithClock clock connection bearer = fmap listingArticles <$> listArticles connection bearer clock (unlimited Everything 1) Nothing
 
@@ -432,6 +426,6 @@ loosenArticles connection = do
     SQL.execute_ connection "CREATE TABLE article AS SELECT * FROM copy"
     SQL.execute_ connection "PRAGMA foreign_keys = ON"
 
--- | A URL distinct from the first article's, because a collection stores each URL once.
+-- | Another URL than the one of the first article, because a collection stores each URL once.
 secondUrl :: WebUrl
 secondUrl = either (error . show) id (parseWebUrl "https://example.com/second")

@@ -1,8 +1,6 @@
 {- |
 Module      : Main
-Description : SQLite adapter test suite entry point
-
-The SQLite suite reports the engine version and compile options, verifies the expected bundled engine without optional parts, and runs all adapter and Store runtime test groups.
+Description : Entry point of the SQLite adapter test suite
 -}
 module Main (main) where
 
