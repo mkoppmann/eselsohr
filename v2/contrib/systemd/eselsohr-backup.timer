@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily backup of all Eselsohr collections
+
+[Timer]
+OnCalendar=daily
+# Catches up on a run during which the machine was off.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,13 @@
+[Unit]
+Description=Socket of Eselsohr
+# Otherwise, a request would start a stopped service, for example during a restore.
+PartOf=eselsohr.service
+
+[Socket]
+ListenStream=/run/eselsohr/socket
+SocketGroup=eselsohr
+SocketMode=0660
+# A program that still has the old socket then receives no more requests.
+RemoveOnStop=true
+# An address other than the loopback one may only exist some time after the start.
+FreeBind=true

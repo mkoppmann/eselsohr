@@ -1,0 +1,24 @@
+# Backs up all collections. eselsohr-backup.timer starts it every day.
+# The NixOS module adds the restrictions of eselsohr.service, which matter less here, because no request reaches this service.
+
+[Unit]
+Description=Back up all Eselsohr collections
+
+[Service]
+Type=oneshot
+Environment=ESELSOHR_DATA_DIR=/var/lib/eselsohr
+EnvironmentFile=/etc/eselsohr.conf
+ExecStart=/usr/local/bin/eselsohr-v2 backup-all /var/lib/eselsohr-backup
+# A run that doesn’t end would prevent all later ones.
+TimeoutStartSec=1h
+
+User=eselsohr
+Group=eselsohr
+# Only these two directories are writable.
+ProtectSystem=strict
+StateDirectory=eselsohr eselsohr-backup
+StateDirectoryMode=0700
+UMask=0077
+
+LimitCORE=1
+PrivateNetwork=true
