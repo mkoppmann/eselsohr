@@ -27,7 +27,7 @@ clean() {
 trap 'clean; rm -rf "$backup" "$output" "$pages" "$backups" "$sockets"' EXIT
 
 start() {
-    docker run --detach --name "$name" --read-only --ulimit core=0 \
+    docker run --detach --name "$name" --read-only --ulimit core=1 \
         --network "$name" --network-alias "${origin#https://}" --publish 127.0.0.1::6979 --volume "$name:/data" \
         --env ESELSOHR_PUBLIC_ORIGIN="$origin" eselsohr-v2 >/dev/null
     # Any answer will do, but Docker already accepts connections before Eselsohr listens.
@@ -42,7 +42,7 @@ request() { # PATH [ARGUMENT...]
 
 # Runs a command in a second container with the volume of the first one, which can be stopped, and the directory for the backups.
 second() { # COMMAND [ARGUMENT...]
-    timeout --signal KILL 20 docker run --rm --interactive --read-only --ulimit core=0 --network none --log-driver none \
+    timeout --signal KILL 20 docker run --rm --interactive --read-only --ulimit core=1 --network none --log-driver none \
         --volumes-from "$name" --volume "$backups:/backups" --env ESELSOHR_PUBLIC_ORIGIN="$origin" eselsohr-v2 "$@"
 }
 
@@ -168,7 +168,7 @@ request "$owner/add" --data-urlencode url=http://website.test/ --data title=
 
 echo "The container listens on a Unix socket with the group of its directory"
 docker rm --force "$name" >/dev/null
-docker run --detach --name "$name" --read-only --ulimit core=0 --network "$name" --volume "$name:/data" \
+docker run --detach --name "$name" --read-only --ulimit core=1 --network "$name" --volume "$name:/data" \
     --volume "$sockets:/run/eselsohr" --env ESELSOHR_LISTEN=/run/eselsohr/socket \
     --env ESELSOHR_PUBLIC_ORIGIN="$origin" eselsohr-v2 >/dev/null
 page=$(curl --silent --show-error --fail --retry 20 --retry-delay 1 --retry-all-errors --max-time 10 \

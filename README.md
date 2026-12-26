@@ -121,7 +121,7 @@ These commands start the image with Docker:
 nix build .#image
 docker load --input result
 docker network create eselsohr
-docker run --detach --name eselsohr --restart unless-stopped --read-only --ulimit core=0 \
+docker run --detach --name eselsohr --restart unless-stopped --read-only --ulimit core=1 \
   --network eselsohr --publish 127.0.0.1:6979:6979 --volume eselsohr:/data \
   --env ESELSOHR_PUBLIC_ORIGIN=https://bookmarks.example.org eselsohr-v2
 docker exec eselsohr eselsohr-v2 create-collection
@@ -215,7 +215,7 @@ services.eselsohr.backup.enable = true;
 With the container, prepare a directory with `install -d -m 700 -o 65532 -g 65532 /var/backups/eselsohr`, and let root run a second container every day, for example by a script in `/etc/cron.daily`:
 
 ```shell
-docker run --rm --read-only --ulimit core=0 --network none --log-driver none \
+docker run --rm --read-only --ulimit core=1 --network none --log-driver none \
   --volumes-from eselsohr --volume /var/backups/eselsohr:/backups \
   --env ESELSOHR_PUBLIC_ORIGIN=https://bookmarks.example.org eselsohr-v2 backup-all /backups
 ```
@@ -269,7 +269,7 @@ The second command may call the socket of Eselsohr still active, but stops it to
 
 ```shell
 offline() {
-  docker run --rm --interactive --read-only --ulimit core=0 --network none --log-driver none \
+  docker run --rm --interactive --read-only --ulimit core=1 --network none --log-driver none \
     --volumes-from eselsohr --env ESELSOHR_PUBLIC_ORIGIN=https://bookmarks.example.org eselsohr-v2 "$@"
 }
 
@@ -342,7 +342,7 @@ With Docker, a second container does this while the first one is stopped:
 
 ```shell
 docker stop eselsohr
-docker run --rm --read-only --ulimit core=0 --network none --log-driver none \
+docker run --rm --read-only --ulimit core=1 --network none --log-driver none \
   --volumes-from eselsohr --mount type=bind,source=/var/backups/eselsohr,target=/backups,readonly \
   --env ESELSOHR_PUBLIC_ORIGIN=https://bookmarks.example.org eselsohr-v2 cleanup --backups /backups
 docker start eselsohr
