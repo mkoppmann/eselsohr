@@ -129,6 +129,7 @@ library web
         Eselsohr.Web.Html
         Eselsohr.Web.LinksPage
         Eselsohr.Web.Offer
+        Eselsohr.Web.OpeningPage
         Eselsohr.Web.Page
         Eselsohr.Web.Route
         Eselsohr.Web.Server
@@ -374,6 +375,7 @@ test-suite eselsohr-web-test
         LinkPageTests
         LinksPageTests
         Markup
+        OpeningPageTests
         PageTests
         RawHttp
         RouteTests

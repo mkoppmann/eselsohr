@@ -1,0 +1,28 @@
+{- |
+Module      : Eselsohr.Web.OpeningPage
+Description : The page of a one-time link that nobody has opened
+
+The page only has the form that opens the link, because a request for a page must never open it.
+Applications show such a page to others as a preview, so it doesn’t say what the link permits, and 'renderOpeningPage' doesn’t learn it either.
+-}
+module Eselsohr.Web.OpeningPage (renderOpeningPage) where
+
+import Data.ByteString.Lazy (LazyByteString)
+import Data.Text (Text)
+import Eselsohr.Link (OpeningValue, renderOpeningValue)
+import Eselsohr.Store (DescribedUnopened (..))
+import Eselsohr.Web.Html (document)
+import Eselsohr.Web.Wording (expiration)
+import Lucid
+
+-- | The page for the presented bearer, with a new value for its form.
+renderOpeningPage :: Text -> DescribedUnopened -> OpeningValue -> LazyByteString
+renderOpeningPage presented (DescribedUnopened instant deadline) value = renderBS . document heading heading $ do
+    p_ "This link can be opened only once. The page then gets a new address, which you have to save, for example as a bookmark."
+    p_ "Open it in the browser in which you want to use it, and not inside a chat app."
+    p_ [class_ "quiet"] ("The link " <> toHtml (expiration instant deadline) <> ", whether you open it or not.")
+    form_ [method_ "post", action_ ("/b/" <> presented <> "/open")] $ do
+        input_ [type_ "hidden", name_ "opening", value_ (renderOpeningValue value)]
+        button_ [class_ "main"] "Open the link"
+  where
+    heading = "One-time link"

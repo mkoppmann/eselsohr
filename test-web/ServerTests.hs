@@ -295,14 +295,12 @@ secrecyTests =
         [ testCase "a denied bearer" . withStored $ \host owner -> do
             unknown <- unknownBearer owner
             expired <- addGrant owner 2 (Set.fromList [minBound .. maxBound]) (WholeCollection (collectionIdentifier owner)) (day 0)
-            unopened <- addGrant owner 3 (Set.fromList [minBound .. maxBound]) (WholeCollection (collectionIdentifier owner)) later
-            closeGrant owner unopened
-            forM_ [ownerToken owner <> ".", wellFormed, unknown, expired, unopened] $ \bearer -> allFail host bearer 404 ""
+            forM_ [ownerToken owner <> ".", wellFormed, unknown, expired] $ \bearer -> allFail host bearer 404 ""
         , testCase "a path or method outside the route table" . withStored $ \host owner ->
             forM_ [("GET", "/"), ("GET", "/unknown"), ("PUT", "/add"), ("POST", ""), ("DELETE", ""), ("POST", "/unknown")] $ \(method, path) ->
                 assertSecret host (ownerToken owner) (requestTo "evil.example" method (bearerPath (ownerToken owner) <> path) ("Content-Length: 0" : foreignOrigin) "") (Just 404) ""
         , testCase "no served action is missing here" . withStored $ \host owner -> do
-            replies <- forM ["/add", "/edit", "/state", "/link", "/delete", "/delete-collection"] $ \path ->
+            replies <- forM ["/add", "/edit", "/state", "/link", "/open", "/delete", "/delete-collection"] $ \path ->
                 (path,) <$> serveLogged host (request "POST" (bearerPath (ownerToken owner) <> path) ["Content-Length: 0"] "")
             [path | (path, (reply, _)) <- replies, fmap rawStatus reply /= Just 404] @?= servedActions
         , testCase "a rejected body" . withStored $ \host owner ->
@@ -322,13 +320,24 @@ secrecyTests =
             allFail host (ownerToken owner) 500 (named owner "is unavailable")
         , testCase "a corrupt article, for each request that reads it" . withStored $ \host owner -> do
             damage owner "UPDATE article SET title = ' Stored '"
-            forM_ [served | served <- servedRequests, servedStatus served /= 400, (servedPath served, servedStatus served) `notElem` [("/add", 303), ("/delete", 303), ("/link", 200), ("/delete-collection", 303)]] $ \served ->
+            forM_ [served | served <- servedRequests, servedStatus served /= 400, (servedPath served, servedStatus served) `notElem` [("/add", 303), ("/delete", 303), ("/link", 200), ("/open", 404), ("/delete-collection", 303)]] $ \served ->
                 fails host (ownerToken owner) served 500 (named owner "has corrupt data")
         , testCase "a collection that can be read but not written" . withStored $ \host owner -> do
             forM_ ((,) <$> ["article", "capability"] <*> ["INSERT", "UPDATE", "DELETE"]) $ \(table, event) ->
                 damage owner ("CREATE TRIGGER reject_" <> table <> event <> " BEFORE " <> event <> " ON " <> table <> " BEGIN SELECT RAISE(ABORT, 'rejected'); END")
             forM_ [served | served <- servedRequests, servedMethod served == "POST", servedStatus served < 400] $ \served ->
                 fails host (ownerToken owner) served 500 (named owner "is unavailable")
+        , testCase "an opening that fails" . withStored $ \host owner -> do
+            bearer <- addGrant owner 3 (Set.singleton ReadArticles) (WholeCollection (collectionIdentifier owner)) later
+            closeGrant owner bearer
+            let failing broken = fails broken bearer (Served "POST" "/open" ("opening=" <> openingValue) 303)
+            holdExclusive owner $ failing host 503 ""
+            holdWriteLock owner $ failing host 503 ""
+            failing host{hostClock = throwIO (ErrorCall (Char8.unpack (bearerPath bearer <> openingValue)))} 500 "A request failed with an exception of type ErrorCall.\n"
+            damage owner "CREATE TRIGGER reject_opening BEFORE UPDATE ON capability BEGIN SELECT RAISE(ABORT, 'rejected'); END"
+            failing host 500 (named owner "is unavailable")
+            damage owner "DELETE FROM collection_meta"
+            failing host 500 (named owner "has corrupt data")
         , testCase "an unexpected exception whose text contains the link" . withStored $ \host owner -> do
             let exception = ErrorCall ("failed for " <> Char8.unpack (bearerPath (ownerToken owner)))
             allFail host{hostClock = throwIO exception} (ownerToken owner) 500 "A request failed with an exception of type ErrorCall.\n"
@@ -460,6 +469,8 @@ servedRequests =
     , Served "GET" "/link" "" 200
     , Served "GET" ("/link?article=" <> encodeUtf8 storedArticle) "" 200
     , Served "GET" "/delete-collection" "" 200
+    , Served "GET" "/open" "" 200
+    , Served "GET" "?opened" "" 200
     , Served "POST" "/add" "url=https%3A%2F%2Fexample.com%2Fnew&title=New" 303
     , Served "POST" "/add" "url=https%3A%2F%2Fexample.com%2Fstored&title=New" 409
     , Served "POST" "/add" "url=&title=" 422
@@ -472,6 +483,7 @@ servedRequests =
     , Served "POST" "/state" ("read=" <> encodeUtf8 otherStoredArticle <> ".9223372036854775808") 400
     , Served "POST" "/link" ("permission=read&scope=" <> encodeUtf8 storedArticle <> "&days=7") 200
     , Served "POST" "/link" "permission=read&scope=123e4567-e89b-42d3-a456-426614174009&days=7" 409
+    , Served "POST" "/open" ("opening=" <> openingValue) 404
     , Served "POST" "/delete" ("article=" <> encodeUtf8 otherStoredArticle) 303
     , Served "POST" "/delete-collection" "" 422
     , Served "POST" "/delete-collection" "confirm=yes" 303
@@ -499,7 +511,7 @@ storedArticle = "123e4567-e89b-42d3-a456-426614174002"
 otherStoredArticle = "123e4567-e89b-42d3-a456-426614174003"
 
 {- | Check the status of the reply, if there is one, and all that reaches standard error.
-The secret of the bearer may appear in neither, and the reply may not name the origin of 'foreignOrigin'.
+The secret of the bearer and the submitted value of an opening may appear in neither, and the reply may not name the origin of 'foreignOrigin'.
 -}
 assertSecret :: CollectionHost -> Text -> ByteString -> Maybe Int -> ByteString -> Assertion
 assertSecret host bearer sent status written = do
@@ -507,11 +519,15 @@ assertSecret host bearer sent status written = do
     assertEqual (Char8.unpack (ByteString.take 400 sent)) (status, written) (rawStatus <$> reply, logged)
     forM_ reply $ \response -> do
         assertPageHeaders response
-        forM_ [secret, "evil.example"] $ \text ->
+        forM_ [secret, openingValue, "evil.example"] $ \text ->
             assertBool ("the reply contains " <> Char8.unpack text) . not $
                 any (text `ByteString.isInfixOf`) (rawBody response : map snd (rawHeaders response))
   where
     secret = encodeUtf8 (Text.splitOn "." bearer !! 2)
+
+-- | A well-formed value for the opening of a one-time link.
+openingValue :: ByteString
+openingValue = ByteString.replicate 64 97
 
 -- | A bearer that parses but names no existing collection.
 wellFormed :: Text

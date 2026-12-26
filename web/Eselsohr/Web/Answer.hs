@@ -9,12 +9,14 @@ A body that can’t be decoded gives 400 before any call of the Store, and any o
 Invalid texts of an article and an unconfirmed deletion of the collection give 422, and a conflict with the stored state 409, each with a page that names the problem.
 A rejected addition or edit also shows the submitted values again.
 
-An applied submission gives a redirect, except for a new link, because the redirect would need the new bearer in its address or in storage.
+An applied submission gives a redirect, except for a new link, because the redirect would need the bearer of someone else.
 The redirect is rendered from the presented bearer and the view, so nothing else of the request reaches it.
 It is the same for a deleted and a missing article, for a revoked and a missing link, and, without ReadArticles, for a new and a stored URL.
 If the deletion also ended the grant, the redirect leads to a notice that needs no bearer.
+Only the opening of a one-time link redirects to another bearer, which replaces the presented one.
 
 A denial gives the invalid-link page, a busy collection 503, and corrupt or unavailable storage 500 with an operator message that names the collection, never the bearer.
+A one-time link that nobody has opened gives the page that offers this at each address with a GET route.
 
 A body that is declared longer than 'bodyLimit' gives 413 before routing.
 A form with a chunked body gives 411, because it declares no length that the received body could be compared with.
@@ -48,11 +50,12 @@ import Eselsohr.Listing (Filter, View (..))
 import Eselsohr.Store (DescribedGrant, Failure (..), GrantView (..), IssuedLink (..), StoreFault (..))
 import Eselsohr.Store.Runtime (Collections, Presented (..), present)
 import Eselsohr.Web.DeletionPage (renderDeletionPage)
-import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditProblem (..), RejectedEdit (..), decodeAddForm, decodeConfirmation, decodeDeleteForm, decodeEditForm, decodeLinkForm, decodeRevokeForm, decodeStateForm)
-import Eselsohr.Web.Handler (ChangeOutcome (..), DeletionOutcome (..), LinkOutcome (..), PageContent (..), Reserved (..), SubmitOutcome (..), showDeletion, showLinks, showPage, showShared, submitArticle, submitCollectionDeletion, submitDeletion, submitEdit, submitLink, submitRevocation, submitState, withGrant)
+import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditProblem (..), RejectedEdit (..), decodeAddForm, decodeConfirmation, decodeDeleteForm, decodeEditForm, decodeLinkForm, decodeOpeningForm, decodeRevokeForm, decodeStateForm)
+import Eselsohr.Web.Handler (ChangeOutcome (..), DeletionOutcome (..), LinkOutcome (..), PageContent (..), Reserved (..), Shown (..), SubmitOutcome (..), showDeletion, showLinks, showPage, showShared, showUsable, submitArticle, submitCollectionDeletion, submitDeletion, submitEdit, submitLink, submitOpening, submitRevocation, submitState)
 import Eselsohr.Web.Html (Page (..), renderPage)
 import Eselsohr.Web.LinkPage (renderLinkPage)
 import Eselsohr.Web.LinksPage (linksAddress, renderLinksPage)
+import Eselsohr.Web.OpeningPage (renderOpeningPage)
 import Eselsohr.Web.Page (PageExtras (..), listAddress, plainPage, renderBearerPage, returnAddress)
 import Eselsohr.Web.Route (Action (..), Route (..), route)
 import Eselsohr.Web.SharePage (renderSharePage)
@@ -71,13 +74,14 @@ answer origin collections messages available nextChunk request
     | otherwise = case route (requestMethod request) (pathInfo request) of
         Just DeletionNotice -> pure (pageResponse status200 DeletionNoticePage)
         Just CollectionDeletionNotice -> pure (pageResponse status200 CollectionDeletionNoticePage)
-        Just (BearerPage bearer) -> showing bearer (\presented -> showPage (presentedReader presented) view Nothing) (contentResponse status200 bearer page{extrasSubmitted = added})
+        Just (BearerPage bearer) -> showing bearer (\presented -> showPage (presentedReader presented) view Nothing) (contentResponse status200 bearer page{extrasSubmitted = has "added", extrasOpened = has "opened"})
         Just (SharePage bearer) -> showing bearer (\presented -> showShared (presentedReader presented) view (parseShared (queryString request))) (reservedResponse status200 bearer page (uncurry (renderSharePage bearer view)))
         Just (LinksPage bearer) -> showing bearer (\presented -> showLinks (presentedReader presented) (presentedInspector presented) view) (reservedResponse status200 bearer page (uncurry (renderLinksPage bearer (viewPage view))))
         Just (DeletionPage bearer) -> showing bearer (\presented -> showDeletion (presentedReader presented) view) (reservedResponse status200 bearer page (renderDeletionPage bearer False))
-        Just (BearerAction bearer action) -> withPresented bearer $ \(Presented collection grants reader writer issuer _ _ _ revoker deleter) -> do
+        Just (BearerAction bearer action) -> withPresented bearer $ \(Presented collection grants reader writer issuer _ opener _ revoker deleter) -> do
             let submission :: (ByteString -> Maybe form) -> (form -> Eff es (Either Failure outcome)) -> (outcome -> Response) -> Eff es Response
-                submission decode submit result = withForm size nextChunk decode (submit >=> respondWith messages collection result)
+                submission decode submit result = withForm size nextChunk decode (submit >=> respondWith faults messages collection result)
+                faults = if action == OpenLink then openingFaults else usualFaults
             case action of
                 AddArticle -> submission decodeAddForm (uncurry (submitArticle grants reader writer available firstPage)) (submitResult bearer page (viewFilter view))
                 EditArticle -> submission decodeEditForm (submitEdit grants reader writer view) (changeResult bearer page view)
@@ -86,19 +90,20 @@ answer origin collections messages available nextChunk request
                 IssueLink -> submission decodeLinkForm (submitLink grants reader issuer view) (linkResult origin bearer page view)
                 RevokeLink -> submission decodeRevokeForm (submitRevocation grants revoker) (\() -> redirect (linksAddress bearer (viewPage view)))
                 DeleteCollection -> submission decodeConfirmation (submitCollectionDeletion grants reader deleter view) (collectionDeletionResult bearer page)
+                OpenLink -> submission decodeOpeningForm (submitOpening grants opener) (\opened -> redirect ("/b/" <> opened <> "?opened"))
         Nothing -> pure invalidLink
   where
     size = requestBodyLength request
     view = parseView (queryString request)
     -- A new article is the first of its list.
     firstPage = view{viewPage = 1}
-    added = any ((== "added") . fst) (queryString request)
+    has notice = any ((== notice) . fst) (queryString request)
     page = plainPage{extrasTitleOptional = isJust available}
     withPresented bearer use = maybe (pure invalidLink) use (present collections bearer)
 
     showing :: Text -> (Presented e1 -> DescribedGrant -> Eff es (Either Failure content)) -> (content -> Response) -> Eff es Response
     showing bearer content result = withPresented bearer $ \presented ->
-        withGrant (presentedGrant presented) (content presented) >>= respondWith messages (presentedCollection presented) result
+        showUsable (presentedGrant presented) (presentedOfferer presented) (content presented) >>= respondWith usualFaults messages (presentedCollection presented) (shownResponse bearer result)
 
     tooLarge = \case
         KnownLength declared -> declared > bodyLimit
@@ -137,23 +142,30 @@ readDeclaredBody declared nextChunk = go 0 []
 -- Responses
 ------------------------------------------------------------------------
 
-respondWith :: (e <: es) => Yield Text e -> CollectionId -> (outcome -> Response) -> Either Failure outcome -> Eff es Response
-respondWith messages collection result = \case
+-- | The pages for a busy collection and for corrupt or unavailable storage.
+data FaultPages = FaultPages Page Page
+
+usualFaults, openingFaults :: FaultPages
+usualFaults = FaultPages BusyPage ServerErrorPage
+openingFaults = FaultPages BusyOpeningPage FailedOpeningPage
+
+respondWith :: (e <: es) => FaultPages -> Yield Text e -> CollectionId -> (outcome -> Response) -> Either Failure outcome -> Eff es Response
+respondWith pages messages collection result = \case
     Right outcome -> pure (result outcome)
     Left failure -> do
-        let (message, response) = failureResult collection failure
+        let (message, response) = failureResult pages collection failure
         mapM_ (yield messages) message
         pure response
 
--- | The operator message, if any, and the response for a denial or a fault, which every route answers alike.
-failureResult :: CollectionId -> Failure -> (Maybe Text, Response)
-failureResult collection = \case
+-- | The operator message, if any, and the response for a denial or a fault, which differ between routes only in the pages for a fault.
+failureResult :: FaultPages -> CollectionId -> Failure -> (Maybe Text, Response)
+failureResult (FaultPages busy failed) collection = \case
     Denied -> (Nothing, invalidLink)
-    Fault Busy -> (Nothing, mapResponseHeaders (("Retry-After", "1") :) (pageResponse status503 BusyPage))
+    Fault Busy -> (Nothing, mapResponseHeaders (("Retry-After", "1") :) (pageResponse status503 busy))
     Fault Corrupt -> serverError "has corrupt data"
     Fault Unavailable -> serverError "is unavailable"
   where
-    serverError problem = (Just ("Collection " <> renderCollectionId collection <> " " <> problem <> "."), pageResponse status500 ServerErrorPage)
+    serverError problem = (Just ("Collection " <> renderCollectionId collection <> " " <> problem <> "."), pageResponse status500 failed)
 
 submitResult :: Text -> PageExtras -> Filter -> SubmitOutcome -> Response
 submitResult bearer page list = \case
@@ -210,6 +222,12 @@ pageResponse status = htmlResponse status . renderPage
 
 contentResponse :: Status -> Text -> PageExtras -> PageContent -> Response
 contentResponse status bearer extras (PageContent view articles) = htmlResponse status (renderBearerPage bearer extras view articles)
+
+-- | The given response, or the page of a one-time link that nobody has opened.
+shownResponse :: Text -> (content -> Response) -> Shown content -> Response
+shownResponse bearer result = \case
+    Shown content -> result content
+    OpeningOffered unopened value -> htmlResponse status200 (renderOpeningPage bearer unopened value)
 
 -- | The page that the given function renders, or the page of the bearer for a holder who doesn’t get it.
 reservedResponse :: Status -> Text -> PageExtras -> (content -> LazyByteString.LazyByteString) -> Reserved content -> Response

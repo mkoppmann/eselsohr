@@ -36,8 +36,9 @@ module Eselsohr.Web.Form
     , scopeName
     , LinkProblem (..)
 
-      -- * Revoking links
+      -- * Revoking and opening links
     , decodeRevokeForm
+    , decodeOpeningForm
     ) where
 
 import Control.Monad (guard)
@@ -58,7 +59,7 @@ import Data.Text.Read (decimal)
 import Eselsohr.Article (ArticleState (..), Change (..), Title, TitleError (..), mkTitle, parseTags)
 import Eselsohr.Capability (Permission (..))
 import Eselsohr.Id (ArticleId, CapabilityId, parseArticleId, parseCapabilityId, renderArticleId)
-import Eselsohr.Link (Lifetime, LinkName, LinkNameError (..), LinkRequest (..), LinkScope (..), mkLifetime, mkLinkName)
+import Eselsohr.Link (Lifetime, LinkName, LinkNameError (..), LinkRequest (..), LinkScope (..), OpeningValue, mkLifetime, mkLinkName, parseOpeningValue)
 import Eselsohr.Store (Revision (..))
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)
 import Network.HTTP.Types (SimpleQuery, urlDecode)
@@ -245,11 +246,14 @@ data LinkProblem = LinkArticleGone | NoPlaceForLink
     deriving stock (Eq, Show)
 
 ------------------------------------------------------------------------
--- Revoking links
+-- Revoking and opening links
 ------------------------------------------------------------------------
 
 decodeRevokeForm :: ByteString -> Maybe CapabilityId
 decodeRevokeForm body = singleField "link" body >>= either (const Nothing) Just . parseCapabilityId
+
+decodeOpeningForm :: ByteString -> Maybe OpeningValue
+decodeOpeningForm body = singleField "opening" body >>= either (const Nothing) Just . parseOpeningValue
 
 ------------------------------------------------------------------------
 -- Fields

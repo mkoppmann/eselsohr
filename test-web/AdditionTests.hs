@@ -160,6 +160,7 @@ formTests =
             owner <- newCollection host
             busy <- holdWriteLock owner (submit host (ownerToken owner) validAddition)
             (exchangeStatus busy, lookup "Retry-After" (exchangeHeaders busy)) @?= (503, Just "1")
+            assertContains (exchangeBody busy) "The collection is busy. Please try again in a moment."
 
             page <- ownerPage host owner
             assertContains page "No articles yet."
