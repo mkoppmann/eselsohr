@@ -1,6 +1,6 @@
 {- |
 Module      : LinkTree
-Description : A stored tree of links and operations that compete for it
+Description : A stored tree of links and operations on it
 
 'grantTree' has every kind of scope and permission, names, and expired links.
 Its grants have numbers from 1, the owner’s, to 7, from which 'identifierOf' and 'bearerOf' compute the identifiers and the bearers, also those of links that 'grantBelow' adds.
@@ -25,8 +25,12 @@ module LinkTree
     , withGrants
     , storedGrants
 
-      -- * Competing operations
+      -- * Operations
+    , NamedOperation
+    , readsOf
+    , everyWriteOf
     , writesOf
+    , newIdentifier
     , interleaved
     ) where
 
@@ -43,16 +47,18 @@ import Data.Time (UTCTime, addUTCTime)
 import Data.Tree (Tree (..))
 import Database.SQLite.Simple (Connection, Only (..))
 import Database.SQLite.Simple qualified as SQL
-import Eselsohr.Article (Article (..), Change (..), mkTitle, noTags)
+import Eselsohr.Article (Article (..), ArticleState (..), Change (..), mkTitle, noTags)
 import Eselsohr.Capability
 import Eselsohr.Id (ArticleId, CapabilityId, parseArticleId, parseCapabilityId)
 import Eselsohr.Link (LinkName, LinkRequest (..), LinkScope (..), mkLinkName)
-import Eselsohr.Store.SQLite.Articles (StoreError (..), editArticle)
+import Eselsohr.Listing (Filter (..), unlimited)
+import Eselsohr.Store.SQLite.Articles
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerHash, newBearer)
 import Eselsohr.Store.SQLite.Codec
-import Eselsohr.Store.SQLite.Descendants (revokeLink)
+import Eselsohr.Store.SQLite.Descendants (listLinks, revokeLink)
+import Eselsohr.Store.SQLite.Grants (describeGrant)
 import Eselsohr.Store.SQLite.Links (issueLink, linkLimits)
-import Eselsohr.WebUrl (parseWebUrl)
+import Eselsohr.WebUrl (WebUrl, parseWebUrl)
 import SqliteFixtures
 
 ------------------------------------------------------------------------
@@ -133,11 +139,35 @@ storedGrants connection = do
         requireRight (fromGrantRows collection row permissions)
 
 ------------------------------------------------------------------------
--- Competing operations
+-- Operations
 ------------------------------------------------------------------------
 
--- | An edit, an issuance, and the revocation of a missing link, which all succeed for a valid link with every permission.
-writesOf :: Int -> [(String, Connection -> IO UTCTime -> IO (Either StoreError ()))]
+type NamedOperation = (String, Connection -> IO UTCTime -> IO (Either StoreError ()))
+
+-- | Every operation except the deletion of the collection, which all succeed for a valid link with every permission on the collection.
+readsOf, everyWriteOf :: Int -> [NamedOperation]
+readsOf number =
+    [ ("description", \connection clock -> void <$> describeGrant connection (bearerOf number) clock)
+    , ("article", \connection clock -> void <$> readArticle connection (bearerOf number) clock articleIdentifier)
+    , ("list", \connection clock -> void <$> listArticles connection (bearerOf number) clock (unlimited Everything 1) Nothing)
+    , ("preview", \connection clock -> void <$> previewAddition connection (bearerOf number) clock 5000 newUrl)
+    , ("links", \connection clock -> void <$> listLinks connection (bearerOf number) clock)
+    ]
+everyWriteOf number =
+    writesOf number
+        <> [ ("addition", \connection clock -> void <$> addArticle connection (bearerOf number) clock 5000 (pure newIdentifier) newUrl (articleTitle (storedArticle articleFixture)))
+           , ("read state", \connection clock -> void <$> changeReadState connection (bearerOf number) clock otherIdentifier Read 0)
+           , ("article deletion", \connection clock -> deleteArticle connection (bearerOf number) clock otherIdentifier)
+           ]
+
+newIdentifier :: ArticleId
+newIdentifier = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174011")
+
+newUrl :: WebUrl
+newUrl = valid (parseWebUrl "https://example.com/new")
+
+-- | An edit, an issuance, and the revocation of a missing link, for tests that need only some writes.
+writesOf :: Int -> [NamedOperation]
 writesOf number =
     [ ("edit", \connection clock -> void <$> editArticle connection (bearerOf number) clock articleIdentifier (NewTitle (articleTitle (storedArticle articleFixture)) :| [NewTags noTags]) 0)
     , ("issuance", \connection clock -> issueLink connection (bearerOf number) clock linkLimits fixedBytes readRequest{requestedScope = LinkToArticle articleIdentifier} >>= traverse (void . requireIssued . Right @StoreError))

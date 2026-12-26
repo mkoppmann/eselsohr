@@ -15,17 +15,14 @@ import Data.Foldable (toList)
 import Data.IORef (atomicModifyIORef', newIORef)
 import Data.Text (Text)
 import Data.Text.Encoding (encodeUtf8)
-import Data.Time (UTCTime)
 import Database.SQLite.Simple (Connection, SQLData)
 import Database.SQLite.Simple qualified as SQL
-import Eselsohr.Article (ArticleState (..))
 import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Scope (..))
 import Eselsohr.Store (DescribedGrant (..), GrantView (..))
-import Eselsohr.Store.SQLite.Articles (StoreError (..), changeReadState, readArticle)
+import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, renderBearer)
 import Eselsohr.Store.SQLite.Codec (StoredGrant (..), toCollectionBytes)
 import Eselsohr.Store.SQLite.Delete (deleteCollection)
-import Eselsohr.Store.SQLite.Descendants (listLinks)
 import Eselsohr.Store.SQLite.Grants (describeGrant)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..), Wait (..), requestWait)
 import Eselsohr.Store.SQLite.Reset
@@ -53,7 +50,7 @@ resultTests =
 
             assertReplaced stored bearer
             articleRows stored >>= assertSame articles
-            forM_ [1, 5] $ \number -> forM_ (operationsOf (bearerOf number) <> writesOf number) $ \(name, operation) -> do
+            forM_ [1, 5] $ \number -> forM_ (("deletion", (`deleteCollection` bearerOf number)) : readsOf number <> everyWriteOf number) $ \(name, operation) -> do
                 result <- operation stored (pure instant)
                 (number, name, result) @?= (number, name, Left StoreDenied)
             described <- describeGrant stored bearer (pure instant) >>= requireRight
@@ -228,15 +225,6 @@ assertReplaced stored bearer = do
     SQL.query_ stored "PRAGMA integrity_check" >>= (@?= [SQL.Only ("ok" :: Text)])
     SQL.query_ stored "PRAGMA foreign_key_check" >>= (@?= ([] :: [[SQLData]]))
     assertAutocommit stored
-
-operationsOf :: Bearer -> [(String, Connection -> IO UTCTime -> IO (Either StoreError ()))]
-operationsOf bearer =
-    [ ("description", \connection clock -> void <$> describeGrant connection bearer clock)
-    , ("article", \connection clock -> void <$> readArticle connection bearer clock articleIdentifier)
-    , ("links", \connection clock -> void <$> listLinks connection bearer clock)
-    , ("read state", \connection clock -> void <$> changeReadState connection bearer clock articleIdentifier Read 0)
-    , ("deletion", (`deleteCollection` bearer))
-    ]
 
 articleRows :: Connection -> IO [[[SQLData]]]
 articleRows stored = mapM (SQL.query_ stored) ["SELECT rowid, * FROM article ORDER BY rowid", "SELECT * FROM article_tag"]
