@@ -82,7 +82,7 @@ storingFailure collection = \case
     NotBackedUp (NotOpened Missing) -> "There are backups of collection " <> name <> ", but it has no file. If its owner deleted it or you removed it, move or delete all files with its name in the directory for the backups. Otherwise, restore the newest one, which also brings back links that were revoked since then."
     NotBackedUp NotCopied -> missing "It could not be copied. The command needs write access to the directory for the backups, space for two copies there, and enough memory for another one."
     NotBackedUp err -> missing (backupFailure err)
-    FileNotWritten -> missing "It could not be written to the directory for the backups."
+    FileNotWritten -> missing "It could not be written to the directory for the backups. If another backup of it began in the same second, run the command again."
     WrongBackupTime -> "There is a backup of collection " <> name <> " from the future, so no old one was deleted. If the clock is right now, move the backups with a wrong time to another directory."
     WrongDeletionTime -> "Collection " <> name <> " seems to have been deleted in the future or before its last backup, so no old one was deleted. If the clock is right now, set the time of the deletion to the present by running this in the data directory: touch -h collections/" <> name <> ".sqlite"
     NotDeleted -> "The old backups of collection " <> name <> " could not be deleted."
