@@ -111,6 +111,8 @@ let
   command = commandIn shared;
 in
 {
+  imports = [ ./reverse-proxy.nix ];
+
   options.services.eselsohr = {
     enable = lib.mkEnableOption "Eselsohr, a bookmark manager without user accounts";
 

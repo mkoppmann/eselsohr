@@ -104,11 +104,31 @@ It needs the origin under which browsers will reach it:
 As root, `eselsohr-create-collection` creates a collection and prints its name and its owner URL, which can’t be shown again.
 The collections are stored in `/var/lib/eselsohr`.
 
-Eselsohr listens on the Unix socket `/run/eselsohr/socket` and leaves TLS to a reverse proxy, which the module doesn’t configure.
-Only root and the group `eselsohr` can connect to this socket.
-For nginx, its address is `http://unix:/run/eselsohr/socket`, and `systemd.services.nginx.serviceConfig.SupplementaryGroups = [ "eselsohr" ]` adds nginx to the group.
-The proxy has to speak HTTP/1.1 to Eselsohr.
-It must not log the paths of requests, because whoever knows the path of a page has access to it, and must not compress the pages, because their length could reveal parts of this path.
+Eselsohr leaves TLS to a reverse proxy.
+These options configure nginx for the host of the public origin, with a certificate from Let’s Encrypt, whose terms you accept with them:
+
+```nix
+{
+  services.eselsohr.reverseProxy = "nginx";
+  security.acme = {
+    acceptTerms = true;
+    defaults.email = "admin@example.org";
+  };
+  networking.firewall.allowedTCPPorts = [
+    80
+    443
+  ];
+}
+```
+
+nginx then logs no request to Eselsohr, except for a malformed one that it can’t assign to a website.
+It answers with the status 429 if a client sends more than five requests per second for a while, or more than 50 at once.
+With IPv6, all addresses with the same first 64 bits count as one client.
+
+Another reverse proxy has to speak HTTP/1.1 to Eselsohr.
+It must not log the paths of requests, also not in messages about failed ones, because whoever knows the path of a page has access to it, and must not compress the pages, because their length could reveal parts of this path.
+On NixOS, Eselsohr listens on the Unix socket `/run/eselsohr/socket`, to which only root and the group `eselsohr` can connect.
+
 The remaining options are described in [nix/module.nix](nix/module.nix).
 
 ### Container image
