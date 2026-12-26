@@ -65,7 +65,7 @@ A comment or pragma in a module MUST NOT turn these restrictions off.
 The root `hie.yaml` SHALL let HLS 2.15.0.0 typecheck every Haskell source.
 Its behavior inside an editor is not verified.
 
-#### Scenario: Typecheck every replacement source
+#### Scenario: Typecheck every source
 - **WHEN** a contributor runs `rg --files v2 -g '*.hs' -0 | xargs -0 haskell-language-server-wrapper -j 2`
 - **THEN** HLS reports every v2 file worked and zero failures
 
@@ -94,7 +94,7 @@ A requirement in `openspec/specs/` MUST NOT have more than 500 characters before
 - **THEN** `scripts/check.sh specs` fails and names it
 
 ### Requirement: Native Linux continuous integration
-Pull requests and pushes to the default branch SHALL build and test the replacement natively on x86-64 Linux with the pinned GHC and Cabal, and in a parallel job check the formatting, the lints, and the specs.
+Pull requests and pushes to the default branch SHALL build and test Eselsohr 2 natively on x86-64 Linux with the pinned GHC and Cabal, and in a parallel job check the formatting, the lints, and the specs.
 A run MUST NOT succeed if one of these checks fails, or if a test suite selects no tests.
 HLS is not part of these runs.
 
@@ -111,7 +111,7 @@ A pull request SHALL only be merged into the default branch once `gate` has pass
 - **THEN** `gate` fails, and GitHub refuses the merge
 
 ### Requirement: Least-privilege workflow permissions
-The replacement workflows SHALL use read-only default token permissions.
+The workflows SHALL use read-only default token permissions.
 Pull request jobs MUST NOT receive publication credentials.
 
 #### Scenario: Inspect workflow permissions
@@ -119,14 +119,14 @@ Pull request jobs MUST NOT receive publication credentials.
 - **THEN** the default token permissions are read-only and no pull request job references a publication secret
 
 ### Requirement: Cancellation of superseded runs
-A newer push to the same branch or pull request SHALL cancel the run of the replacement workflow for the older commit.
+A newer push to the same branch or pull request SHALL cancel the run of the workflow `ci` for the older commit.
 
 #### Scenario: Push twice in quick succession
 - **WHEN** a second commit is pushed to a branch while the run for the first one is in progress
 - **THEN** the first run is cancelled and the second run proceeds
 
 ### Requirement: Cache keys reflect build inputs
-The replacement workflows SHALL use the committed pins unchanged.
+The workflows SHALL use the committed pins unchanged.
 Except for releases, those with Cabal SHALL key their cache of GHC, Cabal, and GHCup’s list of versions by operating system, architecture, and both versions, and that of the dependencies also by the project and freeze file.
 The one for Nix SHALL key its cache by the platform, `flake.lock`, and the Nix files for the dependencies.
 No key covers the C compiler and libraries of the runner, and no run is known to have met their update.
@@ -140,7 +140,7 @@ No key covers the C compiler and libraries of the runner, and no run is known to
 - **THEN** it restores GHC, Cabal, and the dependencies and still builds and tests the current source
 
 ### Requirement: Native macOS continuous verification
-Every night, a workflow SHALL build and test the replacement and run its version command on an Apple Silicon runner with one version of macOS, with native GHCup tools and without Nix, and fail if one of these steps fails.
+Every night, a workflow SHALL build and test Eselsohr 2 and run its version command on an Apple Silicon runner with one version of macOS, with native GHCup tools and without Nix, and fail if one of these steps fails.
 It MUST also run when a push to the default branch changes the pins, the tool versions, or the workflow, because other branches only find their own caches and those of this one.
 
 #### Scenario: Dependency pins change on the default branch
