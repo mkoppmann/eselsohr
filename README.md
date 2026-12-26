@@ -169,11 +169,31 @@ as_service() {
 
 `as_service eselsohr create-collection` then creates a collection.
 
-Without systemd, copy the executable to `/usr/local/bin/`, create a user `eselsohr`, and prepare its data directory with `install -d -m 700 -o eselsohr -g eselsohr /srv/eselsohr /srv/eselsohr/collections`.
-With `ESELSOHR_DATA_DIR=/srv/eselsohr` and the public origin as [variables](#configuration), this user runs `eselsohr create-collection`, and then `eselsohr serve`.
-Every user of the machine can connect to its port.
-If only the reverse proxy should, let the server listen on a Unix socket in a directory of its own, which belongs to the user and the group of the server and has the mode `750`, and add the user of the proxy to this group.
-Disable core dumps, because they contain the paths of pages, and thereby links.
+On Linux without systemd, root installs Eselsohr with these commands instead:
+
+```shell
+install -m 755 eselsohr /usr/local/bin/
+useradd --system --user-group --shell /usr/sbin/nologin eselsohr
+install -d -m 700 -o eselsohr -g eselsohr /srv/eselsohr /srv/eselsohr/collections
+echo ESELSOHR_PUBLIC_ORIGIN=https://bookmarks.example.org > /etc/eselsohr.conf
+```
+
+In each new shell, this function then takes the place of the one above, but it doesn’t protect the stored backups.
+It also prevents core dumps, because they contain the paths of pages, and thereby links:
+
+```shell
+as_service() {
+  prlimit --core=1 setpriv --reuid=eselsohr --regid=eselsohr --init-groups \
+    env ESELSOHR_DATA_DIR=/srv/eselsohr $(cat /etc/eselsohr.conf) "$@"
+}
+```
+
+`as_service eselsohr create-collection` creates a collection here too.
+Let your init system run the command in this function itself, with `/usr/local/bin/eselsohr serve` instead of `"$@"`, because a signal to a shell around it wouldn’t reach the server.
+
+Every user of the machine can connect to the port of the server.
+If only the reverse proxy should, prepare a directory with `install -d -m 750 -o eselsohr -g eselsohr /srv/eselsohr-socket`, and add the line `ESELSOHR_LISTEN=/srv/eselsohr-socket/socket` to `/etc/eselsohr.conf`.
+In `/run`, this directory would be gone after a reboot.
 
 ### Configuration
 
