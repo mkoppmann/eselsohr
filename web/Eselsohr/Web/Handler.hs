@@ -12,7 +12,7 @@ Each submission except the opening is first checked against the bound grant with
 This check grants nothing, because the protected operation authorizes the submission again.
 Only 'mayIssueLinks' denies more than this operation, namely links below one that can do nothing.
 
-A rejected submission comes with the current page, where the holder can correct it, and a t'Focus' finds an edited or already stored article wherever it is now.
+A rejected submission comes with the current page, where the holder can correct it unless the link is used up, and a t'Focus' finds an edited or already stored article wherever it is now.
 Without ReadArticles, the outcome of an addition is the same for a new and a stored URL.
 The outcome of a deletion or a revocation is the same if the article or the link doesn’t exist.
 
@@ -152,9 +152,11 @@ submitArticle grants reader writer available view url title =
                 Right Accepted -> pure (Right Submitted)
                 Right AlreadyStored -> reject [StoredUrl] (Just (FindUrl validUrl))
                 Right CollectionFull -> reject [FullCollection] Nothing
-                Right LinkUsedUp -> reject [FullCollection] Nothing
+                Right LinkUsedUp -> reject [UsedUpLink] Nothing
   where
-    reject problems focus = fmap (SubmitRejected (AddInput url title problems)) <$> withGrant grants (showPage reader view focus)
+    reject problems focus = fmap (rejected problems) <$> withGrant grants (showPage reader view focus)
+    -- Others can use the link up at any moment, and its page then has no form in which the holder could correct something.
+    rejected problems page@(PageContent (DescribedGrant _ grant) _) = SubmitRejected (AddInput url title (if isUsedUp grant then [UsedUpLink] else problems)) page
 
 data ChangeOutcome
     = Changed

@@ -41,7 +41,7 @@ Tasks 1.1 and 2.1 change the schema, so the stored backup of the tests has to be
   - Checks: a test for each row of the table in [design.md](design.md#what-counts); two connections with one addition left; a rollback; no fetch once none is left.
   - Security constraints: without ReadArticles, a stored and a new URL run the same statements.
   - Execution: a second reviewer tries to add more, and to find out whether a URL is stored.
-- [ ] 2.3 Show contributors what is left.
+- [x] 2.3 Show contributors what is left.
   - Goal: a contributor understands when the link is used up, also after a double click.
   - Scope: the number at the add form, and the page of a used-up link.
   - Checks: HTTP tests of the last addition, of a second and an invalid submission after it, and of the same response for a stored and a new URL; screenshots.

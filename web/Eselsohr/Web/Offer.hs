@@ -11,6 +11,7 @@ A page offers links of a scope if 'mayShare' allows it, while a request for a li
 module Eselsohr.Web.Offer
     ( -- * Articles
       mayAddArticles
+    , isUsedUp
     , mayChangeTitle
     , mayChangeTags
     , mayChangeReadState
@@ -49,6 +50,10 @@ import Eselsohr.Store (GrantView (..))
 
 mayAddArticles :: GrantView -> Bool
 mayAddArticles view = AddArticles `Set.member` viewPermissions view && coversCollection view
+
+-- | Whether no addition is left, which 'mayAddArticles' ignores, because the holder gets an explanation instead of a denial.
+isUsedUp :: GrantView -> Bool
+isUsedUp view = viewAdditionsLeft view == Just 0
 
 mayChangeTitle :: GrantView -> ArticleId -> Bool
 mayChangeTitle = mayEdit ChangeTitles

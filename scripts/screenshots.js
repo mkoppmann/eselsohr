@@ -1,6 +1,6 @@
 // Screenshots of the pages of Eselsohr with invented articles, for pull requests and the README.
 // It also fails if a page with extreme articles doesn’t fit a narrow phone, also with text of twice the size, if an article covers another one, if a link or control is covered or too small for a finger, if a line ends inside of a word of a button,
-// if the message about a stored URL doesn’t lead to its article, if a submission loses the place in its list or hides its message, if going back shows another tag or text than the list has, if a deletion or a revocation needs no confirmation, if the form for a link accepts a lifetime beyond the limits, if a new link doesn’t open its article, if a double click or a busy collection costs a one-time link, if a link that only adds shows one, if a deleted collection still opens,
+// if the message about a stored URL doesn’t lead to its article, if a submission loses the place in its list or hides its message, if going back shows another tag or text than the list has, if a deletion or a revocation needs no confirmation, if the form for a link accepts a lifetime beyond the limits, if a new link doesn’t open its article, if a double click or a busy collection costs a one-time link, if a double click on the form of a link for one article loses what was submitted, if a link that only adds shows one, if a deleted collection still opens,
 // or if Chromium reports a problem, such as a style that the policy forbids.
 // Usage: node scripts/screenshots.js DIRECTORY
 // Needs Playwright with Chromium, which the cloud environment provides, and a build of the executable.
@@ -101,9 +101,7 @@ const states = {
   'full-': async (page, _, full) => {
     await page.goto(full)
     await page.getByText('Add an article').click()
-    await page.getByLabel('URL', { exact: true }).fill('https://parks.example.org/benches')
-    await page.getByLabel('Title').first().fill('Who decides where a park bench goes')
-    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await add(page, ['https://parks.example.org/benches', 'Who decides where a park bench goes'])
     await page.getByText('This collection is full').waitFor()
   },
   'links-': async (page) => {
@@ -156,11 +154,26 @@ const states = {
     await page.getByLabel('add articles').check()
     await createLink(page)
     await page.getByRole('link', { name: new URL(owner).origin }).click()
-    await page.getByLabel('URL', { exact: true }).fill(articles[0][0])
-    await page.getByLabel('Title').fill('A bell founder speaks')
-    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await add(page, [articles[0][0], 'A bell founder speaks'])
     await page.getByText('Your article was submitted.').waitFor()
     assert.equal(await page.getByRole('link').count(), 0, 'a link that only adds shows an article or a list')
+  },
+  // These contributors submit a stored URL too, which counts like a new one.
+  'limited-': async (page, owner, _, collections) => {
+    await page.goto(await issueLimited(owner, collections, 3))
+    await page.getByText('This link can add at most 3 more articles.').waitFor()
+  },
+  'last-addition-': async (page, owner, _, collections) => {
+    await page.goto(await issueLimited(owner, collections, 1))
+    await add(page, articles[0])
+    await page.getByText('This link can’t add any more articles.').waitFor()
+  },
+  'used-up-': async (page, owner, _, collections) => {
+    const link = await issueLimited(owner, collections, 1)
+    await page.goto(link)
+    await submitAddition(link, articles[0])
+    await add(page, articles[0])
+    await page.getByText(usedUp).waitFor()
   },
   // The last states, because each of their screenshots marks another article as read.
   'stale-state-': async (page, owner) => {
@@ -198,12 +211,20 @@ async function searchFor(page, text) {
   await page.getByText(`with “${text}” in their title or URL`).waitFor()
 }
 
+async function enter(page, [url, title]) {
+  await page.getByLabel('URL', { exact: true }).fill(url)
+  await page.getByLabel('Title').first().fill(title)
+  return page.getByRole('button', { name: 'Add', exact: true })
+}
+
+async function add(page, added) {
+  await (await enter(page, added)).click()
+}
+
 // Submit the URL of a stored article, and return the link to this article in the message.
 async function addAgain(page, [url, title]) {
   await page.getByText('Add an article').click()
-  await page.getByLabel('URL', { exact: true }).fill(url)
-  await page.getByLabel('Title').first().fill('Another title')
-  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await add(page, [url, 'Another title'])
   await page.getByText('already contains').waitFor()
   return page.locator('#url-problem').getByRole('link', { name: title, exact: true })
 }
@@ -248,12 +269,33 @@ async function createOneTimeLink(page, name) {
 
 const oneTime = { 'one-time': 'yes' }
 const openedNotice = 'Keep the address of this page'
+const usedUp = 'so nothing was added now'
 
 // Create a link below this one with a request like that of the form, and return its URL.
 async function issue(address, name, days, permission, scope = 'collection', choices = {}) {
   const response = await fetch(`${address}/link`, { method: 'POST', body: new URLSearchParams({ name, days, permission, scope, ...choices }) })
   if (response.status !== 200) throw new Error(`Creating a link gave ${response.status}.`)
   return (await response.text()).match(/http:[^"]+\/b\/[^"]+/)[0]
+}
+
+// Create a link that can add this many articles, which no form offers yet.
+async function issueLimited(owner, collections, additions) {
+  const name = 'Potluck'
+  const address = await issue(owner, name, 7, 'add')
+  const writer = database(owner, collections)
+  writer.prepare('UPDATE capability SET additions_left = ? WHERE petname = ?').run(additions, name)
+  writer.close()
+  return address
+}
+
+function database(owner, collections) {
+  const identifier = Buffer.from(owner.split('.').at(-2), 'base64url').toString('hex').replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-')
+  return new DatabaseSync(path.join(collections, `${identifier}.sqlite`))
+}
+
+async function submitAddition(address, [url, title]) {
+  const response = await fetch(`${address}/add`, { method: 'POST', body: new URLSearchParams({ url, title }), redirect: 'manual' })
+  if (response.status !== 303) throw new Error(`Adding an article gave ${response.status}.`)
 }
 
 // Open a one-time link with a request like that of its form.
@@ -566,6 +608,36 @@ async function checkLink(browser, owner) {
   await page.close()
 }
 
+// Prepare the page of a link, and click the button that this returns twice while the server is slow, so that the browser shows the second response.
+// Wait for the text in it, and return where both responses lead.
+async function clickTwice(page, link, prepare, text) {
+  const { origin } = new URL(link)
+  const targets = []
+  const slow = http.createServer((request, response) => {
+    request.pipe(http.request(origin + request.url, { method: request.method, headers: request.headers }, async (answer) => {
+      if (request.method === 'POST') {
+        targets.push(answer.headers.location)
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+      }
+      response.writeHead(answer.statusCode, answer.headers)
+      answer.pipe(response)
+    }))
+  })
+  await new Promise((resolve) => slow.unref().listen(0, '127.0.0.1', resolve))
+  await page.goto(link.replace(origin, `http://127.0.0.1:${slow.address().port}`))
+  const button = await prepare()
+  await button.scrollIntoViewIfNeeded()
+  const { x, y } = await button.boundingBox()
+  // Chromium turns clicks without a pause between them into one submission.
+  for (const pause of [100, 0]) {
+    await page.mouse.click(x + 10, y + 10)
+    await page.waitForTimeout(pause)
+  }
+  await page.getByText(text).waitFor()
+  slow.close()
+  return targets
+}
+
 // A one-time link opens once, with the keyboard, with a double click whose second response the browser shows, or with a reload after a busy moment.
 async function checkOneTimeLink(browser, owner, collections) {
   const origin = new URL(owner).origin
@@ -584,34 +656,12 @@ async function checkOneTimeLink(browser, owner, collections) {
   await checkBothSizes(page)
   assert.deepEqual([(await fetch(sent)).status, (await fetch(page.url())).status], [404, 200])
 
-  const submissions = []
-  const slow = http.createServer((request, response) => {
-    request.pipe(http.request(origin + request.url, { method: request.method, headers: request.headers }, async (answer) => {
-      if (request.method === 'POST') {
-        submissions.push(answer.headers.location)
-        await new Promise((resolve) => setTimeout(resolve, 1000))
-      }
-      response.writeHead(answer.statusCode, answer.headers)
-      answer.pipe(response)
-    }))
-  })
-  await new Promise((resolve) => slow.unref().listen(0, '127.0.0.1', resolve))
-  const next = await issue(owner, '', 1, 'read', 'collection', oneTime)
-  await page.goto(next.replace(origin, `http://127.0.0.1:${slow.address().port}`))
   const button = page.getByRole('button', { name: 'Open the link' })
-  const { x, y } = await button.boundingBox()
-  // Chromium turns clicks without a pause between them into one submission.
-  for (const pause of [100, 0]) {
-    await page.mouse.click(x + 10, y + 10)
-    await page.waitForTimeout(pause)
-  }
-  await page.getByText(openedNotice).waitFor()
+  const submissions = await clickTwice(page, await issue(owner, '', 1, 'read', 'collection', oneTime), () => button, openedNotice)
   assert.deepEqual([submissions.length, new Set(submissions).size], [2, 1], 'a double click sends other submissions')
-  slow.close()
 
   await page.goto(await issue(owner, '', 1, 'read', 'collection', oneTime))
-  const identifier = Buffer.from(owner.split('.').at(-2), 'base64url').toString('hex').replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-')
-  const writer = new DatabaseSync(path.join(collections, `${identifier}.sqlite`))
+  const writer = database(owner, collections)
   writer.exec('BEGIN IMMEDIATE')
   await button.click()
   await page.getByText('let the browser send the form again').waitFor()
@@ -619,6 +669,20 @@ async function checkOneTimeLink(browser, owner, collections) {
   writer.close()
   await page.reload()
   await page.getByText(openedNotice).waitFor()
+  await page.close()
+}
+
+// After a double click on the form of a link for one article, the browser shows that the link is used up, with the submitted texts.
+async function checkLimitedLink(browser, owner, collections) {
+  const page = await open(browser, { viewport: { width: 320, height: 640 } })
+  const link = await issueLimited(owner, collections, 1)
+  await page.goto(link)
+  await checkBothSizes(page)
+  const [submitted] = extremes
+  const targets = await clickTwice(page, link, () => enter(page, submitted), usedUp)
+  assert.deepEqual(targets, [`${new URL(link).pathname}?added`, undefined], 'a double click has other results')
+  assert.deepEqual(await page.locator('input').evaluateAll((fields) => fields.map((field) => field.value)), submitted.slice(0, 2))
+  await checkBothSizes(page)
   await page.close()
 }
 
@@ -656,6 +720,7 @@ async function open(browser, options, expected = /status of (409|422)/) {
 
 async function main(target) {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'eselsohr-screenshots-'))
+  const collections = path.join(data, 'collections')
   const port = await freePort()
   const env = {
     ...process.env,
@@ -668,7 +733,7 @@ async function main(target) {
   let server
   let browser
   try {
-    fs.mkdirSync(path.join(data, 'collections'))
+    fs.mkdirSync(collections)
     const [owner, extreme, full, unwanted] = [1, 2, 3, 4].map(() => execFileSync(executable, ['create-collection'], { env, encoding: 'utf8', timeout: 60000 }).match(/http:\S+/)[0])
     server = spawn(executable, ['serve'], { env, stdio: ['ignore', 'ignore', 'pipe'] })
     await new Promise((resolve, reject) => {
@@ -677,8 +742,7 @@ async function main(target) {
     })
     for (const [collection, added] of [[owner, common], [extreme, extremes], [full, [...common, last]], [unwanted, articles]]) {
       for (const [url, title, tags] of added) {
-        const response = await fetch(`${collection}/add`, { method: 'POST', body: new URLSearchParams({ url, title }), redirect: 'manual' })
-        if (response.status !== 303) throw new Error(`Adding an article gave ${response.status}.`)
+        await submitAddition(collection, [url, title])
         if (tags) await tagFirst(collection, tags)
       }
     }
@@ -687,7 +751,8 @@ async function main(target) {
     browser = await chromium.launch()
     await checkShare(browser, extreme)
     await checkLinks(browser, extreme)
-    await checkOneTimeLink(browser, unwanted, path.join(data, 'collections'))
+    await checkOneTimeLink(browser, unwanted, collections)
+    await checkLimitedLink(browser, extreme, collections)
     await addLinks(owner)
     await Promise.all([checkExtremes(browser, extreme), checkPages(browser, owner), checkPlace(browser, owner), checkLink(browser, owner), checkDeletion(browser, unwanted)])
     const reader = await open(browser)
@@ -699,7 +764,7 @@ async function main(target) {
       for (const [name, options] of Object.entries(views)) {
         const page = await open(browser, options)
         await page.goto(owner)
-        await prepare(page, owner, full)
+        await prepare(page, owner, full, collections)
         await page.waitForLoadState()
         await page.screenshot({ path: path.join(target, `${prefix}${name}.png`), fullPage: ['share-', 'links-'].includes(prefix) })
         if (readme.includes(prefix + name)) {

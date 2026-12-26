@@ -136,7 +136,7 @@ Once no addition is left, the Store says so before it looks at the quota or the 
 Like a full collection, this is a result of the Store and not a denial by the policy, which only knows that the grant is limited.
 
 After a double click with a link for one article, a contributor sees the page of the used-up link.
-It therefore says that an earlier submission used the last addition, and shows the submitted URL and title, because this can also have been another person with the same link.
+It therefore says that another submission used the last addition, and shows the submitted URL and title, because this can also have been another person with the same link.
 
 Not counting a repeated submission would need a record of what the link has added.
 

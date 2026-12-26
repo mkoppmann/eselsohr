@@ -53,6 +53,15 @@ The list also says whether a one-time link was opened, that whoever opened it go
 
 ## MODIFIED Requirements
 
+### Requirement: One page per bearer
+Each bearer URL SHALL lead to one page, which only shows what the permissions and the scope of its grant allow, and MUST offer only the forms that the grant permits.
+The forms for links, the list of issued links, and the form that deletes the collection have pages of their own for the holders who can use them.
+The server renders every address, so a holder never has to construct one.
+
+#### Scenario: Add-only holder
+- **WHEN** a holder with only AddArticles on the whole collection and no limit opens its bearer URL
+- **THEN** the page shows the add form and no article, count, or other form
+
 ### Requirement: Query parameters
 The query SHALL only select what a page shows, and never more than the grant permits: `all`, `tag`, and `search` select the list of articles, `page` its page or that of the issued links, `article` the article to share, `added` the notice after an addition, and `opened` the one after the opening of a one-time link.
 Other parameters are ignored, and no query leads to an error.
