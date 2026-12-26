@@ -24,7 +24,7 @@ import Bluefin.Eff (Eff, type (<:))
 import Bluefin.IO (runEff)
 import Control.Concurrent (forkFinally, forkIO, killThread, newEmptyMVar, putMVar, readMVar, takeMVar)
 import Control.Exception (AsyncException (..), bracket, bracket_, fromException, throwIO, try)
-import Control.Monad (forM_, void, (>=>))
+import Control.Monad (forM_, replicateM, void, (>=>))
 import Crypto.Random.Entropy (getEntropy)
 import Data.Bifunctor (first)
 import Data.ByteString qualified as ByteString
@@ -333,7 +333,7 @@ operationTests =
         , testCase "an operation waits for the one of another link, while a further one with the same link is busy after a limited time" . withCollections $ \directory host -> do
             addDelegatedReader (collectionFile directory collection)
             newTitle <- requireRight (mkTitle "Changed first")
-            turns <- newTurns 1
+            turns <- newTurns 10 1
             entered <- newEmptyMVar
             release <- newEmptyMVar
             let shared = host{hostTurns = turns}
@@ -343,6 +343,20 @@ operationTests =
                 await (takeMVar entered)
                 await (listWith (Holder shared goldenToken)) >>= assertLeft (Fault Busy)
                 blockedUntil (putMVar release ()) (listWith (Holder shared zeroToken)) >>= assertSame (Right [revised (retitled newTitle 1 articleFixture)])
+        , testCase "with too many operations of its link, a request can’t start, while the later operations of others wait" . withCollections $ \_ host -> do
+            newTitle <- requireRight (mkTitle "Changed first")
+            turns <- newTurns 1 10000000
+            entered <- newEmptyMVar
+            release <- newEmptyMVar
+            let owner = Holder host{hostTurns = turns} goldenToken
+                slow = Holder host{hostTurns = turns, hostClock = putMVar entered () >> readMVar release >> pure instant} goldenToken
+
+            bracket (forkIO (void (changeWith slow articleIdentifier newTitle (Revision 0)))) killThread $ \_ -> do
+                await (takeMVar entered)
+                bracket (replicateM 3 (forkIO (void (listWith owner)))) (mapM_ killThread) $ \others -> do
+                    await (mapM_ awaitWaiting others)
+                    await (withPresented owner (describeGrant . presentedGrant)) >>= assertLeft (Fault Busy)
+                    blockedUntil (putMVar release ()) (listWith owner) >>= assertSame (Right [revised (retitled newTitle 1 articleFixture)])
         , testCase "each operation opens the current collection file" . withCollections $ \directory host -> do
             let owner = Holder host goldenToken
             replacementTitle <- requireRight (mkTitle "Replacement")

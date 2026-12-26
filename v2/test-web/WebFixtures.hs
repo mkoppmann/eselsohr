@@ -127,7 +127,7 @@ data Collection = Collection
 withCollections :: (FilePath -> CollectionHost -> IO a) -> IO a
 withCollections use = withSystemTempDirectory "eselsohr-web" $ \path -> do
     directory <- mkCollectionDirectory path >>= requireRight
-    turns <- newTurns 5000000
+    turns <- newTurns 100 5000000
     use path (CollectionHost directory (pure True) getCurrentTime getEntropy 5000 turns)
 
 newCollection :: CollectionHost -> IO Collection

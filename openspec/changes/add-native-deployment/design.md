@@ -142,6 +142,11 @@ SQLite lets one writer at a time change a collection and has no order for those 
 Inside the server, the operations on one collection therefore run one after another, in the order in which they get a place, and each presented bearer has only one.
 An operation with a place waits for at most one operation of each other bearer, however many requests their holders send.
 The others with the same bearer wait for this place, and report a busy collection after five seconds, in which the server answers about 25 requests for the slowest pages.
+They keep their connections meanwhile, which requests to other collections need too.
+A new request therefore reports a busy collection immediately once the operations of its bearer and those of the whole collection together reach 100.
+One bearer alone can thus have 50, a quarter of all connections, and several of the same collection about half of them.
+Up to four requests with one bearer always wait, so that many unknown bearers can’t turn away those of a holder.
+The later operations of a request always wait too, because refusing them would waste what it has already done.
 Collections don’t wait for each other.
 
 | Alternative | Why not |
