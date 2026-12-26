@@ -65,6 +65,7 @@ The label `review-first` marks a change of authorization, grants, bearers, stora
 
 A pull request that changes a page shows it on a phone in light and dark colors and on a desktop.
 `node scripts/screenshots.js DIRECTORY` takes these screenshots, and `scripts/pull-request.sh images DIRECTORY` pushes them and prints their addresses for the description.
+If the README shows an outdated page, `cp DIRECTORY/*.webp docs/screenshots/` replaces its screenshots.
 
 ### Decisions
 
