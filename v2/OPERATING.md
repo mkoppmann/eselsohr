@@ -186,7 +186,7 @@ An update also brings fixes of the libraries that Eselsohr contains, and new cer
 2. Install the new version as described below.
    If you installed a file for [nginx or Caddy](#reverse-proxy), compare it with the new one.
 3. Open a collection, and repeat the backup, with which the new version checks the format of all collections.
-   If one of them fails, look for the reason with `journalctl --unit eselsohr` or `docker logs eselsohr`, or go back to the previous version.
+   If one of them fails, look for the reason with `journalctl --unit 'eselsohr*'` or `docker logs eselsohr`, or go back to the previous version.
 
 As long as Eselsohr 2 is in development, an update can change the format of the collections without converting them.
 The second backup then says that their tables differ, and only the previous version can use them, for example to [export](#exporting-the-articles) the articles.
