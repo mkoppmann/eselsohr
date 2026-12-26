@@ -191,6 +191,8 @@ executable eselsohr-v2
     main-is:          Main.hs
     hs-source-dirs:   app
     ghc-options:      -Wall -threaded
+    other-modules:
+        Messages
     build-depends:
         base ^>=4.21.3.0,
         bluefin ^>=0.10.1.0,
