@@ -21,7 +21,7 @@ die() {
 
 quality() {
     git ls-files -z --cached --others --exclude-standard 'v2/*.hs' | xargs -0 fourmolu --mode check
-    hlint v2
+    hlint -j v2
     module_rules
     # Compared with the empty tree, so that committed whitespace errors fail too.
     git diff --check "$(git hash-object -t tree /dev/null)"
@@ -35,7 +35,7 @@ module_rules() {
         only+=(--only="Avoid restricted $kind")
     done
     git ls-files -z --cached --others --exclude-standard 'v2/*.hs' ':!v2/test*' |
-        xargs -0 hlint --hint=v2/.hlint.yaml --show "${only[@]}"
+        xargs -0 hlint -j --hint=v2/.hlint.yaml --show "${only[@]}"
 }
 
 specs() {
@@ -118,10 +118,13 @@ usage() {
     exit 2
 }
 
-case ${1:-all} in
-    quality) quality ;;
-    specs) specs ;;
-    build) build ;;
+# The status gets lost in a pipe or before another command, but this line doesn’t.
+# A signal also ends the script here, but with the status of the last command, so only its end counts as success.
+part=${1:-all}
+result=FAILED
+trap 'echo "check.sh $part: $result" >&2' EXIT
+case $part in
+    quality | specs | build) "$part" ;;
     all)
         quality
         specs
@@ -130,3 +133,4 @@ case ${1:-all} in
     mutations) "$@" ;;
     *) usage ;;
 esac
+result=passed

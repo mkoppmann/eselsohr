@@ -132,7 +132,7 @@ The [security-boundaries spec](openspec/specs/security-boundaries/spec.md) state
 ## Commands
 
 `scripts/check.sh` runs all checks, and `scripts/check.sh quality`, `specs`, or `build` a part of them.
-For documentation, `scripts/check.sh specs`, `git diff --check`, and a look at new files and relative links are enough.
+For documentation, look at new files and relative links, since `scripts/pull-request.sh open` runs `quality` and `specs`.
 The single commands, which work on Linux and macOS without Nix or a container, are:
 
 ```sh
