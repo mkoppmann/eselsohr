@@ -16,6 +16,7 @@ module Eselsohr.Store.SQLite.Internal.Authority
 
 import Control.Monad (unless, void)
 import Data.Bifunctor (first)
+import Data.ByteString (ByteString)
 import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
@@ -25,10 +26,10 @@ import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Authorization (Operation (..), PolicyError (..), decide)
 import Eselsohr.Capability
 import Eselsohr.Id (CapabilityId)
-import Eselsohr.Store.SQLite.Bearer (bearerCollection, lookupBearer)
-import Eselsohr.Store.SQLite.Bearer qualified as Bearer
+import Eselsohr.Store.SQLite.Bearer (bearerCollection, bearerHash)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Internal.Transaction
+import Eselsohr.Store.SQLite.Open (OpenError (..), checkCollection)
 
 authorize :: Operation -> Tx mode tx ()
 authorize = void . authorizeAt
@@ -82,8 +83,9 @@ permit chain = checked . first failure . decide (chainCheckedAt chain) chain
 loadAuthority :: Tx mode tx ValidChain
 loadAuthority = do
     bearer <- askBearer
-    matched <- reading (`lookupBearer` bearer) >>= checked . first lookupError
-    leaf <- checked (maybe (Left StoreDenied) (Right . storedGrant) matched)
+    -- Another program could have changed the file since it was opened.
+    reading (`checkCollection` bearerCollection bearer) >>= checked . first openingError
+    leaf <- findGrant "token_hash" (bearerHash bearer) >>= checked . maybe (Left StoreDenied) Right
 
     grants <- loadChain StoreDenied maxDelegationDepth leaf
     roots <- reading (`SQL.query_` "SELECT id FROM capability WHERE parent_id IS NULL LIMIT 2")
@@ -102,20 +104,23 @@ loadChain incomplete remaining grant = case grantParentId grant of
         ancestor <- loadGrant parent >>= checked . maybe (Left incomplete) Right
         NonEmpty.cons grant <$> loadChain incomplete (remaining - 1) ancestor
 
-loadGrant :: CapabilityId -> Tx mode tx (Maybe GrantSnapshot)
-loadGrant grant = do
+-- | Load the grant whose column contains these bytes, with its permissions but without a check of its parents or its deadline.
+findGrant :: SQL.Query -> ByteString -> Tx mode tx (Maybe GrantSnapshot)
+findGrant column bytes = do
     bearer <- askBearer
-    identifier <- decoded (toCapabilityBytes grant)
-    rows <- reading $ \connection -> SQL.query connection "SELECT id, token_hash, parent_id, scope_article_id, expires_at, depth, petname FROM capability WHERE id = ? LIMIT 2" (Only identifier)
+    rows <- reading $ \connection -> SQL.query connection ("SELECT id, token_hash, parent_id, scope_article_id, expires_at, depth, petname FROM capability WHERE " <> column <> " = ? LIMIT 2") (Only bytes)
     case rows of
         [] -> pure Nothing
         [row] -> do
-            permissions <- reading $ \connection -> SQL.query connection "SELECT capability_id, permission FROM capability_permission WHERE capability_id = ? LIMIT 10" (Only identifier)
+            permissions <- reading $ \connection -> SQL.query connection "SELECT capability_id, permission FROM capability_permission WHERE capability_id = ? LIMIT 10" (Only (rowGrantId row))
             Just . storedGrant <$> decoded (fromGrantRows (bearerCollection bearer) row permissions)
         _ -> checked (Left StoreCorrupt)
 
-lookupError :: Bearer.LookupError -> StoreError
-lookupError = \case
-    Bearer.CorruptData -> StoreCorrupt
-    Bearer.LookupBusy -> StoreBusy
+loadGrant :: CapabilityId -> Tx mode tx (Maybe GrantSnapshot)
+loadGrant identifier = decoded (toCapabilityBytes identifier) >>= findGrant "id"
+
+openingError :: OpenError -> StoreError
+openingError = \case
+    InvalidMetadata -> StoreCorrupt
+    Busy -> StoreBusy
     _ -> StoreFault

@@ -168,7 +168,7 @@ storageTests =
             SQL.execute_ connection "DROP INDEX one_root"
             insertGrant connection collection rootFixture{storedGrant = (storedGrant rootFixture){grantId = chainId 9}}
             listAt connection bearer >>= assertLeft StoreCorrupt
-        , testCase "duplicate matches of any ancestor are corruption" . forM_ [0 .. 3 :: Int] $ \depth -> withReadDatabase $ \_ connection _ -> do
+        , testCase "duplicate matches of the presented grant and of any ancestor are corruption" . forM_ [0 .. 4 :: Int] $ \depth -> withReadDatabase $ \_ connection _ -> do
             installChain connection
             SQL.execute_ connection "PRAGMA foreign_keys = OFF"
             SQL.execute_ connection "CREATE TABLE copy AS SELECT * FROM capability"
