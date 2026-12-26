@@ -131,7 +131,7 @@ rootFixture = StoredGrant (GrantSnapshot rootIdentifier Nothing (WholeCollection
 childFixture = StoredGrant (GrantSnapshot childIdentifier (Just rootIdentifier) (OneArticle collection articleIdentifier) (Set.singleton ReadArticles) (Just (fromTimestamp (-1))) 1 Nothing) (ByteString.replicate 32 2) (Just "phone")
 
 readRequest :: LinkRequest
-readRequest = LinkRequest (Set.singleton ReadArticles) LinkToCollection (valid (mkLifetime 7)) Nothing
+readRequest = LinkRequest (Set.singleton ReadArticles) LinkToCollection (valid (mkLifetime 7)) Nothing False
 
 fixedBytes :: Int -> IO ByteString.ByteString
 fixedBytes count = pure . ByteString.pack $ take count [0x20 ..]

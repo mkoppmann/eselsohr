@@ -155,7 +155,7 @@ operationTests =
         , testCase "an issued link is presented like any other" . withCollections $ \_ host -> do
             let stored = storedArticle articleFixture
                 view = GrantView (Set.singleton ReadArticles) (OneArticle collection articleIdentifier) (Just (addUTCTime nominalDay instant)) Set.empty
-            request <- LinkRequest (Set.singleton ReadArticles) (LinkToArticle articleIdentifier) <$> requireRight (mkLifetime 1) <*> pure Nothing
+            request <- LinkRequest (Set.singleton ReadArticles) (LinkToArticle articleIdentifier) <$> requireRight (mkLifetime 1) <*> pure Nothing <*> pure False
             issued <- issueWith (Holder host goldenToken) request >>= requireRight
             text <- case issued of
                 Issued (IssuedLink text issued' described) -> text <$ ((issued', described) @?= (instant, view))
@@ -174,7 +174,7 @@ operationTests =
         , testCase "an issued link is listed for the owner, and its holder sees no other link" . withCollections $ \_ host -> do
             let owner = Holder host goldenToken
                 permissions = Set.fromList [Delegate, InspectLinks]
-            request <- LinkRequest permissions LinkToCollection <$> requireRight (mkLifetime 1) <*> (Just <$> requireRight (mkLinkName "Phone"))
+            request <- LinkRequest permissions LinkToCollection <$> requireRight (mkLifetime 1) <*> (Just <$> requireRight (mkLinkName "Phone")) <*> pure False
             text <- issuedBearer <$> (issueWith owner request >>= requireIssued)
 
             listed <- inspectWith owner >>= requireRight
@@ -199,7 +199,7 @@ operationTests =
                 owner = flip drawing goldenToken
                 inserted grant = requireRight =<< withFileAt path (\connection -> insertGrant connection collection grant)
             inserted (StoredGrant (GrantSnapshot childIdentifier (Just rootIdentifier) (WholeCollection collection) (Set.singleton Delegate) (Just deadline) 1 Nothing) zeroDigest Nothing)
-            request <- LinkRequest Set.empty LinkToCollection <$> requireRight (mkLifetime 1) <*> pure Nothing
+            request <- LinkRequest Set.empty LinkToCollection <$> requireRight (mkLifetime 1) <*> pure Nothing <*> pure False
             let assertIssued bearer =
                     issueWith bearer request >>= requireRight >>= \case
                         Issued _ -> pure ()

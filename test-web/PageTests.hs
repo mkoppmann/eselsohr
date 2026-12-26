@@ -179,7 +179,7 @@ pageTests =
             forM_ ["", "state" <> edition, "Read" <> edition, "read+" <> edition, "read" <> edition <> "&unread" <> edition, "read" <> edition <> "&read" <> edition, "read" <> edition <> "&unread=%FF"] $ \body ->
                 (body, decodeStateForm body) @?= (body, Nothing)
         , testCase "link form decoding reads every permission, both scopes, and the days" $ do
-            let request days permissions scope = LinkRequest (Set.fromList permissions) scope <$> either (const Nothing) Just (mkLifetime days) <*> pure Nothing
+            let request days permissions scope = LinkRequest (Set.fromList permissions) scope <$> either (const Nothing) Just (mkLifetime days) <*> pure Nothing <*> pure False
             decodeLinkForm "permission=read&permission=add&permission=title&permission=tags&permission=state&permission=delete&permission=delegate&permission=inspect&permission=revoke&scope=collection&days=36500"
                 @?= request 36500 [minBound .. maxBound] LinkToCollection
             forM_ (zip ["read", "add", "title", "tags", "state", "delete", "delegate", "inspect", "revoke"] [minBound .. maxBound]) $ \(name, permission) ->
