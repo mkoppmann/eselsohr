@@ -1,51 +1,30 @@
-### Eselsohr ###
-data/
-.env
-/eselsohr
-
-### Claude Code ###
-.claude/settings.local.json
-
-### Nix ###
-result
-result-doc
-
-# Created by https://www.toptal.com/developers/gitignore/api/haskell,visualstudiocode
-# Edit at https://www.toptal.com/developers/gitignore?templates=haskell,visualstudiocode
-
-### Haskell ###
+# Builds
 dist
 dist-*
-cabal-dev
+/eselsohr
+result
+cabal.project.local
+cabal.project.local~
+.ghc.environment.*
 *.o
 *.hi
 *.hie
-*.chi
-*.chs.h
 *.dyn_o
 *.dyn_hi
+
+# Measurements of a program
 .hpc
-.hsenv
-.cabal-sandbox/
-cabal.sandbox.config
 *.prof
-*.aux
 *.hp
 *.eventlog
-.stack-work/
-cabal.project.local
-cabal.project.local~
-.HTF/
-.ghc.environment.*
 
-### VisualStudioCode ###
+# Settings of one person
+.claude/settings.local.json
 .vscode/*
-!.vscode/launch.json
 !.vscode/extensions.json
-*.code-workspace
+!.vscode/settings.json
 
-### VisualStudioCode Patch ###
-# Ignore all local history of files
-.history
-
-# End of https://www.toptal.com/developers/gitignore/api/haskell,visualstudiocode
+# An old checkout can still contain the data of version 1.
+data/
+.env
+result-doc
