@@ -5,7 +5,6 @@ end_of_line = LF
 trim_trailing_whitespace = true
 insert_final_newline = true
 
-[*.{hs,lhs}]
+[*.hs]
 indent_style = space
-indent_size = 2
-max_line_length = 120
+indent_size = 4
