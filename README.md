@@ -253,7 +253,8 @@ docker run --rm --read-only --ulimit core=1 --network none --log-driver none \
 With the executable and its service file, `systemctl enable --now eselsohr-backup.timer` does the same as on NixOS.
 Without systemd, prepare the directory with `install -d -m 700 -o eselsohr -g eselsohr /var/lib/eselsohr-backup`, and run `eselsohr-v2 backup-all /var/lib/eselsohr-backup` every day as the user and with the variables of the server.
 
-If such a directory is on another disk or a network drive, use one below the mount point, so that the command fails while it isn’t mounted, and a file system with permissions, so that other users can’t read the backups.
+Every installation needs its own directory.
+If it is on another disk or a network drive, use one below the mount point, so that the command fails while it isn’t mounted, and a file system with permissions, so that other users can’t read the backups.
 
 Each backup is an SQLite database with a name like `COLLECTION.2026-12-25T20-14-01Z.sqlite`, where `COLLECTION` is the name of the collection and the rest its time in UTC.
 It is deleted once the next one is older than 30 days, so you can go back this far, and an existing collection always keeps its newest backup.
@@ -263,6 +264,7 @@ The option `services.eselsohr.backup.days`, or `--days` in front of the director
 If a collection has no new backup, for example because it is damaged, the command keeps the old ones, names the collection, and ends with a failing status, which `systemctl status eselsohr-backup` shows on NixOS and with the service file.
 Once the owner deletes a collection, its last backup is deleted 30 days later, while its file stays until a [cleanup](#removing-deleted-collections).
 If you remove or move a collection yourself, do the same with its backups, or the command fails.
+If a collection lost its file in another way, restore its newest backup.
 If you end the daily backups, delete the stored ones yourself.
 
 These commands write a backup of a single collection to standard output:
@@ -284,17 +286,21 @@ Deleted articles, deleted collections, and revoked links stay in earlier backups
 A restore checks a backup and then puts it in the place of the collection.
 Eselsohr has to be stopped for this, which pauses all collections, and so has everything else that uses the directory `collections`, because a program that still has the previous file open could damage the new one.
 
+If the [owner link was replaced](#replacing-the-owner-link) since the backup, for example because it was stolen, replace it again before the last of the following commands, with Docker by `offline reset-owner COLLECTION`.
+
 On NixOS, run these commands as root, where `BACKUP` is the file of the backup and `PREVIOUS` a new one for the present collection:
 
 ```shell
 umask 077
+set -C
 systemctl stop eselsohr
 eselsohr-backup COLLECTION > PREVIOUS &&
   eselsohr-restore --replace COLLECTION < BACKUP
 systemctl start eselsohr
 ```
 
-The second command may call the socket of Eselsohr still active, but stops it too.
+With `set -C`, a repetition can’t overwrite `PREVIOUS`.
+`systemctl stop` may call the socket of Eselsohr still active, but stops it too.
 
 `docker exec` needs a running container, so with Docker, a second one with the same volume does this while the first one is stopped:
 
@@ -305,6 +311,7 @@ offline() {
 }
 
 umask 077
+set -C
 docker stop eselsohr
 offline backup COLLECTION > PREVIOUS &&
   offline restore --replace COLLECTION < BACKUP
@@ -314,14 +321,15 @@ docker start eselsohr
 The option `--log-driver none` keeps the new backup out of Docker’s log.
 With the executable, use `eselsohr-v2 backup` and `eselsohr-v2 restore` in the same way, as the user and with the variables of the server.
 
-If the present collection is damaged, deleted, or missing, its backup fails, and the restore has to run alone.
-A failed restore leaves the collection as it was, unless the message says that it was restored.
+If the backup of the present collection fails, nothing is restored.
+Repeat the commands then, but instead of this backup, copy `COLLECTION.sqlite` and `COLLECTION.sqlite-journal`, if they exist, from the directory `collections` to one that only root can open.
+Even a damaged file can contain articles that the backup lacks.
+A failed restore leaves an intact collection as it was, unless the message says that it was restored.
 An interrupted one leaves either the previous collection or the complete backup, and on NixOS or with `as_service`, it continues in the background after Ctrl+C.
-Start over then, with another file as `PREVIOUS`.
+Start over then, with another file as `PREVIOUS`, or run a [cleanup](#removing-deleted-collections), because the copy of the backup can remain in the directory `collections`.
 
 A restore discards every change since the backup.
 Links that were created since then stop working, and links that were revoked since then work again, so ask the owner to look through the list of links afterward.
-If the [owner link was replaced](#replacing-the-owner-link) since then, replace it again before you start Eselsohr, with Docker by `offline reset-owner COLLECTION`.
 A collection that its owner deleted comes back with its links too.
 
 As long as the rewrite is in development, an update can change the format of the collections, and a restore then refuses earlier backups.

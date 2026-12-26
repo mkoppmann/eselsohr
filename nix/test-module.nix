@@ -31,7 +31,7 @@ let
   # The block of the README that begins with these commands.
   replace =
     let
-      start = "umask 077\nsystemctl stop eselsohr\n";
+      start = "umask 077\nset -C\nsystemctl stop eselsohr\n";
       afterStart = lib.elemAt (lib.splitString "\n```shell\n${start}" (builtins.readFile ../README.md)) 1;
     in
     pkgs.writeText "replace" "${start}${lib.head (lib.splitString "```" afterStart)}";
