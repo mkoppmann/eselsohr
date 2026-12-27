@@ -43,20 +43,20 @@ sharePageTests =
                 map content (elements ["legend"] page) @?= ["Whoever has the link can"]
         , testCase "the page tells each holder what the link is about, for whom it works, and what follows from the own link" $ do
             let everything = Set.fromList [minBound .. maxBound]
-                everyone = "Unless you make it a one-time link, the link works for everyone who has it, also if it is forwarded, until it expires."
-                once = ["Make it a one-time link, which only works for whoever opens it first", "A preview in a chat doesn’t open it. Whoever opens it gets a new address, which works for everyone who has it until the link would have expired."]
+                everyone = "Everyone who has the link can use it until it expires, unless you make it a one-time link."
+                once = ["Make it a one-time link, which only works for whoever opens it first", "A preview in a chat doesn’t use it up. Whoever opens it gets a new address with the same deadline, which works for everyone who has it."]
                 sharing' = ["Create link", "Back to your page"]
                 days = "Days until the link expires"
                 named example = "Name, such as “" <> example <> "” (optional)"
                 noChoice = "Without a choice, the link allows nothing."
                 told view = [Text.strip (content element) | (element, around) <- elementsIn ["h1", "h2", "p", "label", "button", "a"] view, null [() | Element "fieldset" _ _ <- around] || Text.strip (content element) == noChoice]
                 holderOf permissions scope = viewAt 1 permissions scope (Just (day 9))
-                own = ["Your own link expires in 9 days, on 2026-01-10 at 00:00 UTC, and the new one no later."] <> once <> [named "Book club", "Whoever opens the link doesn’t see its name, but those who gave you your own link may."]
+                own = ["Your own link expires within 9 days, on 2026-01-10 at 00:00 UTC, and the new one no later."] <> once <> [named "Book club", "Whoever opens the link doesn’t see its name, but those who gave you your own link may."]
             told (render (viewAt 0 everything whole Nothing) SharedCollection)
                 @?= ["Share this collection", "With someone else", everyone, days]
                     <> once
                     <> [named "Book club", "Whoever opens the link doesn’t see its name.", "Create link"]
-                    <> ["With one of your own devices", "Use the new link on your phone or computer instead of the link with which you opened this page. That one allows everything and never expires, so keep it in a safe place."]
+                    <> ["With one of your own devices", "Use the new link on your phone or computer instead of the owner link, with which you opened this page. Keep the owner link in a safe place, because it allows everything and never expires."]
                     <> ["The new link allows reading all articles with their tags, and adding, changing, and deleting articles, until it expires.", "Let the device create further links, which can’t do more than its own", days]
                     <> once
                     <> [named "Phone", "Create link for a device", "Back to your page"]
@@ -67,7 +67,7 @@ sharePageTests =
             [map (`attribute` field) ["name", "min", "max", "required", "maxlength"] | field <- elements ["input"] (render (viewAt 1 (Set.fromList [AddArticles, Delegate]) whole (Just (day 9))) SharedCollection), attribute "type" field `elem` [Just "number", Just "text"]]
                 @?= [[Just "additions", Just "1", Just "1000", Nothing, Nothing], [Just "days", Just "1", Just "36500", Just "", Nothing], [Just "name", Nothing, Nothing, Nothing, Just "100"]]
         , testCase "the choice of reading is described by what the others do without it" $ do
-            let deletion = "Deleting works without reading, for articles known from another link."
+            let deletion = "Without reading, deleting only works for articles that someone knows from another link."
             forM_ [(SharedCollection, [ChangeTitles, DeleteArticles], ["To change titles, the link also has to allow reading. " <> deletion]), (SharedCollection, [ChangeTitles, ChangeReadState], ["To mark articles as read or change titles, the link also has to allow reading."]), (SharedCollection, [ChangeTags, ChangeTitles, ChangeReadState], ["To mark articles as read, change titles, or change tags, the link also has to allow reading."]), (SharedCollection, [AddArticles, DeleteArticles], [deletion]), (SharedCollection, [AddArticles], []), (SharedArticle article Nothing, [ChangeTitles, DeleteArticles], ["To change its title, the link also has to allow reading."]), (SharedArticle article Nothing, [ChangeTags], ["To change its tags, the link also has to allow reading."]), (SharedArticle article Nothing, [DeleteArticles], [])] $ \(shared, others, expected) -> do
                 let page = render (viewAt 1 (Set.fromList (ReadArticles : Delegate : others)) whole (Just (day 9))) shared
                 [map content (described page box) | box <- elements ["input"] page, attribute "value" box == Just "read"] @?= [expected]
@@ -88,13 +88,18 @@ sharePageTests =
                 let values name = [attribute "value" field | field <- elements ["input"] [form], attribute "name" field == Just name]
                 values "scope" @?= [Just (case shared of SharedArticle identifier _ -> renderArticleId identifier; _ -> "collection")]
                 length (values "days") @?= 1
-                [(attribute "type" field, attribute "value" field, attribute "checked" field, map (Text.isPrefixOf "A preview in a chat doesn’t open it." . content) (described page field)) | field <- elements ["input"] [form], attribute "name" field == Just "one-time"]
+                [(attribute "type" field, attribute "value" field, attribute "checked" field, map (Text.isPrefixOf "A preview in a chat doesn’t use it up." . content) (described page field)) | field <- elements ["input"] [form], attribute "name" field == Just "one-time"]
                     @?= [(Just "checkbox", Just "yes", Nothing, [True])]
         , testCase "a form offers a limit of additions, which it leaves empty, exactly if it offers to let the link add articles" . overEveryPage $ \_ page ->
             forM_ (elements ["form"] page) $ \form -> do
                 let fields name node = [field | field <- elements ["input"] [node], attribute "name" field == Just name]
                 [(Text.strip (content label), attribute "value" field, map content (described page field)) | label <- elements ["label"] [form], field <- fields "additions" label]
-                    @?= [("Add at most this many articles (optional)", Nothing, ["The number only counts if “add articles” is checked, and everyone who has the link shares it. Leave it empty for no limit."]) | choice <- fields "permission" form, attribute "value" choice == Just "add"]
+                    @?= [("Add at most this many articles (optional)", Nothing, ["Everyone who has the link shares this number. Leave it empty for no limit."]) | choice <- fields "permission" form, attribute "value" choice == Just "add"]
+        , testCase "a form that offers reading and adding warns that a link with both shows the articles" . overEveryPage $ \_ page ->
+            forM_ (elements ["fieldset"] page) $ \choices' -> do
+                let offers = [value | field <- elements ["input"] [choices'], Just value <- [attribute "value" field]]
+                [(attribute "class" note, content note) | field <- elements ["input"] [choices'], attribute "value" field == Just "add", note <- described page field]
+                    @?= [(Just "with-reading", "The link also shows all articles, unless you uncheck reading.") | all (`elem` offers) ["read", "add"]]
         , testCase "the way back and the target of the forms keep the list, its page, and the article" $ do
             let reader = viewAt 1 (Set.fromList [ReadArticles, Delegate]) whole Nothing
                 addresses shared grant = (mapMaybe (attribute "action") (elements ["form"] page), mapMaybe (attribute "href") (elements ["a"] page))

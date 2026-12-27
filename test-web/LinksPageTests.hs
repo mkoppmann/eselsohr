@@ -59,22 +59,22 @@ renderedTests =
                 title = SingleArticle (Just (valid (mkTitle "<b>Title</b>")))
                 descriptions item = map content (elements ["h2", "p", "li"] (childrenOf item))
             map descriptions (listed (rendered 1 [Node each [] | each <- [reader, about title (day 1), about (SingleArticle Nothing) (day 0), reader{linkName = Nothing, linkPermissions = Set.empty, linkExpiresAt = day (-1)}, reader{linkPermissions = Set.fromList [AddArticles, ChangeTitles]}]]))
-                @?= [ ["Link 1", "Link to the collection", "Whoever has the link can", "read all articles with their tags, also those added later", "It expires in 7 days, on 2026-01-08 at 00:00 UTC."]
-                    , ["Link 1", "Link to one article:", "<b>Title</b>", "Whoever has the link can", "read the article and its tags", "It expires in 1 day, on 2026-01-02 at 00:00 UTC."]
+                @?= [ ["Link 1", "Link to the collection", "Whoever has the link can", "read all articles with their tags, also those added later", "It expires within 7 days, on 2026-01-08 at 00:00 UTC."]
+                    , ["Link 1", "Link to one article:", "<b>Title</b>", "Whoever has the link can", "read the article and its tags", "It expires within 24 hours, on 2026-01-02 at 00:00 UTC."]
                     , ["Link 1", "Link to one article", "Whoever had the link could", "read the article and its tags", "It expired on 2026-01-01 at 00:00 UTC."]
                     , ["Link without a name", "Link to the collection", "Whoever had the link could do nothing with it.", "It expired on 2025-12-31 at 00:00 UTC."]
-                    , ["Link 1", "Link to the collection", "Whoever has the link can", "add articles", "To change titles, the link also has to allow reading.", "It expires in 7 days, on 2026-01-08 at 00:00 UTC."]
+                    , ["Link 1", "Link to the collection", "Whoever has the link can", "add articles", "To change titles, the link also has to allow reading.", "It expires within 7 days, on 2026-01-08 at 00:00 UTC."]
                     ]
         , testCase "an entry says how many articles its link can still add if this is limited, and that no link below it can" $ do
             let limited number = (link 1){linkPermissions = Set.fromList [AddArticles, Delegate], linkAdditionsLeft = Just number}
                 reading number = (limited number){linkPermissions = Set.fromList [ReadArticles, AddArticles, Delegate]}
-                counted = "An article counts too if the collection already contains its URL."
+                counted = "Adding an article that the collection already contains counts too."
                 further = "create further links, which can’t add articles or do more than this one"
                 about item = drop 2 (map content (elements ["h2", "p", "li"] (childrenOf item)))
             map (List.init . about) (listed (rendered 1 [Node each [] | each <- [limited 2, limited 1, limited 0, reading 0, (limited 2){linkExpiresAt = day 0}, (reading 2){linkTarget = SingleArticle Nothing}]]))
                 @?= [ ["Whoever has the link can", "add at most 2 more articles", counted]
                     , ["Whoever has the link can", "add at most 1 more article", counted]
-                    , ["Whoever has the link can", "add no more articles", counted]
+                    , ["Whoever has the link can", "add no more articles"]
                     , ["Whoever has the link can", "read all articles with their tags, also those added later", "add no more articles", further]
                     , ["Whoever had the link could", "add at most 2 more articles", counted]
                     , ["Whoever has the link can", "read the article and its tags", "create further links to the article, which can’t do more than this one"]
@@ -241,7 +241,7 @@ holderTests =
             owner <- newCollection host
             target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Title" "https://example.com/" (day 0)
             let choices = [(permissions, scope, kind) | kind <- [[], [("one-time", "yes")], [("additions", "3")]], permissions <- ["read add title tags state delete delegate inspect revoke", "read", "add state", "delete title", "delegate", "inspect"], scope <- ["collection", encodeUtf8 (renderArticleId target)]]
-                sentences page = map content (elements ["li"] page) <> [sentence | sentence <- map content (elements ["p"] page), any (`Text.isPrefixOf` sentence) ["Whoever ", "To ", "Deleting", "An article counts"]] <> [Text.concat (drop 1 (Text.splitOn " expires " text)) | text <- map content (elements ["p"] page), " expires in " `Text.isInfixOf` text]
+                sentences page = map content (elements ["li"] page) <> [sentence | sentence <- map content (elements ["p"] page), any (`Text.isPrefixOf` sentence) ["Whoever ", "To ", "Without reading, ", "Adding "]] <> [Text.concat (drop 1 (Text.splitOn " expires " text)) | text <- map content (elements ["p"] page), " expires in " `Text.isInfixOf` text]
                 newOne page = map (Text.drop (Text.length "New ") . content) (elements ["h1"] page) <> sentences page
                 listedOne entry = map (Text.toLower . Text.dropWhileEnd (== ':') . content) (take 1 (elements ["p"] entry)) <> sentences entry
             shown <- forM choices $ \(permissions, scope, kind) -> newOne . parsePage . exchangeBody <$> requestLink host (ownerToken owner) (kind <> [("permission", permissions)]) scope

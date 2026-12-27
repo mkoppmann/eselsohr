@@ -86,8 +86,8 @@ For any other holder, the response MUST be the same as for a new URL, except tha
 - **THEN** the response is the one for a new article, and the stored article keeps its title, read state, and revision
 
 ### Requirement: Add-only receipt
-After an addition that is not rejected, the holder SHALL return to its page with a fixed notice that the submission was received.
-Without ReadArticles, this page MUST NOT reveal titles, tags, counts, or anything else about the stored articles.
+After an addition that is not rejected, the holder SHALL return to its page with a notice that the article was added.
+Without ReadArticles, the notice MUST leave open whether the collection already contained the URL, and this page MUST NOT reveal titles, tags, counts, or anything else about the stored articles.
 An addition never gives the holder a way to read articles, not even its own.
 
 #### Scenario: Add-only contributor

@@ -159,7 +159,7 @@ const states = {
     await createLink(page)
     await page.getByRole('link', { name: new URL(owner).origin }).click()
     await add(page, [articles[0][0], 'A bell founder speaks'])
-    await page.getByText('Your article was submitted.').waitFor()
+    await page.getByText('Your article was added, unless').waitFor()
     assert.equal(await page.getByRole('link').count(), 0, 'a link that only adds shows an article or a list')
   },
   // These contributors submit a stored URL too, which counts like a new one.
@@ -683,11 +683,33 @@ async function checkOneTimeLink(browser, owner, collections) {
   await page.close()
 }
 
+// The form shows the limit of additions and the notes about reading only while they matter, and an invalid limit always, since the browser asks for its correction.
+async function checkNotes(page) {
+  const [read, add] = [page.getByLabel('read all articles'), page.getByLabel('add articles', { exact: true })]
+  const limit = page.getByLabel('Add at most this many articles')
+  const parts = [limit, page.getByText('The link also shows all articles'), page.getByText('the link also has to allow reading')]
+  const shown = async (expected) => assert.deepEqual(await Promise.all(parts.map((part) => part.isVisible())), expected)
+  await shown([false, false, false])
+  await add.check()
+  await shown([true, true, false])
+  await checkBothSizes(page)
+  await read.uncheck()
+  await shown([true, false, true])
+  await checkBothSizes(page)
+  await limit.fill('0')
+  await add.uncheck()
+  await shown([true, false, true])
+  await limit.fill('')
+  await shown([false, false, true])
+  await add.check()
+}
+
 // A link for one article is created, adds this article, and is used up, which the browser shows after a double click with the submitted texts, and the list too.
 async function checkLimitedLink(browser, owner) {
   const page = await open(browser, { viewport: { width: 320, height: 640 } })
   await page.goto(owner)
   await page.getByRole('button', { name: 'Share this collection' }).click()
+  await checkNotes(page)
   await checkRefused(page, page.getByLabel('Add at most this many articles'), ['0', '1.5', '1001'])
   await createLimitedLink(page, 1)
   await page.getByText('add at most 1 more article').waitFor()

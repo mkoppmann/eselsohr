@@ -11,7 +11,7 @@ Each text names what it is about, because any of them can be the first of a list
 They say how many limited additions are left, with “at most”, because the collection can be full.
 
 'expiration' names the time left beside the deadline in UTC, which most holders would have to convert.
-It rounds this time down, because a link that ends earlier than announced is worse than one that lasts longer.
+This time is an upper limit, so that a link for seven days still says so a moment after its creation.
 -}
 module Eselsohr.Web.Wording
     ( permissionTexts
@@ -61,8 +61,8 @@ withoutReading :: Subject -> Maybe Natural -> Permissions -> [Text]
 withoutReading subject additions permissions = case subject of
     TheCollection ->
         needed "mark articles as read" "change titles" "change tags"
-            <> ["Deleting works without reading, for articles known from another link." | DeleteArticles `Set.member` permissions]
-            <> ["An article counts too if the collection already contains its URL." | isJust additions]
+            <> ["Without reading, deleting only works for articles that someone knows from another link." | DeleteArticles `Set.member` permissions]
+            <> ["Adding an article that the collection already contains counts too." | maybe False (> 0) additions]
     TheArticle -> needed "mark the article as read" "change its title" "change its tags"
   where
     needed state title tags = case [verb | (permission, verb) <- [(ChangeReadState, state), (ChangeTitles, title), (ChangeTags, tags)], permission `Set.member` permissions] of
@@ -85,14 +85,17 @@ addAtMost number = "add at most " <> Text.show number <> (if number == 1 then " 
 -- | When a link with this deadline expires, or that it has expired, as of the time that comes first.
 expiration :: UTCTime -> UTCTime -> Text
 expiration now deadline
-    | now < deadline = "expires in " <> timeLeft <> ", on " <> date
+    | now < deadline = "expires within " <> timeLeft <> ", on " <> date
     | otherwise = "expired on " <> date
   where
     date = Text.pack (formatTime defaultTimeLocale "%Y-%m-%d at %H:%M UTC" deadline)
-    minutes = floor (diffUTCTime deadline now / 60) :: Integer
+    left = diffUTCTime deadline now
     timeLeft
-        | minutes >= 24 * 60 = counted (minutes `div` (24 * 60)) "day"
-        | minutes >= 60 = counted (minutes `div` 60) "hour"
-        | minutes >= 1 = counted minutes "minute"
-        | otherwise = "less than a minute"
-    counted number unit = Text.show number <> " " <> unit <> (if number == 1 then "" else "s")
+        | left > 2 * day = counted day "days"
+        | left > 2 * hour = counted hour "hours"
+        | left > minute = counted minute "minutes"
+        | otherwise = "a minute"
+    counted size units = Text.show (ceiling (left / size) :: Integer) <> " " <> units
+    day = 24 * hour
+    hour = 60 * minute
+    minute = 60

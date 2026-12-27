@@ -47,10 +47,10 @@ formTests =
             lookup "Location" (exchangeHeaders response) @?= Just ("/b/" <> encodeUtf8 (ownerToken owner) <> "?added")
 
             page <- answerOf host (pageRequest (ownerToken owner)){queryString = [("added", Nothing)]}
-            assertContains (exchangeBody page) "Your article was submitted."
+            assertContains (exchangeBody page) "Your article was added.</p>"
             assertContains (exchangeBody page) "A new article"
             plain <- ownerPage host owner
-            assertMissing plain "Your article was submitted."
+            assertMissing plain "Your article was added"
         , testCase "a reader learns that the collection already contains the URL and keeps the submitted values" . withCollections $ \_ host -> do
             owner <- newCollection host
             _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Stored article" "https://example.com/stored" (day 1)
@@ -63,7 +63,7 @@ formTests =
                 assertContains (exchangeBody rejected) "value=\" HTTPS://EXAMPLE.com:443/stored\""
                 assertContains (exchangeBody rejected) "value=\"&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;\""
                 assertContains (exchangeBody rejected) ">Stored article</a>"
-                mapM_ (assertMissing (exchangeBody rejected)) ["<script", "Your article was submitted.", "The URL must be", "The title must"]
+                mapM_ (assertMissing (exchangeBody rejected)) ["<script", "Your article was added", "The URL must be", "The title must"]
                 assertSingleBearer (exchangeBody rejected) holder
         , testCase "receipts for new and stored URLs are identical and reveal nothing to a contributor" . withCollections $ \_ host -> forM_ [Set.singleton AddArticles, Set.delete ReadArticles (Set.fromList [minBound .. maxBound])] $ \permissions -> do
             owner <- newCollection host
@@ -76,7 +76,7 @@ formTests =
             assertSameResponse stored fresh
 
             receipt <- answerOf host (pageRequest contributor){queryString = [("added", Nothing)]}
-            assertContains (exchangeBody receipt) "Your article was submitted."
+            assertContains (exchangeBody receipt) "Your article was added, unless the collection already contained its URL."
             mapM_ (assertMissing (exchangeBody receipt)) ["Stored article", "Fresh", "example.com", encodeUtf8 (ownerToken owner)]
             assertSingleBearer (exchangeBody receipt) contributor
 
@@ -97,7 +97,7 @@ formTests =
                     stored <- submit full holder (addition "https://example.com/stored")
                     (exchangeStatus stored, lookup "Location" (exchangeHeaders stored)) @?= (409, Nothing)
                     mapM_ (assertContains (exchangeBody stored)) ["This collection is full, so nothing was added.", "value=\"https://example.com/stored\"", "value=\"&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;\""]
-                    mapM_ (assertMissing (exchangeBody stored)) ["<script", "already contains", "Your article was submitted."]
+                    mapM_ (assertMissing (exchangeBody stored)) ["<script", "already contains", "Your article was added"]
                     assertListed (exchangeBody stored) "Stored article"
                     assertSingleBearer (exchangeBody stored) holder
 
@@ -116,14 +116,14 @@ formTests =
                 mapM_ (assertContains (exchangeBody invalid)) ["This link can add at most 1 more article.", urlField]
                 submit host holder validAddition >>= (@?= 303) . exchangeStatus
                 receipt <- receiptOf host holder
-                mapM_ (assertContains (exchangeBody receipt)) ["Your article was submitted.", "add any more articles.</p>"]
+                mapM_ (assertContains (exchangeBody receipt)) ["Your article was added", "add any more articles.</p>"]
                 mapM_ (assertMissing (exchangeBody receipt)) [urlField, "nothing was added"]
 
                 withUnchangedPage host owner . forM_ [(url, title) | url <- ["https://example.com/new", "https://example.com/unseen", "https://example.com/stored", "\"><i>", ""], title <- ["New", "\"><b>", ""]] $ \(url, title) -> do
                     (rejected, requests) <- submitFinding (Just "Found") host holder [("url", url), ("title", title)]
                     (exchangeStatus rejected, requests) @?= (409, [])
                     assertContains (exchangeBody rejected) "add any more articles, so nothing was added now. If you clicked twice,"
-                    mapM_ (assertMissing (exchangeBody rejected)) [urlField, "<i>", "<b>", "already contains", "must be", "Your article was submitted."]
+                    mapM_ (assertMissing (exchangeBody rejected)) [urlField, "<i>", "<b>", "already contains", "must be", "Your article was added"]
                     [(name, value) | input <- elements ["input"] (parsePage (exchangeBody rejected)), isJust (attribute "readonly" input), let { name = attribute "value" input }, let { value = attribute "dir" input }] @?= [(Just (decodeUtf8 text), Just "auto") | text <- [url, title], text /= ""]
         , testCase "a contributor gets the same responses for stored and new URLs until the link is used up and after that" . withCollections $ \_ host -> do
             owner <- newCollection host

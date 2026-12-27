@@ -162,12 +162,12 @@ The purpose of a link is neither stored nor checked later.
 
 ### Requirement: Time left until a deadline
 A page that shows the deadline of a link SHALL show it in UTC, together with the time that was left when the Store read the link, or with a note that it has expired.
-The time left SHALL be rounded down to days, below a day to hours, and below an hour to minutes, and the last minute is shown as less than a minute.
+The time left SHALL be shown as an upper limit in whole days, for the last two days in hours, and for the last two hours in minutes.
 It does not change while the page stays open, and only the deadline decides whether the link is valid.
 
 #### Scenario: Several days left
 - **WHEN** a holder opens its page three days and twenty hours before its link expires
-- **THEN** the page shows the deadline in UTC and that three days are left
+- **THEN** the page shows the deadline in UTC and that it expires within four days
 
 ### Requirement: Delegation controls issuance, not copying
 Delegate SHALL control only who can issue new links.

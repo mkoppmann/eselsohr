@@ -235,7 +235,7 @@ flowTests =
             sharing <- open (at 0 host) ("/b/" <> ownerToken owner) >>= send host "Share this collection" []
             shared <- send (at 0 host) "Create link" [] sharing >>= newLink
             page <- open (at 6 host) shared
-            (map snd (links page), map formButton (forms page), expiration page) @?= (["Article 2", "Article 1"], ["Search"], ["This link expires in 1 day, on 2026-01-08 at 00:00 UTC."])
+            (map snd (links page), map formButton (forms page), expiration page) @?= (["Article 2", "Article 1"], ["Search"], ["This link expires within 24 hours, on 2026-01-08 at 00:00 UTC."])
             assertInvalid (at 7 host) shared
         , testCase "the owner creates a link for a device, which does everything with articles for 90 days, but creates no links" . withCollections $ \_ host -> do
             owner <- newCollection host
@@ -277,9 +277,9 @@ flowTests =
                 assertInvalid (at 1 host) address
                 pure (map snd (links shown), nub (map formButton (forms shown)), expiration shown)
             opened
-                @?= [ (["Article 1"], [], ["This link expires in 6 days, on 2026-01-08 at 00:00 UTC."])
-                    , (["Article 2", "Article 1"], ["Search"], ["This link expires in 6 days, on 2026-01-08 at 00:00 UTC."])
-                    , (["Article 2", "Article 1"], ["Add", "Search", "Mark as read", "Save", "Delete"], ["This link expires in 89 days, on 2026-04-01 at 00:00 UTC."])
+                @?= [ (["Article 1"], [], ["This link expires within 6 days, on 2026-01-08 at 00:00 UTC."])
+                    , (["Article 2", "Article 1"], ["Search"], ["This link expires within 6 days, on 2026-01-08 at 00:00 UTC."])
+                    , (["Article 2", "Article 1"], ["Add", "Search", "Mark as read", "Save", "Delete"], ["This link expires within 89 days, on 2026-04-01 at 00:00 UTC."])
                     ]
             list >>= (@?= replicate 3 "Someone opened the link and got a new address") . map (Text.takeWhile (/= ',')) . states
         , testCase "a contributor and a friend add articles through links of which neither shows any" . withCollections $ \_ host -> do
@@ -288,8 +288,8 @@ flowTests =
             let today = at 2 host
                 share chosen page = send today "Share this collection" [] page >>= send today "Create link" (map ("permission",) chosen)
                 permitted page = map content (elements ["li"] page)
-                shown = ["This link expires in 7 days, on 2026-01-10 at 00:00 UTC.", "Add an article", "URL", "Title", "Add"]
-                received = ["Collection - Eselsohr", "Collection", "Your article was submitted."]
+                shown = ["This link expires within 7 days, on 2026-01-10 at 00:00 UTC.", "Add an article", "URL", "Title", "Add"]
+                received = ["Collection - Eselsohr", "Collection", "Your article was added, unless the collection already contained its URL. This link doesn’t show the articles."]
 
             created <- open today ("/b/" <> ownerToken owner) >>= share ["read", "add", "delegate inspect revoke"]
             permitted created @?= ["add articles", "create further links, which can’t do more than this one"]
@@ -323,10 +323,10 @@ flowTests =
             holder <- addGrant owner 1 (Set.fromList [ReadArticles, Delegate]) (WholeCollection (collectionIdentifier owner)) (day 5)
             sharing <- open (at 0 host) ("/b/" <> holder) >>= send (at 0 host) "Share this collection" []
             [content note | field <- elements ["input"] sharing, attribute "name" field == Just "days", note <- described sharing field]
-                @?= ["Your own link expires in 5 days, on 2026-01-06 at 00:00 UTC, and the new one no later."]
+                @?= ["Your own link expires within 5 days, on 2026-01-06 at 00:00 UTC, and the new one no later."]
             shared <- send (at 0 host) "Create link" [] sharing >>= newLink
             page <- open (at 4 host) shared
-            expiration page @?= ["This link expires in 1 day, on 2026-01-06 at 00:00 UTC."]
+            expiration page @?= ["This link expires within 24 hours, on 2026-01-06 at 00:00 UTC."]
             assertInvalid (at 5 host) shared
         , testCase "the owner shares one article from the second page of the list and returns to its place" . withCollections $ \_ host -> do
             owner <- newCollection host

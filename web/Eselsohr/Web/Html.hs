@@ -53,7 +53,9 @@ renderPage :: Page -> LazyByteString
 renderPage =
     renderBS . \case
         InvalidLinkPage ->
-            layout "Link not valid" "This link does not lead to a collection. It may be mistyped, expired, or revoked, or what it led to was deleted. A one-time link stops working once someone opens it and gets a new address. If you have that address, use it. If not, tell the person who sent you the link."
+            document "Link not valid" "Link not valid" $ do
+                p_ "This link doesn’t lead to a collection. It may be mistyped, expired, or revoked, or what it led to was deleted."
+                p_ "A one-time link stops working once someone opens it and gets a new address. If you have that address, use it. If not, tell the person who sent you the link."
         DeletionNoticePage ->
             layout "Article deleted" "The article was deleted. The link you used was limited to this article and no longer works."
         CollectionDeletionNoticePage ->

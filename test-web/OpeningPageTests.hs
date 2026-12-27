@@ -40,9 +40,9 @@ renderedTests =
         [ testCase "it says what an opening does, and when the link expires" $ do
             map content (elements ["title", "h1"] page) @?= ["One-time link - Eselsohr", "One-time link"]
             map content (elements ["p"] page)
-                @?= [ "Only the button below opens this link, and it works only once. It leads to a new address, which you have to save, for example as a bookmark."
+                @?= [ "This link works only once, and only the button below uses it up. The button leads to a new address, which you have to save, for example as a bookmark."
                     , "If you are in a chat app, first open this page in the browser in which you want to use the new address."
-                    , "This link expires in 3 days, on 2026-01-05 at 00:00 UTC, and so does the new address."
+                    , "This link expires within 3 days, on 2026-01-05 at 00:00 UTC, and so does the new address."
                     ]
         , testCase "its only form posts the value, and no link leads anywhere" $ do
             [(attribute "method" form, attribute "action" form, [(attribute "type" field, attribute "name" field, attribute "value" field) | field <- elements ["input"] [form]], map content (elements ["button"] [form])) | form <- elements ["form"] page]

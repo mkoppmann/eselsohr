@@ -36,13 +36,13 @@ linkPageTests =
             target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Shared" "https://example.com/shared" (day 0)
             _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174003" "Private" "https://example.com/private" (day 0)
 
-            response <- askForLink host{hostClock = pure (addUTCTime 0.0000009 (day 0))} (ownerToken owner) [("permission", "read"), ("scope", encodeUtf8 (renderArticleId target)), ("days", "7"), ("name", "For a neighbor")]
+            response <- askForLink host{hostClock = pure (day 0)} (ownerToken owner) [("permission", "read"), ("scope", encodeUtf8 (renderArticleId target)), ("days", "7"), ("name", "For a neighbor")]
             (exchangeStatus response, lookup "Location" (exchangeHeaders response)) @?= (200, Nothing)
-            assertContains (exchangeBody response) "The link expires in 7 days, on 2026-01-08 at 00:00 UTC."
+            assertContains (exchangeBody response) "The link expires within 7 days, on 2026-01-08 at 00:00 UTC."
             link <- newLink (ownerToken owner) response
 
             page <- exchangeBody <$> answerOf host{hostClock = pure (day 6)} (pageRequest link)
-            mapM_ (assertContains page) [">Shared</a>", "This link expires in 1 day, on 2026-01-08 at 00:00 UTC."]
+            mapM_ (assertContains page) [">Shared</a>", "This link expires within 24 hours, on 2026-01-08 at 00:00 UTC."]
             mapM_ (assertMissing page) ["Private", "<form", "For a neighbor", encodeUtf8 (ownerToken owner)]
             expired <- answerOf host{hostClock = pure (day 7)} (pageRequest link)
             unknownPage host owner >>= assertSameResponse expired
@@ -70,7 +70,7 @@ linkPageTests =
                 collection = shown (ownerToken owner) "collection"
                 oneArticle = shown (ownerToken owner) (encodeUtf8 (renderArticleId target))
                 can = "Whoever has the link can"
-                deletion = "Deleting works without reading, for articles known from another link."
+                deletion = "Without reading, deleting only works for articles that someone knows from another link."
                 further = "create further links, which can’t do more than this one"
                 aboutCollection = ["New link to the collection - Eselsohr", "New link to the collection"]
                 aboutArticle = ["New link to one article - Eselsohr", "New link to one article"]
@@ -93,13 +93,13 @@ linkPageTests =
                 let page = parsePage (exchangeBody response)
                     notice = Text.concat [content part | Element _ [("class", "notice")] parts <- elements ["div"] page, part@(Content _) <- parts]
                 map content (elements ["h1"] page) @?= [heading]
-                notice @?= "Copy this link now. Eselsohr does not store it and cannot show it again. Only the first person who opens it gets access, so don’t try it out here."
+                notice @?= "Copy this link now. Eselsohr doesn’t store it and can’t show it again. Only the first person who opens it gets access, so don’t try it out here."
                 assertBool (Text.unpack whoever) (whoever `elem` map content (elements ["p"] page))
         , testCase "the page with a new link says how many articles it can add if this is limited, and that no further link can" . withCollections $ \_ host -> do
             owner <- newCollection host
             target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Target" "https://example.com/target" (day 0)
-            let counted = "An article counts too if the collection already contains its URL."
-                deletion = "Deleting works without reading, for articles known from another link."
+            let counted = "Adding an article that the collection already contains counts too."
+                deletion = "Without reading, deleting only works for articles that someone knows from another link."
                 reading = "read all articles with their tags, also those added later"
                 cases =
                     [ ("collection", "read add", "1", [reading, "add at most 1 more article"], [])
@@ -137,7 +137,7 @@ linkPageTests =
             owner <- newCollection host
             holder <- addGrant owner 1 (Set.fromList [ReadArticles, Delegate]) (WholeCollection (collectionIdentifier owner)) (addUTCTime 3600 (day 3))
             response <- askForLink host{hostClock = pure (day 0)} holder collectionRequest
-            assertContains (exchangeBody response) "The link expires in 3 days, on 2026-01-04 at 01:00 UTC."
+            assertContains (exchangeBody response) "The link expires within 4 days, on 2026-01-04 at 01:00 UTC."
         , testCase "the way back and the page of a refused request keep the list and its page" . withCollections $ \_ host -> do
             owner <- newCollection host
             addArticles owner (map numberedArticle [1 .. 120])

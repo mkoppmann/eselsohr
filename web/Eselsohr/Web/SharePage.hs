@@ -10,6 +10,7 @@ The owner gets a second form for a link to one of the owner’s devices, which e
 One form couldn’t change its lifetime with its purpose without a script.
 Both offer a one-time link, because the link for a device is often sent through a chat too.
 Only the form to share offers a limit of additions, which stands below the permission that it limits.
+The stylesheet shows this limit and the notes about reading only while they matter for the checked permissions.
 What a form sends in hidden fields, the scope and the permissions of a device, is stated in the text above them.
 
 The action of both forms has the query of this page, so opening the address again after a link was created leads back to the same forms.
@@ -77,13 +78,13 @@ page heading address content = renderBS . document heading heading $ do
 
 shareForm :: Text -> LinkScope -> DescribedGrant -> Html ()
 shareForm action scope (DescribedGrant instant view) = do
-    p_ "Unless you make it a one-time link, the link works for everyone who has it, also if it is forwarded, until it expires."
+    p_ "Everyone who has the link can use it until it expires, unless you make it a one-time link."
     linkForm action scope $ do
         fieldset_ $ do
             legend_ "Whoever has the link can"
             mapM_ (uncurry choice) (permissionTexts subject Nothing offered)
-            unless (null notes) (p_ [class_ "quiet", id_ "without-reading"] (toHtml (Text.unwords notes)))
-            unless (ReadArticles `Set.member` offered) (p_ [class_ "quiet"] "Without a choice, the link allows nothing.")
+            unless (null notes) (p_ [class_ "quiet without-reading", id_ "without-reading"] (toHtml (Text.unwords notes)))
+            unless canRead (p_ [class_ "quiet"] "Without a choice, the link allows nothing.")
         daysField 7 ["own-deadline" | isJust deadline]
         mapM_ (\end -> p_ [class_ "quiet", id_ "own-deadline"] ("Your own link " <> toHtml (expiration instant end) <> ", and the new one no later.")) deadline
         oneTimeField "one-time"
@@ -92,17 +93,18 @@ shareForm action scope (DescribedGrant instant view) = do
         button_ [class_ "main"] "Create link"
   where
     offered = shareable view scope
+    canRead = ReadArticles `Set.member` offered
     subject = subjectOf scope
     notes = withoutReading subject Nothing offered
     choice permissions text
         | permissions == Set.singleton ReadArticles = permissionField (checked_ : describedBy ["without-reading" | not (null notes)]) permissions text
-        | permissions == Set.singleton AddArticles = permissionField [] permissions text >> additionsField
+        | permissions == Set.singleton AddArticles = permissionField (describedBy ["with-reading" | canRead]) permissions text >> additionsField canRead
         | otherwise = permissionField [] permissions text
     deadline = viewExpiresAt view
 
 deviceForm :: Text -> Html ()
 deviceForm action = do
-    p_ "Use the new link on your phone or computer instead of the link with which you opened this page. That one allows everything and never expires, so keep it in a safe place."
+    p_ "Use the new link on your phone or computer instead of the owner link, with which you opened this page. Keep the owner link in a safe place, because it allows everything and never expires."
     p_ "The new link allows reading all articles with their tags, and adding, changing, and deleting articles, until it expires."
     linkForm action LinkToCollection $ do
         input_ [type_ "hidden", name_ "permission", value_ (permissionNames (Set.fromList [minBound .. maxBound] `Set.difference` aboutLinks))]
@@ -132,13 +134,14 @@ checkbox attributes text = label_ [class_ "choice"] $ do
 permissionNames :: Permissions -> Text
 permissionNames = Text.unwords . map permissionName . Set.toList
 
--- | The limit of additions, which stands below the permission that it belongs to.
-additionsField :: Html ()
-additionsField = div_ [class_ "detail"] $ do
+-- | The limit of additions, which stands below the permission that it belongs to, with a warning if the link can also read.
+additionsField :: Bool -> Html ()
+additionsField readable = div_ [class_ "detail"] $ do
+    when readable (p_ [class_ "with-reading", id_ "with-reading"] "The link also shows all articles, unless you uncheck reading.")
     label_ $ do
         "Add at most this many articles (optional) "
         input_ ([type_ "number", name_ "additions", min_ "1", max_ (Text.show maxAdditions)] <> describedBy ["additions-shared"])
-    p_ [class_ "quiet", id_ "additions-shared"] "The number only counts if “add articles” is checked, and everyone who has the link shares it. Leave it empty for no limit."
+    p_ [class_ "quiet", id_ "additions-shared"] "Everyone who has the link shares this number. Leave it empty for no limit."
 
 -- | The limits are those of 'Eselsohr.Link.mkLifetime', so a browser sends no other lifetime.
 daysField :: Int -> [Text] -> Html ()
@@ -150,7 +153,7 @@ daysField days context = label_ $ do
 oneTimeField :: Text -> Html ()
 oneTimeField note = do
     checkbox ([name_ "one-time", value_ "yes"] <> describedBy [note]) "Make it a one-time link, which only works for whoever opens it first"
-    p_ [class_ "quiet", id_ note] "A preview in a chat doesn’t open it. Whoever opens it gets a new address, which works for everyone who has it until the link would have expired."
+    p_ [class_ "quiet", id_ note] "A preview in a chat doesn’t use it up. Whoever opens it gets a new address with the same deadline, which works for everyone who has it."
 
 nameField :: Text -> [Text] -> Html ()
 nameField example context = label_ $ do
