@@ -65,10 +65,10 @@ No character of the tag or the text has a special meaning.
 - **THEN** the list contains only articles whose title or URL contains this text, whatever its case
 
 ### Requirement: Changing an article
-An edit of the title, the tags, or both, or of the read state, SHALL be authorized as a whole before the article and the submitted revision are looked at, so that a denied one reveals nothing about either.
-If the stored revision differs from the submitted one, the edit reports a conflict, even if the article would stay the same.
+An edit of the title, the tags, and the read state SHALL be authorized as a whole before the article and the submitted revision are looked at, so that a denial reveals nothing about either.
+A missing article is a conflict, and so is another revision than the submitted one, even if the article would stay the same.
 Otherwise, the revision increases by one if the article changes, and nothing is written if it doesn’t.
-At the largest revision, a change MUST be rejected.
+At the largest revision, a change MUST be rejected as corruption.
 
 #### Scenario: One permission is missing
 - **WHEN** a grant with ReadArticles and only one of ChangeTitles and ChangeTags submits a new title and other tags
@@ -76,7 +76,7 @@ At the largest revision, a change MUST be rejected.
 
 #### Scenario: Out-of-range revision
 - **WHEN** an edit submits a revision that storage can’t represent
-- **THEN** an authorized one reports the revision as invalid, and any other is denied
+- **THEN** an authorized one reports a conflict, and any other is denied
 
 #### Scenario: Retrying a completed change
 - **WHEN** a request that already changed the article is repeated with its original revision
@@ -188,7 +188,7 @@ Durability after a power loss and secure erasure are not verified, and on macOS,
 
 ### Requirement: Error categories
 An unknown bearer, a missing ancestor, a rejected chain, and a refused operation SHALL be denials.
-Malformed or duplicate rows and inconsistent roots mean that the collection is corrupt, a block that outlasts the wait means that it is busy, and every other storage failure that it is unavailable.
+Malformed or duplicate rows, inconsistent roots, and an exhausted revision mean that the collection is corrupt, a block that outlasts the wait means that it is busy, and every other storage failure that it is unavailable.
 No error contains submitted or stored values.
 
 #### Scenario: A duplicate article row

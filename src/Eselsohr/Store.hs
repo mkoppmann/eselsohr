@@ -14,12 +14,13 @@ Application code names no collection, connection, path, or clock, and this modul
 A submitted revision is untrusted: it is compared with storage only after authorization, and any mismatch is a conflict, even if the edit would change nothing.
 Every result with a deadline also contains the time of its transaction, so that a caller without a clock can tell how much time is left.
 
-> retitle :: (e1 <: es, e2 <: es) => ArticleReader e1 -> ArticleWriter e2 -> ArticleId -> Title -> Eff es (Maybe (Either EditFailure (Revised Article)))
+> retitle :: (e1 <: es, e2 <: es) => ArticleReader e1 -> ArticleWriter e2 -> ArticleId -> Title -> Eff es (Either Failure EditResult)
 > retitle reader writer identifier title = do
 >     stored <- readArticle reader identifier
 >     case stored of
->         Right (Just (Revised _ current)) -> Just <$> editArticle writer identifier (NewTitle title :| []) current
->         _ -> pure Nothing
+>         Left failure -> pure (Left failure)
+>         Right Nothing -> pure (Right EditConflict)
+>         Right (Just (Revised _ current)) -> editArticle writer identifier (NewTitle title :| []) current
 
 A t'StoreFault' reports contention, corruption, or unavailable storage, and is never a denial.
 No failure contains submitted or stored data.
@@ -32,7 +33,6 @@ module Eselsohr.Store
       -- * Failures
     , StoreFault (..)
     , Failure (..)
-    , EditFailure (..)
 
       -- * Describing grants
     , GrantReader (..)
@@ -53,8 +53,8 @@ module Eselsohr.Store
     , AddResult (..)
     , previewAddition
     , addArticle
+    , EditResult (..)
     , editArticle
-    , changeReadState
     , deleteArticle
 
       -- * Issuing links
@@ -92,7 +92,7 @@ import Data.List.NonEmpty (NonEmpty)
 import Data.Text (Text)
 import Data.Time (UTCTime)
 import Data.Tree (Tree)
-import Eselsohr.Article (Article, ArticleState, Change, Title)
+import Eselsohr.Article (Article, Change, Title)
 import Eselsohr.Capability (GrantSnapshot (..), OneTime, Permissions, Scope, effectivePermissions, issuablePermissions)
 import Eselsohr.Id (ArticleId, CapabilityId)
 import Eselsohr.Link (LinkName, LinkRequest, OpeningValue)
@@ -104,7 +104,6 @@ import Numeric.Natural (Natural)
 -- Revisions
 ------------------------------------------------------------------------
 
--- | The Store checks only after authorization whether the number is in its range, and otherwise returns 'EditInvalidRevision'.
 newtype Revision = Revision Integer
     deriving stock (Eq, Ord, Show)
 
@@ -124,14 +123,6 @@ data StoreFault = Busy | Corrupt | Unavailable
 
 -- | 'Denied' means that the bound bearer doesn’t permit the operation.
 data Failure = Denied | Fault StoreFault
-    deriving stock (Eq, Show)
-
-data EditFailure
-    = OperationFailed Failure
-    | EditNotFound
-    | EditConflict
-    | EditInvalidRevision
-    | EditRevisionExhausted
     deriving stock (Eq, Show)
 
 ------------------------------------------------------------------------
@@ -218,8 +209,7 @@ listArticles = listArticlesImpl . mapHandle
 data ArticleWriter e = ArticleWriter
     { previewAdditionImpl :: WebUrl -> Eff e (Either Failure AddResult)
     , addArticleImpl :: WebUrl -> Title -> Eff e (Either Failure AddResult)
-    , editArticleImpl :: ArticleId -> NonEmpty Change -> Revision -> Eff e (Either EditFailure (Revised Article))
-    , changeReadStateImpl :: ArticleId -> ArticleState -> Revision -> Eff e (Either EditFailure (Revised Article))
+    , editArticleImpl :: ArticleId -> NonEmpty Change -> Revision -> Eff e (Either Failure EditResult)
     , deleteArticleImpl :: ArticleId -> Eff e (Either Failure ())
     }
     deriving stock (Generic)
@@ -253,12 +243,15 @@ Many additions tell more: how many places are free, roughly how many articles th
 addArticle :: (e <: es) => ArticleWriter e -> WebUrl -> Title -> Eff es (Either Failure AddResult)
 addArticle = addArticleImpl . mapHandle
 
--- | Apply either all changes or none, each of which needs its own permission beside ReadArticles.
-editArticle :: (e <: es) => ArticleWriter e -> ArticleId -> NonEmpty Change -> Revision -> Eff es (Either EditFailure (Revised Article))
-editArticle = editArticleImpl . mapHandle
+data EditResult
+    = Edited
+    | -- | The article has another revision than the expected one, or no longer exists, so nothing changed.
+      EditConflict
+    deriving stock (Eq, Show)
 
-changeReadState :: (e <: es) => ArticleWriter e -> ArticleId -> ArticleState -> Revision -> Eff es (Either EditFailure (Revised Article))
-changeReadState = changeReadStateImpl . mapHandle
+-- | Apply either all changes or none, each of which needs its own permission beside ReadArticles.
+editArticle :: (e <: es) => ArticleWriter e -> ArticleId -> NonEmpty Change -> Revision -> Eff es (Either Failure EditResult)
+editArticle = editArticleImpl . mapHandle
 
 -- | Delete an article and the grants scoped to it, with the same result if it no longer exists.
 deleteArticle :: (e <: es) => ArticleWriter e -> ArticleId -> Eff es (Either Failure ())

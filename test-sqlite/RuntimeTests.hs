@@ -13,7 +13,6 @@ import Control.Concurrent (forkFinally, forkIO, killThread, newEmptyMVar, putMVa
 import Control.Exception (AsyncException (..), bracket, bracket_, fromException, throwIO, try)
 import Control.Monad (forM_, replicateM, void, (>=>))
 import Crypto.Random.Entropy (getEntropy)
-import Data.Bifunctor (first)
 import Data.ByteString qualified as ByteString
 import Data.Either (isRight)
 import Data.Foldable (toList)
@@ -64,13 +63,10 @@ translationTests =
         "Result translation"
         [ testCase "opening errors become denials or faults" . forM_ openingRows $ \(err, expected) -> do
             operationResult @AddResult (Left err) @?= Left expected
-            editResult @AddResult (Left err) @?= Left (OperationFailed expected)
-        , testCase "operation errors become denials, edit failures, or faults" . forM_ operationRows $ \(err, expected, editExpected) -> do
+        , testCase "operation errors become denials or faults" . forM_ operationRows $ \(err, expected) ->
             operationResult @AddResult (Right (Left err)) @?= Left expected
-            editResult @AddResult (Right (Left err)) @?= Left editExpected
-        , testCase "values pass through unchanged" $ do
+        , testCase "values pass through unchanged" $
             operationResult (Right (Right ownerSummary)) @?= Right ownerSummary
-            editResult (Right (Right AlreadyStored)) @?= Right AlreadyStored
         , testCase "stored articles keep their revisions" $ do
             let stored = articleFixture{storedRevision = 7}
             assertBool "article or revision changed" (revised stored == Revised (storedArticle stored) (Revision 7))
@@ -86,19 +82,14 @@ openingRows =
     , (Open.DatabaseFault, Fault Unavailable)
     ]
 
--- Only an edit can report absence, revision, or conflict errors, so they become faults for every other operation.
-operationRows :: [(StoreError, Failure, EditFailure)]
+operationRows :: [(StoreError, Failure)]
 operationRows =
-    [ (StoreDenied, Denied, OperationFailed Denied)
-    , (StoreNotFound, Fault Unavailable, EditNotFound)
-    , (StoreInvalidRevision, Fault Unavailable, EditInvalidRevision)
-    , (StoreConflict, Fault Unavailable, EditConflict)
-    , (StoreRevisionExhausted, Fault Unavailable, EditRevisionExhausted)
-    , (StoreBusy, Fault Busy, OperationFailed (Fault Busy))
-    , (StoreCorrupt, Fault Corrupt, OperationFailed (Fault Corrupt))
-    , (StoreFault, Fault Unavailable, OperationFailed (Fault Unavailable))
-    , (StoreUnconfirmed, Fault Unavailable, OperationFailed (Fault Unavailable))
-    , (StoreTransactionActive, Fault Unavailable, OperationFailed (Fault Unavailable))
+    [ (StoreDenied, Denied)
+    , (StoreBusy, Fault Busy)
+    , (StoreCorrupt, Fault Corrupt)
+    , (StoreFault, Fault Unavailable)
+    , (StoreUnconfirmed, Fault Unavailable)
+    , (StoreTransactionActive, Fault Unavailable)
     ]
 
 ------------------------------------------------------------------------
@@ -116,7 +107,7 @@ operationTests =
                 other = Holder host otherToken
             newTitle <- requireRight (mkTitle "Changed in A")
 
-            changeWith owner articleIdentifier newTitle (Revision 0) >>= assertSame (Right (revised (retitled newTitle 1 articleFixture)))
+            changeWith owner articleIdentifier newTitle (Revision 0) >>= (@?= Right Edited)
             listWith owner >>= assertSame (Right [revised (retitled newTitle 1 articleFixture)])
             readWith other articleIdentifier >>= assertSame (Right (Just (revised (retitled otherTitle 0 articleFixture))))
         , testCase "an addition has the time and the identifier that the host supplies" . withCollections $ \_ host -> do
@@ -145,8 +136,8 @@ operationTests =
 
             addWith limited url title >>= (@?= Right CollectionFull)
             listWith limited >>= (@?= Right 2) . fmap length
-            changeWith limited articleIdentifier title (Revision 0) >>= assertRevision 1
-            markWith limited articleIdentifier Read (Revision 1) >>= assertRevision 2
+            changeWith limited articleIdentifier title (Revision 0) >>= (@?= Right Edited)
+            markWith limited articleIdentifier Read (Revision 1) >>= (@?= Right Edited)
 
             deleteWith limited articleIdentifier >>= (@?= Right ())
             addWith limited url title >>= (@?= Right CollectionFull)
@@ -271,7 +262,7 @@ operationTests =
                 value <- offerWith other
                 openWith other value >>= (@?= Left failure)
                 openedWith other value >>= (@?= Left failure)
-                changeWith other articleIdentifier (articleTitle stored) (Revision 0) >>= assertLeft (OperationFailed failure)
+                changeWith other articleIdentifier (articleTitle stored) (Revision 0) >>= (@?= Left failure)
                 deleteWith other articleIdentifier >>= (@?= Left failure)
                 deleteCollectionWith other >>= (@?= Left failure)
             listDirectory directory >>= (@?= before)
@@ -291,8 +282,8 @@ operationTests =
 
             previewWith reader url >>= (@?= Left Denied)
             addWith reader url newTitle >>= (@?= Left Denied)
-            changeWith reader articleIdentifier newTitle (Revision 0) >>= assertLeft (OperationFailed Denied)
-            markWith reader articleIdentifier Read (Revision 0) >>= assertLeft (OperationFailed Denied)
+            changeWith reader articleIdentifier newTitle (Revision 0) >>= (@?= Left Denied)
+            markWith reader articleIdentifier Read (Revision 0) >>= (@?= Left Denied)
             deleteWith reader articleIdentifier >>= (@?= Left Denied)
             issueWith reader readRequest >>= assertLeft Denied
             offerWith reader >>= openWith reader >>= (@?= Left Denied)
@@ -303,8 +294,8 @@ operationTests =
         , testCase "a read-state change is listed afterwards and conflicts when repeated" . withCollections $ \_ host -> do
             let owner = Holder host goldenToken
                 expected = revised (StoredArticle (setReadState Read (storedArticle articleFixture)) 1)
-            markWith owner articleIdentifier Read (Revision 0) >>= assertSame (Right expected)
-            markWith owner articleIdentifier Read (Revision 0) >>= assertLeft EditConflict
+            markWith owner articleIdentifier Read (Revision 0) >>= (@?= Right Edited)
+            markWith owner articleIdentifier Read (Revision 0) >>= (@?= Right EditConflict)
             listWith owner >>= assertSame (Right [expected])
         , testCase "revoking an ancestor denies the next call" . withCollections $ \directory host -> do
             let path = collectionFile directory collection
@@ -334,7 +325,7 @@ operationTests =
             SQL.withConnection (collectionFile directory collection) $ \holder -> do
                 SQL.execute_ holder "BEGIN IMMEDIATE"
                 result <- await (changeWith owner articleIdentifier newTitle (Revision 0))
-                assertLeft (OperationFailed (Fault Busy)) result
+                result @?= Left (Fault Busy)
                 SQL.execute_ holder "ROLLBACK"
             listWith owner >>= assertSame (Right [revised articleFixture])
         , testCase "an operation waits for the one of another link, while a further one with the same link is busy after a limited time" . withCollections $ \directory host -> do
@@ -385,7 +376,7 @@ operationTests =
                     owner = Holder sampled goldenToken
                     value = OpeningValue (ByteString.replicate 32 7)
                 listWith owner >>= assertSame (Right [revised articleFixture])
-                changeWith owner articleIdentifier newTitle (Revision 0) >>= assertSame (Right (revised (retitled newTitle 1 articleFixture)))
+                changeWith owner articleIdentifier newTitle (Revision 0) >>= (@?= Right Edited)
                 previewWith owner url >>= (@?= Right Accepted)
                 addWith owner url newTitle >>= (@?= Right Accepted)
                 sent <- Holder sampled . issuedBearer <$> (issueWith owner readRequest{requestedOneTime = True} >>= requireIssued)
@@ -432,13 +423,13 @@ applicationTests =
             newTitle <- requireRight (mkTitle "Retitled")
             let expected = revised (retitled newTitle 1 articleFixture)
 
-            retitleWith owner articleIdentifier newTitle >>= assertSame (Right expected)
+            retitleWith owner articleIdentifier newTitle >>= (@?= Right (Just Edited))
             listWith owner >>= assertSame (Right [expected])
         , testCase "a missing article stops before the title change" . withCollections $ \_ host -> do
             let owner = Holder host goldenToken
             missing <- requireRight (parseArticleId "123e4567-e89b-42d3-a456-426614174099")
 
-            retitleWith owner missing (articleTitle (storedArticle articleFixture)) >>= assertLeft NothingToRetitle
+            retitleWith owner missing (articleTitle (storedArticle articleFixture)) >>= (@?= Right Nothing)
         , testCase "a read-only route runs with only the reader under an owner bearer" . withCollections $ \_ host -> do
             let owner = Holder host goldenToken
             withPresented owner (readOnlyRoute . presentedReader) >>= assertSame (Right [articleTitle (storedArticle articleFixture)])
@@ -448,19 +439,16 @@ applicationTests =
 readOnlyRoute :: (e <: es) => ArticleReader e -> Eff es (Either Failure [Title])
 readOnlyRoute reader = fmap (map (articleTitle . revisedValue) . listingArticles) <$> listArticles reader (unlimited Everything 1) Nothing
 
-data RetitleFailure = ReadFailed Failure | NothingToRetitle | EditFailed EditFailure
-    deriving stock (Eq, Show)
-
 -- | Shaped like an application function, which receives only a reader and a writer.
-retitleArticle :: (e1 <: es, e2 <: es) => ArticleReader e1 -> ArticleWriter e2 -> ArticleId -> Title -> Eff es (Either RetitleFailure (Revised Article))
+retitleArticle :: (e1 <: es, e2 <: es) => ArticleReader e1 -> ArticleWriter e2 -> ArticleId -> Title -> Eff es (Either Failure (Maybe EditResult))
 retitleArticle reader writer identifier title = do
     stored <- readArticle reader identifier
     case stored of
-        Left failure -> pure (Left (ReadFailed failure))
-        Right Nothing -> pure (Left NothingToRetitle)
-        Right (Just (Revised _ current)) -> first EditFailed <$> editArticle writer identifier (NewTitle title :| []) current
+        Left failure -> pure (Left failure)
+        Right Nothing -> pure (Right Nothing)
+        Right (Just (Revised _ current)) -> fmap Just <$> editArticle writer identifier (NewTitle title :| []) current
 
-retitleWith :: Holder -> ArticleId -> Title -> IO (Either RetitleFailure (Revised Article))
+retitleWith :: Holder -> ArticleId -> Title -> IO (Either Failure (Maybe EditResult))
 retitleWith holder identifier title = withPresented holder $ \presented ->
     retitleArticle (presentedReader presented) (presentedWriter presented) identifier title
 
@@ -526,13 +514,13 @@ previewWith holder url = withPresented holder $ \presented -> previewAddition (p
 addWith :: Holder -> WebUrl -> Title -> IO (Either Failure AddResult)
 addWith holder url title = withPresented holder $ \presented -> addArticle (presentedWriter presented) url title
 
-changeWith :: Holder -> ArticleId -> Title -> Revision -> IO (Either EditFailure (Revised Article))
+changeWith :: Holder -> ArticleId -> Title -> Revision -> IO (Either Failure EditResult)
 changeWith holder identifier title expected = withPresented holder $ \presented ->
     editArticle (presentedWriter presented) identifier (NewTitle title :| []) expected
 
-markWith :: Holder -> ArticleId -> ArticleState -> Revision -> IO (Either EditFailure (Revised Article))
+markWith :: Holder -> ArticleId -> ArticleState -> Revision -> IO (Either Failure EditResult)
 markWith holder identifier state expected = withPresented holder $ \presented ->
-    changeReadState (presentedWriter presented) identifier state expected
+    editArticle (presentedWriter presented) identifier (NewReadState state :| []) expected
 
 deleteWith :: Holder -> ArticleId -> IO (Either Failure ())
 deleteWith holder identifier = withPresented holder $ \presented -> deleteArticle (presentedWriter presented) identifier
@@ -555,9 +543,6 @@ revokeWith holder identifier = withPresented holder $ \presented -> revokeLink (
 
 deleteCollectionWith :: Holder -> IO (Either Failure ())
 deleteCollectionWith holder = withPresented holder $ \presented -> deleteCollection (presentedDeleter presented)
-
-assertRevision :: Integer -> Either EditFailure (Revised Article) -> Assertion
-assertRevision expected result = fmap revision result @?= Right (Revision expected)
 
 withHostDirectory :: (FilePath -> CollectionHost -> IO a) -> IO a
 withHostDirectory use = withDirectory $ \directory root -> hostAt instant root >>= use directory

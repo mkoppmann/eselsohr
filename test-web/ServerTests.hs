@@ -477,10 +477,10 @@ servedRequests =
     , Served "POST" "/edit" ("edition=" <> encodeUtf8 storedArticle <> ".0&title=New&tags=new") 303
     , Served "POST" "/edit" ("edition=" <> encodeUtf8 storedArticle <> ".0&title=") 422
     , Served "POST" "/edit" ("edition=" <> encodeUtf8 storedArticle <> ".1&tags=new") 409
-    , Served "POST" "/edit" ("edition=" <> encodeUtf8 storedArticle <> ".9223372036854775808&tags=new") 400
+    , Served "POST" "/edit" ("edition=" <> encodeUtf8 storedArticle <> ".9223372036854775808&tags=new") 409
     , Served "POST" "/state" ("read=" <> encodeUtf8 otherStoredArticle <> ".0") 303
     , Served "POST" "/state" ("read=" <> encodeUtf8 otherStoredArticle <> ".1") 409
-    , Served "POST" "/state" ("read=" <> encodeUtf8 otherStoredArticle <> ".9223372036854775808") 400
+    , Served "POST" "/state" ("read=" <> encodeUtf8 otherStoredArticle <> ".9223372036854775808") 409
     , Served "POST" "/link" ("permission=read&scope=" <> encodeUtf8 storedArticle <> "&days=7") 200
     , Served "POST" "/link" "permission=read&scope=123e4567-e89b-42d3-a456-426614174009&days=7" 409
     , Served "POST" "/open" ("opening=" <> openingValue) 404

@@ -169,7 +169,7 @@ readsOf number =
 everyWriteOf number =
     writesOf number
         <> [ ("addition", \connection clock -> void <$> addArticle connection (bearerOf number) clock 5000 (pure newIdentifier) newUrl (articleTitle (storedArticle articleFixture)))
-           , ("read state", \connection clock -> void <$> changeReadState connection (bearerOf number) clock otherIdentifier Read 0)
+           , ("read state", \connection clock -> void <$> editArticle connection (bearerOf number) clock otherIdentifier (NewReadState Read :| []) 0)
            , ("article deletion", \connection clock -> deleteArticle connection (bearerOf number) clock otherIdentifier)
            ]
 

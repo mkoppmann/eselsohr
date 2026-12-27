@@ -32,8 +32,6 @@ storeInterfaceTests =
         , testCase "failure values render without data" $ do
             map show [Denied, Fault Busy, Fault Corrupt, Fault Unavailable]
                 @?= ["Denied", "Fault Busy", "Fault Corrupt", "Fault Unavailable"]
-            map show [OperationFailed Denied, EditNotFound, EditConflict, EditInvalidRevision, EditRevisionExhausted]
-                @?= ["OperationFailed Denied", "EditNotFound", "EditConflict", "EditInvalidRevision", "EditRevisionExhausted"]
         ]
 
 _mayAdd :: (e <: es) => GrantReader e -> Eff es (Either Failure Bool)

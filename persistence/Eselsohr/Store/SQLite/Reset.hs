@@ -11,7 +11,6 @@ module Eselsohr.Store.SQLite.Reset
     , resetOwner
     ) where
 
-import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.Int (Int64)
 import Database.SQLite.Simple (Only (..))
@@ -44,25 +43,25 @@ resetOwner randomBytes seconds directory collection = do
         runOperatorTransaction wait connection (replaceOwner randomBytes collection connection)
     pure $ case opened of
         Left err -> Left (Unopened err)
-        Right result -> first resetError result
+        Right result -> either (Left . resetError) (maybe (Left NoOwnerGrant) Right) result
   where
     wait = Wait{waitSeconds = seconds, longestPause = 1000}
 
 resetError :: StoreError -> ResetError
 resetError = \case
     StoreBusy -> Unopened Busy
-    StoreNotFound -> NoOwnerGrant
     StoreUnconfirmed -> Unconfirmed
     _ -> NotStored
 
-replaceOwner :: (Int -> IO ByteString) -> CollectionId -> Connection -> IO (Either StoreError Bearer)
+-- | Return 'Nothing' and change nothing unless there is exactly one owner grant.
+replaceOwner :: (Int -> IO ByteString) -> CollectionId -> Connection -> IO (Either StoreError (Maybe Bearer))
 replaceOwner randomBytes collection connection = do
     owners <- SQL.query_ connection "SELECT count(*) FROM capability WHERE parent_id IS NULL" :: IO [Only Int64]
     if owners /= [Only 1]
-        then pure (Left StoreNotFound)
+        then pure (Right Nothing)
         else do
             deleteGrantRows connection
             created <- newOwner randomBytes collection
             case created of
-                Just (owner, bearer) | Right rows <- toGrantRows collection owner -> Right bearer <$ insertGrantRows connection rows
+                Just (owner, bearer) | Right rows <- toGrantRows collection owner -> Right (Just bearer) <$ insertGrantRows connection rows
                 _ -> pure (Left StoreFault)

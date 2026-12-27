@@ -19,7 +19,8 @@ It returns the same result if no such article exists, because it doesn’t requi
 The schema removes the grants scoped to it with their descendants, which can include the presented grant.
 
 An edit with one change that the grant doesn’t permit changes nothing.
-An edit fails at another revision than the stored one, which it advances once, unless the article stays the same.
+An edit of a missing article, or at another revision than the stored one, is a conflict and changes nothing either.
+Any other edit advances the revision once, unless the article stays the same.
 -}
 module Eselsohr.Store.SQLite.Articles
     ( StoreError (..)
@@ -41,16 +42,11 @@ module Eselsohr.Store.SQLite.Articles
     , addArticle
     , randomArticleId
 
-      -- * Changing titles and tags
+      -- * Editing articles
     , editArticle
     , runWriteTransaction
     , checkEdit
     , writeEdit
-
-      -- * Changing read states
-    , changeReadState
-    , checkReadStateChange
-    , writeReadState
 
       -- * Deleting articles
     , deleteArticle
@@ -62,7 +58,6 @@ import Control.Monad (unless, when)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.Foldable (toList)
-import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Maybe (isJust)
 import Data.Set (Set)
@@ -72,12 +67,12 @@ import Data.Time (UTCTime)
 import Data.Traversable (for)
 import Database.SQLite.Simple (Connection, NamedParam (..), Only (..))
 import Database.SQLite.Simple qualified as SQL
-import Eselsohr.Article (Article (..), ArticleState, Change (..), Tag, Title, applyChange, newArticle, renderTag, setReadState, tagList)
+import Eselsohr.Article (Article (..), Change (..), Tag, Title, applyChange, newArticle, renderTag, tagList)
 import Eselsohr.Authorization (Operation (..))
 import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId)
 import Eselsohr.Listing
-import Eselsohr.Store (AddResult (..))
+import Eselsohr.Store (AddResult (..), EditResult (..))
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Internal.Authority (authorize, authorizeAll, authorizeAt)
@@ -308,13 +303,13 @@ randomArticleId randomBytes = do
     either (const (fail "random bytes did not form a UUIDv4")) pure (fromArticleBytes bytes)
 
 ------------------------------------------------------------------------
--- Changing titles and tags
+-- Editing articles
 ------------------------------------------------------------------------
 
 type role EditRequest nominal
 data EditRequest tx = EditRequest ArticleId (NonEmpty Change) Integer
 
-editArticle :: Connection -> Bearer -> IO UTCTime -> ArticleId -> NonEmpty Change -> Integer -> IO (Either StoreError StoredArticle)
+editArticle :: Connection -> Bearer -> IO UTCTime -> ArticleId -> NonEmpty Change -> Integer -> IO (Either StoreError EditResult)
 editArticle connection bearer clock identifier changes revision =
     runWriteTransaction connection bearer clock $ checkEdit identifier changes revision >>= writeEdit
 
@@ -327,74 +322,33 @@ checkEdit identifier changes revision = do
     operation collection = \case
         NewTitle _ -> RenameArticle collection identifier
         NewTags _ -> TagArticle collection identifier
+        NewReadState _ -> ChangeArticleReadState collection identifier
 
-writeEdit :: EditRequest tx -> WriteTx tx StoredArticle
-writeEdit (EditRequest identifier changes expected) = storeEdit identifier expected (\article -> foldl' (flip applyChange) article changes)
-
-------------------------------------------------------------------------
--- Changing read states
-------------------------------------------------------------------------
-
-type role ReadStateChangeRequest nominal
-data ReadStateChangeRequest tx = ReadStateChangeRequest ArticleId ArticleState Integer
-
-changeReadState :: Connection -> Bearer -> IO UTCTime -> ArticleId -> ArticleState -> Integer -> IO (Either StoreError StoredArticle)
-changeReadState connection bearer clock identifier state revision =
-    runWriteTransaction connection bearer clock $ checkReadStateChange identifier state revision >>= writeReadState
-
-checkReadStateChange :: ArticleId -> ArticleState -> Integer -> WriteTx tx (ReadStateChangeRequest tx)
-checkReadStateChange identifier state revision = do
-    bearer <- askBearer
-    authorize (ChangeArticleReadState (bearerCollection bearer) identifier)
-    pure (ReadStateChangeRequest identifier state revision)
-
-writeReadState :: ReadStateChangeRequest tx -> WriteTx tx StoredArticle
-writeReadState (ReadStateChangeRequest identifier state expected) = storeEdit identifier expected (setReadState state)
-
-------------------------------------------------------------------------
--- Storing edits
-------------------------------------------------------------------------
-
--- | This authorizes nothing, so only the functions that execute a checked request call it.
-storeEdit :: ArticleId -> Integer -> (Article -> Article) -> WriteTx tx StoredArticle
-storeEdit identifier expected edit = do
-    checked $ unless (expected >= 0 && expected <= maxRevision) (Left StoreInvalidRevision)
-
+writeEdit :: EditRequest tx -> WriteTx tx EditResult
+writeEdit (EditRequest identifier changes expected) = do
     bytes <- decoded (toArticleBytes identifier)
-    row <- selectRow bytes >>= checked . maybe (Left StoreNotFound) Right
-    current <- decoded (fromArticleRow row)
-
-    result <- checked (applyEdit edit expected current)
-    when (result /= current) $ do
-        updated <- decoded (toArticleRow result)
-        let parameters = (rowTitle updated, foldText (rowTitle updated), rowState updated, rowRevision updated, bytes, rowRevision row)
-
-        updateRow "UPDATE article SET title = ?, title_folded = ?, state = ?, revision = ? WHERE id = ? AND revision = ?" parameters
-        when (tagsOf result /= tagsOf current) . writing $ \connection -> do
-            SQL.execute connection "DELETE FROM article_tag WHERE article_id = ?" (Only bytes)
-            SQL.executeMany connection "INSERT INTO article_tag (article_id, tag) VALUES (?, ?)" [(bytes, renderTag tag) | tag <- tagsOf result]
-
-    pure result
-  where
-    tagsOf = tagList . articleTags . storedArticle
+    row <- selectRow bytes
+    stored <- decoded (traverse fromArticleRow row)
+    case stored of
+        Just (StoredArticle article revision) | revision == expected -> do
+            let edited = foldl' (flip applyChange) article changes
+            when (edited /= article) $ do
+                -- After the largest revision, this is corruption.
+                updated <- decoded (toArticleRow (StoredArticle edited (revision + 1)))
+                updateRow
+                    "UPDATE article SET title = ?, title_folded = ?, state = ?, revision = ? WHERE id = ?"
+                    (rowTitle updated, foldText (rowTitle updated), rowState updated, rowRevision updated, bytes)
+            when (articleTags edited /= articleTags article) . writing $ \connection -> do
+                SQL.execute connection "DELETE FROM article_tag WHERE article_id = ?" (Only bytes)
+                SQL.executeMany connection "INSERT INTO article_tag (article_id, tag) VALUES (?, ?)" [(bytes, renderTag tag) | tag <- tagList (articleTags edited)]
+            pure Edited
+        _ -> pure EditConflict
 
 -- | Update one row that the transaction has read before, so any other number of changed rows is corruption.
 updateRow :: (SQL.ToRow parameters) => SQL.Query -> parameters -> WriteTx tx ()
 updateRow statement parameters = do
     count <- writing $ \connection -> SQL.execute connection statement parameters >> SQL.changes connection
     checked $ unless (count == 1) (Left StoreCorrupt)
-
-applyEdit :: (Article -> Article) -> Integer -> StoredArticle -> Either StoreError StoredArticle
-applyEdit edit expected current
-    | storedRevision current /= expected = Left StoreConflict
-    | changed == storedArticle current = Right current
-    | expected == maxRevision = Left StoreRevisionExhausted
-    | otherwise = Right (StoredArticle changed (expected + 1))
-  where
-    changed = edit (storedArticle current)
-
-maxRevision :: Integer
-maxRevision = toInteger (maxBound :: Int64)
 
 ------------------------------------------------------------------------
 -- Deleting articles
