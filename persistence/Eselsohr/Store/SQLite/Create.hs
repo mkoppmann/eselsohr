@@ -20,16 +20,17 @@ module Eselsohr.Store.SQLite.Create
     ) where
 
 import Control.Exception (IOException, catch, mask, onException)
+import Control.Monad (unless)
 import Data.ByteString (ByteString)
 import Database.SQLite.Simple (Connection)
 import Eselsohr.Capability (rootGrant)
 import Eselsohr.Id (CapabilityId, CollectionId)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerHash)
-import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromCapabilityBytes, fromCollectionBytes, toGrantRow)
+import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromCapabilityBytes, fromCollectionBytes)
 import Eselsohr.Store.SQLite.Internal.Files (createPrivate, removeFiles, withJournals)
-import Eselsohr.Store.SQLite.Internal.GrantRows (insertGrantRows)
+import Eselsohr.Store.SQLite.Internal.GrantRows (insertGrant)
 import Eselsohr.Store.SQLite.Internal.Random (randomBearer, randomId)
-import Eselsohr.Store.SQLite.Internal.Transaction (StoreError (..), runOperatorTransaction)
+import Eselsohr.Store.SQLite.Internal.Transaction (StoreError (..), checked, liftTxIO, runWriteTx)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, collectionPath, withExistingFile)
 import Eselsohr.Store.SQLite.Schema (installSchema)
 import Eselsohr.Store.SQLite.Wait (requestWait)
@@ -95,8 +96,7 @@ discard path = removeFiles (withJournals path) `catch` \(_ :: IOException) -> pu
 
 -- | Store the schema and the owner grant, or nothing.
 storeCollection :: Connection -> CollectionId -> StoredGrant -> IO (Either StoreError ())
-storeCollection connection collection root = runOperatorTransaction requestWait connection $ do
-    installed <- installSchema connection collection
-    case toGrantRow root of
-        Right row | installed -> Right <$> insertGrantRows connection row
-        _ -> pure (Left StoreFault)
+storeCollection connection collection root = runWriteTx requestWait connection $ do
+    installed <- liftTxIO (installSchema connection collection)
+    checked $ unless installed (Left StoreFault)
+    insertGrant root

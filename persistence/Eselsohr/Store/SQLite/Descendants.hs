@@ -29,7 +29,6 @@ import Data.Either (isRight)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Database.SQLite.Simple (Only (..), (:.) (..))
-import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Authorization (Operation (..), decide, inspectBelow)
 import Eselsohr.Capability
 import Eselsohr.Id (CapabilityId)
@@ -65,7 +64,7 @@ checkInspection = request <$> authorizeChain InspectDescendants
 selectLinks :: InspectionRequest tx -> ReadTx tx (ValidChain, [LinkRow])
 selectLinks (InspectionRequest chain mayRead) = do
     let presented = toCapabilityBytes (grantId (NonEmpty.head (chainGrants chain)))
-    rows <- reading $ \connection -> SQL.query connection statement (presented, mayRead)
+    rows <- query statement (presented, mayRead)
     pure (chain, rows)
   where
     statement =
@@ -120,4 +119,4 @@ checkRevocation target = (RevocationRequest target <$) <$> authorizeRevocation t
 -- | The schema deletes everything below the link.
 removeLink :: RevocationRequest tx -> WriteTx tx ()
 removeLink (RevocationRequest target) =
-    writing $ \connection -> SQL.execute connection "DELETE FROM capability WHERE id = ?" (Only (toCapabilityBytes target))
+    execute "DELETE FROM capability WHERE id = ?" (Only (toCapabilityBytes target))

@@ -3,8 +3,9 @@ Module      : Eselsohr.Store.SQLite.Internal.Transaction
 Description : Read and write transaction actions and runners
 
 The type of an action says whether it may write and binds it to the transaction in which it can run.
-Only 'reading' and 'writing' reach the connection, and only a t'WriteTx' can use 'writing', because a t'ReadTx' lacks the settings that make a write durable and overwrite deleted content.
-The function that 'reading' gets must change nothing and not return the connection, which nothing checks.
+An operation for a link never gets the connection, so it can’t use it after the transaction. Only a creation brings its own, to install the schema.
+Only a t'WriteTx' can use 'execute', because a t'ReadTx' lacks the settings that make a write durable and overwrite deleted content.
+The statement of a 'query' must change nothing, which nothing checks.
 
 The runners commit successful results, and roll back failures while preserving unexpected exceptions.
 The connection has to come from 'Eselsohr.Store.SQLite.Open.withExistingFile', which sets and checks what every transaction relies on, such as foreign keys.
@@ -25,11 +26,14 @@ module Eselsohr.Store.SQLite.Internal.Transaction
       -- * Running transactions
     , runReadTx
     , runWriteTx
-    , runOperatorTransaction
 
       -- * Transaction actions
-    , reading
-    , writing
+    , recheckCollection
+    , query
+    , queryNamed
+    , execute
+    , executeMany
+    , executeReturning
     , updateRow
     , liftTxIO
     , checked
@@ -45,8 +49,10 @@ import Database.SQLite.Simple (Connection (..), Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite3 qualified as SQLite
 import Database.SQLite3.Direct qualified as Direct
+import Eselsohr.Id (CollectionId)
 import Eselsohr.Store.SQLite.Codec (CodecError, catchConversionErrors)
 import Eselsohr.Store.SQLite.Internal.Steps (inOrder)
+import Eselsohr.Store.SQLite.Open (OpenError (..), checkCollection)
 import Eselsohr.Store.SQLite.Wait (Wait, requestWait, whileBlocked)
 
 ------------------------------------------------------------------------
@@ -90,17 +96,13 @@ instance Monad (Tx mode tx) where
 -- Running transactions
 ------------------------------------------------------------------------
 
+-- | Neither this nor 'runWriteTx' authorizes anything.
 runReadTx :: Connection -> (forall tx. ReadTx tx a) -> IO (Either StoreError a)
 runReadTx connection action = case action of Tx perform -> runTransaction ReadMode requestWait connection (perform connection)
 
-runWriteTx :: Connection -> (forall tx. WriteTx tx a) -> IO (Either StoreError a)
-runWriteTx connection action = case action of Tx perform -> runTransaction WriteMode requestWait connection (perform connection)
-
-{- | Write for a command of the operator, which nothing authorizes.
-Only the start waits this long, because a waiting commit keeps out new reads.
--}
-runOperatorTransaction :: Wait -> Connection -> IO (Either StoreError a) -> IO (Either StoreError a)
-runOperatorTransaction = runTransaction WriteMode
+-- | Only the start waits this long, because a waiting commit keeps out new reads.
+runWriteTx :: Wait -> Connection -> (forall tx. WriteTx tx a) -> IO (Either StoreError a)
+runWriteTx wait connection action = case action of Tx perform -> runTransaction WriteMode wait connection (perform connection)
 
 runTransaction :: TxMode -> Wait -> Connection -> IO (Either StoreError a) -> IO (Either StoreError a)
 runTransaction mode wait connection action = mask $ \restore -> do
@@ -190,19 +192,38 @@ storeCheck action =
 -- Transaction actions
 ------------------------------------------------------------------------
 
-reading :: (Connection -> IO a) -> Tx mode tx a
-reading query = Tx (fmap Right . query)
+-- | Check the identity and the version of the file again, because another program could have changed it since it was opened.
+recheckCollection :: CollectionId -> Tx mode tx ()
+recheckCollection collection = Tx (\connection -> first openingError <$> checkCollection connection collection)
+  where
+    openingError = \case
+        InvalidMetadata -> StoreCorrupt
+        Busy -> StoreBusy
+        _ -> StoreFault
 
-writing :: (Connection -> IO a) -> WriteTx tx a
-writing = reading
+query :: (SQL.ToRow parameters, SQL.FromRow row) => SQL.Query -> parameters -> Tx mode tx [row]
+query statement parameters = Tx $ \connection -> Right <$> SQL.query connection statement parameters
+
+queryNamed :: (SQL.FromRow row) => SQL.Query -> [SQL.NamedParam] -> Tx mode tx [row]
+queryNamed statement parameters = Tx $ \connection -> Right <$> SQL.queryNamed connection statement parameters
+
+execute :: (SQL.ToRow parameters) => SQL.Query -> parameters -> WriteTx tx ()
+execute statement parameters = Tx $ \connection -> Right <$> SQL.execute connection statement parameters
+
+executeMany :: (SQL.ToRow parameters) => SQL.Query -> [parameters] -> WriteTx tx ()
+executeMany statement parameters = Tx $ \connection -> Right <$> SQL.executeMany connection statement parameters
+
+executeReturning :: (SQL.ToRow parameters, SQL.FromRow row) => SQL.Query -> parameters -> WriteTx tx [row]
+executeReturning = query
 
 -- | Update one row that the transaction has read before, so any other number of changed rows is corruption.
 updateRow :: (SQL.ToRow parameters) => SQL.Query -> parameters -> WriteTx tx ()
 updateRow statement parameters = do
-    count <- writing $ \connection -> SQL.execute connection statement parameters >> SQL.changes connection
+    execute statement parameters
+    count <- Tx (fmap Right . SQL.changes)
     checked $ unless (count == 1) (Left StoreCorrupt)
 
--- | Run an action that has nothing to do with the database, such as a generator.
+-- | Run any other action inside the transaction, such as a generator.
 liftTxIO :: IO a -> Tx mode tx a
 liftTxIO action = Tx (\_ -> Right <$> action)
 

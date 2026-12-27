@@ -30,16 +30,15 @@ import Data.ByteString (ByteString)
 import Data.Text (Text)
 import Data.Time (UTCTime)
 import Database.SQLite.Simple (Only (..))
-import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Authorization (Operation (..))
 import Eselsohr.Capability (GrantSnapshot (..), Scope (..))
 import Eselsohr.Id (CapabilityId, CollectionId)
 import Eselsohr.Link (LinkRequest (..), OpeningValue, proposeChild, renderLinkName)
 import Eselsohr.Store (IssueResult (..), IssuedLink (..), summarize)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, openedBearer, renderBearer)
-import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromCapabilityBytes, toArticleBytes, toCapabilityBytes, toGrantRow, wholeMicroseconds)
+import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromCapabilityBytes, toArticleBytes, toCapabilityBytes, wholeMicroseconds)
 import Eselsohr.Store.SQLite.Internal.Authority (Authorized, Holder (..), authorize, authorizeAt, authorizeChild, followedBy, runReadTransaction, runWriteTransaction)
-import Eselsohr.Store.SQLite.Internal.GrantRows (insertGrantRows)
+import Eselsohr.Store.SQLite.Internal.GrantRows (insertGrant)
 import Eselsohr.Store.SQLite.Internal.Random (randomBearer, randomId)
 import Eselsohr.Store.SQLite.Internal.Transaction
 import Numeric.Natural (Natural)
@@ -79,7 +78,7 @@ checkIssuance collection randomBytes request =
 
 isFull :: LinkLimits -> IssuanceRequest tx -> WriteTx tx Bool
 isFull limits (IssuanceRequest child _ _) = do
-    counts <- reading (`SQL.query_` "SELECT count(*) FROM capability")
+    counts <- query "SELECT count(*) FROM capability" ()
     checked $ case counts of
         [Only count] -> Right (count >= toInteger limit)
         _ -> Left StoreCorrupt
@@ -92,8 +91,7 @@ writeLink (IssuanceRequest child issued instant) = do
     exists <- scopeExists (grantScope grant)
     if exists
         then do
-            row <- decoded (toGrantRow child)
-            writing (`insertGrantRows` row)
+            insertGrant child
             pure . Issued $ IssuedLink (renderBearer issued) instant (summarize grant)
         else pure ArticleMissing
   where
@@ -103,7 +101,7 @@ scopeExists :: Scope -> WriteTx tx Bool
 scopeExists = \case
     WholeCollection -> pure True
     OneArticle article -> do
-        rows <- reading (\connection -> SQL.query connection "SELECT 1 FROM article WHERE id = ? LIMIT 1" (Only (toArticleBytes article))) :: WriteTx tx [Only Int]
+        rows <- query "SELECT 1 FROM article WHERE id = ? LIMIT 1" (Only (toArticleBytes article)) :: WriteTx tx [Only Int]
         pure (not (null rows))
 
 ------------------------------------------------------------------------

@@ -42,7 +42,7 @@ import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Internal.GrantRows (grantColumns)
 import Eselsohr.Store.SQLite.Internal.Transaction
-import Eselsohr.Store.SQLite.Open (OpenError (..), checkCollection)
+import Eselsohr.Store.SQLite.Wait (requestWait)
 
 ------------------------------------------------------------------------
 -- Holders of links
@@ -79,7 +79,7 @@ runReadTransaction :: Holder -> (forall tx. Authorized ReadMode tx a) -> IO (Eit
 runReadTransaction holder action = runReadTx (holderConnection holder) (begin action holder)
 
 runWriteTransaction :: Holder -> (forall tx. Authorized WriteMode tx a) -> IO (Either StoreError a)
-runWriteTransaction holder action = runWriteTx (holderConnection holder) (begin action holder)
+runWriteTransaction holder action = runWriteTx requestWait (holderConnection holder) (begin action holder)
 
 ------------------------------------------------------------------------
 -- Checks
@@ -135,12 +135,11 @@ permit chain = checked . first failure . decide chain
 
 loadAuthority :: Holder -> Tx mode tx ValidChain
 loadAuthority holder = do
-    -- Another program could have changed the file since it was opened.
-    reading (`checkCollection` bearerCollection bearer) >>= checked . first openingError
+    recheckCollection (bearerCollection bearer)
     leaf <- findGrant "token_hash" (bearerHash bearer) >>= checked . maybe (Left StoreDenied) Right
 
     grants <- loadChain StoreDenied maxDelegationDepth leaf
-    roots <- reading (`SQL.query_` "SELECT id FROM capability WHERE parent_id IS NULL LIMIT 2")
+    roots <- query "SELECT id FROM capability WHERE parent_id IS NULL LIMIT 2" ()
     checked $ unless (roots == [Only (toCapabilityBytes (grantId (NonEmpty.last grants)))]) (Left StoreCorrupt)
 
     instant <- liftTxIO (holderClock holder)
@@ -160,7 +159,7 @@ loadChain incomplete remaining grant = case grantParentId grant of
 -- | Load the grant whose column contains these bytes, with its permissions but without a check of its parents or its deadline.
 findGrant :: SQL.Query -> ByteString -> Tx mode tx (Maybe GrantSnapshot)
 findGrant column bytes = do
-    rows <- reading $ \connection -> SQL.query connection ("SELECT " <> grantColumns <> " FROM capability WHERE " <> column <> " = ? LIMIT 2") (Only bytes)
+    rows <- query ("SELECT " <> grantColumns <> " FROM capability WHERE " <> column <> " = ? LIMIT 2") (Only bytes)
     case rows of
         [] -> pure Nothing
         [row] -> Just . storedGrant <$> decoded (fromGrantRow row)
@@ -168,9 +167,3 @@ findGrant column bytes = do
 
 loadGrant :: CapabilityId -> Tx mode tx (Maybe GrantSnapshot)
 loadGrant = findGrant "id" . toCapabilityBytes
-
-openingError :: OpenError -> StoreError
-openingError = \case
-    InvalidMetadata -> StoreCorrupt
-    Busy -> StoreBusy
-    _ -> StoreFault
