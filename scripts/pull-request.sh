@@ -12,7 +12,7 @@
 # FILE contains the description. AGENTS.md limits its length and that of the commit messages.
 # open also refuses a commit whose formatting, lints, or specs fail in scripts/check.sh.
 # After open and ready, GitHub merges the pull request once its gate is green, unless it is a draft or blocked.
-# GitHub neither waits for the workflows nix and release nor knows the label blocked, so call merge if a pull request starts one of them,
+# GitHub neither waits for the workflows advisories, nix, and release nor knows the label blocked, so call merge if a pull request starts one of them,
 # and block instead of setting the label.
 # Pull requests from forks are left alone.
 set -euo pipefail
@@ -21,7 +21,7 @@ repo=mkoppmann/eselsohr
 base=main
 limit=3
 # These workflows start only for some pull requests, and gate doesn’t include them.
-optional="nix release"
+optional="advisories nix release"
 export LC_ALL=C.UTF-8
 cd "$(dirname "$0")/.."
 
@@ -217,7 +217,7 @@ starts_optional() { # COMMIT
     git fetch --quiet origin "+$base:refs/remotes/origin/$base" "$1" || return 0
     for workflow in $optional; do
         git show "origin/$base:.github/workflows/$workflow.yml" |
-            awk '/^  push:/ { ended = 1 } !ended && /^      - / { print ":(glob)" $2 }' |
+            awk '/^  [a-z]/ { inside = /pull_request:/ } inside && /^      - / { print ":(glob)" $2 }' |
             xargs git diff --quiet "origin/$base...$1" -- || return 0
     done
     return 1
@@ -324,7 +324,7 @@ merge() {
 }
 
 usage() {
-    sed -n '4,10s/^# *//p' "$0" >&2
+    sed -n 's/^#   //p' scripts/pull-request.sh >&2
     exit 2
 }
 

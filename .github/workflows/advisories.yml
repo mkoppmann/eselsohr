@@ -2,6 +2,7 @@ name: advisories
 
 # An advisory can appear without any change here, so the schedule matters most.
 # gate doesn’t include this workflow, because a new advisory must not stop unrelated pull requests.
+# scripts/pull-request.sh still waits for it in the pull requests that start it.
 on:
   workflow_dispatch:
   pull_request:
