@@ -1,0 +1,258 @@
+{- |
+Module      : Holders
+Description : People with a link, what they send to the server, and what they get back
+
+A t'Holder' uses a link on a server that runs in the process of the test and has real collections.
+The functions that prepare a collection write to its file without the program, so a test can begin with any links and articles.
+
+> withOwner $ \owner -> do
+>     reader <- addLink owner (permitting [ReadArticles]){until = day 3}
+>     submit reader "add" [("url", "https://example.com/")] >>= assertDenied
+-}
+module Holders
+    ( Holder (..)
+    , withOwner
+    , newOwner
+    , anotherOwner
+    , stranger
+    , at
+    , withClock
+    , withTitles
+
+      -- * Links
+    , Link (..)
+    , permitting
+    , everything
+    , allBut
+    , addLink
+    , removeLink
+
+      -- * Articles
+    , article
+    , identifierOf
+    , store
+
+      -- * Requests
+    , open
+    , openAt
+    , submit
+    , submitBody
+    , pageOf
+
+      -- * Assertions
+    , assertStatus
+    , assertRedirect
+    , assertDenied
+    , assertBusy
+    , contains
+    , lacks
+    , unchanged
+    ) where
+
+import Assertions (requireRight)
+import Control.Monad (forM)
+import Crypto.Random.Entropy (getEntropy)
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as ByteString
+import Data.List ((\\))
+import Data.Maybe (isJust)
+import Data.Set qualified as Set
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Text.Encoding (encodeUtf8)
+import Data.Time (UTCTime)
+import Database.SQLite.Simple (Only (..), Query (..), SQLData)
+import Database.SQLite.Simple qualified as SQL
+import Eselsohr.Article (Article (..), Title, mkTitle)
+import Eselsohr.Capability (GrantSnapshot (..), OneTime, Permission, Scope (..))
+import Eselsohr.Id (parseCapabilityId, renderArticleId)
+import Eselsohr.Store.Runtime.Host (CollectionHost (..))
+import Eselsohr.Store.SQLite.Bearer (bearerHash, newBearer, parseBearer, renderBearer)
+import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromCapabilityBytes, toGrantRows)
+import Eselsohr.Web.Route (route)
+import Eselsohr.WebUrl (WebUrl)
+import GHC.Stack (HasCallStack)
+import Markup (Node, parsePage)
+import Network.HTTP.Types (decodePath, renderSimpleQuery)
+import Network.Wai (Application, Request (..), defaultRequest)
+import Numeric.Natural (Natural)
+import Test.Tasty.HUnit (Assertion, assertBool, (@?=))
+import Text.Printf (printf)
+import WebFixtures
+import Prelude hiding (until)
+
+data Holder = Holder
+    { bearerOf :: Text
+    , collectionOf :: Collection
+    , hostOf :: CollectionHost
+    , serverOf :: CollectionHost -> Application
+    }
+
+-- | The owner of the only collection.
+withOwner :: (Holder -> IO a) -> IO a
+withOwner use = withCollections $ \_ host -> newOwner host >>= use
+
+-- | The owner of a new collection, on a server that logs nothing and finds no titles.
+newOwner :: CollectionHost -> IO Holder
+newOwner host = do
+    collection <- newCollection host
+    pure (Holder (ownerToken collection) collection host (application ignoreMessages))
+
+-- | The owner of another collection on the same server.
+anotherOwner :: Holder -> IO Holder
+anotherOwner holder = (\owner -> owner{serverOf = serverOf holder}) <$> newOwner (hostOf holder)
+
+-- | Someone who knows the identifier of the collection, but guesses the secret.
+stranger :: Holder -> IO Holder
+stranger holder = (\bearer -> holder{bearerOf = bearer}) <$> unknownBearer (collectionOf holder)
+
+-- | The same person at another time.
+at :: Holder -> UTCTime -> Holder
+at holder = withClock holder . pure
+
+withClock :: Holder -> IO UTCTime -> Holder
+withClock holder clock = holder{hostOf = (hostOf holder){hostClock = clock}}
+
+-- | The same person on a server that finds titles with this function.
+withTitles :: (WebUrl -> IO (Maybe Title)) -> Holder -> Holder
+withTitles find holder = holder{serverOf = applicationWithTitles find}
+
+------------------------------------------------------------------------
+-- Links
+------------------------------------------------------------------------
+
+data Link = Link
+    { permissions :: [Permission]
+    , onlyFor :: Maybe Article
+    , until :: UTCTime
+    , oneTime :: Maybe OneTime
+    , additionsLeft :: Maybe Natural
+    }
+
+-- | A usual link to the whole collection that doesn’t expire during a test.
+permitting :: [Permission] -> Link
+permitting chosen = Link chosen Nothing later Nothing Nothing
+
+everything :: [Permission]
+everything = [minBound .. maxBound]
+
+allBut :: [Permission] -> [Permission]
+allBut = (everything \\)
+
+-- | Store a link below that of the holder, even one that the holder couldn’t issue.
+addLink :: Holder -> Link -> IO Holder
+addLink holder link = do
+    parent <- requireRight (parseBearer (bearerOf holder))
+    bearer <- getEntropy 32 >>= requireRight . newBearer collection
+    identifier <- getEntropy 6 >>= requireRight . parseCapabilityId . ("123e4567-e89b-42d3-a456-" <>) . Text.pack . concatMap (printf "%02x") . ByteString.unpack
+    withDatabase (collectionOf holder) $ \connection -> do
+        [(bytes, depth)] <- SQL.query connection "SELECT id, depth FROM capability WHERE token_hash = ?" (Only (bearerHash parent))
+        parentIdentifier <- requireRight (fromCapabilityBytes bytes)
+        let scope = maybe WholeCollection (OneArticle . articleId) (onlyFor link)
+            grant = GrantSnapshot identifier (Just parentIdentifier) scope (Set.fromList (permissions link)) (Just (until link)) (depth + 1) (oneTime link) (additionsLeft link)
+        (row, rows) <- requireRight (toGrantRows (StoredGrant grant (bearerHash bearer) Nothing))
+        SQL.execute connection "INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time, additions_left) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)" row
+        SQL.executeMany connection "INSERT INTO capability_permission (capability_id, permission) VALUES (?, ?)" rows
+    pure holder{bearerOf = renderBearer bearer}
+  where
+    collection = collectionIdentifier (collectionOf holder)
+
+removeLink :: Holder -> IO ()
+removeLink holder = removeGrant (collectionOf holder) (bearerOf holder)
+
+------------------------------------------------------------------------
+-- Articles
+------------------------------------------------------------------------
+
+-- | An unread article with this title, whose number determines its identifier, its URL, and the day on which it was added.
+article :: Int -> Text -> Article
+article number title = (numberedArticle number){articleTitle = valid (mkTitle title)}
+
+identifierOf :: Article -> Text
+identifierOf = renderArticleId . articleId
+
+store :: Holder -> [Article] -> IO ()
+store = addArticles . collectionOf
+
+------------------------------------------------------------------------
+-- Requests
+------------------------------------------------------------------------
+
+open :: Holder -> IO Exchange
+open holder = openAt holder ""
+
+{- | Open a page of the holder, whose address continues that of the link.
+
+> openAt holder "/links?page=2"
+-}
+openAt :: (HasCallStack) => Holder -> Text -> IO Exchange
+openAt holder rest = respondAt holder (requestTo holder rest)
+
+{- | Send a form of the holder.
+
+> submit holder "add" [("url", "https://example.com/")]
+-}
+submit :: (HasCallStack) => Holder -> Text -> [(Text, Text)] -> IO Exchange
+submit holder action fields = submitBody holder action (renderSimpleQuery False [(encodeUtf8 name, encodeUtf8 value) | (name, value) <- fields])
+
+submitBody :: (HasCallStack) => Holder -> Text -> ByteString -> IO Exchange
+submitBody holder action body = do
+    form <- formRequest "" "" body
+    respondAt holder form{pathInfo = pathInfo address, queryString = queryString address}
+  where
+    address = requestTo holder ("/" <> action)
+
+-- | A mistake in an address would otherwise look like a denied link.
+respondAt :: (HasCallStack) => Holder -> Request -> IO Exchange
+respondAt holder request = do
+    assertBool "nothing has this address" (isJust (route (requestMethod request) (pathInfo request)))
+    respond holder request
+
+requestTo :: Holder -> Text -> Request
+requestTo holder rest = defaultRequest{pathInfo = segments, queryString = query}
+  where
+    (segments, query) = decodePath (encodeUtf8 ("/b/" <> bearerOf holder <> rest))
+
+respond :: Holder -> Request -> IO Exchange
+respond holder = runApplication (serverOf holder (hostOf holder))
+
+pageOf :: Exchange -> [Node]
+pageOf = parsePage . exchangeBody
+
+------------------------------------------------------------------------
+-- Assertions
+------------------------------------------------------------------------
+
+assertStatus :: (HasCallStack) => Int -> Exchange -> Assertion
+assertStatus status response = exchangeStatus response @?= status
+
+-- | The response leads to this address on the same server.
+assertRedirect :: (HasCallStack) => Text -> Exchange -> Assertion
+assertRedirect address response = (exchangeStatus response, lookup "Location" (exchangeHeaders response), exchangeBody response) @?= (303, Just (encodeUtf8 address), "")
+
+-- | The response is the same as the one to a link that never existed.
+assertDenied :: (HasCallStack) => Exchange -> Assertion
+assertDenied response = do
+    reference <- answerOf (error "a malformed link belongs to no collection") (pageRequest "v2.malformed")
+    assertSameResponse reference response
+
+assertBusy :: (HasCallStack) => Exchange -> Assertion
+assertBusy response = (exchangeStatus response, lookup "Retry-After" (exchangeHeaders response)) @?= (503, Just "1")
+
+contains :: (HasCallStack) => Exchange -> [Text] -> Assertion
+contains response = mapM_ (assertContains (exchangeBody response) . encodeUtf8)
+
+lacks :: (HasCallStack) => Exchange -> [Text] -> Assertion
+lacks response = mapM_ (assertMissing (exchangeBody response) . encodeUtf8)
+
+-- | An action after which the collection of the holder contains the same as before.
+unchanged :: (HasCallStack) => Holder -> IO a -> IO a
+unchanged holder action = do
+    before <- stored
+    result <- action
+    stored >>= (@?= before)
+    pure result
+  where
+    stored = withDatabase (collectionOf holder) $ \connection -> do
+        tables <- SQL.query_ connection "SELECT name FROM sqlite_schema WHERE type = 'table'"
+        forM tables $ \(Only table) -> (table,) <$> (SQL.query_ connection (Query ("SELECT * FROM " <> table)) :: IO [[SQLData]])

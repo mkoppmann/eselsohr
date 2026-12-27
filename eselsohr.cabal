@@ -367,6 +367,7 @@ test-suite eselsohr-web-test
         DeletionPageTests
         ExecutableTests
         FlowTests
+        Holders
         LinkPageTests
         LinksPageTests
         Markup
