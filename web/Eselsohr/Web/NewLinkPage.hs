@@ -43,8 +43,8 @@ renderNewLinkPage back url request (IssuedLink _ instant granted) = renderBS . d
     oneTime = requestedOneTime request
     heading = (if oneTime then "New one-time link to " else "New link to ") <> target
     (subject, target) = case summaryScope granted of
-        WholeCollection _ -> (TheCollection, "the collection")
-        OneArticle _ _ -> (TheArticle, "one article")
+        WholeCollection -> (TheCollection, "the collection")
+        OneArticle _ -> (TheArticle, "one article")
 
 -- | What a link with these permissions and maybe a limit of additions allows, after the beginning of this sentence.
 permitted :: Html () -> Subject -> Maybe Natural -> Permissions -> Html ()

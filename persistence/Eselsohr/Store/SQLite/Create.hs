@@ -58,13 +58,13 @@ newOwner randomBytes collection = do
     rootBytes <- randomUuidBytes randomBytes
     secret <- randomBytes 32
     pure $ case (fromCapabilityBytes rootBytes, newBearer collection secret) of
-        (Right root, Right bearer) -> Just (ownerGrant collection root bearer, bearer)
+        (Right root, Right bearer) -> Just (ownerGrant root bearer, bearer)
         _ -> Nothing
 
-ownerGrant :: CollectionId -> CapabilityId -> Bearer -> StoredGrant
-ownerGrant collection identifier bearer =
+ownerGrant :: CapabilityId -> Bearer -> StoredGrant
+ownerGrant identifier bearer =
     StoredGrant
-        { storedGrant = rootGrant identifier collection
+        { storedGrant = rootGrant identifier
         , storedTokenHash = bearerHash bearer
         , storedPetname = Nothing
         }
@@ -104,6 +104,6 @@ discard path = removeFile path `catch` \(_ :: IOException) -> pure ()
 storeCollection :: Connection -> CollectionId -> StoredGrant -> IO (Either StoreError ())
 storeCollection connection collection root = runOperatorTransaction requestWait connection $ do
     installed <- installSchema connection collection
-    case (installed, toGrantRows collection root) of
+    case (installed, toGrantRows root) of
         (Right (), Right rows) -> Right <$> insertGrantRows connection rows
         _ -> pure (Left StoreFault)

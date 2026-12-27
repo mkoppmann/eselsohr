@@ -60,7 +60,6 @@ It MUST NOT be relied on for canonical values, the number of tags, the permissio
 ### Requirement: Stored rows are validated
 Rows SHALL only decode to values that validation accepts, and are never normalized.
 They have no text representation, and errors contain no stored values.
-A grant whose scope names another collection can’t be stored.
 Decoding accepts expired grants, so that they can be managed, and proves neither their ancestry nor possession of their bearers.
 Beyond its text encoding, the petname of a grant, which is the name of its link, is only validated when links are listed.
 

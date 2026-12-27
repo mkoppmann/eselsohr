@@ -62,7 +62,7 @@ authorityTests =
             forM_ [[], [ReadArticles], [ChangeTitles], [ReadArticles, ChangeTitles], [AddArticles]] $ \permissions ->
                 withTitleDatabase $ \_ connection _ -> do
                     let grant = titleChild{storedGrant = (storedGrant titleChild){grantPermissions = Set.fromList permissions}}
-                    insertGrant connection collection grant
+                    insertGrant connection grant
                     bearer <- bearerFor zeroToken
 
                     forM_ [articleTitle (storedArticle articleFixture), newTitle] $ \title -> do
@@ -82,9 +82,9 @@ authorityTests =
             SQL.execute_ connection "PRAGMA foreign_keys = ON"
             forM_ [-1, 0, 1, limit + 1] (writeAt connection bearer articleIdentifier newTitle >=> assertLeft StoreDenied)
 
-            let grant = titleChild{storedGrant = (storedGrant titleChild){grantScope = WholeCollection collection, grantPermissions = Set.singleton AddArticles}}
+            let grant = titleChild{storedGrant = (storedGrant titleChild){grantScope = WholeCollection, grantPermissions = Set.singleton AddArticles}}
             SQL.execute_ connection "PRAGMA foreign_keys = OFF"
-            insertGrant connection collection grant
+            insertGrant connection grant
             SQL.execute_ connection "PRAGMA foreign_keys = ON"
             forM_ [-1, 0, 1, limit + 1] (writeAt connection bearer articleIdentifier newTitle >=> assertLeft StoreDenied)
             assertAutocommit connection
@@ -152,10 +152,10 @@ authorityTests =
         , testCase "expired or revoked ancestors deny a still-live child" $
             forM_ ["UPDATE capability SET expires_at = 1000000 WHERE depth = 1", "DELETE FROM capability WHERE depth = 1"] $ \mutation ->
                 withTitleDatabase $ \_ connection _ -> do
-                    let parent = titleChild{storedGrant = (storedGrant titleChild){grantScope = WholeCollection collection, grantPermissions = Set.fromList [ReadArticles, ChangeTitles, Delegate]}, storedTokenHash = otherDigest}
+                    let parent = titleChild{storedGrant = (storedGrant titleChild){grantScope = WholeCollection, grantPermissions = Set.fromList [ReadArticles, ChangeTitles, Delegate]}, storedTokenHash = otherDigest}
                         child = titleChild{storedGrant = (storedGrant titleChild){grantId = grandchildIdentifier, grantParentId = Just childIdentifier, grantDepth = 2}}
-                    insertGrant connection collection parent
-                    insertGrant connection collection child
+                    insertGrant connection parent
+                    insertGrant connection child
                     bearer <- bearerFor zeroToken
                     SQL.execute_ connection mutation
 
@@ -171,7 +171,7 @@ authorityTests =
             withEmptyDatabaseFor otherCollection $ \_ _ second -> do
                 createSchema second otherCollection
                 insertArticle second articleFixture{storedRevision = 19}
-                insertGrant second otherCollection (ownerFixture otherCollection otherDigest)
+                insertGrant second (ownerFixture otherDigest)
                 secondBearer <- bearerFor otherToken
 
                 writeAt second firstBearer articleIdentifier newTitle 19 >>= assertLeft StoreCorrupt
@@ -702,18 +702,18 @@ withTitleDatabase = withOwner [articleFixture, secondArticle]
 
 installChild :: Connection -> IO Bearer
 installChild connection = do
-    insertGrant connection collection titleChild
+    insertGrant connection titleChild
     bearerFor zeroToken
 
 installState :: Connection -> [Permission] -> IO Bearer
 installState connection permissions = do
-    insertGrant connection collection titleChild{storedGrant = (storedGrant titleChild){grantPermissions = Set.fromList permissions}}
+    insertGrant connection titleChild{storedGrant = (storedGrant titleChild){grantPermissions = Set.fromList permissions}}
     bearerFor zeroToken
 
 installGrandchild :: Connection -> IO Bearer
 installGrandchild connection = do
-    insertGrant connection collection titleChild{storedGrant = (storedGrant titleChild){grantScope = WholeCollection collection, grantPermissions = Set.fromList [ReadArticles, ChangeTitles, Delegate]}, storedTokenHash = otherDigest}
-    insertGrant connection collection titleChild{storedGrant = (storedGrant titleChild){grantId = grandchildIdentifier, grantParentId = Just childIdentifier, grantDepth = 2}}
+    insertGrant connection titleChild{storedGrant = (storedGrant titleChild){grantScope = WholeCollection, grantPermissions = Set.fromList [ReadArticles, ChangeTitles, Delegate]}, storedTokenHash = otherDigest}
+    insertGrant connection titleChild{storedGrant = (storedGrant titleChild){grantId = grandchildIdentifier, grantParentId = Just childIdentifier, grantDepth = 2}}
     bearerFor zeroToken
 
 revokeAncestor :: Connection -> IO ()

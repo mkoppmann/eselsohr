@@ -35,8 +35,7 @@ import Data.Time (UTCTime)
 import Database.SQLite.Simple (Connection)
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Article (Article (..), parseTags)
-import Eselsohr.Capability (GrantSnapshot (..), Scope (..))
-import Eselsohr.Id (CollectionId, parseArticleId)
+import Eselsohr.Id (parseArticleId)
 import Eselsohr.Store.SQLite.Bearer (Bearer, parseBearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.WebUrl (parseWebUrl)
@@ -61,8 +60,8 @@ ffDigest = ByteString.pack [152, 126, 107, 251, 119, 15, 135, 73, 219, 201, 150,
 bearerFor :: Text -> IO Bearer
 bearerFor = requireRight . parseBearer
 
-ownerFixture :: CollectionId -> ByteString -> StoredGrant
-ownerFixture owner digest = rootFixture{storedGrant = (storedGrant rootFixture){grantScope = WholeCollection owner}, storedTokenHash = digest}
+ownerFixture :: ByteString -> StoredGrant
+ownerFixture digest = rootFixture{storedTokenHash = digest}
 
 ------------------------------------------------------------------------
 -- Times
@@ -80,7 +79,7 @@ deadline = fromTimestamp 2000000
 withOwner :: [StoredArticle] -> (FilePath -> Connection -> Bearer -> IO a) -> IO a
 withOwner articles use = withEmptyDatabase $ \path _ connection -> do
     createSchema connection collection
-    insertGrant connection collection (ownerFixture collection goldenDigest)
+    insertGrant connection (ownerFixture goldenDigest)
     mapM_ (insertArticle connection) articles
     bearerFor goldenToken >>= use path connection
 

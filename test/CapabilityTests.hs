@@ -38,13 +38,10 @@ pathTests =
                 accepted (toList path)
                 map hasValidShape (toList path) @?= (True <$ toList path)
         , testCase "the time of the validation is kept" $
-            (chainCheckedAt <$> validateChain now collectionA (root :| [])) @?= Right now
+            (chainCheckedAt <$> validateChain now (root :| [])) @?= Right now
         , testCase "a path that is too long is rejected without a look at its grants" $
             forM_ [[depth4, depth3, depth2, depth1, root, root], repeat root, replicate 6 (error "a grant was evaluated") <> error "the rest was evaluated"] $ \long ->
                 timeout 1000000 (rejected ChainTooLong long) >>= (@?= Just ())
-        , testCase "every grant belongs to the collection" $
-            forM_ [0 .. 4] $ \depth -> forM_ [WholeCollection collectionB, OneArticle collectionB articleA] $ \scope ->
-                rejected CollectionMismatch (changed depth (\grant -> grant{grantScope = scope}))
         , testCase "a repeated identifier, also of a grant with other contents" $ do
             rejected RepeatedGrantId [depth4, depth3, depth3, depth1, root]
             rejected RepeatedGrantId [depth4, depth3, depth2{grantId = grantId depth3}, depth1, root]
@@ -72,7 +69,7 @@ rootTests =
             hasValidShape invalid @?= False
   where
     narrowed =
-        [ root{grantScope = OneArticle collectionA articleA}
+        [ root{grantScope = OneArticle articleA}
         , root{grantExpiresAt = Just (at 100)}
         , root{grantDepth = 1}
         , root{grantDepth = -1}
@@ -122,7 +119,7 @@ attenuationTests =
         , testCase "a scope can be narrowed but not widened or changed" $ do
             accepted [depth4{grantScope = onlyA}, depth3{grantScope = onlyA}, depth2, depth1, root]
             rejected (InvalidEdge ScopeWidened) [depth4, depth3{grantScope = onlyA}, depth2, depth1, root]
-            rejected (InvalidEdge ScopeWidened) [depth4{grantScope = OneArticle collectionA articleB}, depth3{grantScope = onlyA}, depth2, depth1, root]
+            rejected (InvalidEdge ScopeWidened) [depth4{grantScope = OneArticle articleB}, depth3{grantScope = onlyA}, depth2, depth1, root]
         , testCase "a child doesn’t outlive its parent" $ do
             accepted [depth4{grantExpiresAt = grantExpiresAt depth3}, depth3, depth2, depth1, root]
             rejected (InvalidEdge ChildOutlivesParent) [depth4{grantExpiresAt = addUTCTime picosecond <$> grantExpiresAt depth3}, depth3, depth2, depth1, root]
@@ -145,7 +142,7 @@ attenuationTests =
         ]
   where
     without permission grant = grant{grantPermissions = Set.delete permission (grantPermissions grant)}
-    onlyA = OneArticle collectionA articleA
+    onlyA = OneArticle articleA
     endingFrom depth deadline = [if grantDepth grant >= depth then grant{grantExpiresAt = Just deadline} else grant | grant <- toList deepestPath]
 
 ------------------------------------------------------------------------
@@ -159,10 +156,10 @@ generatedTests =
             [ conjoin
                 [ (chainGrants <$> validateAt instant) === Right path
                 , maybe (property True) (\deadline -> map (isRight . validateAt) [addUTCTime (-picosecond) deadline, deadline] === [True, False]) (grantExpiresAt grant)
-                , validateGrantStructure collectionA path === Right ()
+                , validateGrantStructure path === Right ()
                 ]
             | path@(grant :| _) <- treePaths tree
-            , let validateAt time = validateChain time collectionA path
+            , let validateAt time = validateChain time path
             ]
 
 ------------------------------------------------------------------------
@@ -189,7 +186,7 @@ onlyManageable path = do
     managed path @?= Right ()
 
 used :: [GrantSnapshot] -> Either ChainError ValidChain
-used = validateChain now collectionA . NonEmpty.fromList
+used = validateChain now . NonEmpty.fromList
 
 managed :: [GrantSnapshot] -> Either ChainError ()
-managed = validateGrantStructure collectionA . NonEmpty.fromList
+managed = validateGrantStructure . NonEmpty.fromList

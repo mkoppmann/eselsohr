@@ -63,5 +63,5 @@ replaceOwner randomBytes collection connection = do
             deleteGrantRows connection
             created <- newOwner randomBytes collection
             case created of
-                Just (owner, bearer) | Right rows <- toGrantRows collection owner -> Right (Just bearer) <$ insertGrantRows connection rows
+                Just (owner, bearer) | Right rows <- toGrantRows owner -> Right (Just bearer) <$ insertGrantRows connection rows
                 _ -> pure (Left StoreFault)

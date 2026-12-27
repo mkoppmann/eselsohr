@@ -51,7 +51,7 @@ authorityTests =
             SQL.execute_ connection "DELETE FROM article"
             listAt connection bearer >>= assertSame (Right [])
         , testCase "a child reads exactly its article and no list" . withReadDatabase $ \_ connection _ -> do
-            insertGrant connection collection readChild
+            insertGrant connection readChild
             bearer <- bearerFor zeroToken
             readAt connection bearer articleIdentifier >>= assertSame (Right (Just articleFixture))
             readAt connection bearer (articleId (storedArticle secondArticle)) >>= assertLeft StoreDenied
@@ -83,9 +83,9 @@ authorityTests =
             SQL.execute_ connection "PRAGMA foreign_keys = ON"
             readAt connection bearer articleIdentifier >>= assertLeft StoreDenied
             listAt connection bearer >>= assertLeft StoreDenied
-            let contributor = readChild{storedGrant = (storedGrant readChild){grantScope = WholeCollection collection, grantPermissions = Set.singleton AddArticles}}
+            let contributor = readChild{storedGrant = (storedGrant readChild){grantScope = WholeCollection, grantPermissions = Set.singleton AddArticles}}
             SQL.execute_ connection "PRAGMA foreign_keys = OFF"
-            insertGrant connection collection contributor
+            insertGrant connection contributor
             SQL.execute_ connection "PRAGMA foreign_keys = ON"
             readAt connection bearer articleIdentifier >>= assertLeft StoreDenied
             listAt connection bearer >>= assertLeft StoreDenied
@@ -96,7 +96,7 @@ authorityTests =
             readAt connection bearer articleIdentifier >>= assertSame (Right (Just articleFixture))
             listAt connection bearer >>= assertLeft StoreCorrupt
         , testCase "the clock is sampled inside each transaction with strict expiry" . withReadDatabase $ \_ connection _ -> do
-            insertGrant connection collection readChild
+            insertGrant connection readChild
             bearer <- bearerFor zeroToken
             calls <- newIORef (0 :: Int)
 
@@ -116,8 +116,8 @@ authorityTests =
             listAt connection bearer >>= assertSame (Right [articleFixture, secondArticle])
         , testCase "a sixth grant is not loaded beyond the ancestry bound" . withReadDatabase $ \_ connection _ -> do
             installChain connection
-            let extra = GrantSnapshot (chainId 9) (Just rootIdentifier) (WholeCollection collection) (Set.fromList [ReadArticles, Delegate]) (Just deadline) 1 Nothing Nothing
-            insertGrant connection collection (StoredGrant extra (ByteString.replicate 32 9) Nothing)
+            let extra = GrantSnapshot (chainId 9) (Just rootIdentifier) WholeCollection (Set.fromList [ReadArticles, Delegate]) (Just deadline) 1 Nothing Nothing
+            insertGrant connection (StoredGrant extra (ByteString.replicate 32 9) Nothing)
             identifier <- requireRight (toCapabilityBytes (chainId 9))
             SQL.execute connection "UPDATE capability SET parent_id = ? WHERE depth = 1 AND id <> ?" (identifier, identifier)
             SQL.execute_ connection "UPDATE capability SET petname = CAST(x'ff' AS TEXT) WHERE parent_id IS NULL"
@@ -137,7 +137,7 @@ authorityTests =
                 createSchema second otherCollection
                 let otherArticle = articleFixture{storedRevision = 19}
                 insertArticle second otherArticle
-                insertGrant second otherCollection (ownerFixture otherCollection otherDigest)
+                insertGrant second (ownerFixture otherDigest)
                 secondBearer <- bearerFor otherToken
 
                 readAt first firstBearer articleIdentifier >>= assertSame (Right (Just articleFixture))
@@ -162,7 +162,7 @@ storageTests =
             assertAutocommit connection
         , testCase "multiple roots are corruption" . withReadDatabase $ \_ connection bearer -> do
             SQL.execute_ connection "DROP INDEX one_root"
-            insertGrant connection collection rootFixture{storedGrant = (storedGrant rootFixture){grantId = chainId 9}}
+            insertGrant connection rootFixture{storedGrant = (storedGrant rootFixture){grantId = chainId 9}}
             listAt connection bearer >>= assertLeft StoreCorrupt
         , testCase "duplicate matches of the presented grant and of any ancestor are corruption" . forM_ [0 .. 4 :: Int] $ \depth -> withReadDatabase $ \_ connection _ -> do
             installChain connection
@@ -313,7 +313,7 @@ transactionTests =
             assertAutocommit connection
             readAt connection bearer articleIdentifier >>= assertSame (Right (Just articleFixture))
         , testCase "a read finishes before a waiting revocation commits; the next read is denied" . withReadDatabase $ \path connection _ -> do
-            insertGrant connection collection readChild
+            insertGrant connection readChild
             bearer <- bearerFor zeroToken
             entered <- newEmptyMVar
             resume <- newEmptyMVar
@@ -377,9 +377,9 @@ chainId depth = valid . parseCapabilityId $ "123e4567-e89b-42d3-a456-42661417401
 installChain :: Connection -> IO ()
 installChain connection = forM_ [1 .. 4] $ \depth -> do
     let parent = if depth == 1 then rootIdentifier else chainId (depth - 1)
-        grant = GrantSnapshot (chainId depth) (Just parent) (WholeCollection collection) (Set.fromList [ReadArticles, Delegate]) (Just deadline) depth Nothing Nothing
+        grant = GrantSnapshot (chainId depth) (Just parent) WholeCollection (Set.fromList [ReadArticles, Delegate]) (Just deadline) depth Nothing Nothing
         digest = if depth == 4 then zeroDigest else ByteString.replicate 32 (fromIntegral depth)
-    insertGrant connection collection (StoredGrant grant digest Nothing)
+    insertGrant connection (StoredGrant grant digest Nothing)
 
 chainCorruptions :: [SQL.Query]
 chainCorruptions =

@@ -208,10 +208,9 @@ parallelTests =
             owner <- newCollection host
             first' <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "First" "https://example.com/1" (day 0)
             second' <- addArticle owner "123e4567-e89b-42d3-a456-426614174003" "Second" "https://example.com/2" (day 0)
-            let collection = collectionIdentifier owner
-                reader seed scope = addGrant owner seed (Set.singleton ReadArticles) scope later
+            let reader seed scope = addGrant owner seed (Set.singleton ReadArticles) scope later
             -- The first or the last of them arrives last. It reads one article, so a request that gets its rights by mistake fails.
-            bearers <- sequence [reader 1 (OneArticle collection first'), pure (ownerToken owner), reader 2 (WholeCollection collection), reader 3 (OneArticle collection second')]
+            bearers <- sequence [reader 1 (OneArticle first'), pure (ownerToken owner), reader 2 WholeCollection, reader 3 (OneArticle second')]
             alone <- mapM (fmap exchangeBody . answerOf host . pageRequest) bearers
             length (nub alone) @?= length bearers
 
@@ -294,7 +293,7 @@ secrecyTests =
         "Secrecy of links"
         [ testCase "a denied bearer" . withStored $ \host owner -> do
             unknown <- unknownBearer owner
-            expired <- addGrant owner 2 (Set.fromList [minBound .. maxBound]) (WholeCollection (collectionIdentifier owner)) (day 0)
+            expired <- addGrant owner 2 (Set.fromList [minBound .. maxBound]) WholeCollection (day 0)
             forM_ [ownerToken owner <> ".", wellFormed, unknown, expired] $ \bearer -> allFail host bearer 404 ""
         , testCase "a path or method outside the route table" . withStored $ \host owner ->
             forM_ [("GET", "/"), ("GET", "/unknown"), ("PUT", "/add"), ("POST", ""), ("DELETE", ""), ("POST", "/unknown")] $ \(method, path) ->
@@ -328,7 +327,7 @@ secrecyTests =
             forM_ [served | served <- servedRequests, servedMethod served == "POST", servedStatus served < 400] $ \served ->
                 fails host (ownerToken owner) served 500 (named owner "is unavailable")
         , testCase "an opening that fails" . withStored $ \host owner -> do
-            bearer <- addGrant owner 3 (Set.singleton ReadArticles) (WholeCollection (collectionIdentifier owner)) later
+            bearer <- addGrant owner 3 (Set.singleton ReadArticles) WholeCollection later
             closeGrant owner bearer
             let failing broken = fails broken bearer (Served "POST" "/open" ("opening=" <> openingValue) 303)
             holdExclusive owner $ failing host 503 ""
@@ -378,7 +377,7 @@ headerTests =
     -- The reply to the owner or to an unknown bearer and the page of a reader afterward, without what differs between two collections.
     outcome host headers known served = withStored $ \collections owner -> do
         bearer <- if known then pure (ownerToken owner) else unknownBearer owner
-        reader <- addGrant owner 2 (Set.singleton ReadArticles) (WholeCollection (collectionIdentifier owner)) later
+        reader <- addGrant owner 2 (Set.singleton ReadArticles) WholeCollection later
         let readerPage = exchangeBody <$> answerOf collections (pageRequest reader)
             hide = encodeUtf8 . Text.replace (Text.dropWhileEnd (/= '.') reader) "COLLECTION." . Text.replace reader "READER" . Text.replace (ownerToken owner) "OWNER" . decodeUtf8
             comparable reply = reply{rawHeaders = [hide <$> field | field <- rawHeaders reply, fst field /= "Date"], rawBody = hide (rawBody reply)}

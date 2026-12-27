@@ -10,7 +10,7 @@ A t'LinkName' is a note for whoever manages the link later; it is no part of the
 It checks nothing, so the operation policy has to decide about the proposed child before anyone stores it.
 
 > Right lifetime = mkLifetime 7
-> request = LinkRequest (Set.singleton ReadArticles) (LinkToArticle article) lifetime Nothing False Nothing
+> request = LinkRequest (Set.singleton ReadArticles) (OneArticle article) lifetime Nothing False Nothing
 > decide chain (IssueChild (proposeChild instant acting identifier request))
 
 An t'OpeningValue' belongs to one form that opens a one-time link, and the linkâ€™s new secret is derived from it.
@@ -18,7 +18,6 @@ An t'OpeningValue' belongs to one form that opens a one-time link, and the linkâ
 module Eselsohr.Link
     ( -- * Requests
       LinkRequest (..)
-    , LinkScope (..)
     , Lifetime
     , LifetimeError (..)
     , mkLifetime
@@ -50,8 +49,8 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8)
 import Data.Time (UTCTime, addUTCTime, nominalDay)
 import Eselsohr.Article (TitleError (..), mkTitle, renderTitle)
-import Eselsohr.Capability (GrantSnapshot (..), OneTime (..), Permission (..), Permissions, Scope (..), maxAdditions, scopeCollection)
-import Eselsohr.Id (ArticleId, CapabilityId)
+import Eselsohr.Capability (GrantSnapshot (..), OneTime (..), Permission (..), Permissions, Scope (..), maxAdditions)
+import Eselsohr.Id (CapabilityId)
 import Numeric.Natural (Natural)
 
 ------------------------------------------------------------------------
@@ -60,16 +59,13 @@ import Numeric.Natural (Natural)
 
 data LinkRequest = LinkRequest
     { requestedPermissions :: Permissions
-    , requestedScope :: LinkScope
+    , requestedScope :: Scope
     , requestedLifetime :: Lifetime
     , requestedName :: Maybe LinkName
     , requestedOneTime :: Bool
     , requestedAdditions :: Maybe AdditionLimit
     -- ^ It has no effect without AddArticles.
     }
-    deriving stock (Eq, Show)
-
-data LinkScope = LinkToCollection | LinkToArticle ArticleId
     deriving stock (Eq, Show)
 
 newtype Lifetime = Lifetime Integer
@@ -122,9 +118,7 @@ proposeChild instant acting identifier (LinkRequest permissions scope (Lifetime 
     GrantSnapshot
         { grantId = identifier
         , grantParentId = Just (grantId acting)
-        , grantScope = case scope of
-            LinkToCollection -> WholeCollection collection
-            LinkToArticle article -> OneArticle collection article
+        , grantScope = scope
         , grantPermissions = permissions
         , grantExpiresAt = Just (maybe requestedEnd (min requestedEnd) (grantExpiresAt acting))
         , grantDepth = grantDepth acting + 1
@@ -132,7 +126,6 @@ proposeChild instant acting identifier (LinkRequest permissions scope (Lifetime 
         , grantAdditionsLeft = if AddArticles `Set.member` permissions then limit <$> additions else Nothing
         }
   where
-    collection = scopeCollection (grantScope acting)
     requestedEnd = addUTCTime (fromInteger days * nominalDay) instant
     limit (AdditionLimit count) = count
 

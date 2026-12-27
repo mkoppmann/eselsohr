@@ -25,8 +25,8 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (defaultTimeLocale, formatTime)
 import Eselsohr.Article (Article (..), ArticleState (..), Tag, renderTag, renderTags, renderTitle, tagList)
+import Eselsohr.Capability (Scope (..))
 import Eselsohr.Id (ArticleId, renderArticleId)
-import Eselsohr.Link (LinkScope (..))
 import Eselsohr.Listing (View)
 import Eselsohr.Store (GrantSummary, Revised (..))
 import Eselsohr.Web.Address (articleAddress, articleAnchor)
@@ -80,7 +80,7 @@ articleItem forms rejected grant heading listed@(Revised article _) = li_ ([id_ 
         "Tags: " <> tagLine tags
 
     when (mayChangeReadState grant identifier) (stateForm (stateAction forms) heading listed)
-    when (coversCollection grant && mayShare grant (LinkToArticle identifier)) $
+    when (coversCollection grant && mayShare grant (OneArticle identifier)) $
         submitButton "article" (renderArticleId identifier) [heading] [form_ "share"] "Share"
     when (mayEdit || mayDelete) . details_ [open_ "" | isJust rejected] $ do
         summary_ (describedBy [heading]) (if mayEdit then "Edit" else "Delete")

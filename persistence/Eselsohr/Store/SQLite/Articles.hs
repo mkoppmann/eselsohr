@@ -73,7 +73,7 @@ import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId)
 import Eselsohr.Listing
 import Eselsohr.Store (AddResult (..), EditResult (..))
-import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection)
+import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Internal.Authority (authorize, authorizeAll, authorizeAt)
 import Eselsohr.Store.SQLite.Internal.Random (randomUuidBytes)
@@ -95,10 +95,7 @@ readArticle connection bearer clock identifier =
     decodeRow = first (const StoreCorrupt) . traverse fromArticleRow
 
 checkRead :: ArticleId -> ReadTx tx (ReadRequest tx)
-checkRead identifier = do
-    bearer <- askBearer
-    authorize (ReadArticlesIn (OneArticle (bearerCollection bearer) identifier))
-    pure (ReadRequest identifier)
+checkRead identifier = ReadRequest identifier <$ authorize (ReadArticlesIn (OneArticle identifier))
 
 selectArticle :: ReadRequest tx -> ReadTx tx (Maybe ArticleRow)
 selectArticle (ReadRequest identifier) = decoded (toArticleBytes identifier) >>= selectRow
@@ -125,10 +122,7 @@ listArticles connection bearer clock view focus =
     (>>= decodeListing) <$> runReadTransaction connection bearer clock (checkList view focus >>= selectListing)
 
 checkList :: View -> Maybe Focus -> ReadTx tx (ListRequest tx)
-checkList view focus = do
-    bearer <- askBearer
-    authorize (ReadArticlesIn (WholeCollection (bearerCollection bearer)))
-    pure (ListRequest view focus)
+checkList view focus = ListRequest view focus <$ authorize (ReadArticlesIn WholeCollection)
 
 selectListing :: ListRequest tx -> ReadTx tx (Listing ArticleRow)
 selectListing (ListRequest requested focus) = do
@@ -237,10 +231,7 @@ previewAddition connection bearer clock quota url =
         maybe (expectResult request) pure refused
 
 checkPreview :: WebUrl -> ReadTx tx (PreviewRequest tx)
-checkPreview url = do
-    bearer <- askBearer
-    (acting, _) <- authorizeAt (AddArticle (bearerCollection bearer))
-    pure (PreviewRequest url acting)
+checkPreview url = PreviewRequest url . fst <$> authorizeAt AddArticle
 
 -- | Look for the URL only if the result may say that it is stored, because the time of the query would reveal it otherwise.
 expectResult :: PreviewRequest tx -> ReadTx tx AddResult
@@ -264,8 +255,7 @@ addArticle connection bearer clock quota generate url title =
 
 checkAdd :: WebUrl -> Title -> WriteTx tx (AddRequest tx)
 checkAdd url title = do
-    bearer <- askBearer
-    (acting, instant) <- authorizeAt (AddArticle (bearerCollection bearer))
+    (acting, instant) <- authorizeAt AddArticle
     pure (AddRequest url title instant acting)
 
 -- | Whether the grant may learn that a URL is stored.
@@ -314,15 +304,12 @@ editArticle connection bearer clock identifier changes revision =
     runWriteTransaction connection bearer clock $ checkEdit identifier changes revision >>= writeEdit
 
 checkEdit :: ArticleId -> NonEmpty Change -> Integer -> WriteTx tx (EditRequest tx)
-checkEdit identifier changes revision = do
-    bearer <- askBearer
-    authorizeAll (operation (bearerCollection bearer) <$> changes)
-    pure (EditRequest identifier changes revision)
+checkEdit identifier changes revision = EditRequest identifier changes revision <$ authorizeAll (operation <$> changes)
   where
-    operation collection = \case
-        NewTitle _ -> RenameArticle collection identifier
-        NewTags _ -> TagArticle collection identifier
-        NewReadState _ -> ChangeArticleReadState collection identifier
+    operation = \case
+        NewTitle _ -> RenameArticle identifier
+        NewTags _ -> TagArticle identifier
+        NewReadState _ -> ChangeArticleReadState identifier
 
 writeEdit :: EditRequest tx -> WriteTx tx EditResult
 writeEdit (EditRequest identifier changes expected) = do
@@ -362,10 +349,7 @@ deleteArticle connection bearer clock identifier =
     runWriteTransaction connection bearer clock $ checkDeletion identifier >>= removeArticle
 
 checkDeletion :: ArticleId -> WriteTx tx (DeletionRequest tx)
-checkDeletion identifier = do
-    bearer <- askBearer
-    authorize (DeleteArticle (bearerCollection bearer) identifier)
-    pure (DeletionRequest identifier)
+checkDeletion identifier = DeletionRequest identifier <$ authorize (DeleteArticle identifier)
 
 removeArticle :: DeletionRequest tx -> WriteTx tx ()
 removeArticle (DeletionRequest identifier) = do

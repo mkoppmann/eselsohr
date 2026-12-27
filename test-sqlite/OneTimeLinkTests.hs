@@ -55,7 +55,7 @@ resultTests =
                 articleRows connection >>= (@?= articles)
         , testCase "the new bearer has the grant of the link, and the previous one is denied everything" . withUnopened $ \_ connection -> do
             opened <- openLink connection (bearerOf 5) (pure instant) value >>= requireBearer
-            describeGrant connection opened (pure instant) >>= (@?= Right (UsableGrant (DescribedGrant instant (GrantSummary everyPermission (WholeCollection collection) (Just (later 60)) everyPermission Nothing))))
+            describeGrant connection opened (pure instant) >>= (@?= Right (UsableGrant (DescribedGrant instant (GrantSummary everyPermission WholeCollection (Just (later 60)) everyPermission Nothing))))
             describeGrant connection opened (pure (later 60)) >>= (@?= Left StoreDenied)
             forM_ (("deletion", \again clock -> deleteCollection again (bearerOf 5) clock) : readsOf 5 <> everyWriteOf 5) $ \(name, operation) -> do
                 result <- operation connection (pure instant)
@@ -97,7 +97,7 @@ resultTests =
     chain =
         take 1 (treeWith Nothing 5)
             <> [atDepth 1 (link 1 2), atDepth 2 (link 2 3), inState (Just Unopened) (atDepth 3 (link 3 4))]
-    link parent number = grantBelow parent number everyPermission (WholeCollection collection) 90 (Just "Tablet")
+    link parent number = grantBelow parent number everyPermission WholeCollection 90 (Just "Tablet")
 
 ------------------------------------------------------------------------
 -- Repetitions
@@ -124,7 +124,7 @@ repetitionTests =
             openedLink connection (bearerOf 5) (pure instant) value >>= (@?= Left StoreDenied)
         , testCase "no value for another link makes a used one work again" $ do
             let links = [2 .. 8]
-                unopened = [inState (Just Unopened) (grantBelow 1 number everyPermission (WholeCollection collection) 90 Nothing) | number <- links]
+                unopened = [inState (Just Unopened) (grantBelow 1 number everyPermission WholeCollection 90 Nothing) | number <- links]
             withGrants (take 1 (treeWith Nothing 5) <> unopened) $ \_ connection -> do
                 first' <- openLink connection (bearerOf 2) (pure instant) value >>= requireBearer
                 let used = bearerOf 2

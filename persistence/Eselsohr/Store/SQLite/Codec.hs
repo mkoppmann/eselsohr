@@ -180,26 +180,25 @@ normalized make render stored = case make stored of
 foldText :: Text -> Text
 foldText = Text.toCaseFold
 
-toGrantRows :: CollectionId -> StoredGrant -> Either CodecError (GrantRow, [PermissionRow])
-toGrantRows collection StoredGrant{storedGrant = grant@GrantSnapshot{..}, ..} = do
-    article <- case grantScope of
-        WholeCollection owner | owner == collection -> Right Nothing
-        OneArticle owner identifier | owner == collection -> Just <$> toUuidBytes (renderArticleId identifier)
-        _ -> Left CollectionMismatch
+toGrantRows :: StoredGrant -> Either CodecError (GrantRow, [PermissionRow])
+toGrantRows StoredGrant{storedGrant = grant@GrantSnapshot{..}, ..} = do
     unless (hasValidShape grant && ByteString.length storedTokenHash == 32) (Left InvalidValue)
 
     identifier <- toUuidBytes (renderCapabilityId grantId)
     parent <- traverse (toUuidBytes . renderCapabilityId) grantParentId
+    article <- case grantScope of
+        WholeCollection -> Right Nothing
+        OneArticle scoped -> Just <$> toArticleBytes scoped
     expires <- traverse toTimestamp grantExpiresAt
     let permissions = [PermissionRow identifier (permissionText permission) | permission <- Set.toAscList grantPermissions]
     pure (GrantRow identifier storedTokenHash parent article expires (fromIntegral grantDepth) storedPetname (oneTimeText <$> grantOneTime) (fromIntegral <$> grantAdditionsLeft), permissions)
 
-fromGrantRows :: CollectionId -> GrantRow -> [PermissionRow] -> Either CodecError StoredGrant
-fromGrantRows collection GrantRow{..} rows = do
+fromGrantRows :: GrantRow -> [PermissionRow] -> Either CodecError StoredGrant
+fromGrantRows GrantRow{..} rows = do
     unless (ByteString.length rowTokenHash == 32 && rowDepth >= 0 && rowDepth <= fromIntegral maxDelegationDepth) (Left InvalidValue)
     identifier <- fromUuidBytes parseCapabilityId rowGrantId
     parent <- traverse (fromUuidBytes parseCapabilityId) rowParentId
-    scope <- maybe (Right (WholeCollection collection)) (fmap (OneArticle collection) . fromUuidBytes parseArticleId) rowScopeArticleId
+    scope <- maybe (Right WholeCollection) (fmap OneArticle . fromArticleBytes) rowScopeArticleId
 
     let boundedRows = take 10 rows
     unless (length boundedRows <= 9) (Left InvalidValue)
@@ -309,7 +308,7 @@ toInt64 value
 -- Conversion errors
 ------------------------------------------------------------------------
 
-data CodecError = InvalidValue | UnrepresentableValue | CollectionMismatch
+data CodecError = InvalidValue | UnrepresentableValue
     deriving stock (Eq, Show)
 
 -- | Replace the errors of row conversions, whose messages could expose stored values.

@@ -17,7 +17,6 @@ module Eselsohr.Capability
     , Permissions
     , allPermissions
     , Scope (..)
-    , scopeCollection
     , scopeSubsetOf
 
       -- * Delegation
@@ -50,7 +49,7 @@ import Data.Maybe (isJust)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Time (UTCTime)
-import Eselsohr.Id (ArticleId, CapabilityId, CollectionId)
+import Eselsohr.Id (ArticleId, CapabilityId)
 import Numeric.Natural (Natural)
 
 ------------------------------------------------------------------------
@@ -74,22 +73,12 @@ type Permissions = Set Permission
 allPermissions :: Permissions
 allPermissions = Set.fromList [minBound .. maxBound]
 
-data Scope
-    = WholeCollection CollectionId
-    | OneArticle CollectionId ArticleId
+-- | A part of the collection that stores the grant. No scope names this collection, because a bearer only reaches the grants in the file of its collection.
+data Scope = WholeCollection | OneArticle ArticleId
     deriving stock (Eq, Show)
 
-scopeCollection :: Scope -> CollectionId
-scopeCollection = \case
-    WholeCollection collection -> collection
-    OneArticle collection _ -> collection
-
 scopeSubsetOf :: Scope -> Scope -> Bool
-scopeSubsetOf (WholeCollection candidate) (WholeCollection parent) = candidate == parent
-scopeSubsetOf (OneArticle candidate _) (WholeCollection parent) = candidate == parent
-scopeSubsetOf (WholeCollection _) (OneArticle _ _) = False
-scopeSubsetOf (OneArticle candidate article) (OneArticle parent parentArticle) =
-    candidate == parent && article == parentArticle
+scopeSubsetOf scope parent = parent == WholeCollection || scope == parent
 
 ------------------------------------------------------------------------
 -- Delegation
@@ -124,12 +113,12 @@ maxAdditions :: Natural
 maxAdditions = 1000
 
 -- | The grant of the owner, the only one without a parent.
-rootGrant :: CapabilityId -> CollectionId -> GrantSnapshot
-rootGrant identifier collection =
+rootGrant :: CapabilityId -> GrantSnapshot
+rootGrant identifier =
     GrantSnapshot
         { grantId = identifier
         , grantParentId = Nothing
-        , grantScope = WholeCollection collection
+        , grantScope = WholeCollection
         , grantPermissions = allPermissions
         , grantExpiresAt = Nothing
         , grantDepth = 0
@@ -140,7 +129,7 @@ rootGrant identifier collection =
 -- | Whether the fields of a grant fit together, so far as this can be told without its parent.
 hasValidShape :: GrantSnapshot -> Bool
 hasValidShape grant = case grantParentId grant of
-    Nothing -> grant == rootGrant (grantId grant) (scopeCollection (grantScope grant))
+    Nothing -> grant == rootGrant (grantId grant)
     Just parent ->
         parent /= grantId grant
             && isJust (grantExpiresAt grant)
@@ -187,7 +176,6 @@ chainCheckedAt (ValidChain instant _) = instant
 -- | Reasons to reject the path from a grant to its root, in the order in which they are checked. The edges are checked from the root to the grant.
 data ChainError
     = ChainTooLong
-    | CollectionMismatch
     | RepeatedGrantId
     | InvalidRoot
     | InvalidEdge AttenuationError
@@ -206,20 +194,19 @@ data AttenuationError
     | ChildOutlivesParent
     deriving stock (Eq, Show)
 
-validateChain :: UTCTime -> CollectionId -> NonEmpty GrantSnapshot -> Either ChainError ValidChain
-validateChain instant collection path = ValidChain instant path <$ checkPath (Just instant) collection path
+validateChain :: UTCTime -> NonEmpty GrantSnapshot -> Either ChainError ValidChain
+validateChain instant path = ValidChain instant path <$ checkPath (Just instant) path
 
 -- | The same checks for the path of a grant that is only managed and may have expired, so they give no t'ValidChain'.
-validateGrantStructure :: CollectionId -> NonEmpty GrantSnapshot -> Either ChainError ()
+validateGrantStructure :: NonEmpty GrantSnapshot -> Either ChainError ()
 validateGrantStructure = checkPath Nothing
 
 -- | Without a time, no grant counts as expired.
-checkPath :: Maybe UTCTime -> CollectionId -> NonEmpty GrantSnapshot -> Either ChainError ()
-checkPath now collection path
+checkPath :: Maybe UTCTime -> NonEmpty GrantSnapshot -> Either ChainError ()
+checkPath now path
     | not (null (NonEmpty.drop (maxDelegationDepth + 1) path)) = Left ChainTooLong
-    | any ((/= collection) . scopeCollection . grantScope) path = Left CollectionMismatch
     | Set.size (Set.fromList (toList identifiers)) /= NonEmpty.length path = Left RepeatedGrantId
-    | root /= rootGrant (grantId root) collection = Left InvalidRoot
+    | root /= rootGrant (grantId root) = Left InvalidRoot
     | otherwise = first InvalidEdge (zipWithM_ (checkEdge now) (toList fromRoot) (NonEmpty.tail fromRoot))
   where
     identifiers = grantId <$> path

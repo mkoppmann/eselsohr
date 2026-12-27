@@ -76,22 +76,22 @@ listTests =
                     then requireRight result >>= (@?= map (fmap (grantId . storedGrant)) (reverse (map mirrored below))) . map (fmap linkId) . listedLinks
                     else assertLeft StoreDenied result
         , testCase "a title appears only if the presented link may read this article" $
-            forM_ [(permissions, scope, state) | permissions <- [everyPermission, Set.delete ReadArticles everyPermission], scope <- [WholeCollection collection, OneArticle collection articleIdentifier], state <- [Nothing, Just Unopened, Just Opened]] $ \(permissions, scope, state) -> withCollection $ \connection -> do
-                insertGrant connection collection (grantBelow 1 2 permissions scope 90 Nothing)
-                insertGrant connection collection (inState state (grantBelow 2 3 Set.empty (OneArticle collection articleIdentifier) 80 Nothing))
+            forM_ [(permissions, scope, state) | permissions <- [everyPermission, Set.delete ReadArticles everyPermission], scope <- [WholeCollection, OneArticle articleIdentifier], state <- [Nothing, Just Unopened, Just Opened]] $ \(permissions, scope, state) -> withCollection $ \connection -> do
+                insertGrant connection (grantBelow 1 2 permissions scope 90 Nothing)
+                insertGrant connection (inState state (grantBelow 2 3 Set.empty (OneArticle articleIdentifier) 80 Nothing))
                 links <- listLinks connection (bearerOf 2) (pure instant) >>= requireRight
                 let title = if ReadArticles `Set.member` permissions then Just (articleTitle (storedArticle articleFixture)) else Nothing
                 map (fmap linkTarget) (listedLinks links) @?= [Node (SingleArticle title) []]
         , testCase "a link shows the permissions that it can use" . withCollection $ \connection -> do
             let sets = [Set.fromList [Delegate, permission] | permission <- [minBound .. maxBound]]
-            forM_ (zip [2 ..] sets) $ \(number, permissions) -> insertGrant connection collection (grantBelow 1 number permissions (WholeCollection collection) 90 Nothing)
+            forM_ (zip [2 ..] sets) $ \(number, permissions) -> insertGrant connection (grantBelow 1 number permissions WholeCollection 90 Nothing)
             links <- listLinks connection (bearerOf 1) (pure instant) >>= requireRight
             map (linkPermissions . rootLabel) (listedLinks links) @?= reverse sets
             SQL.execute_ connection "DELETE FROM capability_permission WHERE permission = 'delegate' AND capability_id IN (SELECT id FROM capability WHERE depth = 1)"
             undelegated <- listLinks connection (bearerOf 1) (pure instant) >>= requireRight
             map (linkPermissions . rootLabel) (listedLinks undelegated) @?= reverse [if permission `elem` [Delegate, InspectLinks, RevokeLinks] then Set.empty else Set.singleton permission | permission <- [minBound .. maxBound]]
         , testCase "a collection with 999 links below the owner is listed completely" . withCollection $ \connection -> do
-            insertGrant connection collection (grantBelow 1 2 everyPermission (WholeCollection collection) 90 Nothing)
+            insertGrant connection (grantBelow 1 2 everyPermission WholeCollection 90 Nothing)
             SQL.withTransaction connection $ do
                 SQL.execute connection "WITH RECURSIVE number (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM number WHERE n < 998) INSERT INTO capability (id, token_hash, parent_id, expires_at, depth) SELECT unhex(printf('123e4567e89b42d3a4574266%08x', n)), randomblob(32), parent.id, parent.expires_at, 2 FROM number, capability AS parent WHERE parent.token_hash = ?" (Only (bearerHash (bearerOf 2)))
                 SQL.execute_ connection "INSERT INTO capability_permission SELECT id, permission FROM capability, (SELECT DISTINCT permission FROM capability_permission) WHERE depth = 2"
@@ -99,7 +99,7 @@ listTests =
             map (map length . subForest) (listedLinks links) @?= [replicate 998 1]
             listLinks connection (bearerOf 2) (pure instant) >>= (@?= Right 998) . fmap (length . listedLinks)
         , testCase "a link without links below it gets an empty list" . withTree $ \connection -> do
-            insertGrant connection collection (grantBelow 1 8 (Set.fromList [Delegate, InspectLinks]) (WholeCollection collection) 90 Nothing)
+            insertGrant connection (grantBelow 1 8 (Set.fromList [Delegate, InspectLinks]) WholeCollection 90 Nothing)
             listLinks connection (bearerOf 8) (pure instant) >>= (@?= Right (LinkList instant []))
         , testCase "the list has the one time that was sampled inside its transaction" . withTree $ \connection -> do
             samples <- newIORef []
@@ -121,12 +121,12 @@ denialTests =
         "Denials"
         [ testCase "a link that can’t inspect links is denied before any link is loaded, and an expired one as well" $
             forM_ [(everyPermission, 90, StoreCorrupt), (Set.delete InspectLinks everyPermission, 90, StoreDenied), (everyPermission, 0, StoreDenied)] $ \(permissions, seconds, failure) -> withCollection $ \connection -> do
-                insertGrant connection collection (grantBelow 1 2 permissions (WholeCollection collection) seconds Nothing)
-                insertGrant connection collection (grantBelow 2 3 Set.empty (WholeCollection collection) (-10) Nothing)
+                insertGrant connection (grantBelow 1 2 permissions WholeCollection seconds Nothing)
+                insertGrant connection (grantBelow 2 3 Set.empty WholeCollection (-10) Nothing)
                 SQL.execute_ connection "UPDATE capability SET petname = CAST(X'FF' AS TEXT) WHERE depth = 2"
                 listLinks connection (bearerOf 2) (pure instant) >>= assertLeft failure
         , testCase "a link that can’t have links below it is denied" . withCollection $ \connection -> do
-            insertGrant connection collection (grantBelow 1 2 (Set.delete Delegate everyPermission) (WholeCollection collection) 90 Nothing)
+            insertGrant connection (grantBelow 1 2 (Set.delete Delegate everyPermission) WholeCollection 90 Nothing)
             listLinks connection (bearerOf 2) (pure instant) >>= assertLeft StoreDenied
         , testCase "an expired or revoked link is denied" . withTree $ \connection -> do
             listLinks connection (bearerOf 2) (pure (later 90)) >>= assertLeft StoreDenied
@@ -163,9 +163,9 @@ corruptionTests =
             ]
         ]
             <> [ testCase "a link at a fifth level fails the list" . withTree $ \connection -> do
-                    insertGrant connection collection (atDepth 4 (grantBelow 4 8 (Set.fromList [ReadArticles, Delegate]) (OneArticle collection articleIdentifier) (-30) Nothing))
+                    insertGrant connection (atDepth 4 (grantBelow 4 8 (Set.fromList [ReadArticles, Delegate]) (OneArticle articleIdentifier) (-30) Nothing))
                     listLinks connection (bearerOf 1) (pure instant) >>= (@?= Right 7) . fmap (length . concatMap toList . listedLinks)
-                    insertGrant connection collection (atDepth 4 (grantBelow 8 9 Set.empty (OneArticle collection articleIdentifier) (-40) Nothing))
+                    insertGrant connection (atDepth 4 (grantBelow 8 9 Set.empty (OneArticle articleIdentifier) (-40) Nothing))
                     forM_ [1, 2] $ \number -> listLinks connection (bearerOf number) (pure instant) >>= assertLeft StoreCorrupt
                ]
 
@@ -189,7 +189,7 @@ revocationTests =
                     assertSame (filter ((`notElem` (if mayRevoke then revoked else [])) . numberOfStored) (toList grantTree)) remaining
 
                     SQL.execute_ connection "DELETE FROM capability"
-                    insertGrants connection collection (toList grantTree)
+                    insertGrants connection (toList grantTree)
           | actor <- [1 .. 7]
           ]
             <> [ testCase "a revocation keeps every article and leaves no permissions behind" . withTree $ \connection -> do
@@ -212,7 +212,7 @@ revocationTests =
                     revokeLink connection (bearerOf 1) (pure instant) (identifierOf 6) >>= (@?= Right ())
                     readIORef deletions >>= (@?= [False, False])
                , testCase "a link at depth four can be revoked" . withTree $ \connection -> do
-                    insertGrant connection collection (atDepth 4 (grantBelow 4 8 Set.empty (OneArticle collection articleIdentifier) (-30) Nothing))
+                    insertGrant connection (atDepth 4 (grantBelow 4 8 Set.empty (OneArticle articleIdentifier) (-30) Nothing))
                     revokeLink connection (bearerOf 1) (pure instant) (identifierOf 8) >>= (@?= Right ())
                     storedGrants connection >>= assertSame (toList grantTree)
                , testCase "a link with a malformed path can’t be revoked, but the one above it can"
@@ -225,7 +225,7 @@ revocationTests =
                         ]
                     $ \(malformed, above, damage) -> withTree $ \connection -> do
                         forM_ [(4, 8), (8, 9)] $ \(parent, number) ->
-                            insertGrant connection collection (atDepth 4 (grantBelow parent number (Set.singleton Delegate) (OneArticle collection articleIdentifier) (-30) Nothing))
+                            insertGrant connection (atDepth 4 (grantBelow parent number (Set.singleton Delegate) (OneArticle articleIdentifier) (-30) Nothing))
                         mapM_ (SQL.execute_ connection) damage
                         stored <- storedGrants connection
                         revokeLink connection (bearerOf 1) (pure instant) (identifierOf malformed) >>= (@?= Left StoreCorrupt)
@@ -289,8 +289,8 @@ raceTests =
                     await (takeMVar finished) >>= either throwIO (@?= Right ())
         , testCase "a revocation is denied if its own link has expired while it waited" . withTreeFile $ \path connection -> do
             now <- newIORef (later 79)
-            insertGrant connection collection (grantBelow 1 8 everyPermission (WholeCollection collection) 80 Nothing)
-            insertGrant connection collection (grantBelow 8 9 Set.empty (WholeCollection collection) 80 Nothing)
+            insertGrant connection (grantBelow 1 8 everyPermission WholeCollection 80 Nothing)
+            insertGrant connection (grantBelow 8 9 Set.empty WholeCollection 80 Nothing)
             SQL.withConnection path $ \writer -> do
                 SQL.execute_ writer "BEGIN IMMEDIATE"
                 let release = writeIORef now (later 80) >> SQL.execute_ writer "ROLLBACK"

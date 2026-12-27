@@ -27,7 +27,7 @@ import Eselsohr.Web.ArticleItems (articleItems, articleLink, formsOn, stateText,
 import Eselsohr.Web.ArticleLists (articleLists, listTitle)
 import Eselsohr.Web.Form (AddInput (..), AddProblem, LinkProblem (..), RejectedEdit (..), TitleRule, rejectedArticle)
 import Eselsohr.Web.Html (document, hiddenView)
-import Eselsohr.Web.Offer (coversCollection, isUsedUp, mayAddArticles, mayDeleteArticle, mayDeleteCollection, mayInspectLinks, mayReadArticles, mayShare, ownScope)
+import Eselsohr.Web.Offer (coversCollection, isUsedUp, mayAddArticles, mayDeleteArticle, mayDeleteCollection, mayInspectLinks, mayReadArticles, mayShare)
 import Eselsohr.Web.Route (Action (..), actionPath)
 import Eselsohr.Web.View (Notice (..))
 import Eselsohr.Web.Wording (expiration)
@@ -63,7 +63,7 @@ renderBearerPage bearer titleRule occasion (DescribedGrant instant grant) readab
         if isUsedUp grant
             then usedUpLink (fst <$> addition)
             else addForm bearer titleRule (summaryAdditionsLeft grant) addition listing
-    when (mayShare grant (ownScope grant)) . div_ [class_ "actions"] $ do
+    when (mayShare grant (summaryScope grant)) . div_ [class_ "actions"] $ do
         shareButton bearer grant (listingView <$> listing)
         -- A grant without the button needs no list, because it can create no links, or only for articles that this page doesn’t show.
         when (mayInspectLinks grant) (a_ [href_ (linksAddress bearer 1)] "Created links")
@@ -73,7 +73,7 @@ renderBearerPage bearer titleRule occasion (DescribedGrant instant grant) readab
             when (mayDeleteCollection grant) (div_ [class_ "actions"] (a_ [href_ (actionPath bearer DeleteCollection)] "Delete this collection"))
         ReadableArticle _ -> articleItems rejected grant (map (formsOn bearer,) articles)
         NothingReadable -> case summaryScope grant of
-            OneArticle _ identifier | mayDeleteArticle grant identifier -> unseenArticle bearer identifier
+            OneArticle identifier | mayDeleteArticle grant identifier -> unseenArticle bearer identifier
             _ -> unless mayAdd (p_ "This link offers no actions on this page.")
   where
     mayAdd = mayAddArticles grant

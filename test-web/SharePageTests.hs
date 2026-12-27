@@ -18,12 +18,11 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Eselsohr.Article (Title, mkTitle)
 import Eselsohr.Capability (Permission (..), Scope (..))
-import Eselsohr.Id (ArticleId, parseArticleId, parseCollectionId, renderArticleId)
-import Eselsohr.Link (LinkScope (..))
+import Eselsohr.Id (ArticleId, parseArticleId, renderArticleId)
 import Eselsohr.Listing (Filter (..), unlimited)
 import Eselsohr.Store (DescribedGrant (..), GrantSummary (..))
 import Eselsohr.Store.Runtime (CollectionHost)
-import Eselsohr.Web.Offer (mayShare, ownScope)
+import Eselsohr.Web.Offer (mayShare)
 import Eselsohr.Web.SharePage (Shared (..), renderSharePage)
 import Markup
 import Network.HTTP.Types (Query)
@@ -72,7 +71,7 @@ sharePageTests =
                 let page = render (summaryAt 1 (Set.fromList (ReadArticles : Delegate : others)) whole (Just (day 9))) shared
                 [map content (described page box) | box <- elements ["input"] page, attribute "value" box == Just "read"] @?= [expected]
         , testCase "a grant whose links could do nothing gets no forms" $
-            forM_ [(1, [ReadArticles, AddArticles], LinkToCollection), (4, [minBound .. maxBound], LinkToCollection), (1, [Delegate, InspectLinks, RevokeLinks], LinkToCollection), (1, [ChangeTitles, ChangeTags, ChangeReadState, DeleteArticles, Delegate], LinkToCollection), (1, [AddArticles, ChangeTitles, ChangeTags, Delegate], LinkToArticle article)] $ \(depth, permissions, scope) ->
+            forM_ [(1, [ReadArticles, AddArticles], WholeCollection), (4, [minBound .. maxBound], WholeCollection), (1, [Delegate, InspectLinks, RevokeLinks], WholeCollection), (1, [ChangeTitles, ChangeTags, ChangeReadState, DeleteArticles, Delegate], WholeCollection), (1, [AddArticles, ChangeTitles, ChangeTags, Delegate], OneArticle article)] $ \(depth, permissions, scope) ->
                 (depth, permissions, mayShare (summaryAt depth (Set.fromList permissions) whole Nothing) scope) @?= (depth, permissions, False)
         , testCase "only the owner gets a form for a device, and only for the collection" $ do
             let owner = summaryAt 0 (Set.fromList [minBound .. maxBound]) whole Nothing
@@ -119,7 +118,7 @@ sharePageTests =
             owner <- newCollection host
             stored <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Stored" "https://example.com/stored" (day 0)
             let allBut permission = Set.delete permission (Set.fromList [minBound .. maxBound])
-            forM_ [(1, allBut Delegate, WholeCollection (collectionIdentifier owner)), (2, allBut Delegate, OneArticle (collectionIdentifier owner) stored)] $ \(number, permissions, scope) -> do
+            forM_ [(1, allBut Delegate, WholeCollection), (2, allBut Delegate, OneArticle stored)] $ \(number, permissions, scope) -> do
                 holder <- addGrant owner number permissions scope later
                 own <- answerOf host (pageRequest holder)
                 assertMissing (exchangeBody own) "/link"
@@ -127,7 +126,7 @@ sharePageTests =
                     answer <- sharing host holder query
                     assertSameResponse own answer
 
-            contributor <- addGrant owner 3 (Set.fromList [AddArticles, Delegate]) (WholeCollection (collectionIdentifier owner)) later
+            contributor <- addGrant owner 3 (Set.fromList [AddArticles, Delegate]) WholeCollection later
             own <- answerOf host (pageRequest contributor)
             sharing host contributor [("article", Just (encodeUtf8 (renderArticleId stored)))] >>= assertSameResponse own
         , testCase "an article that is gone, or a malformed identifier, has no form" . withCollections $ \_ host -> do
@@ -141,7 +140,7 @@ sharePageTests =
         , testCase "a holder who can’t read gets a form without a title, whether the article exists or not" . withCollections $ \_ host -> do
             owner <- newCollection host
             _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Stored" "https://example.com/stored" (day 0)
-            holder <- addGrant owner 1 (Set.fromList [DeleteArticles, Delegate]) (WholeCollection (collectionIdentifier owner)) later
+            holder <- addGrant owner 1 (Set.fromList [DeleteArticles, Delegate]) WholeCollection later
             [stored, missing] <- mapM (\identifier -> exchangeBody <$> sharing host holder [("article", Just identifier)]) ["123e4567-e89b-42d3-a456-426614174002", "123e4567-e89b-42d3-a456-426614174009"]
             assertMissing stored "Stored"
             choices (parsePage stored) @?= [("delete", False, "delete the article permanently"), ("delegate", False, "create further links to the article, which can’t do more than this one")]
@@ -150,7 +149,7 @@ sharePageTests =
             owner <- newCollection host
             target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Target" "https://example.com/target" (day 0)
             _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174003" "Other" "https://example.com/other" (day 0)
-            holder <- addGrant owner 1 (Set.fromList [ReadArticles, Delegate]) (OneArticle (collectionIdentifier owner) target) later
+            holder <- addGrant owner 1 (Set.fromList [ReadArticles, Delegate]) (OneArticle target) later
             pages <- mapM (fmap exchangeBody . sharing host holder) [[], [("article", Just "123e4567-e89b-42d3-a456-426614174003")], [("article", Nothing)]]
             nub pages @?= take 1 pages
             mapM_ (`assertContains` "value=\"123e4567-e89b-42d3-a456-426614174002\"") pages
@@ -196,7 +195,7 @@ choices page =
 -- | Check what a page is about and the page, for each set of permissions that gets one, as the owner and as another holder.
 overEveryPage :: (Shared -> [Node] -> Assertion) -> Assertion
 overEveryPage check =
-    forM_ [(grant, shared) | permissions <- subsequences [minBound .. maxBound], (scope, shared) <- pages, deadline <- [Nothing, Just (day 9)], let { grant = summaryAt 1 (Set.fromList permissions) scope deadline }, mayShare grant (ownScope grant)] $ \(grant, shared) ->
+    forM_ [(grant, shared) | permissions <- subsequences [minBound .. maxBound], (scope, shared) <- pages, deadline <- [Nothing, Just (day 9)], let { grant = summaryAt 1 (Set.fromList permissions) scope deadline }, mayShare grant (summaryScope grant)] $ \(grant, shared) ->
         check shared (render grant shared)
   where
     pages = [(whole, SharedCollection), (whole, SharedArticle article (Just title)), (one, SharedArticle article Nothing), (whole, SharedNothing)]
@@ -205,8 +204,8 @@ render :: GrantSummary -> Shared -> [Node]
 render grant = parsePage . LazyByteString.toStrict . renderSharePage "token" (unlimited OnlyUnread 1) (DescribedGrant (day 0) grant)
 
 whole, one :: Scope
-whole = WholeCollection (valid (parseCollectionId "123e4567-e89b-42d3-a456-426614174000"))
-one = OneArticle (valid (parseCollectionId "123e4567-e89b-42d3-a456-426614174000")) article
+whole = WholeCollection
+one = OneArticle article
 
 article :: ArticleId
 article = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174002")

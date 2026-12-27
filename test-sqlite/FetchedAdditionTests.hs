@@ -55,7 +55,7 @@ requestTests =
             forM_ [storedUrl, freshUrl] $ \url -> add host holder (pure Nothing) url >>= (@?= (Right Accepted, [renderWebUrl url]))
             assertArticles connection [(freshUrl, urlTitle freshUrl)]
         , testCase "a link that may not add causes no request" $
-            forM_ (([minBound .. maxBound], OneArticle collection articleIdentifier) : [(permissions, whole) | permissions <- everythingElse : [] : map pure everythingElse]) $ \(permissions, scope) ->
+            forM_ (([minBound .. maxBound], OneArticle articleIdentifier) : [(permissions, whole) | permissions <- everythingElse : [] : map pure everythingElse]) $ \(permissions, scope) ->
                 withHolder permissions scope $ \_ host -> do
                     outcome <- add host holder titled freshUrl
                     (permissions, outcome) @?= (permissions, (Left Denied, []))
@@ -199,7 +199,7 @@ revoke :: Int -> Connection -> Assertion
 revoke number connection = revokeLink connection (bearerOf 1) (pure instant) (identifierOf number) >>= (@?= Right ())
 
 whole :: Scope
-whole = WholeCollection collection
+whole = WholeCollection
 
 storedUrl, freshUrl, otherUrl :: WebUrl
 storedUrl = articleUrl (storedArticle articleFixture)

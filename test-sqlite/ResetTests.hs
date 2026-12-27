@@ -54,7 +54,7 @@ resultTests =
                 result <- operation stored (pure instant)
                 (number, name, result) @?= (number, name, Left StoreDenied)
             grant <- describeGrant stored bearer (pure instant) >>= requireRight >>= requireUsable
-            (summaryPermissions grant, summaryScope grant, summaryExpiresAt grant) @?= (everyPermission, WholeCollection collection, Nothing)
+            (summaryPermissions grant, summaryScope grant, summaryExpiresAt grant) @?= (everyPermission, WholeCollection, Nothing)
             deleteCollection stored bearer (pure instant) >>= (@?= Right ())
         , testCase "another reset ends the link of the one before" . withStored $ \_ root stored -> do
             let generator byte count = pure (ByteString.replicate count byte)

@@ -124,7 +124,7 @@ submissionTests =
             addArticles owner (map numberedArticle [1 .. 3])
             delegates <- holders owner
             unknown <- unknownBearer owner
-            expired <- addGrant owner 9 everything (WholeCollection (collectionIdentifier owner)) (day 0)
+            expired <- addGrant owner 9 everything WholeCollection (day 0)
             reference <- answerOf host (pageRequest "v2.malformed")
             withUnchangedPage host owner . forM_ ((,) <$> (unknown : expired : delegates) <*> ["confirm=yes", ""]) $ \(bearer, body) ->
                 submit ignoreMessages host bearer body >>= assertSameResponse reference
@@ -163,12 +163,12 @@ everything = Set.fromList [minBound .. maxBound]
 holders :: Collection -> IO [Text]
 holders owner = forM (zip [1 ..] grants) $ \(seed, (permissions, scope)) -> addGrant owner seed permissions scope later
   where
-    whole = WholeCollection (collectionIdentifier owner)
+    whole = WholeCollection
     grants =
         [ (everything, whole)
         , (Set.delete Delegate everything, whole)
         , (Set.singleton ReadArticles, whole)
-        , (everything, OneArticle (collectionIdentifier owner) (articleId (numberedArticle 1)))
+        , (everything, OneArticle (articleId (numberedArticle 1)))
         ]
 
 offered :: Exchange -> [Text]

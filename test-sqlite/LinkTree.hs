@@ -53,7 +53,7 @@ import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Article (Article (..), ArticleState (..), Change (..), mkTitle, noTags)
 import Eselsohr.Capability
 import Eselsohr.Id (ArticleId, CapabilityId, parseArticleId, parseCapabilityId)
-import Eselsohr.Link (LinkName, LinkRequest (..), LinkScope (..), mkLinkName)
+import Eselsohr.Link (LinkName, LinkRequest (..), mkLinkName)
 import Eselsohr.Listing (Filter (..), unlimited)
 import Eselsohr.Store.SQLite.Articles
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerHash, newBearer)
@@ -77,11 +77,11 @@ grantTree =
             [ Node (grantBelow 2 3 everyPermission article (-10) (Just "Tablet")) [Node (atDepth 3 (grantBelow 3 4 (Set.fromList [ReadArticles, Delegate, InspectLinks]) article (-20) Nothing)) []]
             , Node (grantBelow 2 5 everyPermission whole 60 Nothing) []
             ]
-        , Node (grantBelow 1 6 (Set.fromList [AddArticles, Delegate, InspectLinks]) whole 80 Nothing) [Node (grantBelow 6 7 (Set.singleton AddArticles) (OneArticle collection otherIdentifier) 70 (Just "Contributor")) []]
+        , Node (grantBelow 1 6 (Set.fromList [AddArticles, Delegate, InspectLinks]) whole 80 Nothing) [Node (grantBelow 6 7 (Set.singleton AddArticles) (OneArticle otherIdentifier) 70 (Just "Contributor")) []]
         ]
   where
-    whole = WholeCollection collection
-    article = OneArticle collection articleIdentifier
+    whole = WholeCollection
+    article = OneArticle articleIdentifier
 
 -- | The numbers are those of the parent and of the new grant, whose depth is 1 if the owner is the parent, and otherwise 2.
 grantBelow :: Int -> Int -> Permissions -> Scope -> Integer -> Maybe Text -> StoredGrant
@@ -140,7 +140,7 @@ withGrants :: [StoredGrant] -> (FilePath -> Connection -> IO a) -> IO a
 withGrants grants use = withEmptyDatabase $ \path _ connection -> do
     createSchema connection collection
     mapM_ (insertArticle connection) [articleFixture, otherArticle]
-    insertGrants connection collection grants
+    insertGrants connection grants
     use path connection
 
 -- | Every stored grant with its permissions, in the order of insertion.
@@ -149,7 +149,7 @@ storedGrants connection = do
     rows <- SQL.query_ connection "SELECT id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time, additions_left FROM capability ORDER BY rowid"
     forM rows $ \row -> do
         permissions <- SQL.query connection "SELECT capability_id, permission FROM capability_permission WHERE capability_id = ?" (Only (rowGrantId row))
-        requireRight (fromGrantRows collection row permissions)
+        requireRight (fromGrantRows row permissions)
 
 ------------------------------------------------------------------------
 -- Operations
@@ -183,7 +183,7 @@ newUrl = valid (parseWebUrl "https://example.com/new")
 writesOf :: Int -> [NamedOperation]
 writesOf number =
     [ ("edit", \connection clock -> void <$> editArticle connection (bearerOf number) clock articleIdentifier (NewTitle (articleTitle (storedArticle articleFixture)) :| [NewTags noTags]) 0)
-    , ("issuance", \connection clock -> issueLink connection (bearerOf number) clock linkLimits fixedBytes readRequest{requestedScope = LinkToArticle articleIdentifier} >>= traverse (void . requireIssued . Right @StoreError))
+    , ("issuance", \connection clock -> issueLink connection (bearerOf number) clock linkLimits fixedBytes readRequest{requestedScope = OneArticle articleIdentifier} >>= traverse (void . requireIssued . Right @StoreError))
     , ("revocation", \connection clock -> revokeLink connection (bearerOf number) clock (identifierOf 8))
     ]
 

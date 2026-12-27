@@ -54,7 +54,7 @@ formTests =
         , testCase "a reader learns that the collection already contains the URL and keeps the submitted values" . withCollections $ \_ host -> do
             owner <- newCollection host
             _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Stored article" "https://example.com/stored" (day 1)
-            reader <- addGrant owner 2 (Set.fromList [ReadArticles, AddArticles]) (WholeCollection (collectionIdentifier owner)) later
+            reader <- addGrant owner 2 (Set.fromList [ReadArticles, AddArticles]) WholeCollection later
 
             withUnchangedPage host owner . forM_ [ownerToken owner, reader] $ \holder -> do
                 rejected <- submit host holder [("url", " HTTPS://EXAMPLE.com:443/stored"), ("title", "\"><script>alert(1)</script>")]
@@ -68,7 +68,7 @@ formTests =
         , testCase "receipts for new and stored URLs are identical and reveal nothing to a contributor" . withCollections $ \_ host -> forM_ [Set.singleton AddArticles, Set.delete ReadArticles (Set.fromList [minBound .. maxBound])] $ \permissions -> do
             owner <- newCollection host
             _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Stored article" "https://example.com/stored" (day 1)
-            contributor <- addGrant owner 2 permissions (WholeCollection (collectionIdentifier owner)) later
+            contributor <- addGrant owner 2 permissions WholeCollection later
 
             fresh <- submit host contributor [("url", "https://example.com/fresh"), ("title", "Fresh")]
             stored <- submit host contributor [("url", "https://example.com/stored"), ("title", "Another title")]
@@ -87,8 +87,8 @@ formTests =
         , testCase "a full collection rejects new and stored URLs alike and keeps the submitted values" . withCollections $ \_ host -> do
             owner <- newCollection host
             _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Stored article" "https://example.com/stored" (day 1)
-            contributor <- addGrant owner 1 (Set.singleton AddArticles) (WholeCollection (collectionIdentifier owner)) later
-            blind <- addGrant owner 2 (Set.delete AddArticles (Set.fromList [minBound .. maxBound])) (WholeCollection (collectionIdentifier owner)) later
+            contributor <- addGrant owner 1 (Set.singleton AddArticles) WholeCollection later
+            blind <- addGrant owner 2 (Set.delete AddArticles (Set.fromList [minBound .. maxBound])) WholeCollection later
             let full = host{hostQuota = 1}
                 addition url = [("url", url), ("title", "\"><script>alert(1)</script>")]
 
@@ -108,7 +108,7 @@ formTests =
             forM_ [Set.singleton AddArticles, Set.fromList [ReadArticles, AddArticles]] $ \permissions -> do
                 owner <- newCollection host
                 _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Stored article" "https://example.com/stored" (day 1)
-                holder <- addGrant owner 1 permissions (WholeCollection (collectionIdentifier owner)) later
+                holder <- addGrant owner 1 permissions WholeCollection later
                 limitGrant owner holder 1
 
                 invalid <- submit host holder invalidAddition
@@ -128,7 +128,7 @@ formTests =
         , testCase "a contributor gets the same responses for stored and new URLs until the link is used up and after that" . withCollections $ \_ host -> do
             owner <- newCollection host
             _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Stored article" "https://example.com/stored" (day 1)
-            contributor <- addGrant owner 1 (Set.delete ReadArticles (Set.fromList [minBound .. maxBound])) (WholeCollection (collectionIdentifier owner)) later
+            contributor <- addGrant owner 1 (Set.delete ReadArticles (Set.fromList [minBound .. maxBound])) WholeCollection later
             let submitAll names = do
                     limitGrant owner contributor 2
                     concat <$> forM names (\name -> map (named name) <$> sequence [submit host contributor [("url", "https://example.com/" <> encodeUtf8 name), ("title", "Title")], receiptOf host contributor])
@@ -143,7 +143,7 @@ formTests =
             forM_ [(Set.singleton AddArticles, validAddition, 1), (Set.singleton AddArticles, invalidAddition, 1), (Set.fromList [ReadArticles, AddArticles], [("url", "https://example.com/stored")], 2)] $ \(permissions, addition, transactions) -> do
                 owner <- newCollection host
                 _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Stored article" "https://example.com/stored" (day 1)
-                holder <- addGrant owner 1 permissions (WholeCollection (collectionIdentifier owner)) later
+                holder <- addGrant owner 1 permissions WholeCollection later
                 limitGrant owner holder 1
                 (_, (rejected, _)) <- overtakenAt transactions owner host (submit host holder [("url", "https://example.com/faster"), ("title", "Faster")]) $ \overtaken -> submitFinding (Just "Found") overtaken holder addition
                 exchangeStatus rejected @?= 409
@@ -158,7 +158,7 @@ formTests =
             assertContains (exchangeBody rejected) "value=\"&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;\""
             assertMissing (exchangeBody rejected) "<script"
 
-            contributor <- addGrant owner 2 (Set.singleton AddArticles) (WholeCollection (collectionIdentifier owner)) later
+            contributor <- addGrant owner 2 (Set.singleton AddArticles) WholeCollection later
             invisible <- submit host contributor [("url", "https://example.com/new"), ("title", encodeUtf8 "\x200b\x3164")]
             exchangeStatus invisible @?= 422
             assertContains (exchangeBody invisible) "The title must"
@@ -173,14 +173,13 @@ formTests =
         , testCase "a one-article holder's submission is denied, valid or not" . withCollections $ \_ host -> do
             owner <- newCollection host
             target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Target" "https://example.com/target" (day 1)
-            holder <- addGrant owner 3 (Set.fromList [ReadArticles, AddArticles]) (OneArticle (collectionIdentifier owner) target) later
+            holder <- addGrant owner 3 (Set.fromList [ReadArticles, AddArticles]) (OneArticle target) later
             withUnchangedPage host owner $ assertDenied host holder [validAddition, invalidAddition]
         , testCase "a denied addition gets the same response beside a writer or a corrupt article" . withCollections $ \_ host -> do
             owner <- newCollection host
-            let whole = WholeCollection (collectionIdentifier owner)
-            reader <- addGrant owner 1 (Set.delete AddArticles (Set.fromList [minBound .. maxBound])) whole later
-            expired <- addGrant owner 2 (Set.singleton AddArticles) whole (day 1)
-            revoked <- addGrant owner 3 (Set.singleton AddArticles) whole later
+            reader <- addGrant owner 1 (Set.delete AddArticles (Set.fromList [minBound .. maxBound])) WholeCollection later
+            expired <- addGrant owner 2 (Set.singleton AddArticles) WholeCollection (day 1)
+            revoked <- addGrant owner 3 (Set.singleton AddArticles) WholeCollection later
             removeGrant owner revoked
             unknown <- unknownBearer owner
             let denied = forM_ [reader, expired, revoked, unknown] $ \token -> assertDenied host token [validAddition, invalidAddition]
@@ -192,7 +191,7 @@ formTests =
         , testCase "a grant that expires during its addition gets the invalid-link page" . withCollections $ \_ host -> do
             owner <- newCollection host
             _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Stored article" "https://example.com/stored" (day 1)
-            holder <- addGrant owner 1 (Set.fromList [ReadArticles, AddArticles]) (WholeCollection (collectionIdentifier owner)) (day 3)
+            holder <- addGrant owner 1 (Set.fromList [ReadArticles, AddArticles]) WholeCollection (day 3)
 
             -- Each transaction samples the clock once: the description, the addition of valid input, and after a rejection both reads of the page.
             let storedAddition = [("url", "https://example.com/stored"), ("title", "Again")]
@@ -255,7 +254,7 @@ titleTests =
         "Titles of pages"
         [ testCase "an addition without a title gets the one of its page or its URL, with the response of an entered title" . withCollections $ \_ host -> do
             owner <- newCollection host
-            contributor <- addGrant owner 1 (Set.singleton AddArticles) (WholeCollection (collectionIdentifier owner)) later
+            contributor <- addGrant owner 1 (Set.singleton AddArticles) WholeCollection later
             let titles = [] : [[("title", encodeUtf8 text)] | text <- ["", " \n", "\x200b\x3164", Text.replicate 501 "\x200b"]]
             forM_ (zip [1 :: Int ..] [(holder, title, hasTitle) | holder <- [ownerToken owner, contributor], title <- titles, hasTitle <- [True, False]]) $ \(number, (holder, title, hasTitle)) -> do
                 let site = "site" <> Text.show number <> ".example"
@@ -281,7 +280,7 @@ titleTests =
         , testCase "a reader learns about a stored URL without a request, and any other holder gets the response for a new one" . withCollections $ \_ host -> do
             owner <- newCollection host
             _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Stored article" "https://example.com/stored" (day 1)
-            contributor <- addGrant owner 1 (Set.delete ReadArticles (Set.fromList [minBound .. maxBound])) (WholeCollection (collectionIdentifier owner)) later
+            contributor <- addGrant owner 1 (Set.delete ReadArticles (Set.fromList [minBound .. maxBound])) WholeCollection later
             withUnchangedPage host owner $ do
                 (rejected, requests) <- submitFinding (Just "Found") host (ownerToken owner) [("url", "https://example.com/stored")]
                 (exchangeStatus rejected, requests) @?= (409, [])
@@ -297,19 +296,18 @@ titleTests =
         , testCase "a full collection rejects a URL without a title before a request" . withCollections $ \_ host -> do
             owner <- newCollection host
             _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Stored article" "https://example.com/stored" (day 1)
-            contributor <- addGrant owner 1 (Set.singleton AddArticles) (WholeCollection (collectionIdentifier owner)) later
+            contributor <- addGrant owner 1 (Set.singleton AddArticles) WholeCollection later
             withUnchangedPage host owner . forM_ ((,) <$> [ownerToken owner, contributor] <*> ["https://example.com/stored", "https://example.com/new"]) $ \(holder, url) -> do
                 (rejected, requests) <- submitFinding (Just "Found") host{hostQuota = 1} holder [("url", url)]
                 (exchangeStatus rejected, requests) @?= (409, [])
                 assertContains (exchangeBody rejected) "This collection is full, so nothing was added."
         , testCase "a holder who may not add causes no request" . withCollections $ \_ host -> do
             owner <- newCollection host
-            let whole = WholeCollection (collectionIdentifier owner)
             target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Target" "https://example.com/target" (day 1)
-            single <- addGrant owner 1 (Set.fromList [minBound .. maxBound]) (OneArticle (collectionIdentifier owner) target) later
-            reader <- addGrant owner 2 (Set.delete AddArticles (Set.fromList [minBound .. maxBound])) whole later
-            expired <- addGrant owner 3 (Set.singleton AddArticles) whole (day 1)
-            revoked <- addGrant owner 4 (Set.singleton AddArticles) whole later
+            single <- addGrant owner 1 (Set.fromList [minBound .. maxBound]) (OneArticle target) later
+            reader <- addGrant owner 2 (Set.delete AddArticles (Set.fromList [minBound .. maxBound])) WholeCollection later
+            expired <- addGrant owner 3 (Set.singleton AddArticles) WholeCollection (day 1)
+            revoked <- addGrant owner 4 (Set.singleton AddArticles) WholeCollection later
             removeGrant owner revoked
             unknown <- unknownBearer owner
             reference <- answerOf host (pageRequest "v2.malformed")
@@ -320,7 +318,7 @@ titleTests =
         , testCase "a link that is revoked during the request gets the invalid-link page" . withCollections $ \_ host -> forM_ [Just "Found", Nothing] $ \found -> do
             owner <- newCollection host
             reference <- answerOf host (pageRequest "v2.malformed")
-            holder <- addGrant owner 1 (Set.fromList [ReadArticles, AddArticles]) (WholeCollection (collectionIdentifier owner)) later
+            holder <- addGrant owner 1 (Set.fromList [ReadArticles, AddArticles]) WholeCollection later
             withUnchangedPage host owner $
                 submitWith (\_ -> foundTitle found <$ removeGrant owner holder) host holder [("url", "https://example.com/new")] >>= assertSameResponse reference
         , testCase "additions that wait for their pages block neither each other nor the page of the collection" . withCollections $ \_ host -> do
@@ -343,8 +341,8 @@ titleTests =
         , testCase "every page with the add form says that the title is optional" . withCollections $ \_ host -> do
             owner <- newCollection host
             _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Stored article" "https://example.com/stored" (day 1)
-            holder <- addGrant owner 1 (Set.fromList [ReadArticles, AddArticles, ChangeTitles, ChangeReadState]) (WholeCollection (collectionIdentifier owner)) later
-            issuer <- addGrant owner 2 (Set.fromList [AddArticles, ReadArticles, Delegate]) (WholeCollection (collectionIdentifier owner)) later
+            holder <- addGrant owner 1 (Set.fromList [ReadArticles, AddArticles, ChangeTitles, ChangeReadState]) WholeCollection later
+            issuer <- addGrant owner 2 (Set.fromList [AddArticles, ReadArticles, Delegate]) WholeCollection later
             let form token action fields = formRequest token action (renderSimpleQuery False fields)
                 edition = ("edition", "123e4567-e89b-42d3-a456-426614174002.9")
                 requests =

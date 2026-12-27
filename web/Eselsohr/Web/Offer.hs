@@ -24,7 +24,6 @@ module Eselsohr.Web.Offer
     , mayRevokeLinks
     , mayShare
     , shareable
-    , ownScope
 
       -- * What a link can do
     , Subject (..)
@@ -42,7 +41,6 @@ import Data.Maybe (isJust, isNothing)
 import Data.Set qualified as Set
 import Eselsohr.Capability (Permission (..), Permissions, Scope (..))
 import Eselsohr.Id (ArticleId)
-import Eselsohr.Link (LinkScope (..))
 import Eselsohr.Store (GrantSummary (..))
 import Numeric.Natural (Natural)
 
@@ -80,8 +78,8 @@ permitsOn :: [Permission] -> GrantSummary -> ArticleId -> Bool
 permitsOn permissions grant article = all (`Set.member` summaryPermissions grant) permissions && covered
   where
     covered = case summaryScope grant of
-        WholeCollection _ -> True
-        OneArticle _ identifier -> identifier == article
+        WholeCollection -> True
+        OneArticle identifier -> identifier == article
 
 ------------------------------------------------------------------------
 -- Links
@@ -92,7 +90,7 @@ Useless links would only use up the places of others.
 'summaryIssuable' already leaves AddArticles out if the additions of the grant are limited.
 -}
 mayIssueLinks :: GrantSummary -> Bool
-mayIssueLinks grant = not . Set.null $ useful (subjectOf (ownScope grant)) Nothing (summaryIssuable grant)
+mayIssueLinks grant = not . Set.null $ useful (subjectOf (summaryScope grant)) Nothing (summaryIssuable grant)
 
 -- | A description leaves InspectLinks out for a grant that can have no links below it.
 mayInspectLinks :: GrantSummary -> Bool
@@ -105,20 +103,15 @@ mayRevokeLinks grant = RevokeLinks `Set.member` summaryPermissions grant
 {- | The permissions that a link of this scope below the grant can have and that its holder could use on a page.
 A link to the collection without ReadArticles shows no article that could be deleted.
 -}
-shareable :: GrantSummary -> LinkScope -> Permissions
+shareable :: GrantSummary -> Scope -> Permissions
 shareable grant scope = useful subject Nothing (if deletable then issuable else Set.delete DeleteArticles issuable)
   where
     issuable = summaryIssuable grant
     subject = subjectOf scope
     deletable = subject == TheArticle || ReadArticles `Set.member` issuable
 
-mayShare :: GrantSummary -> LinkScope -> Bool
+mayShare :: GrantSummary -> Scope -> Bool
 mayShare grant = not . Set.null . shareable grant
-
-ownScope :: GrantSummary -> LinkScope
-ownScope grant = case summaryScope grant of
-    WholeCollection _ -> LinkToCollection
-    OneArticle _ identifier -> LinkToArticle identifier
 
 ------------------------------------------------------------------------
 -- What a link can do
@@ -128,10 +121,10 @@ ownScope grant = case summaryScope grant of
 data Subject = TheCollection | TheArticle
     deriving stock (Eq, Show)
 
-subjectOf :: LinkScope -> Subject
+subjectOf :: Scope -> Subject
 subjectOf = \case
-    LinkToCollection -> TheCollection
-    LinkToArticle _ -> TheArticle
+    WholeCollection -> TheCollection
+    OneArticle _ -> TheArticle
 
 {- | The permissions among these that allow something in a link that has them all, and maybe a limit of additions.
 'mayIssueLinks' uses this function too, so changing it also changes who is denied.
@@ -163,8 +156,8 @@ changes = Set.fromList [ChangeTitles, ChangeTags, ChangeReadState]
 
 coversCollection :: GrantSummary -> Bool
 coversCollection grant = case summaryScope grant of
-    WholeCollection _ -> True
-    OneArticle _ _ -> False
+    WholeCollection -> True
+    OneArticle _ -> False
 
 -- | Whether the grant is the owner’s, since every other grant expires.
 isOwner :: GrantSummary -> Bool

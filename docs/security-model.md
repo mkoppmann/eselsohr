@@ -51,7 +51,7 @@ Both are pure functions, so the tests can try them with any grant at any time.
 
 Everything that a link can do is an operation, such as adding an article or listing the links, and runs in one SQLite transaction:
 
-1. Find the grant by the hash of the bearer, and load its ancestors up to the owner’s grant.
+1. Check that the file is the one of the collection in the bearer, find the grant by the hash, and load its ancestors up to the owner’s grant.
 2. Check that none of them has expired, and that none permits more than its parent.
 3. Decide whether the grant permits this operation on this article or collection.
 4. Seal the checked values in a request, whose type allows only this transaction to execute it.

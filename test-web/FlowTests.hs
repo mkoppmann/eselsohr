@@ -52,7 +52,7 @@ flowTests =
             owner <- newCollection host
             target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Target" "https://example.com/target" (day 0)
             _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174003" "Other" "https://example.com/other" (day 0)
-            holder <- addGrant owner 1 (Set.singleton DeleteArticles) (OneArticle (collectionIdentifier owner) target) later
+            holder <- addGrant owner 1 (Set.singleton DeleteArticles) (OneArticle target) later
 
             notice <- open host ("/b/" <> holder) >>= submit host "Delete" []
             assertBool "no deletion notice" (any (("The article was deleted." `Text.isInfixOf`) . content) notice)
@@ -74,7 +74,7 @@ flowTests =
         , testCase "a recipient opens a one-time link, marks an article as read at the new address, and finds nothing at the old one" . withCollections $ \_ host -> do
             owner <- newCollection host
             addArticles owner (map numberedArticle [1 .. 2])
-            sent <- addGrant owner 1 (Set.fromList [ReadArticles, ChangeReadState, Delegate]) (WholeCollection (collectionIdentifier owner)) later
+            sent <- addGrant owner 1 (Set.fromList [ReadArticles, ChangeReadState, Delegate]) WholeCollection later
             closeGrant owner sent
 
             opened <- open host ("/b/" <> sent) >>= submit host "Open the link" []
@@ -86,7 +86,7 @@ flowTests =
             assertInvalid host ("/b/" <> sent)
         , testCase "a reader goes through all pages of a collection and back" . withCollections $ \_ host -> do
             owner <- newCollection host
-            reader <- addGrant owner 1 (Set.singleton ReadArticles) (WholeCollection (collectionIdentifier owner)) later
+            reader <- addGrant owner 1 (Set.singleton ReadArticles) WholeCollection later
             addArticles owner [setReadState (if even number then Read else Unread) (numberedArticle number) | number <- [1 .. 120]]
             let titles numbers = ["Article " <> Text.show number | number <- numbers :: [Int]]
 
@@ -320,7 +320,7 @@ flowTests =
             open host ("/b/" <> ownerToken owner) >>= (@?= [("https://example.com/1", "The only one")]) . links
         , testCase "a link that would outlive the one of its holder ends with it" . withCollections $ \_ host -> do
             owner <- newCollection host
-            holder <- addGrant owner 1 (Set.fromList [ReadArticles, Delegate]) (WholeCollection (collectionIdentifier owner)) (day 5)
+            holder <- addGrant owner 1 (Set.fromList [ReadArticles, Delegate]) WholeCollection (day 5)
             sharing <- open (at 0 host) ("/b/" <> holder) >>= send (at 0 host) "Share this collection" []
             [content note | field <- elements ["input"] sharing, attribute "name" field == Just "days", note <- described sharing field]
                 @?= ["Your own link expires within 5 days, on 2026-01-06 at 00:00 UTC, and the new one no later."]
@@ -348,7 +348,7 @@ flowTests =
             owner <- newCollection host
             target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Target" "https://example.com/target" (day 0)
             _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174003" "Other" "https://example.com/other" (day 0)
-            holder <- addGrant owner 1 (Set.fromList [ReadArticles, Delegate]) (OneArticle (collectionIdentifier owner) target) later
+            holder <- addGrant owner 1 (Set.fromList [ReadArticles, Delegate]) (OneArticle target) later
             let shareAgain address = open host address >>= send host "Share this article" [] >>= send host "Create link" [("permission", "delegate")] >>= newLink
             page <- shareAgain ("/b/" <> holder) >>= shareAgain >>= open host
             (map snd (links page), map formButton (forms page)) @?= (["Target"], ["Share this article"])

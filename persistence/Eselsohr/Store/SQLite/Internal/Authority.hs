@@ -91,7 +91,7 @@ loadAuthority = do
     checked $ unless (roots == [Only rootId]) (Left StoreCorrupt)
 
     instant <- sampleClock
-    checked . first (const StoreDenied) $ validateChain instant (bearerCollection bearer) grants
+    checked . first (const StoreDenied) $ validateChain instant grants
 
 -- | Fail with the given error if an ancestor is missing or the chain is too long, which also ends a cycle.
 loadChain :: StoreError -> Int -> GrantSnapshot -> Tx mode tx (NonEmpty GrantSnapshot)
@@ -105,13 +105,12 @@ loadChain incomplete remaining grant = case grantParentId grant of
 -- | Load the grant whose column contains these bytes, with its permissions but without a check of its parents or its deadline.
 findGrant :: SQL.Query -> ByteString -> Tx mode tx (Maybe GrantSnapshot)
 findGrant column bytes = do
-    bearer <- askBearer
     rows <- reading $ \connection -> SQL.query connection ("SELECT id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time, additions_left FROM capability WHERE " <> column <> " = ? LIMIT 2") (Only bytes)
     case rows of
         [] -> pure Nothing
         [row] -> do
             permissions <- reading $ \connection -> SQL.query connection "SELECT capability_id, permission FROM capability_permission WHERE capability_id = ? LIMIT 10" (Only (rowGrantId row))
-            Just . storedGrant <$> decoded (fromGrantRows (bearerCollection bearer) row permissions)
+            Just . storedGrant <$> decoded (fromGrantRows row permissions)
         _ -> checked (Left StoreCorrupt)
 
 loadGrant :: CapabilityId -> Tx mode tx (Maybe GrantSnapshot)
