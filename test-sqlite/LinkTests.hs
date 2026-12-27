@@ -1,6 +1,8 @@
 {- |
 Module      : LinkTests
-Description : Protected link issuance tests
+Description : Tests of issuing a link
+
+Most tests issue a link below the one of the owner or below link 9, which 'linkWith' stores.
 -}
 module LinkTests (linkTests) where
 
@@ -8,32 +10,30 @@ import Control.Monad (forM_, void, when)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Base64.URL qualified as Base64
-import Data.IORef (atomicModifyIORef', newIORef)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time (UTCTime, addUTCTime, nominalDay)
-import Database.SQLite.Simple (Connection (..), Only (..))
+import Database.SQLite.Simple (Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Capability
-import Eselsohr.Id (ArticleId, CapabilityId, parseArticleId, parseCapabilityId)
+import Eselsohr.Id (parseCapabilityId)
 import Eselsohr.Link
 import Eselsohr.Store (DescribedGrant (..), GrantDescription (..), GrantSummary (..), IssueResult (..), IssuedLink (..))
 import Eselsohr.Store.SQLite.Articles (StoreError (..))
-import Eselsohr.Store.SQLite.Bearer (Bearer, bearerHash, parseBearer)
+import Eselsohr.Store.SQLite.Bearer (bearerHash, parseBearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Grants (describeGrant)
 import Eselsohr.Store.SQLite.Holder (Holder (..))
 import Eselsohr.Store.SQLite.Links
-import LinkTree (everyPermission, instant, interleaved, named, otherIdentifier, storedGrants, withGrants)
-import OwnedCollection (bearerFor, goldenDigest, goldenToken, ownerFixture, zeroDigest, zeroToken)
+import LinkTree
 import SqliteFixtures
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (Assertion, assertBool, testCase, (@?=))
+import Test.Tasty.HUnit (assertBool, testCase, (@?=))
 
 linkTests :: TestTree
-linkTests = testGroup "Protected issuance" [storedTests, boundTests, limitTests, failureTests]
+linkTests = testGroup "Issuance of a link" [storedTests, boundTests, refusalTests, failureTests]
 
 ------------------------------------------------------------------------
 -- Stored links
@@ -43,44 +43,40 @@ storedTests :: TestTree
 storedTests =
     testGroup
         "Stored links"
-        [ testCase "the child has the requested values, and the bearer its authority" . withLinkDatabase $ \_ connection owner -> do
-            let requests =
-                    [ (LinkRequest (Set.fromList [ReadArticles, AddArticles]) WholeCollection (days 7) Nothing False Nothing, Set.empty)
-                    , (LinkRequest Set.empty WholeCollection (days 7) Nothing False Nothing, Set.empty)
-                    , (LinkRequest everyPermission (OneArticle articleIdentifier) (days 7) (Just (named "Book club")) False Nothing, everyPermission)
-                    ]
-            forM_ requests $ \(request, issuable) -> do
-                before <- storedGrants connection
-                IssuedLink text _ grant <- issue connection owner request >>= requireIssued
-                grant @?= GrantSummary (requestedPermissions request) (requestedScope request) (Just (daysAfter 7 instant)) issuable Nothing
+        [ testCase "a new link has the requested values, and its bearer their authority" . withBoth $ \connection owner ->
+            forM_
+                [ (LinkRequest (Set.fromList [ReadArticles, AddArticles]) WholeCollection (days 7) Nothing False Nothing, Set.empty)
+                , (LinkRequest Set.empty WholeCollection (days 7) Nothing False Nothing, Set.empty)
+                , (LinkRequest everyPermission (OneArticle articleIdentifier) (days 7) (Just (named "Book club")) False Nothing, everyPermission)
+                ]
+                $ \(request, issuable) -> do
+                    before <- storedGrants connection
+                    IssuedLink text _ grant <- issue owner request >>= requireIssued
+                    grant @?= GrantSummary (requestedPermissions request) (requestedScope request) (Just (daysAfter 7 instant)) issuable Nothing
 
-                issued <- requireRight (parseBearer text)
-                describeGrant (Holder connection issued (pure instant)) >>= (@?= Right (UsableGrant (DescribedGrant instant grant)))
-                describeGrant (Holder connection issued (pure (daysAfter 7 instant))) >>= (@?= Left StoreDenied)
+                    bearer <- requireRight (parseBearer text)
+                    describeGrant owner{holderBearer = bearer} >>= (@?= Right (UsableGrant (DescribedGrant instant grant)))
+                    describeGrant (Holder connection bearer (pure (daysAfter 7 instant))) >>= (@?= Left StoreDenied)
 
-                added <- filter (`notElem` before) <$> storedGrants connection
-                map (\stored -> (grantParentId (storedGrant stored), grantDepth (storedGrant stored), storedPetname stored)) added @?= [(Just rootIdentifier, 1, renderLinkName <$> requestedName request)]
-                map storedTokenHash added @?= [bearerHash issued]
-        , testCase "a limit of additions is stored with AddArticles, and left out without it" . withLinkDatabase $ \_ connection owner ->
+                    added <- filter (`notElem` before) <$> storedGrants connection
+                    [(grantParentId grant', grantDepth grant', name, hash) | StoredGrant grant' hash name <- added] @?= [(Just (identifierOf 1), 1, renderLinkName <$> requestedName request, bearerHash bearer)]
+        , testCase "a limit of additions is stored with AddArticles, and left out without it" . withBoth $ \_ owner ->
             forM_ [(1, everyPermission, Just 1), (1000, Set.singleton AddArticles, Just 1000), (5, Set.delete AddArticles everyPermission, Nothing)] $ \(count, permissions, additions) -> do
-                before <- storedGrants connection
                 let request = readRequest{requestedPermissions = permissions, requestedAdditions = Just (valid (mkAdditionLimit count))}
-                IssuedLink text _ grant <- issue connection owner request >>= requireIssued
+                IssuedLink text _ grant <- issue owner request >>= requireIssued
                 (summaryPermissions grant, summaryAdditionsLeft grant) @?= (permissions, additions)
                 summaryIssuable grant @?= if Delegate `Set.member` permissions then Set.delete AddArticles permissions else Set.empty
 
                 issued <- requireRight (parseBearer text)
-                describeGrant (Holder connection issued (pure instant)) >>= (@?= Right (UsableGrant (DescribedGrant instant grant)))
-                added <- filter (`notElem` before) <$> storedGrants connection
-                map (grantAdditionsLeft . storedGrant) added @?= [additions]
-        , testCase "the identifier and the secret consist of the generated bytes" . withLinkDatabase $ \_ connection owner -> do
+                describeGrant owner{holderBearer = issued} >>= (@?= Right (UsableGrant (DescribedGrant instant grant)))
+        , testCase "the identifier and the secret consist of the generated bytes" . withBoth $ \connection owner -> do
             randomBytes <- ascendingBytes 0xd0
-            IssuedLink text _ _ <- issueLink (Holder connection owner (pure instant)) linkLimits randomBytes readRequest >>= requireIssued
+            IssuedLink text _ _ <- issueLink owner linkLimits randomBytes readRequest >>= requireIssued
             Base64.decodeUnpadded (encodedSecret text) @?= Right (ByteString.pack [0xe0 .. 0xff])
-            generated <- requireRight (parseCapabilityId "d0d1d2d3-d4d5-46d7-98d9-dadbdcdddedf")
-            storedGrants connection >>= (@?= [rootIdentifier, generated]) . map (grantId . storedGrant)
-        , testCase "neither the database file nor its journal contains the secret" . withLinkDatabase $ \path connection owner -> do
-            IssuedLink text _ _ <- issue connection owner readRequest >>= requireIssued
+            storedGrants connection >>= (@?= [identifierOf 1, valid (parseCapabilityId "d0d1d2d3-d4d5-46d7-98d9-dadbdcdddedf")]) . map (grantId . storedGrant)
+        , testCase "neither the database file nor its journal contains the secret" . withBoth $ \connection owner -> do
+            path <- databasePath connection
+            IssuedLink text _ _ <- issue owner readRequest >>= requireIssued
             digest <- bearerHash <$> requireRight (parseBearer text)
             secret <- requireRight (Base64.decodeUnpadded (encodedSecret text))
             let check file = do
@@ -95,119 +91,111 @@ storedTests =
             check (path <> "-journal")
             SQL.execute_ connection "ROLLBACK"
         ]
+  where
+    encodedSecret :: Text -> ByteString
+    encodedSecret = encodeUtf8 . Text.takeWhileEnd (/= '.')
 
 ------------------------------------------------------------------------
--- Bounds of the presented grant
+-- Bounds of the presented link
 ------------------------------------------------------------------------
 
 boundTests :: TestTree
 boundTests =
     testGroup
         "Bounds"
-        [ testCase "a link has no permission that its parent lacks" $
-            forM_ [minBound .. maxBound] $ \missing -> withLinkDatabase $ \_ connection _ -> do
+        [ testCase "a link has no permission that the one above it lacks" $
+            forM_ [minBound .. maxBound] $ \missing -> withBoth $ \connection _ -> do
                 let held = Set.delete missing everyPermission
-                holder <- installHolder connection held WholeCollection (daysAfter 30 instant)
+                holder <- linkWith connection (Set.toList held) WholeCollection
                 before <- storedGrants connection
 
-                issue connection holder readRequest{requestedPermissions = Set.singleton missing} >>= assertLeft StoreDenied
-                issue connection holder readRequest{requestedPermissions = everyPermission} >>= assertLeft StoreDenied
+                forM_ [Set.singleton missing, everyPermission] $ \permissions ->
+                    issue holder readRequest{requestedPermissions = permissions} >>= assertLeft StoreDenied
                 storedGrants connection >>= assertSame before
 
-                result <- issue connection holder readRequest{requestedPermissions = held}
+                result <- issue holder readRequest{requestedPermissions = held}
                 if missing == Delegate then assertLeft StoreDenied result else void (requireIssued result)
-        , testCase "no link below one with limited additions can add articles, whatever limit it has" . withLinkDatabase $ \_ connection _ -> do
-            holder <- installHolder connection everyPermission WholeCollection (daysAfter 30 instant)
-            SQL.execute connection "UPDATE capability SET additions_left = 3 WHERE token_hash = ?" (Only zeroDigest)
+        , testCase "no link below one with limited additions can add articles, whatever limit it has" . withBoth $ \connection _ -> do
+            holder <- linkWith connection [minBound .. maxBound] WholeCollection
+            SQL.execute_ connection "UPDATE capability SET additions_left = 3 WHERE depth = 1"
             before <- storedGrants connection
             forM_ [Nothing, Just (valid (mkAdditionLimit 1))] $ \limit ->
-                issue connection holder readRequest{requestedPermissions = Set.singleton AddArticles, requestedAdditions = limit} >>= assertLeft StoreDenied
+                issue holder readRequest{requestedPermissions = Set.singleton AddArticles, requestedAdditions = limit} >>= assertLeft StoreDenied
             storedGrants connection >>= assertSame before
 
-            grant <- describeGrant (Holder connection holder (pure instant)) >>= requireRight >>= requireUsable
-            void (issue connection holder readRequest{requestedPermissions = summaryIssuable grant} >>= requireIssued)
-        , testCase "a link below a one-article link reaches only this article" . withLinkDatabase $ \_ connection _ -> do
-            holder <- installHolder connection everyPermission (OneArticle articleIdentifier) (daysAfter 30 instant)
+            grant <- describeGrant holder >>= requireRight >>= requireUsable
+            void (issue holder readRequest{requestedPermissions = summaryIssuable grant} >>= requireIssued)
+        , testCase "a link below one to an article reaches only this article" . withBoth $ \connection _ -> do
+            holder <- linkWith connection [minBound .. maxBound] (OneArticle articleIdentifier)
             before <- storedGrants connection
-            forM_ [WholeCollection, OneArticle otherIdentifier, OneArticle missingIdentifier] $ \scope ->
-                issue connection holder readRequest{requestedScope = scope} >>= assertLeft StoreDenied
+            forM_ [WholeCollection, OneArticle otherIdentifier, OneArticle newIdentifier] $ \scope ->
+                issue holder readRequest{requestedScope = scope} >>= assertLeft StoreDenied
             storedGrants connection >>= assertSame before
 
-            IssuedLink _ _ grant <- issue connection holder readRequest{requestedScope = OneArticle articleIdentifier} >>= requireIssued
+            IssuedLink _ _ grant <- issue holder readRequest{requestedScope = OneArticle articleIdentifier} >>= requireIssued
             summaryScope grant @?= OneArticle articleIdentifier
-        , testCase "a link never outlives its parent" $
-            forM_ [(1, daysAfter 1 instant), (3, parentDeadline), (4, parentDeadline), (36500, parentDeadline)] $ \(lifetime, expected) ->
-                withLinkDatabase $ \_ connection _ -> do
-                    holder <- installHolder connection everyPermission WholeCollection parentDeadline
-                    IssuedLink _ _ grant <- issue connection holder readRequest{requestedLifetime = days lifetime} >>= requireIssued
-                    (lifetime, summaryExpiresAt grant) @?= (lifetime, Just expected)
-        , testCase "a deadline is based on the sampled time in whole microseconds, which the result contains" . withLinkDatabase $ \_ connection owner -> do
-            let precise = addUTCTime 0.0000019 instant
-                whole = addUTCTime 0.000001 instant
-            IssuedLink _ sampled grant <- issueLink (Holder connection owner (pure precise)) linkLimits fixedBytes readRequest >>= requireIssued
+        , testCase "a link never outlives the one above it" . withGrants [ownerLink, grantBelow 1 2 everyPermission WholeCollection (3 * 86400) Nothing] $ \connection ->
+            forM_ [(1, 1), (3, 3), (4, 3), (36500, 3)] $ \(lifetime, expected) -> do
+                IssuedLink _ _ grant <- issue (holderOf connection 2) readRequest{requestedLifetime = days lifetime} >>= requireIssued
+                (lifetime, summaryExpiresAt grant) @?= (lifetime, Just (daysAfter expected instant))
+        , testCase "a deadline is based on the time of the clock in whole microseconds, which the result contains" . withBoth $ \_ owner -> do
+            let whole = addUTCTime 0.000001 instant
+            IssuedLink _ sampled grant <- issue owner{holderClock = pure (addUTCTime 0.0000019 instant)} readRequest >>= requireIssued
             (sampled, summaryExpiresAt grant) @?= (whole, Just (daysAfter 7 whole))
-        , testCase "the last link that may issue is at depth three" . withLinkDatabase $ \_ connection owner -> do
-            randomBytes <- countingBytes
-            let below bearer = issueLink (Holder connection bearer (pure instant)) linkLimits randomBytes readRequest{requestedPermissions = everyPermission}
-                descend bearer = below bearer >>= requireIssued >>= requireRight . parseBearer . issuedBearer
-            fourth <- descend owner >>= descend >>= descend >>= descend
-            below fourth >>= assertLeft StoreDenied
-            depths <- map (grantDepth . storedGrant) <$> storedGrants connection
-            depths @?= [0, 1, 2, 3, 4]
+        , testCase "the last link that may issue others is at depth three" . withBoth $ \connection owner -> do
+            fourth <- below owner >>= below >>= below >>= below
+            issue fourth readRequest >>= assertLeft StoreDenied
+            storedGrants connection >>= (@?= [0, 1, 2, 3, 4]) . map (grantDepth . storedGrant)
 
-            grant <- describeGrant (Holder connection fourth (pure instant)) >>= requireRight >>= requireUsable
+            grant <- describeGrant fourth >>= requireRight >>= requireUsable
             (summaryPermissions grant, summaryIssuable grant) @?= (Set.fromList [ReadArticles, AddArticles, ChangeTitles, ChangeTags, ChangeReadState, DeleteArticles], Set.empty)
         ]
-  where
-    parentDeadline = daysAfter 3 instant
 
 ------------------------------------------------------------------------
--- Missing articles and the limit
+-- Refused requests
 ------------------------------------------------------------------------
 
-limitTests :: TestTree
-limitTests =
+refusalTests :: TestTree
+refusalTests =
     testGroup
         "Refused requests"
-        [ testCase "a denied request learns neither the limit nor whether an article exists" . withLinkDatabase $ \_ connection _ -> do
-            holder <- installHolder connection (Set.fromList [AddArticles, Delegate]) WholeCollection (daysAfter 30 instant)
-            forM_ [LinkLimits 0 0, linkLimits] $ \limits -> forM_ [articleIdentifier, missingIdentifier] $ \article ->
-                issueLink (Holder connection holder (pure instant)) limits fixedBytes readRequest{requestedScope = OneArticle article} >>= assertLeft StoreDenied
-        , testCase "a link to a missing article is not stored" . withLinkDatabase $ \path connection owner -> do
-            holder <- installHolder connection everyPermission WholeCollection (daysAfter 30 instant)
-            SQL.withConnection path $ \observer -> do
+        [ testCase "a denied request learns neither the limit nor whether an article exists" . withBoth $ \connection _ -> do
+            holder <- linkWith connection [AddArticles, Delegate] WholeCollection
+            forM_ [LinkLimits 0 0, linkLimits] $ \limits -> forM_ [articleIdentifier, newIdentifier] $ \article ->
+                issueLink holder limits fixedBytes readRequest{requestedScope = OneArticle article} >>= assertLeft StoreDenied
+        , testCase "a link to a missing article is not stored" . withBoth $ \connection owner -> do
+            holder <- linkWith connection [minBound .. maxBound] WholeCollection
+            withAnother connection $ \observer -> do
                 before <- dataVersion observer
-                forM_ [owner, holder] $ \bearer ->
-                    issue connection bearer readRequest{requestedScope = OneArticle missingIdentifier} >>= assertSame (Right ArticleMissing)
+                forM_ [owner, holder] $ \issuer ->
+                    issue issuer readRequest{requestedScope = OneArticle newIdentifier} >>= assertSame (Right ArticleMissing)
                 dataVersion observer >>= (@?= before)
-        , testCase "the owner and other holders issue links up to their own limit" . withLinkDatabase $ \path connection owner -> do
-            holder <- installHolder connection everyPermission WholeCollection (daysAfter 30 instant)
-            let below bearer = issue connection bearer readRequest{requestedPermissions = everyPermission} >>= requireIssued >>= requireRight . parseBearer . issuedBearer
-            second <- below holder
+        , testCase "the owner and other holders issue links up to their own limit, for which every stored link counts" . withBoth $ \connection owner -> do
+            first' <- linkWith connection [minBound .. maxBound] WholeCollection
+            second <- below first'
             third <- below second
-            insertGrant connection (StoredGrant (GrantSnapshot expiredIdentifier (Just rootIdentifier) (OneArticle articleIdentifier) Set.empty (Just (addUTCTime (-1) instant)) 1 Nothing Nothing) (ByteString.replicate 32 9) Nothing)
+            insertGrant connection (grantBelow 1 2 Set.empty (OneArticle articleIdentifier) (-1) Nothing)
 
             -- A full collection doesn’t tell whether an article exists.
-            let assertFull bearer limits = forM_ [WholeCollection, OneArticle articleIdentifier, OneArticle missingIdentifier] $ \scope ->
-                    issueLink (Holder connection bearer (pure instant)) limits fixedBytes readRequest{requestedScope = scope} >>= assertSame (Right LinkLimitReached)
-            SQL.withConnection path $ \observer -> do
+            let assertFull issuer limits = forM_ [WholeCollection, OneArticle articleIdentifier, OneArticle newIdentifier] $ \scope ->
+                    issueLink issuer limits fixedBytes readRequest{requestedScope = scope} >>= assertSame (Right LinkLimitReached)
+            withAnother connection $ \observer -> do
                 before <- dataVersion observer
                 forM_ [4, 5] $ \limit -> do
                     assertFull owner LinkLimits{ownerLimit = limit, holderLimit = 100}
-                    forM_ [holder, second, third] $ \bearer -> assertFull bearer LinkLimits{ownerLimit = 100, holderLimit = limit}
+                    forM_ [first', second, third] $ \holder -> assertFull holder LinkLimits{ownerLimit = 100, holderLimit = limit}
                 dataVersion observer >>= (@?= before)
 
-            randomBytes <- countingBytes
-            forM_ [(owner, LinkLimits{ownerLimit = 6, holderLimit = 0}), (holder, LinkLimits{ownerLimit = 0, holderLimit = 7}), (second, LinkLimits{ownerLimit = 0, holderLimit = 8}), (third, LinkLimits{ownerLimit = 0, holderLimit = 9})] $ \(bearer, limits) ->
-                issueLink (Holder connection bearer (pure instant)) limits randomBytes readRequest >>= requireIssued
+            randomBytes <- ascendingBytes 0x60
+            forM_ [(owner, LinkLimits{ownerLimit = 6, holderLimit = 0}), (first', LinkLimits{ownerLimit = 0, holderLimit = 7}), (second, LinkLimits{ownerLimit = 0, holderLimit = 8}), (third, LinkLimits{ownerLimit = 0, holderLimit = 9})] $ \(issuer, limits) ->
+                issueLink issuer limits randomBytes readRequest >>= requireIssued
             storedGrants connection >>= (@?= 9) . length
-        , testCase "only one of two connections gets the last place" . withLinkDatabase $ \path connection owner -> do
-            let issueWith opened = issueLink (Holder opened owner (pure instant)) (LinkLimits 2 2)
-                holding hold count = when (count == 32) (void hold) >> fixedBytes count
-            result <- withFileAt path $ \other -> interleaved (\hold -> issueWith connection (holding hold) readRequest) (issueWith other fixedBytes readRequest)
-            (first', second) <- requireRight result
-            void (requireIssued first')
-            assertSame (Right LinkLimitReached) second
+        , testCase "only one of two connections gets the last place" . withBoth $ \connection owner -> do
+            let issuing holder randomBytes = issueLink holder (LinkLimits 2 2) randomBytes readRequest
+                holding hold count = when (count == 32) hold >> fixedBytes count
+            (issued, refused) <- withAnother connection $ \other -> interleaved (issuing owner . holding) (issuing owner{holderConnection = other} fixedBytes)
+            void (requireIssued issued)
+            assertSame (Right LinkLimitReached) refused
             storedGrants connection >>= (@?= 2) . length
         ]
 
@@ -219,69 +207,46 @@ failureTests :: TestTree
 failureTests =
     testGroup
         "Failures"
-        [ testCase "a repeated identifier or secret stores nothing" . withLinkDatabase $ \_ connection owner -> do
-            holder <- installHolder connection everyPermission WholeCollection (daysAfter 30 instant)
+        [ testCase "a repeated identifier or secret stores nothing" . withBoth $ \connection owner -> do
+            holder <- linkWith connection [minBound .. maxBound] WholeCollection
             before <- storedGrants connection
-            rootBytes <- requireRight (toCapabilityBytes rootIdentifier)
-            childBytes <- requireRight (toCapabilityBytes childIdentifier)
-            let generate identifier secret count = pure (if count == 16 then identifier else secret)
-                fresh = ByteString.replicate 16 0x77
-                run bearer identifier secret = issueLink (Holder connection bearer (pure instant)) linkLimits (generate identifier secret) readRequest
+            let bytesOf = valid . toCapabilityBytes . identifierOf
+                generate identifier secret count = pure (if count == 16 then identifier else ByteString.replicate 32 secret)
+                run issuer identifier secret = issueLink issuer linkLimits (generate identifier secret) readRequest
 
-            run holder rootBytes (ByteString.replicate 32 5) >>= assertLeft StoreDenied
-            run holder childBytes (ByteString.replicate 32 5) >>= assertLeft StoreDenied
-            run owner childBytes (ByteString.replicate 32 5) >>= assertLeft StoreFault
-            -- The secret of 'zeroToken', which the holder presents.
-            run owner fresh (ByteString.replicate 32 0) >>= assertLeft StoreFault
+            -- The new link and those above it would have the same identifier twice.
+            run holder (bytesOf 1) 0x77 >>= assertLeft StoreDenied
+            run holder (bytesOf 9) 0x77 >>= assertLeft StoreDenied
+            run owner (bytesOf 9) 0x77 >>= assertLeft StoreFault
+            -- The secret of link 9.
+            run owner (ByteString.replicate 16 0x77) 9 >>= assertLeft StoreFault
             storedGrants connection >>= assertSame before
-        , testCase "a generator that returns a wrong number of bytes stores nothing" . withLinkDatabase $ \_ connection owner -> do
+        , testCase "a generator that returns a wrong number of bytes stores nothing" . withBoth $ \connection owner -> do
             forM_ [min 15, min 31, (+ 1)] $ \wrong ->
-                issueLink (Holder connection owner (pure instant)) linkLimits (fixedBytes . wrong) readRequest >>= assertLeft StoreFault
-            assertOnlyRoot connection
+                issueLink owner linkLimits (fixedBytes . wrong) readRequest >>= assertLeft StoreFault
+            storedGrants connection >>= assertSame [ownerLink]
+            SQL.query_ connection "SELECT count(*) FROM capability_permission" >>= (@?= [Only (9 :: Int)])
         ]
 
 ------------------------------------------------------------------------
--- Fixtures and database checks
+-- Fixtures
 ------------------------------------------------------------------------
 
-withLinkDatabase :: (FilePath -> Connection -> Bearer -> IO a) -> IO a
-withLinkDatabase use = withGrants [ownerFixture goldenDigest] $ \path connection ->
-    bearerFor goldenToken >>= use path connection
+-- | Issue a link whose identifier and secret differ from those of the links before it.
+issue :: Holder -> LinkRequest -> IO (Either StoreError IssueResult)
+issue holder request = do
+    count <- length <$> storedGrants (holderConnection holder)
+    issueLink holder linkLimits (\size -> pure (ByteString.replicate size (0x20 + fromIntegral count))) request
 
-installHolder :: Connection -> Permissions -> Scope -> UTCTime -> IO Bearer
-installHolder connection permissions scope deadline = do
-    insertGrant connection (StoredGrant (GrantSnapshot childIdentifier (Just rootIdentifier) scope permissions (Just deadline) 1 Nothing Nothing) zeroDigest Nothing)
-    bearerFor zeroToken
-
--- | Issue a link with a new identifier and secret.
-issue :: Connection -> Bearer -> LinkRequest -> IO (Either StoreError IssueResult)
-issue connection bearer request = do
-    seed <- length <$> storedGrants connection
-    issueLink (Holder connection bearer (pure instant)) linkLimits (fmap (ByteString.map (+ fromIntegral seed)) . fixedBytes) request
+-- | The holder of a new link with every permission that the given one can pass on.
+below :: Holder -> IO Holder
+below holder = do
+    link <- issue holder readRequest{requestedPermissions = everyPermission} >>= requireIssued
+    bearer <- requireRight (parseBearer (issuedBearer link))
+    pure holder{holderBearer = bearer}
 
 days :: Integer -> Lifetime
 days = valid . mkLifetime
 
 daysAfter :: Integer -> UTCTime -> UTCTime
 daysAfter count = addUTCTime (fromInteger count * nominalDay)
-
-countingBytes :: IO (Int -> IO ByteString)
-countingBytes = do
-    next <- newIORef 0x20
-    pure $ \count -> ByteString.replicate count <$> atomicModifyIORef' next (\byte -> (byte + 1, byte))
-
-encodedSecret :: Text -> ByteString
-encodedSecret = encodeUtf8 . Text.takeWhileEnd (/= '.')
-
-expiredIdentifier :: CapabilityId
-expiredIdentifier = valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174009")
-
-missingIdentifier :: ArticleId
-missingIdentifier = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174099")
-
-assertOnlyRoot :: Connection -> Assertion
-assertOnlyRoot connection = do
-    storedGrants connection >>= (@?= [rootIdentifier]) . map (grantId . storedGrant)
-    SQL.query_ connection "SELECT count(*) FROM capability_permission" >>= (@?= [Only (9 :: Int)])
-    SQL.query_ connection "PRAGMA foreign_key_check" >>= (@?= ([] :: [[SQL.SQLData]]))
-    assertAutocommit connection

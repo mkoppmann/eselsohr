@@ -1,13 +1,14 @@
 {- |
 Module      : LinkTree
-Description : A stored tree of links and operations on it
+Description : Stored collections with numbered links, and operations on them
 
-'grantTree' has every kind of scope and permission, names, and expired links.
-Its grants have numbers from 1, the owner’s, to 7, from which 'identifierOf' and 'bearerOf' compute the identifiers and the bearers, also those of links that 'grantBelow' adds.
+Number 1 is the link of the owner, and 'identifierOf' and 'bearerOf' compute the identifier and the bearer of any other number up to 9.
+'withOwner' and 'withBoth' store articles and only this link, 'linkWith' adds one more, and 'withTree' stores all links of 'grantTree', which has every kind of scope and permission, names, and expired links.
 -}
 module LinkTree
     ( -- * The tree
       grantTree
+    , ownerLink
     , grantBelow
     , atDepth
     , treeWith
@@ -15,30 +16,34 @@ module LinkTree
     , isNumber
     , identifierOf
     , bearerOf
+    , bearerIn
     , everyPermission
+    , without
     , named
+    , bothArticles
     , otherArticle
     , otherIdentifier
     , instant
     , later
 
       -- * Stored trees
+    , withOwner
+    , withBoth
+    , linkWith
     , withTree
-    , withTreeFile
     , withGrants
     , storedGrants
 
       -- * Operations
     , holderOf
+    , pausedBy
     , NamedOperation
     , everyRead
     , everyWrite
     , newIdentifier
-    , interleaved
+    , newUrl
     ) where
 
-import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar)
-import Control.Exception (bracket, throwIO)
 import Control.Monad (forM, void)
 import Data.ByteString qualified as ByteString
 import Data.Foldable (toList)
@@ -50,9 +55,9 @@ import Data.Time (UTCTime, addUTCTime)
 import Data.Tree (Tree (..))
 import Database.SQLite.Simple (Connection, Only (..))
 import Database.SQLite.Simple qualified as SQL
-import Eselsohr.Article (Article (..), ArticleState (..), Change (..), mkTitle, noTags)
+import Eselsohr.Article (Article (..), ArticleState (..), Change (..), mkTitle, newArticle, noTags, parseTags, retag, setReadState)
 import Eselsohr.Capability
-import Eselsohr.Id (ArticleId, CapabilityId, parseArticleId, parseCapabilityId)
+import Eselsohr.Id (ArticleId, CapabilityId, CollectionId, parseArticleId, parseCapabilityId)
 import Eselsohr.Link (LinkName, LinkRequest (..), mkLinkName)
 import Eselsohr.Listing (Filter (..), unlimited)
 import Eselsohr.Store.SQLite.Articles
@@ -72,7 +77,7 @@ import SqliteFixtures
 grantTree :: Tree StoredGrant
 grantTree =
     Node
-        rootFixture{storedGrant = (storedGrant rootFixture){grantId = identifierOf 1}, storedTokenHash = bearerHash (bearerOf 1)}
+        ownerLink
         [ Node
             (grantBelow 1 2 everyPermission whole 90 (Just "Tablet"))
             [ Node (grantBelow 2 3 everyPermission article (-10) (Just "Tablet")) [Node (atDepth 3 (grantBelow 3 4 (Set.fromList [ReadArticles, Delegate, InspectLinks]) article (-20) Nothing)) []]
@@ -83,6 +88,9 @@ grantTree =
   where
     whole = WholeCollection
     article = OneArticle articleIdentifier
+
+ownerLink :: StoredGrant
+ownerLink = StoredGrant (GrantSnapshot (identifierOf 1) Nothing WholeCollection everyPermission Nothing 0 Nothing Nothing) (bearerHash (bearerOf 1)) Nothing
 
 -- | The numbers are those of the parent and of the new grant, whose depth is 1 if the owner is the parent, and otherwise 2.
 grantBelow :: Int -> Int -> Permissions -> Scope -> Integer -> Maybe Text -> StoredGrant
@@ -107,16 +115,29 @@ identifierOf :: Int -> CapabilityId
 identifierOf number = valid (parseCapabilityId ("123e4567-e89b-42d3-a456-" <> Text.justifyRight 12 '0' (Text.show (number * 7 `mod` 10))))
 
 bearerOf :: Int -> Bearer
-bearerOf number = valid (newBearer collection (ByteString.replicate 32 (fromIntegral number)))
+bearerOf = bearerIn collection
+
+bearerIn :: CollectionId -> Int -> Bearer
+bearerIn owner number = valid (newBearer owner (ByteString.replicate 32 (fromIntegral number)))
 
 everyPermission :: Permissions
 everyPermission = Set.fromList [minBound .. maxBound]
 
+-- | Every other permission.
+without :: Permission -> [Permission]
+without permission = filter (/= permission) [minBound .. maxBound]
+
 named :: Text -> LinkName
 named = valid . mkLinkName
 
+bothArticles :: [StoredArticle]
+bothArticles = [articleFixture, otherArticle]
+
+-- | An article that has only one tag in common with 'articleFixture'.
 otherArticle :: StoredArticle
-otherArticle = articleFixture{storedArticle = (storedArticle articleFixture){articleId = otherIdentifier, articleTitle = valid (mkTitle "Other article"), articleUrl = valid (parseWebUrl "https://example.com/other")}}
+otherArticle = StoredArticle (setReadState Read (retag (valid (parseTags "haskell, security")) article)) 7
+  where
+    article = newArticle otherIdentifier (valid (mkTitle "Other article")) (valid (parseWebUrl "https://example.com/other")) (fromTimestamp 2345678)
 
 otherIdentifier :: ArticleId
 otherIdentifier = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174010")
@@ -131,18 +152,31 @@ later seconds = addUTCTime (fromInteger seconds) instant
 -- Stored trees
 ------------------------------------------------------------------------
 
+-- | Supply a collection with these articles and the holder of its only link, the one of the owner.
+withOwner :: [StoredArticle] -> (Connection -> Holder -> IO a) -> IO a
+withOwner articles use = withStored articles [ownerLink] $ \connection -> use connection (holderOf connection 1)
+
+withBoth :: (Connection -> Holder -> IO a) -> IO a
+withBoth = withOwner bothArticles
+
+-- | Store link 9 for 90 seconds below the one of the owner, in place of a previous one.
+linkWith :: Connection -> [Permission] -> Scope -> IO Holder
+linkWith connection permissions scope = do
+    SQL.execute connection "DELETE FROM capability WHERE token_hash = ?" (Only (bearerHash (bearerOf 9)))
+    insertGrant connection (grantBelow 1 9 (Set.fromList permissions) scope 90 Nothing)
+    pure (holderOf connection 9)
+
+-- | Supply a collection with 'articleFixture', 'otherArticle', and the links of 'grantTree'.
 withTree :: (Connection -> IO a) -> IO a
-withTree = withTreeFile . const
+withTree = withGrants (toList grantTree)
 
-withTreeFile :: (FilePath -> Connection -> IO a) -> IO a
-withTreeFile = withGrants (toList grantTree)
+withGrants :: [StoredGrant] -> (Connection -> IO a) -> IO a
+withGrants = withStored bothArticles
 
-withGrants :: [StoredGrant] -> (FilePath -> Connection -> IO a) -> IO a
-withGrants grants use = withEmptyDatabase $ \path _ connection -> do
-    createSchema connection collection
-    mapM_ (insertArticle connection) [articleFixture, otherArticle]
+withStored :: [StoredArticle] -> [StoredGrant] -> (Connection -> IO a) -> IO a
+withStored articles grants = withDatabaseOf $ \connection -> do
+    SQL.withTransaction connection $ mapM_ (insertArticle connection) articles
     insertGrants connection grants
-    use path connection
 
 -- | Every stored grant with its permissions, in the order of insertion.
 storedGrants :: Connection -> IO [StoredGrant]
@@ -160,6 +194,10 @@ storedGrants connection = do
 holderOf :: Connection -> Int -> Holder
 holderOf connection number = Holder connection (bearerOf number) (pure instant)
 
+-- | The holder whose clock also runs an action, which is then inside the transaction of an operation.
+pausedBy :: Holder -> IO () -> Holder
+pausedBy holder pause = holder{holderClock = holderClock holder <* pause}
+
 type NamedOperation = (String, Holder -> IO (Either StoreError ()))
 
 -- | Every operation except the deletion of the collection and the opening of a one-time link, which all succeed for a usable link with every permission on the collection.
@@ -173,26 +211,16 @@ everyRead =
     ]
 everyWrite =
     [ ("edit", \holder -> void <$> editArticle holder articleIdentifier (NewTitle (articleTitle (storedArticle articleFixture)) :| [NewTags noTags]) 0)
-    , ("read state", \holder -> void <$> editArticle holder otherIdentifier (NewReadState Read :| []) 0)
+    , ("read state", \holder -> void <$> editArticle holder otherIdentifier (NewReadState Unread :| []) 7)
     , ("addition", \holder -> void <$> addArticle holder 5000 (pure newIdentifier) newUrl (articleTitle (storedArticle articleFixture)))
     , ("issuance", \holder -> issueLink holder linkLimits fixedBytes readRequest{requestedScope = OneArticle articleIdentifier} >>= traverse (void . requireIssued . Right @StoreError))
     , ("revocation of a missing link", (`revokeLink` identifierOf 8))
     , ("article deletion", (`deleteArticle` articleIdentifier))
     ]
 
+-- | An identifier and a URL that no stored article has.
 newIdentifier :: ArticleId
 newIdentifier = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174011")
 
 newUrl :: WebUrl
 newUrl = valid (parseWebUrl "https://example.com/new")
-
--- | Hold the first operation where it uses the given clock, inside its transaction, until the second one waits for it.
-interleaved :: (IO UTCTime -> IO a) -> IO b -> IO (a, b)
-interleaved first second = do
-    entered <- newEmptyMVar
-    release <- newEmptyMVar
-    finished <- newEmptyMVar
-    bracket (forkFinally (first (instant <$ (putMVar entered () >> takeMVar release))) (putMVar finished)) killThread $ \_ -> do
-        await (takeMVar entered)
-        result <- blockedUntil (putMVar release ()) second
-        (,result) <$> (await (takeMVar finished) >>= either throwIO pure)

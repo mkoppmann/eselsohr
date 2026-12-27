@@ -26,7 +26,7 @@ import Eselsohr.Store.SQLite.Backup
 import Eselsohr.Store.SQLite.Check (CopyError (..), checkCopy)
 import Eselsohr.Store.SQLite.Codec (toCollectionBytes)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..), Wait (..), mkCollectionDirectory, requestWait)
-import LinkTree (withTreeFile)
+import LinkTree (withTree)
 import SqliteFixtures
 import System.Directory (copyFile, createDirectoryIfMissing, doesFileExist, listDirectory, removeFile)
 import System.FilePath (takeDirectory, (</>))
@@ -228,8 +228,8 @@ refusalTests =
 ------------------------------------------------------------------------
 
 withStored :: (FilePath -> CollectionDirectory -> Connection -> IO a) -> IO a
-withStored use = withTreeFile $ \path stored -> do
-    let directory = takeDirectory path
+withStored use = withTree $ \stored -> do
+    directory <- takeDirectory <$> databasePath stored
     root <- requireRight =<< mkCollectionDirectory (osPath directory)
     use directory root stored
 

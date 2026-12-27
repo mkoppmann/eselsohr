@@ -4,7 +4,9 @@ Description : Entry point of the SQLite adapter test suite
 -}
 module Main (main) where
 
-import AddTests (addTests, deletionTests, limitTests, previewTests, quotaTests)
+import AdditionTests (additionTests)
+import ArticleDeletionTests (articleDeletionTests)
+import AuthorityTests (authorityTests)
 import BackupDirectoryTests (backupDirectoryTests)
 import BackupTests (backupTests)
 import BearerTests (bearerTests)
@@ -18,6 +20,7 @@ import Data.Text qualified as Text
 import Database.SQLite.Simple (Only (..))
 import Database.SQLite.Simple qualified as SQL
 import DescendantTests (descendantTests)
+import EditTests (editTests)
 import ExportTests (exportTests)
 import FetchedAdditionTests (fetchedAdditionTests)
 import LinkTests (linkTests)
@@ -34,7 +37,6 @@ import SqliteFixtures (withDatabase)
 import Suite (suiteMain)
 import Test.Tasty (localOption, mkTimeout, testGroup)
 import Test.Tasty.HUnit ((@?=))
-import TitleTests (stateTests, titleTests)
 import TransactionTests (transactionTests)
 import TurnTests (turnTests)
 
@@ -50,4 +52,40 @@ main = do
         -- A build that ignores the flags of cabal.project contains full-text search and other unused parts.
         [option | Only option <- options, any (`Text.isPrefixOf` option) ["ENABLE_", "USE_URI"]] @?= []
 
-    suiteMain . localOption (mkTimeout 5000000) $ testGroup "SQLite" [openingTests, metadataTests, lifetimeTests, lockTests, schemaTests, codecTests, bearerTests, createTests, readTests, listingTests, addTests, quotaTests, limitTests, previewTests, titleTests, stateTests, transactionTests, deletionTests, linkTests, oneTimeLinkTests, descendantTests, collectionDeletionTests, checkTests, backupTests, backupDirectoryTests, restoreTests, cleanupTests, exportTests, resetTests, turnTests, runtimeTests, fetchedAdditionTests]
+    suiteMain . localOption (mkTimeout 5000000) $
+        testGroup
+            "SQLite"
+            [ -- The file and its values
+              openingTests
+            , metadataTests
+            , lifetimeTests
+            , lockTests
+            , schemaTests
+            , codecTests
+            , bearerTests
+            , -- Operations with a link
+              authorityTests
+            , transactionTests
+            , readTests
+            , listingTests
+            , additionTests
+            , editTests
+            , articleDeletionTests
+            , linkTests
+            , oneTimeLinkTests
+            , descendantTests
+            , collectionDeletionTests
+            , -- What a command does with a collection
+              createTests
+            , checkTests
+            , backupTests
+            , backupDirectoryTests
+            , restoreTests
+            , cleanupTests
+            , exportTests
+            , resetTests
+            , -- What the server does with many collections
+              turnTests
+            , runtimeTests
+            , fetchedAdditionTests
+            ]

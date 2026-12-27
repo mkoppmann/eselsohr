@@ -30,7 +30,7 @@ import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Create (createCollectionWith)
 import Eselsohr.Store.SQLite.Open (withExistingCollection)
 import Eselsohr.WebUrl (parseWebUrl)
-import LinkTree (grantTree, identifierOf, later, otherArticle, storedGrants, withTreeFile)
+import LinkTree (grantTree, identifierOf, later, otherArticle, storedGrants, withTree)
 import SqliteFixtures
 import System.Directory (doesFileExist)
 import System.FilePath ((</>))
@@ -331,9 +331,9 @@ withFilled use = withDirectory $ \directory _ -> do
 
 -- | The bytes of a collection with every kind of grant and several pages of articles, where the last page of the file belongs to an article.
 filledCollection :: IO ByteString
-filledCollection = withTreeFile $ \path connection -> do
+filledCollection = withTree $ \connection -> do
     SQL.withTransaction connection (mapM_ (insertArticle connection) longArticles)
-    ByteString.readFile path
+    databasePath connection >>= ByteString.readFile
 
 replaceAt :: Int -> [Word8] -> ByteString -> ByteString
 replaceAt offset new bytes = ByteString.take offset bytes <> ByteString.pack new <> ByteString.drop (offset + length new) bytes

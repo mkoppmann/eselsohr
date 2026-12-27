@@ -1,6 +1,6 @@
 {- |
 Module      : DescendantTests
-Description : Protected listing and revocation tests of the links below a grant
+Description : Tests of listing and revoking the links below a grant
 
 The tests present each bearer of 'grantTree' and compare the listed and the revoked links with the part of the tree below its grant.
 A link whose name can’t be read shows whether an operation has loaded it.
@@ -24,7 +24,6 @@ import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer (bearerHash)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Descendants
-import Eselsohr.Store.SQLite.Holder (Holder (..))
 import Eselsohr.Store.SQLite.Links (LinkLimits (..), issueLink)
 import LinkTree
 import SqliteFixtures
@@ -55,7 +54,7 @@ listTests =
             listLinks (holderOf connection 1) >>= (@?= Right (LinkList instant expected))
         , testCase "a one-time link is listed with its state, but otherwise like a usual one, and can be revoked" $ do
             usual <- withTree (\connection -> listLinks (holderOf connection 1) >>= requireRight)
-            forM_ [(5, Unopened), (5, Opened), (4, Unopened), (2, Opened)] $ \(number, state) -> withGrants (treeWith (Just state) number) $ \_ connection -> do
+            forM_ [(5, Unopened), (5, Opened), (4, Unopened), (2, Opened)] $ \(number, state) -> withGrants (treeWith (Just state) number) $ \connection -> do
                 let marked entry = if linkId entry == identifierOf number then entry{linkOneTime = Just state} else entry
                 listLinks (holderOf connection 1) >>= (@?= Right usual{listedLinks = map (fmap marked) (listedLinks usual)})
                 revokeLink (holderOf connection 1) (identifierOf number) >>= (@?= Right ())
@@ -223,37 +222,34 @@ raceTests =
     testGroup
         "Order with revocations"
         [ testCase "operations that wait for a revocation are denied" $
-            forM_ everyWrite $ \(name, write) -> withTreeFile $ \path connection -> do
-                result <- withFileAt path $ \other ->
-                    interleaved (\clock -> revokeLink (Holder connection (bearerOf 1) clock) (identifierOf 2)) (write (holderOf other 5))
-                (revoked, written) <- requireRight result
+            forM_ everyWrite $ \(name, write) -> withTree $ \connection -> do
+                (revoked, written) <- withAnother connection $ \other ->
+                    interleaved (\hold -> revokeLink (pausedBy (holderOf connection 1) hold) (identifierOf 2)) (write (holderOf other 5))
                 (name, revoked, written) @?= (name, Right (), Left StoreDenied)
                 storedGrants connection >>= (@?= [1, 6, 7]) . map numberOfStored
         , testCase "operations that began before a revocation finish, and are denied afterward" $
-            forM_ everyWrite $ \(name, write) -> withTreeFile $ \path connection -> do
-                result <- withFileAt path $ \other ->
-                    interleaved (write . Holder other (bearerOf 5)) (revokeLink (holderOf connection 1) (identifierOf 2))
-                (written, revoked) <- requireRight result
+            forM_ everyWrite $ \(name, write) -> withTree $ \connection -> do
+                (written, revoked) <- withAnother connection $ \other ->
+                    interleaved (write . pausedBy (holderOf other 5)) (revokeLink (holderOf connection 1) (identifierOf 2))
                 (name, written, revoked) @?= (name, Right (), Right ())
                 storedGrants connection >>= (@?= [1, 6, 7]) . map numberOfStored
                 write (holderOf connection 5) >>= (@?= Left StoreDenied)
-        , testCase "a list that began before a revocation finishes, and the next one is denied" . withTreeFile $ \path connection -> do
-            result <- withFileAt path $ \other ->
-                interleaved (listLinks . Holder other (bearerOf 2)) (revokeLink (holderOf connection 1) (identifierOf 2))
-            (listing, revoked) <- requireRight result
+        , testCase "a list that began before a revocation finishes, and the next one is denied" . withTree $ \connection -> do
+            (listing, revoked) <- withAnother connection $ \other ->
+                interleaved (listLinks . pausedBy (holderOf other 2)) (revokeLink (holderOf connection 1) (identifierOf 2))
             (length . listedLinks <$> listing, revoked) @?= (Right 2, Right ())
             listLinks (holderOf connection 2) >>= assertLeft StoreDenied
-        , testCase "a list that waits for a revocation is denied" . withTreeFile $ \path connection -> do
+        , testCase "a list that waits for a revocation is denied" . withTree $ \connection -> do
             finished <- newEmptyMVar
-            SQL.withConnection path $ \reader -> do
+            withAnother connection $ \reader -> do
                 SQL.execute_ reader "BEGIN DEFERRED"
                 storedGrants reader >>= (@?= 7) . length
                 -- The commit of the revocation waits for this read and keeps new ones from starting.
                 bracket (forkFinally (revokeLink (holderOf connection 1) (identifierOf 2)) (putMVar finished)) killThread $ \_ -> do
-                    result <- withFileAt path $ \other -> do
+                    result <- withAnother connection $ \other -> do
                         awaitBlocked other
                         blockedUntil (SQL.execute_ reader "ROLLBACK") (listLinks (holderOf other 2))
-                    requireRight result >>= assertLeft StoreDenied
+                    assertLeft StoreDenied result
                     await (takeMVar finished) >>= either throwIO (@?= Right ())
         ]
 
@@ -262,7 +258,7 @@ raceTests =
 ------------------------------------------------------------------------
 
 withCollection :: (Connection -> IO a) -> IO a
-withCollection = withGrants [rootLabel grantTree] . const
+withCollection = withGrants [ownerLink]
 
 numberOf :: GrantSnapshot -> Int
 numberOf grant = fromMaybe (error "unknown grant") (lookup (grantId grant) [(identifierOf number, number) | number <- [1 .. 9]])
