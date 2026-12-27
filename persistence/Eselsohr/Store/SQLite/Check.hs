@@ -14,7 +14,6 @@ module Eselsohr.Store.SQLite.Check
     ( CopyError (..)
     , checkCopy
     , checkCopyOf
-    , inOrder
     ) where
 
 import Control.Exception (IOException, handle)
@@ -26,6 +25,7 @@ import Data.Int (Int64)
 import Database.SQLite.Simple (Connection, SQLData (..))
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Id (CollectionId)
+import Eselsohr.Store.SQLite.Internal.Steps (inOrder)
 import Eselsohr.Store.SQLite.Open (OpenError (..), storedIdentity)
 import Eselsohr.Store.SQLite.Schema (checkSchemaObjects, checkSchemaVersion)
 import Eselsohr.Store.SQLite.Schema qualified as Schema
@@ -75,10 +75,6 @@ checkMatching matches file connection = do
                 Left _ -> pure (Left Damaged)
                 Right collection | not (matches collection) -> pure (Left InvalidIdentity)
                 Right collection -> fmap (collection <$) (inOrder [checkIntegrity connection, checkIndexes connection, checkOwner connection, checkDepths connection])
-
-inOrder :: [IO (Either e ())] -> IO (Either e ())
-inOrder [] = pure (Right ())
-inOrder (step : later) = step >>= either (pure . Left) (const (inOrder later))
 
 ------------------------------------------------------------------------
 -- Before a table is read
