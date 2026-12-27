@@ -77,9 +77,12 @@ renderBearerPage bearer extras (DescribedGrant instant grant) readable = renderB
     when (extrasSubmitted extras) $ p_ [class_ "notice"] (if canRead then "Your article was added." else "Your article was added, unless the collection already contained its URL. This link doesn’t show the articles.")
     -- A bookmark can contain the address with this notice, so it is also true later.
     when (extrasOpened extras) $ p_ [class_ "notice"] "Keep the address of this page, for example as a bookmark. It works for everyone who has it, but the one-time link no longer does."
-    when missing $ p_ [class_ "error"] "The article you edited no longer exists."
     mapM_ (p_ [class_ "error"] . linkProblemText) (extrasLink extras)
-    mapM_ (staleState bearer (listingView <$> listing)) stale
+    -- The listing for a rejected edit is the page of its article, unless this no longer exists.
+    forM_ (extrasRejected extras) $ \rejected -> case (find (concerns rejected) articles, rejected) of
+        (Nothing, _) -> p_ [class_ "error"] "The article you edited no longer exists."
+        (Just (Revised article _), StaleState _) -> staleState bearer (listingView <$> listing) article
+        (Just _, RejectedInput _ _) -> mempty
     mapM_ (\deadline -> p_ [class_ "quiet"] ("This link " <> toHtml (expiration instant deadline) <> ".")) (summaryExpiresAt grant)
     when mayAdd $
         if isUsedUp grant
@@ -93,7 +96,7 @@ renderBearerPage bearer extras (DescribedGrant instant grant) readable = renderB
         ReadableCollection list -> do
             collectionList bearer (extrasRejected extras) grant list
             when (mayDeleteCollection grant) (div_ [class_ "actions"] (a_ [href_ ("/b/" <> bearer <> "/delete-collection")] "Delete this collection"))
-        ReadableArticle _ -> articleList bearer (extrasRejected extras) grant (map (noPlaces,) articles)
+        ReadableArticle _ -> articleList (extrasRejected extras) grant (map (formsOn bearer,) articles)
         NothingReadable -> case summaryScope grant of
             OneArticle _ identifier | mayDeleteArticle grant identifier -> unseenArticle bearer identifier
             _ -> unless mayAdd (p_ "This link offers no actions on this page.")
@@ -107,9 +110,6 @@ renderBearerPage bearer extras (DescribedGrant instant grant) readable = renderB
         NothingReadable -> []
         ReadableCollection list -> listingArticles list
         ReadableArticle article -> toList article
-    stale = [article | Just (StaleState identifier) <- [extrasRejected extras], Revised article _ <- articles, articleId article == identifier]
-    -- The listing for a rejected edit is the page of its article, unless this no longer exists.
-    missing = any (\rejected -> not (any (concerns rejected) articles)) (extrasRejected extras)
     unsaved = isJust (extrasRejected extras) || isJust (extrasLink extras) || not (null (inputProblems (extrasInput extras)))
     heading = if coversCollection grant then "Collection" else "Article"
     title = (if unsaved then "Not saved: " else "") <> maybe heading listTitle listing
@@ -157,9 +157,7 @@ addForm bearer titleOptional remaining input listing
             else field "title-problem" [InvalidTitle] [] "Title" (required_ "" : title)
         button_ [class_ "main"] "Add"
     title = titleField (inputTitle input)
-    field identifier problems context label attributes =
-        let problem = find (`elem` problems) (inputProblems input)
-         in textField identifier (message <$> problem) context label (attributes <> [invalidValue | isJust problem])
+    field identifier problems = textField identifier (message <$> find (`elem` problems) (inputProblems input))
     message problem = do
         if titleOptional && problem == InvalidTitle
             then "The title can have at most 500 characters once spaces are joined, and no control characters."
@@ -200,7 +198,7 @@ collectionList bearer rejected grant listing = do
         listLink Everything "All" (sizeAll sizes)
     if null (listingArticles listing) && listingTotal listing > 0
         then p_ ((if sizeAll sizes > 0 then "No unread articles" else "No articles") <> (if limits == noLimits then "." else " match your search."))
-        else articleList bearer rejected grant [(places listed neighbor, listed) | (listed, neighbor) <- withNeighbors listing]
+        else articleList rejected grant [(forms listed neighbor, listed) | (listed, neighbor) <- withNeighbors listing]
     pageLinks "Newer" "Older" (\number -> listAddress bearer view{viewPage = number}) page (listingPages listing)
   where
     view@(View chosen limits page) = listingView listing
@@ -209,7 +207,13 @@ collectionList bearer rejected grant listing = do
     isTarget = case rejected of
         Just (StaleState _) -> False
         _ -> True
-    places article neighbor = Places{isTarget, afterEdit = same, afterState = if chosen == OnlyUnread then next else same, afterDeletion = next}
+    forms article neighbor =
+        Forms
+            { isTarget
+            , editAction = articleAction bearer "edit" same
+            , stateAction = articleAction bearer "state" (if chosen == OnlyUnread then next else same)
+            , deleteAction = articleAction bearer "delete" next
+            }
       where
         same = placeOf article
         next = maybe (renderView view) placeOf neighbor
@@ -283,23 +287,28 @@ staleState bearer view article = div_ [class_ "error"] $ do
     "The article below changed after you opened the page, so your last change was not saved. It is now marked as " <> toHtml (Text.toLower (stateText (articleState article))) <> "."
     mapM_ (\list -> articleLink bearer list article) view
 
--- | Whether the element of an article is the target of its fragment, and the query and the fragment in the action of each of its forms.
-data Places = Places
+-- | Whether the element of an article is the target of its fragment, and the action of each of its forms.
+data Forms = Forms
     { isTarget :: Bool
-    , afterEdit :: Text
-    , afterState :: Text
-    , afterDeletion :: Text
+    , editAction :: Text
+    , stateAction :: Text
+    , deleteAction :: Text
     }
 
-noPlaces :: Places
-noPlaces = Places False "" "" ""
+-- | The forms on a page without a list, whose actions have neither a view nor a fragment.
+formsOn :: Text -> Forms
+formsOn bearer = Forms False (articleAction bearer "edit" "") (articleAction bearer "state" "") (articleAction bearer "delete" "")
 
-articleList :: Text -> Maybe RejectedEdit -> GrantSummary -> [(Places, Revised Article)] -> Html ()
-articleList bearer rejected grant = \case
+-- | The address to which a form of an article posts, with the query and the fragment at which the holder continues.
+articleAction :: Text -> Text -> Text -> Text
+articleAction bearer verb place = "/b/" <> bearer <> "/" <> verb <> place
+
+articleList :: Maybe RejectedEdit -> GrantSummary -> [(Forms, Revised Article)] -> Html ()
+articleList rejected grant = \case
     [] -> p_ "No articles yet."
     articles -> ul_ (zipWithM_ item [1 :: Int ..] articles)
   where
-    item number (places, listed) = articleItem bearer places (rejectedInput listed) grant ("t" <> Text.show number) listed
+    item number (forms, listed) = articleItem forms (rejectedInput listed) grant ("t" <> Text.show number) listed
     rejectedInput listed = case rejected of
         Just (RejectedInput input problem) | editedArticle input == articleId (revisedValue listed) -> Just (input, problem)
         _ -> Nothing
@@ -318,8 +327,8 @@ concerns :: RejectedEdit -> Revised Article -> Bool
 concerns rejected listed = rejectedArticle rejected == articleId (revisedValue listed)
 
 -- | A listed article, whose title gets the given identifier, which is short because many controls refer to it.
-articleItem :: Text -> Places -> Maybe (EditInput, EditProblem) -> GrantSummary -> Text -> Revised Article -> Html ()
-articleItem bearer places rejected grant heading listed@(Revised article _) = li_ ([id_ (articleAnchor identifier) | isTarget places] <> [class_ "unread" | articleState article == Unread]) $ do
+articleItem :: Forms -> Maybe (EditInput, EditProblem) -> GrantSummary -> Text -> Revised Article -> Html ()
+articleItem forms rejected grant heading listed@(Revised article _) = li_ ([id_ (articleAnchor identifier) | isTarget forms] <> [class_ "unread" | articleState article == Unread]) $ do
     h2_ $ a_ (id_ heading : unknownLanguage <> [href_ (renderWebUrl (articleUrl article)), rel_ "noreferrer"]) (toHtml (renderTitle (articleTitle article)))
     p_ [class_ "quiet"] $ do
         toHtml (stateText (articleState article) <> ", " <> urlHost (articleUrl article) <> ", added ")
@@ -327,13 +336,13 @@ articleItem bearer places rejected grant heading listed@(Revised article _) = li
     unless (null tags) . p_ [class_ "quiet tags"] $
         "Tags: " <> tagLine tags
 
-    when (mayChangeReadState grant identifier) (stateForm bearer (afterState places) heading listed)
+    when (mayChangeReadState grant identifier) (stateForm (stateAction forms) heading listed)
     when (coversCollection grant && mayShare grant (LinkToArticle identifier)) $
         submitButton "article" (renderArticleId identifier) [heading] [form_ "share"] "Share"
     when (mayEdit || mayDelete) . details_ [open_ "" | isJust rejected] $ do
         summary_ (describedBy [heading]) (if mayEdit then "Edit" else "Delete")
-        when mayEdit (editForm bearer (afterEdit places) rejected grant heading listed)
-        when mayDelete (deleteForm bearer (afterDeletion places) [heading] identifier)
+        when mayEdit (editForm (editAction forms) rejected grant heading listed)
+        when mayDelete (deleteForm (deleteAction forms) [heading] identifier)
   where
     identifier = articleId article
     tags = tagList (articleTags article)
@@ -345,16 +354,16 @@ stateText = \case
     Unread -> "Unread"
     Read -> "Read"
 
-stateForm :: Text -> Text -> Text -> Revised Article -> Html ()
-stateForm bearer place heading (Revised article stored) =
-    articleForm bearer "state" place (submitButton opposite (renderEdition (articleId article) stored) [heading] [] label)
+stateForm :: Text -> Text -> Revised Article -> Html ()
+stateForm action heading (Revised article stored) =
+    articleForm "state" action (submitButton opposite (renderEdition (articleId article) stored) [heading] [] label)
   where
     (opposite, label) = case articleState article of
         Unread -> ("read", "Mark as read")
         Read -> ("unread", "Mark as unread")
 
-editForm :: Text -> Text -> Maybe (EditInput, EditProblem) -> GrantSummary -> Text -> Revised Article -> Html ()
-editForm bearer place rejected grant heading (Revised article stored) = articleForm bearer "edit" place $ do
+editForm :: Text -> Maybe (EditInput, EditProblem) -> GrantSummary -> Text -> Revised Article -> Html ()
+editForm action rejected grant heading (Revised article stored) = articleForm "edit" action $ do
     when stale $
         div_ [id_ "stale-edit", class_ "error"] "This article changed after you opened the page, so your edit was not saved. Submit the form again to replace what is shown above with the values below."
     when (mayChangeTitle grant identifier) $
@@ -369,9 +378,7 @@ editForm bearer place rejected grant heading (Revised article stored) = articleF
         Just (_, StaleInput) -> (True, stored, [])
         Just (input, InvalidFields fields) -> (False, editedRevision input, fields)
     text name current = fromMaybe current (rejected >>= submittedText name . fst)
-    field name problem message label attributes =
-        let isInvalid = name `elem` invalid
-         in textField problem (if isInvalid then Just message else Nothing) (["stale-edit" | stale] <> [heading]) label (attributes <> [invalidValue | isInvalid])
+    field name problem message = textField problem (if name `elem` invalid then Just message else Nothing) (["stale-edit" | stale] <> [heading])
 
 ------------------------------------------------------------------------
 -- Forms of one article
@@ -380,19 +387,19 @@ editForm bearer place rejected grant heading (Revised article stored) = articleF
 unseenArticle :: Text -> ArticleId -> Html ()
 unseenArticle bearer identifier = section_ $ do
     p_ "This link lets you delete one article, but not see it."
-    deleteForm bearer (afterDeletion noPlaces) [] identifier
+    deleteForm (deleteAction (formsOn bearer)) [] identifier
 
 -- | The checkbox has no name, so only the browser asks for this confirmation.
-deleteForm :: Text -> Text -> [Text] -> ArticleId -> Html ()
-deleteForm bearer place context identifier = articleForm bearer "delete" place $ do
+deleteForm :: Text -> [Text] -> ArticleId -> Html ()
+deleteForm action context identifier = articleForm "delete" action $ do
     label_ $ do
         input_ ([type_ "checkbox", required_ ""] <> describedBy context)
         " Delete this article permanently"
     submitButton "article" (renderArticleId identifier) context [] "Delete"
 
--- | A form that posts to an action of the bearer, and whose 'submitButton' names the article.
-articleForm :: Text -> Text -> Text -> Html () -> Html ()
-articleForm bearer verb place = form_ [class_ verb, method_ "post", action_ ("/b/" <> bearer <> "/" <> verb <> place)]
+-- | A form of this kind that posts to this address, and whose 'submitButton' names the article.
+articleForm :: Text -> Text -> Html () -> Html ()
+articleForm kind action = form_ [class_ kind, method_ "post", action_ action]
 
 -- | A button that sends a field with this name and value, and refers to the elements with these identifiers.
 submitButton :: Text -> Text -> [Text] -> [Attribute] -> Html () -> Html ()
@@ -402,14 +409,16 @@ submitButton name value context attributes = button_ (attributes <> [name_ name,
 -- Fields
 ------------------------------------------------------------------------
 
--- | A text field with the message about its submitted value, which gets the first identifier, and with references to it and to the other identifiers.
+{- | A text field, which is marked as invalid if there is a message about its submitted value.
+The message gets the first identifier, and the field refers to it and to the elements with the other identifiers.
+-}
 textField :: Text -> Maybe (Html ()) -> [Text] -> Html () -> [Attribute] -> Html ()
 textField problem message context label attributes = do
     mapM_ (div_ [id_ problem, class_ "error"]) message
     label_ $ do
         label
         " "
-        input_ (attributes <> describedBy ([problem | isJust message] <> context))
+        input_ (attributes <> [invalidValue | isJust message] <> describedBy ([problem | isJust message] <> context))
 
 titleField :: Text -> [Attribute]
 titleField title = [name_ "title"] <> unknownLanguage <> [maxlength_ "4096", value_ title]
