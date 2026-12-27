@@ -171,13 +171,6 @@ failureTests =
                 SQL.execute_ connection ("CREATE TRIGGER failing BEFORE DELETE ON article_tag BEGIN SELECT RAISE(" <> failure <> ", 'failed'); END")
                 editArticle (holderOf connection 2) articleIdentifier newContents 0 >>= (@?= Left StoreFault)
                 assertUnchanged connection
-        , testCase "an exception after a change restores it and propagates" . withStored $ \connection -> do
-            clock <- failingOnSecondUse instant (throwIO CallbackFailure)
-            let action = do
-                    _ <- checkEdit articleIdentifier newContents 0 >>= writeEdit
-                    void (checkEdit articleIdentifier newContents 1)
-            try (runWriteTransaction (holderOf connection 2){holderClock = clock} action) >>= (@?= Left CallbackFailure)
-            assertUnchanged connection
         , testCase "an exception or a cancellation inside an operation ends its transaction" $
             forM_ [readStored, write] $ \operation -> withStored $ \connection -> do
                 try (operation (holderOf connection 2){holderClock = throwIO CallbackFailure}) >>= (@?= Left CallbackFailure)

@@ -8,10 +8,15 @@ How an operation checks the authority of a presented bearer and then does exactl
 ### Requirement: Named protected operations
 Everything that a bearer permits SHALL be a named operation, such as adding an article or revoking a link, which runs in a transaction of its own.
 Each call MUST load and check the authority of the bearer again in this transaction, so an earlier check never counts.
+A transaction for a bearer MUST begin with this check.
 
 #### Scenario: Repeated reads reload authority
 - **WHEN** the same bearer reads twice and its grant is revoked between the calls
 - **THEN** the second read is denied
+
+#### Scenario: An operation without the check
+- **WHEN** the code of an operation runs a transaction for a bearer that doesn’t begin with the check
+- **THEN** it does not compile, or the lint check fails
 
 ### Requirement: Current authority inside the transaction
 In its transaction, an operation SHALL check the identity and the schema version of the collection, find the grant of the bearer, load its ancestors up to the only root, take the time once, and decide by the [operation policy](../operation-policy/spec.md).
@@ -28,8 +33,8 @@ No other component gets the context of a transaction or a way to run a single ac
 A seal doesn’t prove that a request is executed only once.
 
 #### Scenario: Execute exactly the checked request
-- **WHEN** a title change is authorized, and another request is checked in the same transaction
-- **THEN** executing the first one still uses its own article, title, and expected revision
+- **WHEN** a title change is authorized
+- **THEN** its execution uses the article, title, and expected revision that were checked
 
 #### Scenario: Forge or move a request
 - **WHEN** code outside the authorization constructs a sealed request or uses one from another transaction

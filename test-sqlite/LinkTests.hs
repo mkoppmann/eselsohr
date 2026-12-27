@@ -7,6 +7,7 @@ Most tests issue a link below the one of the owner or below link 9, which 'linkW
 module LinkTests (linkTests) where
 
 import Control.Monad (forM_, void, when)
+import Crypto.Random.Entropy (getEntropy)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Base64.URL qualified as Base64
@@ -25,12 +26,12 @@ import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer (bearerHash, parseBearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Grants (describeGrant)
-import Eselsohr.Store.SQLite.Holder (Holder (..))
+import Eselsohr.Store.SQLite.Holder (Holder (..), newHolder)
 import Eselsohr.Store.SQLite.Links
 import LinkTree
 import SqliteFixtures
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (assertBool, testCase, (@?=))
+import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 
 linkTests :: TestTree
 linkTests = testGroup "Issuance of a link" [storedTests, boundTests, refusalTests, failureTests]
@@ -56,7 +57,7 @@ storedTests =
 
                     bearer <- requireJust (parseBearer text)
                     describeGrant owner{holderBearer = bearer} >>= (@?= Right (UsableGrant (DescribedGrant instant grant)))
-                    describeGrant (Holder connection bearer (pure (daysAfter 7 instant))) >>= (@?= Left StoreDenied)
+                    describeGrant (newHolder connection bearer (pure (daysAfter 7 instant))) >>= (@?= Left StoreDenied)
 
                     added <- filter (`notElem` before) <$> storedGrants connection
                     [(grantParentId grant', grantDepth grant', name, hash) | StoredGrant grant' hash name <- added] @?= [(Just (identifierOf 1), 1, renderLinkName <$> requestedName request, bearerHash bearer)]
@@ -193,7 +194,7 @@ refusalTests =
         , testCase "only one of two connections gets the last place" . withBoth $ \connection owner -> do
             let issuing holder randomBytes = issueLink holder (LinkLimits 2 2) randomBytes readRequest
                 holding hold count = when (count == 32) hold >> fixedBytes count
-            (issued, refused) <- withAnother connection $ \other -> interleaved (issuing owner . holding) (issuing owner{holderConnection = other} fixedBytes)
+            (issued, refused) <- withAnother connection $ \other -> interleaved (issuing owner . holding) (issuing (through other owner) fixedBytes)
             void (requireIssued issued)
             assertSame (Right LinkLimitReached) refused
             storedGrants connection >>= (@?= 2) . length
@@ -221,6 +222,8 @@ failureTests =
             -- The secret of link 9.
             run owner (ByteString.replicate 16 0x77) 9 >>= assertLeft StoreFault
             storedGrants connection >>= assertSame before
+        , testCase "an invalid link draws no random bytes" . withBoth $ \connection _ ->
+            issueLink (holderOf connection 8) linkLimits (\_ -> assertFailure "bytes were drawn") readRequest >>= assertLeft StoreDenied
         , testCase "a generator that returns a wrong number of bytes stores nothing" . withBoth $ \connection owner -> do
             forM_ [min 15, min 31, (+ 1)] $ \wrong ->
                 assertIOException (issueLink owner linkLimits (fixedBytes . wrong) readRequest)
@@ -232,11 +235,8 @@ failureTests =
 -- Fixtures
 ------------------------------------------------------------------------
 
--- | Issue a link whose identifier and secret differ from those of the links before it.
 issue :: Holder -> LinkRequest -> IO (Either StoreError IssueResult)
-issue holder request = do
-    count <- length <$> storedGrants (holderConnection holder)
-    issueLink holder linkLimits (\size -> pure (ByteString.replicate size (0x20 + fromIntegral count))) request
+issue holder = issueLink holder linkLimits getEntropy
 
 -- | The holder of a new link with every permission that the given one can pass on.
 below :: Holder -> IO Holder

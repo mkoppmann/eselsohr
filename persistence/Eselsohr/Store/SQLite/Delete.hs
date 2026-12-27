@@ -12,8 +12,7 @@ module Eselsohr.Store.SQLite.Delete (deleteCollection) where
 
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Authorization (Operation (..))
-import Eselsohr.Store.SQLite.Holder (Holder)
-import Eselsohr.Store.SQLite.Internal.Authority (authorize)
+import Eselsohr.Store.SQLite.Internal.Authority (Authorized, Holder, authorize, followedBy, runWriteTransaction)
 import Eselsohr.Store.SQLite.Internal.GrantRows (deleteGrantRows)
 import Eselsohr.Store.SQLite.Internal.Transaction
 
@@ -23,9 +22,9 @@ data DeletionRequest tx = DeletionRequest
 
 deleteCollection :: Holder -> IO (Either StoreError ())
 deleteCollection holder =
-    runWriteTransaction holder $ checkDeletion >>= removeContents
+    runWriteTransaction holder $ checkDeletion `followedBy` removeContents
 
-checkDeletion :: WriteTx tx (DeletionRequest tx)
+checkDeletion :: Authorized WriteMode tx (DeletionRequest tx)
 checkDeletion = DeletionRequest <$ authorize DeleteCollection
 
 -- | The rows that refer to others come first.

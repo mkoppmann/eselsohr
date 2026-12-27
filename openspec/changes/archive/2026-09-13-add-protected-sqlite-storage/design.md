@@ -66,6 +66,12 @@ Request constructors are private to Articles; transaction constructors are priva
 Internal.Authority loads and validates stored grants for both runners.
 The `SQLite.Internal` modules are hidden Cabal modules; the component's exposed modules form its interface for sibling components.
 
+In December 2026, the author kept the seals, although a function that only runs after the decision of the policy would be shorter.
+Then only a review could ensure that the executed values are the checked ones, which has to be the task of types.
+For the same reason, an operation no longer gets a connection, as in the code above, but a `Holder`, whose transactions only take an `Authorized` action, which begins with a check.
+The lint check keeps the functions that open a collection in `Holder` and the commands of the operator.
+That an operation asks for the right permission is still the task of its tests.
+
 ### D4: bundled SQLite
 
 Use the SQLite engine bundled with `direct-sqlite`, with `systemlib` disabled, so deployment needs no separate SQLite library.

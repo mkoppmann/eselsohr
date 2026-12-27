@@ -148,8 +148,8 @@ quotaTests =
             deleteArticle owner articleIdentifier >>= (@?= Right ())
             addArticle owner 2 (pure newIdentifier) newUrl newTitle >>= (@?= Right Accepted)
             addArticle owner 2 (pure articleIdentifier) storedUrl newTitle >>= (@?= Right CollectionFull)
-        , testCase "only one of two connections gets the last free place" . withBoth $ \_ owner ->
-            competing owner 3 >>= (@?= (Right Accepted, Right CollectionFull))
+        , testCase "only one of two connections gets the last free place" . withBoth $ \connection owner ->
+            competing connection owner 3 >>= (@?= (Right Accepted, Right CollectionFull))
         ]
 
 ------------------------------------------------------------------------
@@ -174,20 +174,20 @@ limitTests =
             add holder newUrl >>= (@?= Right Accepted)
             storedGrants connection >>= assertSame [if isNumber 9 stored then stored{storedGrant = (storedGrant stored){grantAdditionsLeft = Just 1}} else stored | stored <- before]
         , testCase "without ReadArticles, a new and a stored URL run the same statements" . withBoth $ \connection _ -> do
-            holder <- limitedTo 2 =<< linkWith connection (without ReadArticles) WholeCollection
+            holder <- limitedTo connection 2 =<< linkWith connection (without ReadArticles) WholeCollection
             [stored, new] <- forM [storedUrl, newUrl] $ \url ->
                 map (Text.replace (renderWebUrl url) "URL") <$> statementsOf connection (add holder url)
             new @?= stored
             additionsLeft holder >>= (@?= Just 0)
         , testCase "a used-up link is refused before the articles are counted" . withBoth $ \connection _ -> do
-            holder <- limitedTo 0 =<< linkWith connection [minBound .. maxBound] WholeCollection
+            holder <- limitedTo connection 0 =<< linkWith connection [minBound .. maxBound] WholeCollection
             additionsLeft holder >>= (@?= Just 0)
 
             SQL.execute_ connection "ALTER TABLE article RENAME TO hidden"
             previewAddition holder 2 newUrl >>= (@?= Right LinkUsedUp)
             addArticle holder 2 (assertFailure "an identifier was generated") newUrl newTitle >>= (@?= Right LinkUsedUp)
         , testCase "an addition that stores nothing doesn’t count" . withBoth $ \connection _ -> do
-            holder <- limitedTo 1 =<< linkWith connection [AddArticles] WholeCollection
+            holder <- limitedTo connection 1 =<< linkWith connection [AddArticles] WholeCollection
             let attempt limit generate = addArticle holder limit generate newUrl newTitle
 
             attempt 2 (pure newIdentifier) >>= (@?= Right CollectionFull)
@@ -201,26 +201,26 @@ limitTests =
             assertUnchanged connection
             additionsLeft holder >>= (@?= Just 1)
         , testCase "an addition that can’t be counted is corruption and stores nothing" . withBoth $ \connection _ -> do
-            holder <- limitedTo 1 =<< linkWith connection [AddArticles] WholeCollection
+            holder <- limitedTo connection 1 =<< linkWith connection [AddArticles] WholeCollection
             -- A damaged index has the same effect as this trigger: the statement changes no row and doesn’t fail.
             SQL.execute_ connection "CREATE TRIGGER uncounted BEFORE UPDATE OF additions_left ON capability BEGIN SELECT RAISE(IGNORE); END"
             add holder newUrl >>= (@?= Left StoreCorrupt)
             assertUnchanged connection
         , testCase "a deleted article gives no addition back" . withBoth $ \connection owner -> do
-            holder <- limitedTo 1 =<< linkWith connection [AddArticles] WholeCollection
+            holder <- limitedTo connection 1 =<< linkWith connection [AddArticles] WholeCollection
             add holder newUrl >>= (@?= Right Accepted)
             deleteArticle owner newIdentifier >>= (@?= Right ())
             add holder newUrl >>= (@?= Right LinkUsedUp)
         , testCase "only one of two connections gets the last addition" $
             forM_ [[AddArticles], [minBound .. maxBound]] $ \permissions -> withBoth $ \connection _ -> do
-                holder <- limitedTo 1 =<< linkWith connection permissions WholeCollection
-                competing holder quota >>= (@?= (Right Accepted, Right LinkUsedUp))
+                holder <- limitedTo connection 1 =<< linkWith connection permissions WholeCollection
+                competing connection holder quota >>= (@?= (Right Accepted, Right LinkUsedUp))
                 additionsLeft holder >>= (@?= Just 0)
         ]
   where
     -- Each addition comes after its preview, which has to return the same and to leave the number as it is.
     checkAdditions permissions limit additions = withBoth $ \connection _ -> do
-        holder <- limitedTo limit =<< linkWith connection permissions WholeCollection
+        holder <- limitedTo connection limit =<< linkWith connection permissions WholeCollection
         results <- forM (zip newIdentifiers additions) $ \(identifier, (url, _, _)) -> do
             previewed <- previewAddition holder quota url
             before <- additionsLeft holder
@@ -250,8 +250,8 @@ quota = 5000
 add :: Holder -> WebUrl -> IO (Either StoreError AddResult)
 add holder url = addArticle holder quota (pure newIdentifier) url newTitle
 
-limitedTo :: Natural -> Holder -> IO Holder
-limitedTo count holder = holder <$ SQL.execute (holderConnection holder) "UPDATE capability SET additions_left = ? WHERE token_hash = ?" (toInteger count, bearerHash (holderBearer holder))
+limitedTo :: Connection -> Natural -> Holder -> IO Holder
+limitedTo connection count holder = holder <$ SQL.execute connection "UPDATE capability SET additions_left = ? WHERE token_hash = ?" (toInteger count, bearerHash (holderBearer holder))
 
 additionsLeft :: Holder -> IO (Maybe Natural)
 additionsLeft holder = summaryAdditionsLeft <$> (describeGrant holder >>= requireRight >>= requireUsable)
@@ -275,11 +275,11 @@ statementsOf connection operation = do
     reverse <$> readIORef recorded
 
 -- | Hold an addition inside its transaction until one with another URL waits for it on a second connection, and return both results.
-competing :: Holder -> Natural -> IO (Either StoreError AddResult, Either StoreError AddResult)
-competing holder limit = withAnother (holderConnection holder) $ \other -> do
+competing :: Connection -> Holder -> Natural -> IO (Either StoreError AddResult, Either StoreError AddResult)
+competing connection holder limit = withAnother connection $ \other -> do
     results <-
         interleaved
             (\hold -> addArticle holder limit (newIdentifier <$ hold) newUrl newTitle)
-            (addArticle holder{holderConnection = other} limit (assertFailure "an identifier was generated") lastUrl newTitle)
+            (addArticle (through other holder) limit (assertFailure "an identifier was generated") lastUrl newTitle)
     storedArticles other >>= (@?= [articleIdentifier, otherIdentifier, newIdentifier]) . map (articleId . storedArticle)
     pure results

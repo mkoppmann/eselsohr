@@ -41,9 +41,6 @@ module Eselsohr.Store.SQLite.Articles
 
       -- * Editing articles
     , editArticle
-    , runWriteTransaction
-    , checkEdit
-    , writeEdit
 
       -- * Deleting articles
     , deleteArticle
@@ -69,8 +66,7 @@ import Eselsohr.Id (ArticleId)
 import Eselsohr.Listing
 import Eselsohr.Store (AddResult (..), EditResult (..))
 import Eselsohr.Store.SQLite.Codec
-import Eselsohr.Store.SQLite.Holder (Holder)
-import Eselsohr.Store.SQLite.Internal.Authority (authorize, authorizeAll, authorizeAt)
+import Eselsohr.Store.SQLite.Internal.Authority (Authorized, Holder, authorize, authorizeAll, authorizeAt, followedBy, runReadTransaction, runWriteTransaction)
 import Eselsohr.Store.SQLite.Internal.Random (randomId)
 import Eselsohr.Store.SQLite.Internal.Transaction
 import Eselsohr.WebUrl (WebUrl, renderWebUrl)
@@ -85,11 +81,11 @@ newtype ReadRequest tx = ReadRequest ArticleId
 
 readArticle :: Holder -> ArticleId -> IO (Either StoreError (Maybe StoredArticle))
 readArticle holder identifier =
-    (>>= decodeRow) <$> runReadTransaction holder (checkRead identifier >>= selectArticle)
+    (>>= decodeRow) <$> runReadTransaction holder (checkRead identifier `followedBy` selectArticle)
   where
     decodeRow = first (const StoreCorrupt) . traverse fromArticleRow
 
-checkRead :: ArticleId -> ReadTx tx (ReadRequest tx)
+checkRead :: ArticleId -> Authorized ReadMode tx (ReadRequest tx)
 checkRead identifier = ReadRequest identifier <$ authorize (ReadArticlesIn (OneArticle identifier))
 
 selectArticle :: ReadRequest tx -> ReadTx tx (Maybe ArticleRow)
@@ -121,9 +117,9 @@ data ListRequest tx = ListRequest View (Maybe Focus)
 
 listArticles :: Holder -> View -> Maybe Focus -> IO (Either StoreError (Listing StoredArticle))
 listArticles holder view focus =
-    (>>= decodeListing) <$> runReadTransaction holder (checkList view focus >>= selectListing)
+    (>>= decodeListing) <$> runReadTransaction holder (checkList view focus `followedBy` selectListing)
 
-checkList :: View -> Maybe Focus -> ReadTx tx (ListRequest tx)
+checkList :: View -> Maybe Focus -> Authorized ReadMode tx (ListRequest tx)
 checkList view focus = ListRequest view focus <$ authorize (ReadArticlesIn WholeCollection)
 
 selectListing :: ListRequest tx -> ReadTx tx (Listing ArticleRow)
@@ -246,12 +242,12 @@ data PreviewRequest tx = PreviewRequest WebUrl GrantSnapshot
 
 previewAddition :: Holder -> Natural -> WebUrl -> IO (Either StoreError AddResult)
 previewAddition holder quota url =
-    runReadTransaction holder $ do
-        request@(PreviewRequest _ acting) <- checkPreview url
-        refused <- refusal quota acting
-        maybe (expectResult request) pure refused
+    runReadTransaction holder $
+        checkPreview url `followedBy` \request@(PreviewRequest _ acting) -> do
+            refused <- refusal quota acting
+            maybe (expectResult request) pure refused
 
-checkPreview :: WebUrl -> ReadTx tx (PreviewRequest tx)
+checkPreview :: WebUrl -> Authorized ReadMode tx (PreviewRequest tx)
 checkPreview url = PreviewRequest url . fst <$> authorizeAt AddArticle
 
 -- | Look for the URL only if the result may say that it is stored, because the time of the query would reveal it otherwise.
@@ -269,15 +265,15 @@ data AddRequest tx = AddRequest WebUrl Title UTCTime GrantSnapshot
 
 addArticle :: Holder -> Natural -> IO ArticleId -> WebUrl -> Title -> IO (Either StoreError AddResult)
 addArticle holder quota generate url title =
-    runWriteTransaction holder $ do
-        request@(AddRequest _ _ _ acting) <- checkAdd url title
-        refused <- refusal quota acting
-        maybe (writeArticle generate request) pure refused
+    runWriteTransaction holder $
+        checkAdd url title `followedBy` \request@(AddRequest _ _ _ acting) -> do
+            refused <- refusal quota acting
+            maybe (writeArticle generate request) pure refused
 
-checkAdd :: WebUrl -> Title -> WriteTx tx (AddRequest tx)
-checkAdd url title = do
-    (acting, instant) <- authorizeAt AddArticle
-    pure (AddRequest url title instant acting)
+checkAdd :: WebUrl -> Title -> Authorized WriteMode tx (AddRequest tx)
+checkAdd url title = request <$> authorizeAt AddArticle
+  where
+    request (acting, instant) = AddRequest url title instant acting
 
 -- | Whether the grant may learn that a URL is stored.
 mayLearn :: GrantSnapshot -> Bool
@@ -327,9 +323,9 @@ data EditRequest tx = EditRequest ArticleId (NonEmpty Change) Integer
 
 editArticle :: Holder -> ArticleId -> NonEmpty Change -> Integer -> IO (Either StoreError EditResult)
 editArticle holder identifier changes revision =
-    runWriteTransaction holder $ checkEdit identifier changes revision >>= writeEdit
+    runWriteTransaction holder $ checkEdit identifier changes revision `followedBy` writeEdit
 
-checkEdit :: ArticleId -> NonEmpty Change -> Integer -> WriteTx tx (EditRequest tx)
+checkEdit :: ArticleId -> NonEmpty Change -> Integer -> Authorized WriteMode tx (EditRequest tx)
 checkEdit identifier changes revision = EditRequest identifier changes revision <$ authorizeAll (operation <$> changes)
   where
     operation = \case
@@ -367,9 +363,9 @@ newtype DeletionRequest tx = DeletionRequest ArticleId
 
 deleteArticle :: Holder -> ArticleId -> IO (Either StoreError ())
 deleteArticle holder identifier =
-    runWriteTransaction holder $ checkDeletion identifier >>= removeArticle
+    runWriteTransaction holder $ checkDeletion identifier `followedBy` removeArticle
 
-checkDeletion :: ArticleId -> WriteTx tx (DeletionRequest tx)
+checkDeletion :: ArticleId -> Authorized WriteMode tx (DeletionRequest tx)
 checkDeletion identifier = DeletionRequest identifier <$ authorize (DeleteArticle identifier)
 
 removeArticle :: DeletionRequest tx -> WriteTx tx ()

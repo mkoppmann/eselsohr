@@ -28,7 +28,7 @@ import Eselsohr.Store.SQLite.Bearer (Bearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec (StoredArticle (..))
 import Eselsohr.Store.SQLite.Delete (deleteCollection)
 import Eselsohr.Store.SQLite.Descendants (revokeLink)
-import Eselsohr.Store.SQLite.Holder (Holder (..))
+import Eselsohr.Store.SQLite.Holder (newHolder)
 import Eselsohr.Store.SQLite.Open (mkCollectionDirectory)
 import Eselsohr.WebUrl (WebUrl, parseWebUrl, renderWebUrl)
 import LinkTree
@@ -104,7 +104,7 @@ eventTests =
         , event "the last free place is taken" (\connection _ -> addByOwner connection otherUrl) (Right CollectionFull) (const [(otherUrl, ownTitle)])
         , testCase "the last addition is used" . withHolder [AddArticles] whole $ \connection host -> do
             limitTo 1 connection
-            let race = addArticle (Holder connection holder (pure instant)) 4 (pure newIdentifier) otherUrl ownTitle >>= (@?= Right Accepted)
+            let race = addArticle (newHolder connection holder (pure instant)) 4 (pure newIdentifier) otherUrl ownTitle >>= (@?= Right Accepted)
             add host{hostQuota = 4} holder (race >> titled) freshUrl >>= (@?= (Right LinkUsedUp, [renderWebUrl freshUrl]))
             assertArticles connection [(otherUrl, ownTitle)]
         , testCase "the collection is deleted" . withHolder [AddArticles] whole $ \connection host -> do
