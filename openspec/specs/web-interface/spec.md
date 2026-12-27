@@ -200,6 +200,8 @@ A malformed or repeated choice MUST receive 400 and store nothing.
 
 ### Requirement: Choice of a limit
 The form to share SHALL offer a number of articles that the link can add if it offers AddArticles, and an empty number means no limit.
+Together with AddArticles, it warns that the link also shows the articles as long as ReadArticles is chosen.
+A browser that supports it shows both only once AddArticles is chosen, or while the number is invalid.
 A malformed or repeated number MUST receive 400 and store nothing.
 
 #### Scenario: Number out of range
@@ -230,7 +232,7 @@ It refers to the entry of the link below which it was issued, also on another pa
 - **THEN** it receives the second one
 
 ### Requirement: Descriptions of one-time and limited links
-The response with a new link and its entry in the list of issued links SHALL say whether it is a one-time link, how many articles it can add if this is limited, and, without ReadArticles, that a URL counts too if the collection already contains it.
+The response with a new link and its entry in the list of issued links SHALL say whether it is a one-time link, how many articles it can add if this is limited, and, without ReadArticles, that a URL counts too if the collection already contains it, unless none can be added anymore.
 The list also says whether a one-time link was opened, that whoever opened it got a new address, and until it expires, that it should be revoked if this wasn’t the intended person or the new address was lost.
 
 #### Scenario: Link that was opened

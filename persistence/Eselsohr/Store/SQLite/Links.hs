@@ -7,8 +7,7 @@ Whoever predicts the bytes of the generator knows the secret, so outside of test
 
 The caller chooses only what a t'LinkRequest' contains.
 The operation policy decides about the whole chain with the proposed child, and the t'IssuanceRequest' seals this child and its bearer, so 'writeLink' stores exactly the grant that was checked.
-The deadline is based on the sampled time without its fraction of a microsecond, which storage can’t represent.
-The result contains the same time, since with the exact one, the time left would be a fraction of a microsecond below the requested days.
+The deadline is based on the sampled time without its fraction of a microsecond, which storage can’t represent, and the result contains the same time.
 
 Expired links and the owner link count against the t'LinkLimits', and the owner has a higher limit, so no other holder can keep the owner from issuing links.
 Only a caller whose request was authorized receives 'LinkLimitReached' or 'ArticleMissing', and the article is looked up last, so a full collection doesn’t tell whether it exists.

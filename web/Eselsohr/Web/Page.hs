@@ -74,7 +74,7 @@ plainPage = PageExtras False False False emptyAddInput Nothing Nothing
 
 renderBearerPage :: Text -> PageExtras -> DescribedGrant -> Readable -> LazyByteString
 renderBearerPage presented extras (DescribedGrant instant view) readable = renderBS . document title heading $ do
-    when (extrasSubmitted extras) $ p_ [class_ "notice"] "Your article was submitted."
+    when (extrasSubmitted extras) $ p_ [class_ "notice"] (if canRead then "Your article was added." else "Your article was added, unless the collection already contained its URL. This link doesn’t show the articles.")
     -- A bookmark can contain the address with this notice, so it is also true later.
     when (extrasOpened extras) $ p_ [class_ "notice"] "Keep the address of this page, for example as a bookmark. It works for everyone who has it, but the one-time link no longer does."
     when missing $ p_ [class_ "error"] "The article you edited no longer exists."
@@ -98,6 +98,7 @@ renderBearerPage presented extras (DescribedGrant instant view) readable = rende
             OneArticle _ identifier | mayDeleteArticle view identifier -> unseenArticle presented identifier
             _ -> unless mayAdd (p_ "This link offers no actions on this page.")
   where
+    canRead = ReadArticles `Set.member` viewPermissions view
     mayAdd = mayAddArticles view
     listing = case readable of
         ReadableCollection shown -> Just shown

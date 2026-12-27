@@ -59,8 +59,8 @@ pageTests =
                 input = AddInput "\"><script>" "<b>title</b>" [InvalidUrl, InvalidTitle]
                 notice = renderedPage plainPage{extrasSubmitted = True} firstPage adder []
                 rejected = renderedPage plainPage{extrasInput = input} firstPage adder []
-            assertContains notice "Your article was submitted."
-            assertMissing rejected "Your article was submitted."
+            assertContains notice "Your article was added, unless the collection already contained its URL."
+            assertMissing rejected "Your article was added"
             assertContains rejected "The URL must be"
             assertContains rejected "The title must"
             assertContains rejected "value=\"&quot;&gt;&lt;script&gt;\""
@@ -69,7 +69,7 @@ pageTests =
         , testCase "a URL that the collection already contains has its own message at the add form" $ do
             let html = renderedPage plainPage{extrasInput = AddInput "https://example.com/" "Submitted" [StoredUrl]} firstPage (viewOf (Set.fromList [ReadArticles, AddArticles]) whole Nothing) [listed]
             mapM_ (assertContains html) ["This collection already contains an article with this URL, so nothing was added. The article keeps its title.", "value=\"https://example.com/\"", "value=\"Submitted\"", ">Listed</a>"]
-            mapM_ (assertMissing html) ["Your article was submitted.", "The URL must be", "The title must"]
+            mapM_ (assertMissing html) ["Your article was added", "The URL must be", "The title must"]
         , testCase "form decoding ignores other fields and rejects non-UTF-8 text" $ do
             decodeAddForm "url=https%3A%2F%2Fexample.com%2F&title=A+title&_method=DELETE&goto=https%3A%2F%2Fevil.example" @?= Just ("https://example.com/", "A title")
             decodeAddForm "title=Only" @?= Just ("", "Only")
@@ -229,7 +229,7 @@ pageTests =
         , testCase "an expiring grant shows its deadline and the time left" $
             assertContains
                 (render (viewOf (Set.singleton ReadArticles) whole (Just (UTCTime (fromGregorian 2026 1 5) 3600))) [])
-                "This link expires in 4 days, on 2026-01-05 at 01:00 UTC."
+                "This link expires within 5 days, on 2026-01-05 at 01:00 UTC."
         ]
   where
     -- What follows the name of a field whose value is no edition.

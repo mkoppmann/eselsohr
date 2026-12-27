@@ -29,6 +29,7 @@ styleSource = "'sha256-" <> Base64.encode (SHA256.hash (encodeUtf8 stylesheet)) 
 -- A line can break on either side of such a block, also between a tag and its comma, unless the element around both forbids it.
 -- WebKit places the bottom of such a block, and not its text, on the baseline, so the block aligns with the bottom of its line, where the comma behind a tag of several lines belongs too.
 -- WebKit adds the text that a select cuts off to the width of the page, unless the select contains what it paints.
+-- A browser refuses to submit a form with an invalid field that it doesn’t show, so the limit of additions stays visible while it is one.
 -- WebKit lets the Tab key stop at a hidden field that has a box, so the rule for fields only covers those in a label.
 stylesheet :: Text
 stylesheet =
@@ -100,6 +101,9 @@ stylesheet =
     legend { margin-bottom: .5rem; padding: 0; }
     .choice { display: flex; gap: .25rem; }
     .detail { margin: 0 0 .75rem 2rem; }
+    .choice:not(:has(:checked)) + .detail:not(:has(:invalid)),
+    fieldset:has([value=read]:checked) .without-reading,
+    fieldset:not(:has([value=read]:checked)) .with-reading { display: none; }
     [aria-invalid] { border: 2px solid var(--error); }
     [type=checkbox] {
       display: inline-block; width: 1.5rem; height: 1.5rem; min-height: 0; margin: 0 .25rem 0 0;

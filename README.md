@@ -16,7 +16,7 @@ These screenshots show the page of an owner, the form for a new link, and what t
 
 <p>
 <img src="docs/screenshots/phone-light.webp" width="32%" alt="A collection with a search, unread articles, and buttons to mark each one as read, to share it, and to edit it">
-<img src="docs/screenshots/share-phone-light.webp" width="32%" alt="A form with a checkbox for each permission, of which only reading is checked, and with fields for the number of articles to add and for the days until the link expires">
+<img src="docs/screenshots/share-phone-light.webp" width="32%" alt="A form with a checkbox for each permission, of which only reading is checked, and with a field for the days until the link expires">
 <img src="docs/screenshots/shared-phone-dark.webp" width="32%" alt="The same collection with the date on which the link expires, and without any button to change an article">
 </p>
 
