@@ -59,7 +59,7 @@ import Data.X509.Validation (defaultChecks, defaultHooks, validatePure)
 import Eselsohr.Fetch.Address (Address (..), AnswerRefusal, PublicAddress, ServerAddresses (ServerAddresses), checkAnswer, publicAddress)
 import Eselsohr.Fetch.Network (Network (..))
 import Eselsohr.Fetch.Visit (Visit, visitOwnHost, visitUrl)
-import Eselsohr.WebUrl (renderWebUrl, urlHost)
+import Eselsohr.WebUrl (isHttps, urlHost)
 import Network.HTTP.Client.Internal (Connection (..), unHttpExceptionContentWrapper)
 import Network.Socket (PortNumber, Socket, close)
 import Network.Socket.ByteString (recv, sendAll)
@@ -131,7 +131,7 @@ withConnection connector allowed visit use = do
                     either (pure . Left) (\connection -> Right <$> use connection (writeIORef left)) connected
   where
     host = urlHost (visitUrl visit)
-    encrypted = "https:" `Text.isPrefixOf` renderWebUrl (visitUrl visit)
+    encrypted = isHttps (visitUrl visit)
     port = if encrypted then 443 else 80
 
 ------------------------------------------------------------------------
