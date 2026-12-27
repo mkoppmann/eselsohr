@@ -89,4 +89,4 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh release create "$GITHUB_REF_NAME" ./*.tar.gz --draft --verify-tag --title "Eselsohr ${GITHUB_REF_NAME#v}" \
-            --notes "The [README]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md#executable) describes the installation."
+            --notes "The [guide]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/installing.md#executable) describes the installation."
