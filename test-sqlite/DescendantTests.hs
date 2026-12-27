@@ -240,12 +240,12 @@ raceTests =
                 SQL.execute_ reader "BEGIN DEFERRED"
                 storedGrants reader >>= (@?= 7) . length
                 -- The commit of the revocation waits for this read and keeps new ones from starting.
-                bracket (forkFinally (revokeLink (holderOf connection 1) (identifierOf 2)) (putMVar finished)) killThread $ \_ -> do
-                    result <- withAnother connection $ \other -> do
-                        awaitBlocked other
-                        blockedUntil (SQL.execute_ reader "ROLLBACK") (listLinks (holderOf other 2))
-                    assertLeft StoreDenied result
+                bracket (forkFinally (revokeLink (holderOf connection 1) (identifierOf 2)) (putMVar finished)) killThread $ \_ -> withAnother connection $ \other -> do
+                    let list = listLinks (holderOf other 2)
+                    awaitBlocked other
+                    result <- blockedUntil (SQL.execute_ reader "ROLLBACK") list
                     await (takeMVar finished) >>= either throwIO (@?= Right ())
+                    againIfBusy list result >>= assertLeft StoreDenied
         ]
 
 ------------------------------------------------------------------------

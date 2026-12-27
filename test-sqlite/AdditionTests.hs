@@ -56,7 +56,8 @@ storedTests =
             assertUnchanged connection
         , testCase "a URL that is stored while the addition waits counts as stored" . withOwner [] $ \connection owner -> do
             withAnother connection $ \writer -> do
-                SQL.execute_ writer "BEGIN IMMEDIATE"
+                -- A slow disk doesn’t delay this commit beyond the wait of the addition.
+                mapM_ (SQL.execute_ writer) ["PRAGMA synchronous = OFF", "BEGIN IMMEDIATE"]
                 insertArticle writer articleFixture
                 blockedUntil (commitWhileWaiting writer) (add owner storedUrl) >>= (@?= Right AlreadyStored)
             storedArticles connection >>= assertSame [articleFixture]

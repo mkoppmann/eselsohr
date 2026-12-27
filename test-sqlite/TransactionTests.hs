@@ -110,7 +110,8 @@ waitTests =
         "Waiting"
         [ testCase "a read waits for a commit and sees its changes" . withStored $ \connection ->
             withAnother connection $ \writer -> do
-                mapM_ (SQL.execute_ writer) ["BEGIN EXCLUSIVE", "UPDATE article SET revision = 42"]
+                -- A slow disk doesn’t delay this commit beyond the wait of the read.
+                mapM_ (SQL.execute_ writer) ["PRAGMA synchronous = OFF", "BEGIN EXCLUSIVE", "UPDATE article SET revision = 42"]
                 blockedUntil (SQL.execute_ writer "COMMIT") (readArticle (holderOf connection 2) articleIdentifier) >>= assertSame (Right (Just articleFixture{storedRevision = 42}))
         , testCase "the first read of a connection waits as well" . withStored $ \connection -> do
             SQL.execute_ connection "BEGIN EXCLUSIVE"

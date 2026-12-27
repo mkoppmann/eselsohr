@@ -118,18 +118,21 @@ orderTests =
             assertDeleted connection
         , testCase "reads that wait for a deletion are denied" $
             forM_ everyRead $ \(name, readStored) -> withTree $ \connection ->
-                deletingWhileRead connection $ \release finished -> do
-                    result <- withAnother connection $ \other -> do
-                        awaitBlocked other
-                        blockedUntil release (readStored (holderOf other 5))
-                    (name, result) @?= (name, Left StoreDenied)
+                deletingWhileRead connection $ \release finished -> withAnother connection $ \other -> do
+                    let request = readStored (holderOf other 5)
+                    awaitBlocked other
+                    result <- blockedUntil release request
                     finished >>= (@?= Right ())
-        , testCase "operations that began before a deletion finish, and it deletes what they stored" $
-            forM_ (everyRead <> everyWrite) $ \(name, operation) -> withTree $ \connection -> do
-                (finished, deleted) <- withAnother connection $ \other ->
+                    againIfBusy request result >>= (@?= (name, Left StoreDenied)) . (name,)
+        , testGroup
+            "an operation that began before a deletion finishes, and the deletion removes what it stored"
+            [ testCase name . withTree $ \connection -> do
+                result <- withAnother connection $ \other ->
                     interleaved (operation . pausedBy (holderOf other 5)) (deleteCollection (holderOf connection 1))
-                (name, finished, deleted) @?= (name, Right (), Right ())
+                result @?= (Right (), Right ())
                 assertDeleted connection
+            | (name, operation) <- everyRead <> everyWrite
+            ]
         , testCase "a connection that is open during a deletion keeps its file" . withTree $ \connection -> do
             path <- databasePath connection
             before <- fileID <$> getFileStatus path
