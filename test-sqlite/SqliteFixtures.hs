@@ -77,6 +77,7 @@ module SqliteFixtures
     , awaitWaiting
     ) where
 
+import Assertions (requireRight, valid)
 import Bluefin.Eff (Eff, type (<:))
 import Bluefin.IO (effIO, runEff)
 import Control.Concurrent (ThreadId, forkFinally, isEmptyMVar, killThread, newEmptyMVar, putMVar, takeMVar, threadDelay, yield)
@@ -151,10 +152,6 @@ ascendingBytes :: Word8 -> IO (Int -> IO ByteString.ByteString)
 ascendingBytes initial = do
     next <- newIORef initial
     pure $ \count -> atomicModifyIORef' next (\start -> (start + fromIntegral count, ByteString.pack (take count (iterate (+ 1) start))))
-
--- | A value that a test can’t do without.
-valid :: (Show e) => Either e a -> a
-valid = either (error . show) id
 
 replaceByte :: Int -> Word8 -> ByteString.ByteString -> ByteString.ByteString
 replaceByte index byte input = ByteString.take index input <> ByteString.singleton byte <> ByteString.drop (index + 1) input
@@ -283,9 +280,6 @@ withPresented (Visitor host bearer) use = runEff $ \io ->
 ------------------------------------------------------------------------
 -- Assertions and failures
 ------------------------------------------------------------------------
-
-requireRight :: (HasCallStack, Show e) => Either e a -> IO a
-requireRight = either (assertFailure . show) pure
 
 requireIssued :: (HasCallStack, Show e) => Either e IssueResult -> IO IssuedLink
 requireIssued result =
