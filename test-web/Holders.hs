@@ -18,10 +18,12 @@ module Holders
     , at
     , withClock
     , withTitles
+    , logging
 
       -- * Links
     , Link (..)
     , permitting
+    , unopened
     , everything
     , allBut
     , addLink
@@ -37,6 +39,8 @@ module Holders
     , openAt
     , submit
     , submitBody
+    , requestTo
+    , respond
     , pageOf
 
       -- * Assertions
@@ -64,7 +68,7 @@ import Data.Time (UTCTime)
 import Database.SQLite.Simple (Only (..), Query (..), SQLData)
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Article (Article (..), Title, mkTitle)
-import Eselsohr.Capability (GrantSnapshot (..), OneTime, Permission, Scope (..))
+import Eselsohr.Capability (GrantSnapshot (..), OneTime (..), Permission, Scope (..))
 import Eselsohr.Id (parseCapabilityId, renderArticleId)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.SQLite.Bearer (bearerHash, newBearer, parseBearer, renderBearer)
@@ -117,6 +121,12 @@ withClock holder clock = holder{hostOf = (hostOf holder){hostClock = clock}}
 withTitles :: (WebUrl -> IO (Maybe Title)) -> Holder -> Holder
 withTitles find holder = holder{serverOf = applicationWithTitles find}
 
+-- | The same person on a server whose messages for the operator the action returns.
+logging :: Holder -> IO (Holder, IO [Text])
+logging holder = do
+    (logMessage, logged) <- capturingMessages
+    pure (holder{serverOf = application logMessage}, logged)
+
 ------------------------------------------------------------------------
 -- Links
 ------------------------------------------------------------------------
@@ -132,6 +142,10 @@ data Link = Link
 -- | A usual link to the whole collection that doesn’t expire during a test.
 permitting :: [Permission] -> Link
 permitting chosen = Link chosen Nothing later Nothing Nothing
+
+-- | The same as a one-time link that nobody has opened.
+unopened :: Link -> Link
+unopened link = link{oneTime = Just Unopened}
 
 everything :: [Permission]
 everything = [minBound .. maxBound]
@@ -208,6 +222,7 @@ respondAt holder request = do
     assertBool "nothing has this address" (isJust (route (requestMethod request) (pathInfo request)))
     respond holder request
 
+-- | A GET request for a page, for tests that send a different one.
 requestTo :: Holder -> Text -> Request
 requestTo holder rest = defaultRequest{pathInfo = segments, queryString = query}
   where

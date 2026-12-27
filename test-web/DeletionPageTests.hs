@@ -115,11 +115,10 @@ submissionTests =
             unchanged owner . forM_ (unknown : expired : others) $ \holder -> do
                 forM_ [[("confirm", "yes")], []] $ submit holder "delete-collection" >=> assertDenied
                 holdWriteLock (collectionOf owner) (submit holder "delete-collection" [("confirm", "yes")]) >>= assertDenied
-        , testCase "a busy, read-only, or corrupt collection is not deleted" . withOwner $ \visitor -> do
-            store visitor (map numberedArticle [1 .. 3])
-            (logMessage, logged) <- capturingMessages
-            let owner = visitor{serverOf = application logMessage}
-                confirmed = submit owner "delete-collection" [("confirm", "yes")]
+        , testCase "a busy, read-only, or corrupt collection is not deleted" . withOwner $ \first -> do
+            store first (map numberedArticle [1 .. 3])
+            (owner, logged) <- logging first
+            let confirmed = submit owner "delete-collection" [("confirm", "yes")]
                 named problem = "Collection " <> renderCollectionId (collectionIdentifier (collectionOf owner)) <> " " <> problem <> "."
             unchanged owner . forM_ [holdExclusive, holdWriteLock] $ \hold ->
                 hold (collectionOf owner) confirmed >>= assertBusy
