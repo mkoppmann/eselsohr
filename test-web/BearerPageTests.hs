@@ -19,7 +19,7 @@ import Faults
 import Holders
 import Markup (contents, elements)
 import Network.Wai.Handler.Warp (defaultSettings, testWithApplicationSettings)
-import RawHttp (RawResponse (..), exchange, header, request)
+import RawHttp (exchange, header, request)
 import System.Directory (listDirectory)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
@@ -44,13 +44,13 @@ holderTests =
             testWithApplicationSettings (serverSettings ignoreMessages defaultSettings) (pure (serverOf owner (hostOf owner))) $ \port -> do
                 let send method = exchange (fromIntegral port) (request method ("/b/" <> encodeUtf8 (bearerOf owner)) [] "")
                 page <- send "GET"
-                rawStatus page @?= 200
-                assertContains (rawBody page) "Listed article"
+                exchangeStatus page @?= 200
+                assertContains (exchangeBody page) "Listed article"
                 forM_ securityHeaders $ \(name, value) -> header name page @?= [value]
                 header "Set-Cookie" page @?= []
 
                 onlyHeaders <- send "HEAD"
-                (rawStatus onlyHeaders, rawBody onlyHeaders) @?= (200, "")
+                (exchangeStatus onlyHeaders, exchangeBody onlyHeaders) @?= (200, "")
                 header "Content-Length" onlyHeaders @?= header "Content-Length" page
         , testCase "a reader of one article sees only this one" . withOwner $ \owner -> do
             let shared = article 1 "Shared"

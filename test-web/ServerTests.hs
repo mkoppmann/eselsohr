@@ -60,8 +60,8 @@ pageTests =
         [ testCase "the deletion notices and the page of an invalid link" . withServer $ \send ->
             forM_ [("/deleted", 200, "The article was deleted"), ("/deleted/collection", 200, "Backups of the server can still contain it."), ("/collections", 404, "or what it led to was deleted.")] $ \(path, status, text) -> do
                 response <- send (request "GET" path [] "")
-                rawStatus response @?= status
-                assertContains (rawBody response) text
+                exchangeStatus response @?= status
+                assertContains (exchangeBody response) text
                 assertPageHeaders response
         , testCase "bearer routes answer like unknown paths" . withServer $ \send -> do
             unknown <- send (request "GET" "/nothing" [] "")
@@ -73,15 +73,15 @@ pageTests =
                     , request "GET" ("/b/" <> bearerShaped <> "/") [] ""
                     , request "PUT" "/deleted" ["Content-Length: 0"] ""
                     ]
-            mapM_ (\response -> (rawStatus response, rawBody response) @?= (404, rawBody unknown)) responses
+            mapM_ (\response -> (exchangeStatus response, exchangeBody response) @?= (404, exchangeBody unknown)) responses
             mapM_ (\response -> header "Location" response @?= []) responses
         , testCase "HEAD has the headers of GET and no body" . withServer $ \send -> do
             get <- send (request "GET" "/deleted" [] "")
             head' <- send (request "HEAD" "/deleted" [] "")
-            rawStatus head' @?= 200
+            exchangeStatus head' @?= 200
             assertPageHeaders head'
             header "Content-Length" head' @?= header "Content-Length" get
-            rawBody head' @?= ""
+            exchangeBody head' @?= ""
         ]
 
 limitTests :: TestTree
@@ -90,7 +90,7 @@ limitTests =
         "Body limit"
         [ testCase "a declared body over the limit is rejected before routing" . withServer $ \send -> do
             response <- send (request "POST" ("/b/" <> bearerShaped <> "/add") ["Content-Length: " <> Char8.pack (show (bodyLimit + 1))] "")
-            rawStatus response @?= 413
+            exchangeStatus response @?= 413
             assertPageHeaders response
         , testCase "a declared body at the limit is routed, one byte more is not" . withCollections $ \_ host -> do
             statusOf (application ignoreMessages host) (declaring bodyLimit) >>= (@?= 200)
@@ -98,7 +98,7 @@ limitTests =
         , testCase "a chunked form gets a 411, complete or cut off" . withServer $ \send -> do
             let chunked = request "POST" ("/b/" <> encodeUtf8 wellFormed <> "/add") ["Transfer-Encoding: chunked"]
             responses <- mapM (send . chunked) ["7\r\ntitle=a\r\n0\r\n\r\n", "8\r\ntitle=a"]
-            map rawStatus responses @?= [411, 411]
+            map exchangeStatus responses @?= [411, 411]
             mapM_ assertPageHeaders responses
         , testCase "only a body of the declared length is read" $ do
             readChunks 0 [] >>= (@?= Just "")
@@ -201,8 +201,8 @@ parallelTests =
 
             forM_ (zip3 numbers owners replies) $ \(number, owner, received) ->
                 forM_ (zip rounds received) $ \(size, (added, page)) -> do
-                    (rawStatus added, header "Location" added) @?= (303, [pathTo owner <> "?added"])
-                    rawStatus page @?= 200
+                    (exchangeStatus added, header "Location" added) @?= (303, [pathTo owner <> "?added"])
+                    exchangeStatus page @?= 200
                     titlesIn page @?= [title number n | n <- [1 .. size]]
         , testCase "holders of one collection see only what their own links permit" . withOwner $ \owner -> do
             let (first', second') = (article 1 "First", article 2 "Second")
@@ -216,7 +216,7 @@ parallelTests =
             together <- withQueueingServer (hostOf owner) (length holders) $ \send ->
                 inParallel . flip map holders $ \holder ->
                     forM rounds . const $ send (request "GET" (pathTo holder) [] "")
-            map (map rawBody) together @?= map (replicate (length rounds)) alone
+            map (map exchangeBody) together @?= map (replicate (length rounds)) alone
         , testCase "operator messages of requests that fail at once stay whole" . withCollections $ \_ host -> do
             owners <- mapM (const (newOwner host)) numbers
             forM_ owners (`storeCorrupt` numberedArticle 1)
@@ -236,10 +236,10 @@ parallelTests =
     rounds = [1 .. 3] :: [Int]
     title number size = "Article-" <> shown size <> "-of-" <> shown number
     shown = Char8.pack . show @Int
-    titlesIn page = [title number size | number <- numbers, size <- rounds, (title number size <> "</a>") `ByteString.isInfixOf` rawBody page]
+    titlesIn page = [title number size | number <- numbers, size <- rounds, (title number size <> "</a>") `ByteString.isInfixOf` exchangeBody page]
 
 -- | Let requests to one collection, whose operations take turns, alternate: the first operation ends only when this many requests have arrived and the others wait for their turn, or after two seconds.
-withQueueingServer :: CollectionHost -> Int -> ((ByteString -> IO RawResponse) -> IO a) -> IO a
+withQueueingServer :: CollectionHost -> Int -> ((ByteString -> IO Exchange) -> IO a) -> IO a
 withQueueingServer host parties action = do
     arrived <- newIORef []
     let app received answer = do
@@ -378,9 +378,9 @@ headerTests =
         after <- exchangeBody <$> open reader
 
         let expected = (Just (if known then servedStatus served else 404), "", known && servedStatus served == 303)
-        assertEqual (describe known served) expected (rawStatus <$> reply, written, after /= before)
+        assertEqual (describe known served) expected (exchangeStatus <$> reply, written, after /= before)
         mapM_ assertCommonHeaders reply
-        pure ((\response -> response{rawHeaders = filter ((/= "Date") . fst) (rawHeaders response)}) <$> reply, after)
+        pure ((\response -> response{exchangeHeaders = filter ((/= "Date") . fst) (exchangeHeaders response)}) <$> reply, after)
     describe known served = (if known then "the owner sends " else "a stranger sends ") <> show served
 
 serveTests :: TestTree
@@ -394,8 +394,8 @@ serveTests =
                 replies <- forM accepted $ exchange port . servedRequest "evil.example" foreignOrigin owner
                 (port, replies) <$ stop
 
-            map rawStatus replies @?= map servedStatus accepted
-            mapM_ ((`assertContains` "Title (optional)") . rawBody) (take 1 replies)
+            map exchangeStatus replies @?= map servedStatus accepted
+            mapM_ ((`assertContains` "Title (optional)") . exchangeBody) (take 1 replies)
             written @?= "Eselsohr listens on 127.0.0.1:" <> Char8.pack (show port) <> " for https://example.org.\n"
         , testCase "serve ends after the transactions of cancelled requests are rolled back" . withStored $ \owner _ -> do
             reached <- newEmptyMVar
@@ -515,12 +515,12 @@ The secret of the link and the submitted value of an opening may appear in neith
 assertSecret :: Holder -> ByteString -> Maybe Int -> ByteString -> Assertion
 assertSecret holder sent status written = do
     (reply, logged) <- serveLogged (hostOf holder) sent
-    assertEqual (Char8.unpack (ByteString.take 400 sent)) (status, written) (rawStatus <$> reply, logged)
+    assertEqual (Char8.unpack (ByteString.take 400 sent)) (status, written) (exchangeStatus <$> reply, logged)
     forM_ reply $ \response -> do
         assertPageHeaders response
         forM_ [secret, openingValue, "evil.example"] $ \text ->
             assertBool ("the reply contains " <> Char8.unpack text) . not $
-                any (text `ByteString.isInfixOf`) (rawBody response : map snd (rawHeaders response))
+                any (text `ByteString.isInfixOf`) (exchangeBody response : map snd (exchangeHeaders response))
   where
     secret = encodeUtf8 (Text.splitOn "." (bearerOf holder) !! 2)
 
@@ -535,13 +535,13 @@ wellFormed = "v2.Ej5FZ-ibQtOkVkJmFBdAAA.AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwd
 bearerShaped :: ByteString
 bearerShaped = "v2.AAAAAAAAAAAAAAAAAAAAAA.secretsecretsecretsecretsecretsecretsecr"
 
-withServer :: ((ByteString -> IO RawResponse) -> IO a) -> IO a
+withServer :: ((ByteString -> IO Exchange) -> IO a) -> IO a
 withServer action = withCollections $ \_ host -> serveHost host action
 
-serveHost :: CollectionHost -> ((ByteString -> IO RawResponse) -> IO a) -> IO a
+serveHost :: CollectionHost -> ((ByteString -> IO Exchange) -> IO a) -> IO a
 serveHost = serveApplication . application ignoreMessages
 
-serveApplication :: Application -> ((ByteString -> IO RawResponse) -> IO a) -> IO a
+serveApplication :: Application -> ((ByteString -> IO Exchange) -> IO a) -> IO a
 serveApplication app action =
     testWithApplicationSettings (serverSettings ignoreMessages defaultSettings) (pure app) $ \port ->
         action (exchange (fromIntegral port))
@@ -550,7 +550,7 @@ serveApplication app action =
 Warp can call its exception hook after it closed the connection, so the result is complete once the thread of the connection has ended.
 An exception that ends this thread fails the test, since GHC would print its text.
 -}
-serveLogged :: CollectionHost -> ByteString -> IO (Maybe RawResponse, ByteString)
+serveLogged :: CollectionHost -> ByteString -> IO (Maybe Exchange, ByteString)
 serveLogged host sent = capturingStandardError $ do
     ended <- newEmptyMVar
     let settings =
@@ -564,12 +564,12 @@ serveLogged host sent = capturingStandardError $ do
         either (throwIO @SomeException) pure outcome
         pure reply
 
-assertPageHeaders :: RawResponse -> Assertion
+assertPageHeaders :: Exchange -> Assertion
 assertPageHeaders response = do
     assertCommonHeaders response
     header "Content-Type" response @?= ["text/html; charset=utf-8"]
 
-assertCommonHeaders :: RawResponse -> Assertion
+assertCommonHeaders :: Exchange -> Assertion
 assertCommonHeaders response = do
     mapM_ (\(name, value) -> (name, header name response) @?= (name, [value])) securityHeaders
     header "Set-Cookie" response @?= []

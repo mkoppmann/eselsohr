@@ -34,7 +34,7 @@ import Eselsohr.Store.SQLite.Open (Wait (..), mkCollectionDirectory, requestWait
 import Network.Socket (Family (..), PortNumber, SockAddr (..), Socket, SocketType (..), bind, close, connect, defaultProtocol, listen, socket, tupleToHostAddress, withFdSocket)
 import Network.Wai.Handler.Warp (openFreePort)
 import Paths (filePath, osPath)
-import RawHttp (RawResponse, exchange, exchangeLate, exchangeMaybe, exchangeThrough, header, rawBody, rawStatus, request)
+import RawHttp (Exchange (..), exchange, exchangeLate, exchangeMaybe, exchangeThrough, header, request)
 import System.Directory (copyFile, createDirectory, createDirectoryIfMissing, doesDirectoryExist, doesFileExist, findExecutable, listDirectory, removeDirectory, removeFile, renameDirectory, renameFile, setModificationTime)
 import System.Environment (getEnv)
 import System.Exit (ExitCode (..))
@@ -197,13 +197,13 @@ serveTests =
             (page, finished) <- serving [] directory port $ do
                 forM_ ["first", "second"] $ \name -> do
                     added <- add port owner name
-                    (rawStatus added, header "Location" added) @?= (303, [ownerPage owner <> "?added"])
+                    (exchangeStatus added, header "Location" added) @?= (303, [ownerPage owner <> "?added"])
                 exchange port (request "GET" (ownerPage owner) [] "")
             after <- getCurrentTime
 
-            rawStatus page @?= 200
+            exchangeStatus page @?= 200
             forM_ ["first", "second"] $ \name ->
-                assertBool (Char8.unpack name <> " is missing") (("href=\"https://example.com/" <> name <> "\"") `ByteString.isInfixOf` rawBody page)
+                assertBool (Char8.unpack name <> " is missing") (("href=\"https://example.com/" <> name <> "\"") `ByteString.isInfixOf` exchangeBody page)
             finished @?= ("", "")
             stored <- SQL.withConnection (storedPath directory owner) $ \connection ->
                 SQL.query_ connection "SELECT created_at FROM article ORDER BY url"
@@ -212,16 +212,16 @@ serveTests =
         , testCase "the server adds articles up to the configured quota" . withData $ \directory -> do
             owner <- createOwner directory
             port <- freePort
-            (statuses, _) <- serving [quota "2"] directory port $ mapM (fmap rawStatus . add port owner) ["first", "second", "third"]
+            (statuses, _) <- serving [quota "2"] directory port $ mapM (fmap exchangeStatus . add port owner) ["first", "second", "third"]
             statuses @?= [303, 303, 409]
         , testCase "an article gets its URL as a title if no other one is found" . withData $ \directory -> do
             owner <- createOwner directory
             port <- freePort
             (page, reported) <- serving [] directory port $ do
                 added <- post port (ownerPage owner <> "/add") "url=http%3A%2F%2F127.0.0.1%2Fpage&title="
-                (rawStatus added, header "Location" added) @?= (303, [ownerPage owner <> "?added"])
+                (exchangeStatus added, header "Location" added) @?= (303, [ownerPage owner <> "?added"])
                 exchange port (request "GET" (ownerPage owner) [] "")
-            assertBool (Char8.unpack (rawBody page)) (">http://127.0.0.1/page</a>" `ByteString.isInfixOf` rawBody page)
+            assertBool (Char8.unpack (exchangeBody page)) (">http://127.0.0.1/page</a>" `ByteString.isInfixOf` exchangeBody page)
             reported @?= ("", "")
         , testCase "without certificates, the server reports this and requires a title" . withData $ \directory -> do
             removeFile (snd (authority directory))
@@ -231,7 +231,7 @@ serveTests =
             (statuses, _) <- servingAfter [report] stop [] directory port $ do
                 untitled <- post port (ownerPage owner <> "/add") "url=http%3A%2F%2F127.0.0.1%2Fpage&title="
                 titled <- add port owner "first"
-                pure (map rawStatus [untitled, titled])
+                pure (map exchangeStatus [untitled, titled])
             statuses @?= [422, 303]
         , testCase "the server answers through a Unix socket, whose user and group alone can connect, also after a crash" . withData $ \directory -> do
             owner <- createOwner directory
@@ -239,8 +239,8 @@ serveTests =
                 crash process = getFileStatus path >>= (@?= 0o660) . intersectFileModes accessModes . fileMode >> kill process
             forM_ [crash, stop] $ \end -> do
                 (page, finished) <- servingAt path [] end [] directory (exchangeThrough path (request "GET" (ownerPage owner) [] ""))
-                rawStatus page @?= 200
-                assertBool (Char8.unpack (rawBody page)) ("Title (optional)" `ByteString.isInfixOf` rawBody page)
+                exchangeStatus page @?= 200
+                assertBool (Char8.unpack (exchangeBody page)) ("Title (optional)" `ByteString.isInfixOf` exchangeBody page)
                 finished @?= ("", "")
         , testCase "a collections directory that was removed or replaced is a fault that the operator learns about" . withData $ \directory -> do
             owner <- createOwner directory
@@ -249,7 +249,7 @@ serveTests =
             port <- freePort
             let collections = directory </> "collections"
                 elsewhere = directory </> "elsewhere"
-                statusOfBoth = mapM (fmap rawStatus . visit port) [owner, stranger]
+                statusOfBoth = mapM (fmap exchangeStatus . visit port) [owner, stranger]
             (statuses, reported) <- serving [] directory port $ do
                 before <- statusOfBoth
                 renameDirectory collections elsewhere
@@ -274,7 +274,7 @@ serveTests =
                     early <- timeout 300000 (readMVar answered)
                     assertBool "the server took too many connections" (null early)
                     mapM_ close (take 1 idle)
-                    takeMVar answered >>= either throwIO ((@?= 404) . rawStatus)
+                    takeMVar answered >>= either throwIO ((@?= 404) . exchangeStatus)
             written @?= ("", "")
         , testCase "a second server leaves the socket to the first one" . withData $ \directory -> do
             owner <- createOwner directory
@@ -283,7 +283,7 @@ serveTests =
                 finished <- run [dataDirectory directory, publicOrigin, listener path, authority directory] ["serve"]
                 finished @?= Finished (ExitFailure 1) "" (occupied path "another process listens there")
                 exchangeThrough path (request "GET" (ownerPage owner) [] "")
-            (rawStatus page, reported) @?= (200, ("", ""))
+            (exchangeStatus page, reported) @?= (200, ("", ""))
         , testCase "a file in the place of the socket stops the server and stays" . withData $ \directory -> do
             let path = directory </> "socket"
             writeFile path "contents"
@@ -313,7 +313,7 @@ serveTests =
                         -- Otherwise, the wait for a connection could stop the whole server.
                         withFdSocket passed ((`queryFdOption` NonBlockingRead) . Fd) >>= assertBool "the socket blocks"
                         use
-                    (rawStatus answer, reported) @?= (200, ("", ""))
+                    (exchangeStatus answer, reported) @?= (200, ("", ""))
             bracket (socket AF_UNIX Stream defaultProtocol) close $ \passed -> do
                 bind passed (SockAddrUnix path)
                 answers passed path (exchangeThrough path page)
@@ -347,18 +347,18 @@ stopTests =
                             awaitRefusal port
                             -- The later signals change nothing.
                             addition <$ mapM_ (`signal` process) [one, other]
-                        fmap rawStatus added @?= Just 303
+                        fmap exchangeStatus added @?= Just 303
                         waitForProcess process >>= (@?= ExitSuccess)
                 servingAfter [] end [] directory port (pure ()) >>= (@?= ((), ("", "")))
             (page, _) <- serving [] directory port $ exchange port (request "GET" (ownerPage owner) [] "")
-            forM_ ["first", "second"] $ \name -> assertBool (Char8.unpack name <> " is missing") (name `ByteString.isInfixOf` rawBody page)
+            forM_ ["first", "second"] $ \name -> assertBool (Char8.unpack name <> " is missing") (name `ByteString.isInfixOf` exchangeBody page)
         , testCase "a request to a blocked collection gets the response of a busy one" . withData $ \directory -> do
             owner <- createOwner directory
             port <- freePort
             let addition = additionOf "blocked"
                 end process = do
                     added <- exchangeLate port (ownerPage owner <> "/add") (ByteString.length addition) (addition <$ signal sigTERM process)
-                    fmap rawStatus added @?= Just 503
+                    fmap exchangeStatus added @?= Just 503
                     waitForProcess process >>= (@?= ExitSuccess)
             SQL.withConnection (storedPath directory owner) $ \connection -> do
                 SQL.execute_ connection "BEGIN EXCLUSIVE"
@@ -441,13 +441,13 @@ stop process = terminateProcess process >> waitForProcess process >>= (@?= ExitS
 ownerPage :: Bearer -> ByteString
 ownerPage owner = "/b/" <> encodeUtf8 (renderBearer owner)
 
-add :: PortNumber -> Bearer -> ByteString -> IO RawResponse
+add :: PortNumber -> Bearer -> ByteString -> IO Exchange
 add port owner = post port (ownerPage owner <> "/add") . additionOf
 
 additionOf :: ByteString -> ByteString
 additionOf name = "url=https%3A%2F%2Fexample.com%2F" <> name <> "&title=" <> name
 
-post :: PortNumber -> ByteString -> ByteString -> IO RawResponse
+post :: PortNumber -> ByteString -> ByteString -> IO Exchange
 post port target body = exchange port (request "POST" target ["Content-Length: " <> Char8.pack (show (ByteString.length body))] body)
 
 -- | Start the server with these additional variables, use it, and return what it wrote to standard output and, after its start message, to standard error.
@@ -501,7 +501,7 @@ backupTests =
             owner <- createOwner directory
             port <- freePort
             _ <- serving [] directory port . forM_ ["a", "b", "c"] $ \round' -> do
-                forM_ ["1", "2"] $ \number -> add port owner (round' <> number) >>= (@?= 303) . rawStatus
+                forM_ ["1", "2"] $ \number -> add port owner (round' <> number) >>= (@?= 303) . exchangeStatus
                 before <- titles (storedPath directory owner)
                 bytes <- beside [add port owner (round' <> "-" <> Char8.pack (show number)) | number <- [1 :: Int ..]] (backUp directory owner)
 
@@ -517,14 +517,14 @@ backupTests =
             owner <- createOwner directory
             port <- freePort
             _ <- serving [] directory port . waiting directory owner $ \output errors process -> do
-                add port owner "new" >>= (@?= 303) . rawStatus
+                add port owner "new" >>= (@?= 303) . exchangeStatus
                 page <- exchange port (request "GET" (ownerPage owner) [] "")
-                rawStatus page @?= 200
+                exchangeStatus page @?= 200
                 identifier <- SQL.withConnection (storedPath directory owner) (`SQL.query_` "SELECT lower(hex(id)) FROM article WHERE title = 'new'")
                 deleted <- case identifier of
                     [SQL.Only digits] -> post port (ownerPage owner <> "/delete") ("article=" <> encodeUtf8 (hyphenated digits))
                     _ -> assertFailure "the article is missing"
-                rawStatus deleted @?= 303
+                exchangeStatus deleted @?= 303
 
                 getProcessExitCode process >>= (@?= Nothing)
                 closeFd output
@@ -578,7 +578,7 @@ backupTests =
     -- Send requests in another thread for as long as the action takes, which starts after the first success.
     beside requests action = do
         succeeded <- newEmptyMVar
-        bracket (forkIO (forM_ requests (\send -> send >>= void . tryPutMVar succeeded . rawStatus))) killThread $ \_ -> do
+        bracket (forkIO (forM_ requests (\send -> send >>= void . tryPutMVar succeeded . exchangeStatus))) killThread $ \_ -> do
             takeMVar succeeded >>= (@?= 303)
             action
 
@@ -621,7 +621,7 @@ storedBackupTests =
             port <- freePort
             before <- getCurrentTime
             _ <- serving [] directory port $ do
-                forM_ owners $ \owner -> add port owner "stored" >>= (@?= 303) . rawStatus
+                forM_ owners $ \owner -> add port owner "stored" >>= (@?= 303) . exchangeStatus
                 backUpAll directory [] >>= (@?= Finished ExitSuccess "" "")
             after <- getCurrentTime
 
@@ -756,7 +756,7 @@ exportTests =
             port <- freePort
             exportOf directory owner >>= (@?= Finished ExitSuccess (document []) "")
             (exported, _) <- serving [] directory port $ do
-                forM_ ["first", "%C3%BCber"] $ add port owner >=> (@?= 303) . rawStatus
+                forM_ ["first", "%C3%BCber"] $ add port owner >=> (@?= 303) . exchangeStatus
                 exportOf directory owner
 
             times <- SQL.withConnection (storedPath directory owner) (`SQL.query_` "SELECT created_at / 1000000 FROM article ORDER BY created_at DESC") :: IO [SQL.Only Int]
@@ -810,13 +810,13 @@ resetTests =
 
             port <- freePort
             ((before, renewed, after), reported) <- serving [] directory port $ do
-                add port owner "kept" >>= (@?= 303) . rawStatus
-                let statuses = mapM (fmap rawStatus . visit port) [owner, child, neighbor]
+                add port owner "kept" >>= (@?= 303) . exchangeStatus
+                let statuses = mapM (fmap exchangeStatus . visit port) [owner, child, neighbor]
                 before <- statuses
                 renewed <- resetOwner directory owner
                 after <- statuses
                 page <- visit port renewed
-                (rawStatus page, "https://example.com/kept" `ByteString.isInfixOf` rawBody page) @?= (200, True)
+                (exchangeStatus page, "https://example.com/kept" `ByteString.isInfixOf` exchangeBody page) @?= (200, True)
                 pure (before, renewed, after)
             before @?= [200, 200, 200]
             after @?= [404, 404, 200]
@@ -836,7 +836,7 @@ resetTests =
                 let message = "The new owner link could not be printed, and all previous links to collection " <> Char8.pack (identifierOf owner) <> " have ended. Run the command again to get another link.\n"
                 (name, finished) @?= (name, Finished (ExitFailure 1) "" message)
                 renewed <- resetOwner directory owner
-                (statuses, _) <- serving [] directory port (mapM (fmap rawStatus . visit port) [owner, renewed])
+                (statuses, _) <- serving [] directory port (mapM (fmap exchangeStatus . visit port) [owner, renewed])
                 (name, statuses) @?= (name, [404, 200])
         , testCase "an error at the end of the commit says that the previous links may have ended" . withData $ \directory -> do
             owner <- createOwner directory
@@ -884,7 +884,7 @@ resetOwner directory owner = do
     identifierOf bearer @?= identifierOf owner
     pure bearer
 
-visit :: PortNumber -> Bearer -> IO RawResponse
+visit :: PortNumber -> Bearer -> IO Exchange
 visit port bearer = exchange port (request "GET" (ownerPage bearer) [] "")
 
 ------------------------------------------------------------------------
@@ -901,9 +901,9 @@ restoreTests =
             let collection = Char8.pack (identifierOf owner)
                 stored = ByteString.readFile (storedPath directory owner)
             (backup, _) <- serving [] directory port $ do
-                add port owner "kept" >>= (@?= 303) . rawStatus
+                add port owner "kept" >>= (@?= 303) . exchangeStatus
                 backup <- backUp directory owner
-                add port owner "newer" >>= (@?= 303) . rawStatus
+                add port owner "newer" >>= (@?= 303) . exchangeStatus
 
                 served <- stored
                 restore directory ["--replace", identifierOf owner] backup
@@ -933,7 +933,7 @@ restoreTests =
             owner <- createOwner directory
             port <- freePort
             let opening digit sent = post port (sent <> "/open") ("opening=" <> Char8.replicate 64 digit)
-                statuses = mapM (\address -> rawStatus <$> exchange port (request "GET" address [] ""))
+                statuses = mapM (\address -> exchangeStatus <$> exchange port (request "GET" address [] ""))
             ((backup, sent, opened), _) <- serving [] directory port $ do
                 created <- post port (ownerPage owner <> "/link") "scope=collection&days=7&permission=read&one-time=yes"
                 let sent = newLink created
@@ -946,13 +946,13 @@ restoreTests =
             void . serving [] directory port $ do
                 statuses [sent, opened] >>= (@?= [200, 404])
                 list <- exchange port (request "GET" (ownerPage owner <> "/links") [] "")
-                assertBool "the link isn’t listed as unopened" ("Nobody has opened the link yet." `ByteString.isInfixOf` rawBody list)
-                opening 'b' sent >>= (@?= 303) . rawStatus
+                assertBool "the link isn’t listed as unopened" ("Nobody has opened the link yet." `ByteString.isInfixOf` exchangeBody list)
+                opening 'b' sent >>= (@?= 303) . exchangeStatus
                 statuses [sent, opened] >>= (@?= [404, 404])
         , testCase "a link with limited additions gets back those that it has used since the backup" . withData $ \directory -> do
             owner <- createOwner directory
             port <- freePort
-            let submitAll link = mapM (\number -> rawStatus <$> post port (link <> "/add") ("title=Title&url=https://example.com/" <> number)) ["1", "2"]
+            let submitAll link = mapM (\number -> exchangeStatus <$> post port (link <> "/add") ("title=Title&url=https://example.com/" <> number)) ["1", "2"]
             ((backup, link), _) <- serving [] directory port $ do
                 link <- newLink <$> post port (ownerPage owner <> "/link") "scope=collection&days=7&permission=add&additions=1"
                 backup <- backUp directory owner
@@ -1029,11 +1029,11 @@ restoreTests =
         runAs (\command -> change command{std_in = UseHandle input}) [dataDirectory directory, publicOrigin] ("restore" : arguments)
 
     -- The path of the link that the response to a request for one shows.
-    newLink = Char8.takeWhile (/= '"') . snd . ByteString.breakSubstring "/b/" . snd . ByteString.breakSubstring "https://example.org/b/" . rawBody
+    newLink = Char8.takeWhile (/= '"') . snd . ByteString.breakSubstring "/b/" . snd . ByteString.breakSubstring "https://example.org/b/" . exchangeBody
 
     shown directory port owner = do
         (page, _) <- serving [] directory port (exchange port (request "GET" (ownerPage owner) [] ""))
-        pure (rawStatus page, [("https://example.com/" <> name) `ByteString.isInfixOf` rawBody page | name <- ["kept", "newer"]])
+        pure (exchangeStatus page, [("https://example.com/" <> name) `ByteString.isInfixOf` exchangeBody page | name <- ["kept", "newer"]])
 
 ------------------------------------------------------------------------
 -- Removing the files of deleted collections
@@ -1055,9 +1055,9 @@ cleanupTests =
 
             port <- freePort
             _ <- serving [] directory port $ do
-                post port (ownerPage deleted <> "/delete-collection") "confirm=yes" >>= (@?= 303) . rawStatus
+                post port (ownerPage deleted <> "/delete-collection") "confirm=yes" >>= (@?= 303) . exchangeStatus
                 cleanUp directory [] >>= (@?= Finished (ExitFailure 1) "" "Eselsohr or one of its commands is using the collections. Stop it and try again.\n")
-                mapM (fmap rawStatus . visit port) [deleted, other] >>= (@?= [404, 200])
+                mapM (fmap exchangeStatus . visit port) [deleted, other] >>= (@?= [404, 200])
 
             -- The backup is older than the deletion, which was 31 days ago.
             getCurrentTime >>= setModificationTime file . addUTCTime (-(31 * nominalDay))
@@ -1071,7 +1071,7 @@ cleanupTests =
             threadDelay 1000000
             backUpAll
             cleanUp directory [] >>= (@?= Finished ExitSuccess "There are no files of deleted collections.\n" "")
-            (statuses, _) <- serving [] directory port (mapM (fmap rawStatus . visit port) [deleted, other])
+            (statuses, _) <- serving [] directory port (mapM (fmap exchangeStatus . visit port) [deleted, other])
             statuses @?= [404, 200]
         , testCase "a problem is an error that names the collection, and the files of the others are removed" . withData $ \directory -> do
             owners@[empty, newer, stuck, _] <- replicateM 4 (createOwner directory)
@@ -1144,7 +1144,7 @@ lockTests =
             _ <- servingAfter [] kill [] directory port $ do
                 second <- createOwner directory
                 another <- freePort
-                (statuses, _) <- serving [] directory another $ mapM (fmap rawStatus . uncurry visit) [(port, second), (another, owner)]
+                (statuses, _) <- serving [] directory another $ mapM (fmap exchangeStatus . uncurry visit) [(port, second), (another, owner)]
                 statuses @?= [200, 200]
                 -- The other commands have ended, so only the first server still holds the lock.
                 holdAlone directory >>= (@?= Left LockHeld)
