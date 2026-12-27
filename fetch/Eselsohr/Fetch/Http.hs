@@ -10,16 +10,11 @@ Nothing that a page refers to is requested.
 A request contains nothing about the holder, the previous URL, or the cookies of an earlier response.
 Proxies in the environment have no effect, because @http-client@ only reads them for connections that it opens itself.
 
-A fetch ends after five seconds, including every lookup and redirect.
-A response has at most 100 headers of 16 KiB each, and its body begins within the first 64 KiB of the connection, because @http-client@ accepts any number of interim responses.
-The body then gets one MiB, and what arrived of a longer or interrupted one is still returned, except for a last chunk without its end, because the title of a page is near its start.
-A fetch also ends when it has allocated 32 MiB, because the libraries can need many times the size of what they receive, for example for a page in tiny chunks or a certificate with thousands of names.
 The limits of time and memory arrive as asynchronous exceptions, so the caller must not mask them.
-At most eight fetches run at once over the same t'Connector', and a further one fails at once, so parallel fetches can’t multiply the limits any further.
 
 A t'PageFailure' contains neither a URL nor an error message, because both could contain secrets.
 
-> fetchTitle (publicWeb io connector own) url
+> fetchTitle (publicWeb io connector) url
 -}
 module Eselsohr.Fetch.Http
     ( publicWeb
@@ -36,12 +31,13 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
 import Data.Char (toLower)
+import Data.IORef (IORef, newIORef, writeIORef)
 import Data.Maybe (fromMaybe)
 import Data.Text.Encoding (encodeUtf8)
 import Eselsohr.Fetch (PublicWeb (..))
-import Eselsohr.Fetch.Connect (ConnectFailure, Connector, connectionError, withConnection, withFreePlace)
+import Eselsohr.Fetch.Connect (ConnectFailure, Connector, connectionError, ownHost, withConnection, withFreePlace)
 import Eselsohr.Fetch.Title (pageTitle)
-import Eselsohr.Fetch.Visit (OwnHost, Visit, VisitRefusal, followRedirect, startVisit, visitUrl)
+import Eselsohr.Fetch.Visit (Visit, VisitRefusal, followRedirect, startVisit, visitUrl)
 import Eselsohr.WebUrl (WebUrl, urlHost, urlTarget)
 import Network.HTTP.Client (BodyReader, Response, brRead, decompress, defaultRequest, responseBody, responseHeaders, responseStatus)
 import Network.HTTP.Client.Internal (Connection (..), dummyManaged, getResponse)
@@ -49,10 +45,10 @@ import Network.HTTP.Types.Status (statusCode)
 import System.Mem (disableAllocationLimit, enableAllocationLimit, setAllocationCounter)
 import System.Timeout (timeout)
 
--- | Whoever makes this capability chooses the network of the t'Connector' and the host that belongs to Eselsohr.
-publicWeb :: IOE e -> Connector -> OwnHost -> PublicWeb e
-publicWeb io connector own = PublicWeb $ \url -> effIO io $ do
-    fetched <- fetchPage connector own url
+-- | Whoever makes this capability chooses the network and the host of Eselsohr with the t'Connector'.
+publicWeb :: IOE e -> Connector -> PublicWeb e
+publicWeb io connector = PublicWeb $ \url -> effIO io $ do
+    fetched <- fetchPage connector url
     -- Otherwise the result would keep the whole page in memory until someone looks at it.
     evaluate (either (const Nothing) pageTitle fetched)
 
@@ -81,29 +77,27 @@ data Answer
     = Redirected ByteString
     | Finished (Either PageFailure ByteString)
 
-fetchPage :: Connector -> OwnHost -> WebUrl -> IO (Either PageFailure ByteString)
-fetchPage connector own url = fmap (fromMaybe (Left TooManyFetches)) . withFreePlace connector . withinMemory . fmap (fromMaybe (Left TooSlow)) . timeout 5000000 $ visiting (startVisit own url)
+fetchPage :: Connector -> WebUrl -> IO (Either PageFailure ByteString)
+fetchPage connector url = withinPlaces connector . withinMemory . withinTime $ visiting (startVisit (ownHost connector) url)
   where
     visiting = either (pure . Left . NotVisited) request
     request visit = do
-        connected <- withConnection connector 65536 visit (ask visit)
+        -- The body has to begin within the first 64 KiB, because @http-client@ accepts any number of interim responses.
+        left <- newIORef 65536
+        connected <- withConnection connector left visit (ask visit left)
         case connected of
             Left failure -> pure (Left (NotConnected failure))
             Right (Redirected location) -> visiting (followRedirect visit location)
             Right (Finished result) -> pure result
 
--- | The runtime counts all that this thread has allocated, including memory that is free again, and nothing of other threads.
-withinMemory :: IO (Either PageFailure a) -> IO (Either PageFailure a)
-withinMemory = handle (\AllocationLimitExceeded -> pure (Left TooLarge)) . bracket_ (setAllocationCounter 33554432 >> enableAllocationLimit) disableAllocationLimit
-
-ask :: Visit -> Connection -> (Int -> IO ()) -> IO Answer
-ask visit connection allow = do
+ask :: Visit -> IORef Int -> Connection -> IO Answer
+ask visit left connection = do
     answered <- tryJust connectionError (exchange connection visit)
     case answered of
         Left () -> pure (Finished (Left InvalidResponse))
         Right response
             | Just location <- redirectTarget response -> pure (Redirected location)
-            | isPage response -> allow 1048576 >> Finished . Right <$> readBody (responseBody response)
+            | isPage response -> writeIORef left 1048576 >> Finished . Right <$> readBody (responseBody response)
             | otherwise -> pure (Finished (Left NoPage))
 
 redirectTarget :: Response body -> Maybe ByteString
@@ -116,7 +110,7 @@ isPage response = statusCode (responseStatus response) == 200 && maybe False isH
   where
     isHtml = (`elem` ["text/html", "application/xhtml+xml"]) . Char8.map toLower . Char8.strip . Char8.takeWhile (/= ';')
 
--- | A connection fails at its limit, but what was read before can already contain the title.
+-- | A connection fails at its limit, but the title is near the start of a page, so what arrived of a longer or interrupted one is returned, except for a last chunk without its end.
 readBody :: BodyReader -> IO ByteString
 readBody body = ByteString.concat <$> chunks
   where
@@ -129,7 +123,7 @@ readBody body = ByteString.concat <$> chunks
 exchange :: Connection -> Visit -> IO (Response BodyReader)
 exchange connection visit = do
     connectionWrite connection (requestText (visitUrl visit))
-    -- The library counts the blank line at the end as a header.
+    -- 101 allows 100 headers, of 16 KiB each, because the library counts the blank line at the end as another one.
     getResponse (Just 16384) (Just 101) Nothing plain (dummyManaged connection) Nothing
   where
     -- The library reads from it how to treat the body, but nothing about the destination.
@@ -149,3 +143,21 @@ requestText url =
         , ""
         , ""
         ]
+
+------------------------------------------------------------------------
+-- Limits of a fetch
+------------------------------------------------------------------------
+
+-- | At most eight fetches run at once over the same t'Connector', and a further one fails at once, so parallel fetches can’t multiply the other limits any further.
+withinPlaces :: Connector -> IO (Either PageFailure a) -> IO (Either PageFailure a)
+withinPlaces connector = fmap (fromMaybe (Left TooManyFetches)) . withFreePlace connector
+
+{- | A fetch may allocate 32 MiB, because the libraries can need many times the size of what they receive, for example for a page in tiny chunks or a certificate with thousands of names.
+The runtime counts all that this thread has allocated, including memory that is free again, and nothing of other threads.
+-}
+withinMemory :: IO (Either PageFailure a) -> IO (Either PageFailure a)
+withinMemory = handle (\AllocationLimitExceeded -> pure (Left TooLarge)) . bracket_ (setAllocationCounter 33554432 >> enableAllocationLimit) disableAllocationLimit
+
+-- | A fetch has five seconds, including every lookup and redirect.
+withinTime :: IO (Either PageFailure a) -> IO (Either PageFailure a)
+withinTime = fmap (fromMaybe (Left TooSlow)) . timeout 5000000

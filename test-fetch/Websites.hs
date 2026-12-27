@@ -52,6 +52,7 @@ import Data.ByteString qualified as ByteString
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Foldable (traverse_)
 import Data.IORef (atomicModifyIORef', newIORef, readIORef)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Eselsohr.Fetch.Address (Address (..), publicAddress)
 import Eselsohr.Fetch.Connect (Connector, newConnector)
@@ -167,21 +168,21 @@ unconnected =
         }
 
 -- | The end of @site.0xample@ is no hexadecimal number, so it is a name, while @0x09090909@ and @9.0x90909@ are other notations of 9.9.9.9.
-names :: [(Text, [Address])]
+names :: [(Text, NonEmpty Address)]
 names =
-    [ ("eselsohr.example", [ownAddress])
-    , ("site.example", [website])
-    , ("site.example.", [website])
-    , ("site.0xample", [website])
-    , ("other.example", [otherWebsite])
-    , ("private.example", [IPv4 192 168 0 1])
-    , ("mixed.example", [website, IPv4 192 168 0 1])
-    , ("proxy.example", [ownAddress])
-    , ("127.0.0.1", [IPv4 127 0 0 1])
-    , ("9.9.9.9", [website])
-    , ("0x09090909", [website])
-    , ("9.0x90909", [website])
-    , ("[2606:4700:4700::1111]", [website6])
+    [ ("eselsohr.example", ownAddress :| [])
+    , ("site.example", website :| [])
+    , ("site.example.", website :| [])
+    , ("site.0xample", website :| [])
+    , ("other.example", otherWebsite :| [])
+    , ("private.example", IPv4 192 168 0 1 :| [])
+    , ("mixed.example", website :| [IPv4 192 168 0 1])
+    , ("proxy.example", ownAddress :| [])
+    , ("127.0.0.1", IPv4 127 0 0 1 :| [])
+    , ("9.9.9.9", website :| [])
+    , ("0x09090909", website :| [])
+    , ("9.0x90909", website :| [])
+    , ("[2606:4700:4700::1111]", website6 :| [])
     ]
 
 -- | Only public addresses are of use here, because all others are refused at once. No test connects to them.
@@ -195,7 +196,7 @@ eselsohr :: OwnHost
 eselsohr = valid (parseOwnHost "eselsohr.example")
 
 -- | Change the addresses of a host.
-answering :: Text -> [Address] -> Network -> Network
+answering :: Text -> NonEmpty Address -> Network -> Network
 answering changed addresses network = network{resolveHost = \host -> if host == changed then pure addresses else resolveHost network host}
 
 -- | Forget a host.
@@ -214,7 +215,7 @@ recording network = do
 
 -- | A connector that trusts 'authority' while the certificates are valid.
 connectorOf :: Network -> IO Connector
-connectorOf network = newConnector network authority (pure issued) (pure ())
+connectorOf network = newConnector network authority (pure issued) eselsohr (pure ())
 
 ------------------------------------------------------------------------
 -- State of a test

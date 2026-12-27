@@ -116,7 +116,7 @@ serve variable config host web logMessage awaitStop = do
         | Text.any (== ':') name = "[" <> name <> "]:" <> Text.pack (show port)
         | otherwise = name <> ":" <> Text.pack (show port)
 
-{- | Run Warp until the wait ends, and then until its connections have ended, which it cancels after six seconds.
+{- | Run Warp until the wait ends, and then until its connections have ended, which it cancels after six seconds, longer than fetching a title takes.
 The limit of Warp alone isn’t enough, because Warp notices no stop while it waits for a free descriptor, and doesn’t wait for the requests that it cancels.
 If Warp can’t accept connections anymore, they have the same time, and this throws an 'IOError'.
 -}

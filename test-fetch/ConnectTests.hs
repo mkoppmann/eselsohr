@@ -14,21 +14,22 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.Foldable (for_)
 import Data.IORef (newIORef, readIORef, writeIORef)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Data.Time (addUTCTime, nominalDay)
 import Data.Traversable (for)
 import Data.X509 (AltName (..))
-import Eselsohr.Fetch.Address (Address (..), AnswerRefusal (..), publicAddress)
+import Eselsohr.Fetch.Address (Address (..), publicAddress)
 import Eselsohr.Fetch.Connect
 import Eselsohr.Fetch.Network
 import Eselsohr.Fetch.Visit (startVisit)
 import Eselsohr.WebUrl (parseWebUrl)
 import Network.HTTP.Client.Internal (Connection, connectionRead)
 import System.Directory (doesFileExist)
-import System.Mem (performMajorGC)
+import System.Mem (getAllocationCounter, performMajorGC)
 import System.Timeout (timeout)
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (Assertion, testCase, (@?=))
+import Test.Tasty.HUnit (Assertion, assertBool, testCase, (@?=))
 import Websites
 
 connectTests :: FilePath -> TestTree
@@ -44,14 +45,15 @@ destinationTests =
         "Destinations with the resolver of the system"
         [ testCase "a local address is refused in every notation without an attempt to connect" $
             for_ ["localhost", "127.0.0.1", "127.1", "2130706433", "[::1]", "[::ffff:127.0.0.1]", "0.0.0.0", "169.254.169.254"] $ \host -> do
-                (network, attempts) <- recording systemNetwork
+                -- The addresses of the server are missing, because they would also refuse some of these.
+                (network, attempts) <- recording (answering "eselsohr.example" (ownAddress :| []) systemNetwork{serverAddressesFor = const (pure [])})
                 connected <- connect network ("http://" <> host <> "/")
-                (host, connected) @?= (host, Left (Refused NotPublic))
+                (host, connected) @?= (host, Left NotPublic)
                 attempts >>= (@?= [])
         , testCase "a public address passes the same checks" $
             for_ [("http://[2606:4700:4700::1111]/", (website6, 80)), ("https://9.9.9.9/", (website, 443))] $ \(url, destination) -> do
                 -- Without a name server, the system only resolves the address in the URL.
-                (network, attempts) <- recording (answering "eselsohr.example" [ownAddress] systemNetwork{openConnection = openConnection unconnected})
+                (network, attempts) <- recording (answering "eselsohr.example" (ownAddress :| []) systemNetwork{openConnection = openConnection unconnected})
                 connected <- connect network url
                 connected @?= Left Unreachable
                 attempts >>= (@?= [destination])
@@ -68,8 +70,8 @@ answerTests =
                 connected @?= Right greeting
                 attempts >>= (@?= [(website, 80)])
         , testCase "one refused address refuses the whole answer" $
-            for_ [[website, IPv4 10 0 0 1], [IPv6 0xfe80 0 0 0 0 0 0 1, website], [website6, IPv6 0 0 0 0 0 0xffff 0x7f00 1]] $ \addresses ->
-                refused (Refused NotPublic) (answering "site.example" addresses unconnected)
+            for_ [website :| [IPv4 10 0 0 1], IPv6 0xfe80 0 0 0 0 0 0 1 :| [website], website6 :| [IPv6 0 0 0 0 0 0xffff 0x7f00 1]] $ \addresses ->
+                refused NotPublic (answering "site.example" addresses unconnected)
         , testCase "a host is looked up once, so no second answer replaces the checked one" $
             withWebsite $ \port -> do
                 (record, lookups) <- collecting
@@ -78,11 +80,12 @@ answerTests =
                 lookups >>= (@?= ["site.example", "eselsohr.example"])
         , testCase "32 addresses are accepted, but not 33" $
             for_ [(32, Left Unreachable), (33, Left TooManyAddresses)] $ \(number, expected) -> do
-                connected <- connect (answering "site.example" [IPv4 9 9 9 host | host <- [1 .. number]] unconnected) "http://site.example/"
+                connected <- connect (answering "site.example" (IPv4 9 9 9 <$> 1 :| [2 .. number]) unconnected) "http://site.example/"
                 (number, connected) @?= (number, expected)
-        , testCase "an answer without an address and an unknown name fail" $ do
-            refused (Refused NoAddress) (answering "site.example" [] unconnected)
+        , testCase "an unknown name fails" $
             refused UnknownHost (lacking "site.example" unconnected)
+        , testCase "a resolver that fails in another way also ends the fetch at once" $
+            timeout 5000000 (refused UnknownHost unconnected{resolveHost = const (throwIO (ErrorCall "no resolver"))}) >>= (@?= Just ())
         ]
 
 serverTests :: TestTree
@@ -90,31 +93,40 @@ serverTests =
     testGroup
         "Addresses of the server"
         [ testCase "a public address of an interface is refused" $
-            refused (Refused NotPublic) unconnected{serverAddressesFor = \address -> pure [address]}
+            refused NotPublic unconnected{serverAddressesFor = \address -> pure [address]}
         , testCase "a neighbor in an IPv6 network of the server is refused"
-            $ refused (Refused NotPublic)
-            $ (answering "site.example" [IPv6 0x2606 0x4700 1 2 0 0 0 1] unconnected){serverAddressesFor = const (pure [IPv6 0x2606 0x4700 1 2 3 4 5 6])}
+            $ refused NotPublic
+            $ (answering "site.example" (IPv6 0x2606 0x4700 1 2 0 0 0 1 :| []) unconnected){serverAddressesFor = const (pure [IPv6 0x2606 0x4700 1 2 3 4 5 6])}
         , testCase "each address of an answer is compared with the ones of the server"
-            $ refused (Refused NotPublic)
-            $ (answering "site.example" [website6, website] unconnected){serverAddressesFor = \address -> pure [address | address == website]}
+            $ refused NotPublic
+            $ (answering "site.example" (website6 :| [website]) unconnected){serverAddressesFor = \address -> pure [address | address == website]}
         , testCase "the address of the public origin is refused" $
-            refused (Refused NotPublic) (answering "eselsohr.example" [website6, website] unconnected)
+            refused NotPublic (answering "eselsohr.example" (website6 :| [website]) unconnected)
         , testCase "an address of the public origin is refused if a later answer lacks it" $
-            visiting [(origin [ownAddress, website], "http://other.example/", Unreachable), (origin [ownAddress], "http://site.example/", Refused NotPublic)]
+            visiting [(origin (ownAddress :| [website]), "http://other.example/", Unreachable), (origin (ownAddress :| []), "http://site.example/", NotPublic)]
         , testCase "a new address of the public origin is refused from the next connection on" $
-            visiting [(origin [ownAddress], "http://site.example/", Unreachable), (origin [ownAddress, website], "http://site.example/", Refused NotPublic)]
+            visiting [(origin (ownAddress :| []), "http://site.example/", Unreachable), (origin (ownAddress :| [website]), "http://site.example/", NotPublic)]
         , testCase "nothing is connected if the addresses of the server are unknown, even if earlier ones are known"
             $ for_
                 [ lacking "eselsohr.example" unconnected
-                , answering "eselsohr.example" [] unconnected
                 , unconnected{serverAddressesFor = const (ioError (userError "no descriptors left"))}
                 ]
             $ \later -> do
                 refused UnknownServer later
                 visiting [(unconnected, "http://site.example/", Unreachable), (later, "http://site.example/", UnknownServer)]
+        , testCase "refused addresses leave nothing behind that costs a later fetch memory" $ do
+            connector <- connectorOf unconnected
+            let fetchAllocates = do
+                    before <- getAllocationCounter
+                    readFrom connector "http://site.example/" >>= (@?= Left Unreachable)
+                    (before -) <$> getAllocationCounter
+            first <- fetchAllocates
+            replicateM_ 5000 $ readFrom connector "http://proxy.example/" >>= (@?= Left NotPublic)
+            later <- fetchAllocates
+            assertBool (show (first, later)) (later < 2 * first)
         , testCase "an unknown host of the public origin is reported once, and no fetch waits for the report" $ do
             (report, reports) <- collecting
-            connector <- newConnector (lacking "eselsohr.example" unconnected) authority (pure issued) (report () >> lasting)
+            connector <- newConnector (lacking "eselsohr.example" unconnected) authority (pure issued) eselsohr (report () >> lasting)
             replicateM_ 5 $ timeout 5000000 (readFrom connector "http://site.example/") >>= (@?= Just (Left UnknownServer))
             waitUntil (not . null <$> reports)
             reports >>= (@?= [()])
@@ -124,7 +136,7 @@ serverTests =
             answered <- newEmptyMVar
             let network = lacking "eselsohr.example" unconnected
                 slow host = when (host == "eselsohr.example") (putMVar asked () >> foreignWait answered) >> resolveHost network host
-            connector <- newConnector network{resolveHost = slow} authority (pure issued) (report ())
+            connector <- newConnector network{resolveHost = slow} authority (pure issued) eselsohr (report ())
             withAsync (readFrom connector "http://site.example/") (const (takeMVar asked))
             reports >>= (@?= [])
             putMVar answered ()
@@ -133,12 +145,12 @@ serverTests =
             $ for_
                 [ (UnknownHost, lacking "site.example" unconnected)
                 , (UnknownServer, unconnected{serverAddressesFor = const (ioError (userError "no interfaces"))})
-                , (Refused NotPublic, unconnected{serverAddressesFor = \address -> pure [address]})
+                , (NotPublic, unconnected{serverAddressesFor = \address -> pure [address]})
                 , (Unreachable, unconnected)
                 ]
             $ \(expected, network) -> do
                 (report, reports) <- collecting
-                connector <- newConnector network authority (pure issued) (report ())
+                connector <- newConnector network authority (pure issued) eselsohr (report ())
                 connected <- readFrom connector "http://site.example/"
                 threadDelay 10000
                 reported <- reports
@@ -173,7 +185,7 @@ attemptTests =
                     let open address = case publicAddress address of
                             IPv6{} -> failing address
                             IPv4{} -> openConnection (internet port) address
-                    (network, attempts) <- recording (answering "site.example" [website6, website] unconnected{openConnection = open})
+                    (network, attempts) <- recording (answering "site.example" (website6 :| [website]) unconnected{openConnection = open})
                     connected <- connect network "http://site.example/"
                     connected @?= Right greeting
                     attempts >>= (@?= [(website6, 80), (website, 80)])
@@ -214,14 +226,14 @@ certificateTests keyLog =
         , testCase "a certificate is refused before and after its validity" $
             withTlsWebsite siteCertificate $ \port _ ->
                 for_ [(-1, Left Untrusted), (0, Right greeting), (nominalDay, Right greeting), (nominalDay + 1, Left Untrusted)] $ \(later, expected) -> do
-                    connector <- newConnector (internet port) authority (pure (addUTCTime later issued)) (pure ())
+                    connector <- newConnector (internet port) authority (pure (addUTCTime later issued)) eselsohr (pure ())
                     connected <- readFrom connector "https://site.example/"
                     (later, connected) @?= (later, expected)
         , testCase "a website without TLS is refused" $
             withWebsite $ \port ->
                 connect (internet port) "https://site.example/" >>= (@?= Left Untrusted)
         , testCase "the certificates of the authorities are evaluated before the first connection" $ do
-            created <- try (newConnector unconnected unreadableAuthority (pure issued) (pure ()))
+            created <- try (newConnector unconnected unreadableAuthority (pure issued) eselsohr (pure ()))
             either (\(ErrorCall message) -> message) (const "not evaluated") created @?= "unreadable"
         , testCase "a website that asks for a certificate gets none, and the same limit applies to what it sends" $ do
             let endless _ send = forever (send (ByteString.replicate 10000 0))
@@ -308,7 +320,9 @@ readFrom :: Connector -> Text -> IO (Either ConnectFailure ByteString)
 readFrom connector url = connecting connector url connectionRead
 
 connecting :: Connector -> Text -> (Connection -> IO a) -> IO (Either ConnectFailure a)
-connecting connector url use = withConnection connector 65536 (valid (startVisit eselsohr (valid (parseWebUrl url)))) (const . use)
+connecting connector url use = do
+    left <- newIORef 65536
+    withConnection connector left (valid (startVisit eselsohr (valid (parseWebUrl url)))) use
 
 -- | Wait like a foreign call, which nothing interrupts.
 foreignWait :: MVar () -> IO ()

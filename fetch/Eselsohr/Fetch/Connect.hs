@@ -3,28 +3,22 @@ Module      : Eselsohr.Fetch.Connect
 Description : Connections to public websites
 
 The resolver is asked once for the host, and only addresses that "Eselsohr.Fetch.Address" accepted for this answer are connected to, so a second answer of the name server can’t redirect the connection.
-An answer with more than 32 addresses is refused, because each one costs a check and possibly an attempt to connect.
-The accepted addresses are tried in their order, each except the last for a second, because a server with a broken IPv6 network should still reach a site that also has an IPv4 address.
-Before that, the addresses of the server itself are determined, among them those of the host that the visit names as the one of Eselsohr, and if this fails, nothing is connected.
-
-The server certificate has to belong to the host in the URL, be valid at the time of the given clock, and lead to one of the given authorities.
-A host that is an address, in whatever notation, needs a certificate for this address, and its connection sends no server name.
-
-The bytes that a connection receives are limited and counted at the socket, because the libraries also receive bytes that they don’t return, such as the headers of TLS records.
+Before that, the addresses of the server itself are determined, among them those of the host of Eselsohr, and if this fails, nothing is connected.
 
 Every wait can be cancelled, which is how a time limit ends it.
-A lookup is a foreign call that nothing interrupts, so it continues in a thread of its own, and only the wait for it ends.
-A t'Connector' runs at most eight of these threads, so unresponsive name servers can’t occupy more of them, and 'withFreePlace' at most eight fetches, because each one takes a connection and memory.
+A t'Connector' limits how many lookups and fetches run at once.
 
 A t'ConnectFailure' contains neither the URL nor an error message, because both could contain secrets.
 The function that uses the connection handles its own errors, which 'connectionError' recognizes.
 
-> connector <- newConnector systemNetwork authorities getCurrentTime (pure ())
-> withConnection connector 65536 visit (\connection _ -> connectionRead connection)
+> connector <- newConnector systemNetwork authorities getCurrentTime own (pure ())
+> left <- newIORef 65536
+> withConnection connector left visit connectionRead
 -}
 module Eselsohr.Fetch.Connect
     ( Connector
     , newConnector
+    , ownHost
     , withConnection
     , ConnectFailure (..)
 
@@ -37,29 +31,31 @@ module Eselsohr.Fetch.Connect
 
 import Control.Applicative ((<|>))
 import Control.Concurrent (forkIO, newEmptyMVar, putMVar, takeMVar)
-import Control.Exception (IOException, SomeException, bracket, evaluate, fromException, mask_, onException, throwIO, try, tryJust)
+import Control.Exception (IOException, SomeException, bracket, evaluate, finally, fromException, mask_, onException, throwIO, try, tryJust)
 import Control.Monad (join, unless, void, when)
-import Data.Bifunctor (first)
+import Data.Bifunctor (bimap, first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Char (isDigit, isHexDigit)
-import Data.Foldable (traverse_)
+import Data.Foldable (toList, traverse_)
 import Data.Hourglass (Elapsed (..), Seconds (..), timeFromElapsed)
-import Data.IORef (IORef, atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
-import Data.List (intercalate, uncons, union)
+import Data.IORef (IORef, atomicModifyIORef', modifyIORef', newIORef, readIORef)
+import Data.List (intercalate, uncons)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
-import Data.Maybe (fromMaybe, isJust)
+import Data.Maybe (isNothing)
+import Data.Set (Set)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
 import Data.X509.CertificateStore (CertificateStore, listCertificates)
 import Data.X509.Validation (defaultChecks, defaultHooks, validatePure)
-import Eselsohr.Fetch.Address (Address (..), AnswerRefusal, PublicAddress, ServerAddresses (ServerAddresses), checkAnswer, publicAddress)
+import Eselsohr.Fetch.Address (Address (..), PublicAddress, ServerAddresses (..), checkAnswer, publicAddress)
 import Eselsohr.Fetch.Network (Network (..))
-import Eselsohr.Fetch.Visit (Visit, visitOwnHost, visitUrl)
-import Eselsohr.WebUrl (isHttps, urlHost)
+import Eselsohr.Fetch.Visit (OwnHost, Visit, renderOwnHost, visitUrl)
+import Eselsohr.WebUrl (WebUrl, hostName, isHttps, urlHost)
 import Network.HTTP.Client.Internal (Connection (..), unHttpExceptionContentWrapper)
 import Network.Socket (PortNumber, Socket, close)
 import Network.Socket.ByteString (recv, sendAll)
@@ -71,12 +67,13 @@ data Connector = Connector
     { network :: Network
     , authorities :: CertificateStore
     , clock :: IO UTCTime
+    , origin :: OwnHost
+    , knownAddresses :: IORef (Set Address)
+    -- ^ Every address that this host had so far, because the resolver doesn’t tell if it only got a part of them.
     , reportUnknownOrigin :: IO ()
     -- ^ Only its first use has an effect.
     , runningLookups :: IORef Int
     , runningFetches :: IORef Int
-    , originAddresses :: IORef [Address]
-    -- ^ Every address that the public origin had so far, because the resolver doesn’t tell if it only got a part of them.
     }
 
 {- | Make a connector that every fetch uses, so that its limits apply to all of them together.
@@ -86,13 +83,29 @@ This evaluates the certificates of the authorities completely.
 
 The last argument runs the first time that the host of Eselsohr can’t be resolved.
 -}
-newConnector :: Network -> CertificateStore -> IO UTCTime -> IO () -> IO Connector
-newConnector access trusted now report = do
+newConnector :: Network -> CertificateStore -> IO UTCTime -> OwnHost -> IO () -> IO Connector
+newConnector access trusted now own report = do
     void (evaluate (length (show (listCertificates trusted))))
+    known <- newIORef Set.empty
     reported <- newIORef False
-    -- In a thread of its own, a report that fails or waits holds up neither the lookup nor the fetch.
-    let reportOnce = atomicModifyIORef' reported (True,) >>= (`unless` void (forkIO report))
-    Connector access trusted now reportOnce <$> newIORef 0 <*> newIORef 0 <*> newIORef []
+    lookups <- newIORef 0
+    fetches <- newIORef 0
+    pure
+        Connector
+            { network = access
+            , authorities = trusted
+            , clock = now
+            , origin = own
+            , knownAddresses = known
+            , -- In a thread of its own, a report that fails or waits holds up neither the lookup nor the fetch.
+              reportUnknownOrigin = atomicModifyIORef' reported (True,) >>= (`unless` void (forkIO report))
+            , runningLookups = lookups
+            , runningFetches = fetches
+            }
+
+-- | The host of Eselsohr itself, whose addresses are refused.
+ownHost :: Connector -> OwnHost
+ownHost = origin
 
 data ConnectFailure
     = -- | Eight lookups are already running.
@@ -103,95 +116,91 @@ data ConnectFailure
       UnknownServer
     | -- | The host has more than 32 addresses.
       TooManyAddresses
-    | -- | At least one address of the host may not be used.
-      Refused AnswerRefusal
+    | -- | At least one address of the host isn’t public or belongs to the server or its network.
+      NotPublic
     | -- | No address accepted the connection.
       Unreachable
     | -- | The TLS handshake failed, for example because of the certificate.
       Untrusted
     deriving stock (Eq, Show)
 
-{- | Pass a connection that receives at most this many bytes to a function, together with an action that replaces the number of bytes that are left.
-The chunk that reaches the limit can exceed it, and receiving another one fails.
+{- | Pass a connection to a function, which must not keep it.
+
+The number in the reference says how many bytes may still arrive, and the function can change it.
+The chunk that reaches this limit can exceed it, and receiving another one fails.
+The bytes are counted at the socket, because the libraries also receive bytes that they don’t return, such as the headers of TLS records.
 -}
-withConnection :: Connector -> Int -> Visit -> (Connection -> (Int -> IO ()) -> IO a) -> IO (Either ConnectFailure a)
-withConnection connector allowed visit use = do
-    located <- locate connector visit
+withConnection :: Connector -> IORef Int -> Visit -> (Connection -> IO a) -> IO (Either ConnectFailure a)
+withConnection connector left visit use = do
+    located <- locate connector url
     case located of
         Left failure -> pure (Left failure)
         Right addresses ->
             bracket (openFirst (network connector) port addresses) (traverse_ (close . snd)) $ \case
                 Nothing -> pure (Left Unreachable)
                 Just (address, opened) -> do
-                    left <- newIORef allowed
                     connected <-
-                        if encrypted
-                            then startTls connector (peerName host address) left opened
+                        if isHttps url
+                            then startTls connector (peerName (hostName url) address) left opened
                             else Right <$> newConnection (counted left ByteString.length (recv opened 8192)) (sendAll opened)
-                    either (pure . Left) (\connection -> Right <$> use connection (writeIORef left)) connected
+                    traverse use connected
   where
-    host = urlHost (visitUrl visit)
-    encrypted = isHttps (visitUrl visit)
-    port = if encrypted then 443 else 80
+    url = visitUrl visit
+    port = if isHttps url then 443 else 80
 
 ------------------------------------------------------------------------
 -- Addresses
 ------------------------------------------------------------------------
 
-locate :: Connector -> Visit -> IO (Either ConnectFailure (NonEmpty PublicAddress))
-locate connector visit = do
-    answer <- runLookup connector (resolveHost (network connector) (urlHost (visitUrl visit)))
-    -- Most refused addresses are refused for every server, so the questions about this one can wait.
-    case answer >>= \found -> found <$ (few found >> check (ServerAddresses [] []) found) of
+-- | An answer with more than 32 addresses is refused, because each one costs a check and possibly an attempt to connect.
+locate :: Connector -> WebUrl -> IO (Either ConnectFailure (NonEmpty PublicAddress))
+locate connector url = do
+    answer <- runLookup connector (resolveHost (network connector) (urlHost url))
+    case answer of
         Left failure -> pure (Left failure)
-        Right found -> do
-            server <- serverAddresses connector visit found
-            pure (server >>= \known -> check known found)
-  where
-    few found = if null (drop 32 found) then Right () else Left TooManyAddresses
-    check server = first Refused . checkAnswer server
+        Right found
+            | length found > 32 -> pure (Left TooManyAddresses)
+            -- Most refused addresses are refused for every server, so the questions about this one can wait.
+            | isNothing (checkAnswer (ServerAddresses [] []) found) -> pure (Left NotPublic)
+            | otherwise -> do
+                server <- serverAddresses connector found
+                pure (server >>= \known -> maybe (Left NotPublic) Right (checkAnswer known found))
 
 -- | The host of Eselsohr is resolved for each connection, because its address can change while the server runs.
-serverAddresses :: Connector -> Visit -> [Address] -> IO (Either ConnectFailure ServerAddresses)
-serverAddresses connector visit destinations = do
+serverAddresses :: Connector -> NonEmpty Address -> IO (Either ConnectFailure ServerAddresses)
+serverAddresses connector destinations = do
     -- A resolver can take longer to fail than the fetch waits, so the lookup reports this itself.
-    origin <- runLookup connector (resolveHost (network connector) (visitOwnHost visit) `onException` reportUnknownOrigin connector)
-    case origin of
+    resolved <- runLookup connector (resolveHost (network connector) (renderOwnHost (origin connector)) `onException` reportUnknownOrigin connector)
+    case resolved of
         Left _ -> pure (Left UnknownServer)
-        Right [] -> pure (Left UnknownServer)
         Right now -> do
-            originFound <- atomicModifyIORef' (originAddresses connector) (\earlier -> let known = now `union` earlier in (known, known))
+            origins <- atomicModifyIORef' (knownAddresses connector) (\earlier -> let known = foldr Set.insert earlier now in (known, known))
             interfaces <- try @IOException (traverse (serverAddressesFor (network connector)) destinations)
-            pure $ case interfaces of
-                Left _ -> Left UnknownServer
-                Right found -> Right (ServerAddresses (concat found) originFound)
+            pure (bimap (const UnknownServer) (\found -> ServerAddresses{interfaceAddresses = concat found, originAddresses = toList origins}) interfaces)
 
-{- | Run a lookup in a thread of its own, unless too many of them are running.
-Their number only decreases when the resolver returns, not when the caller stops waiting.
-The mask keeps a cancellation from separating the number from its thread, and still lets it end the wait.
+{- | Run a lookup in a thread of its own, unless eight of them are running.
+
+A lookup is a foreign call that nothing interrupts, so it continues when the caller stops waiting, and its place only becomes free when the resolver returns.
+Unresponsive name servers can therefore occupy no more than eight threads.
+The mask keeps a cancellation from separating the place from its thread, and still lets it end the wait.
 -}
-runLookup :: Connector -> IO [Address] -> IO (Either ConnectFailure [Address])
+runLookup :: Connector -> IO (NonEmpty Address) -> IO (Either ConnectFailure (NonEmpty Address))
 runLookup connector resolve = mask_ $ do
-    free <- takePlace (runningLookups connector)
+    free <- takePlace places
     if not free
         then pure (Left TooManyLookups)
         else do
             result <- newEmptyMVar
-            void (forkIO (try resolve <* finished >>= putMVar result)) `onException` finished
-            answer <- takeMVar result
-            case answer of
-                Right addresses -> pure (Right addresses)
-                Left err
-                    | isJust (fromException @IOException err) -> pure (Left UnknownHost)
-                    | otherwise -> throwIO @SomeException err
+            void . forkIO $ (try @SomeException resolve `finally` leavePlace places) >>= putMVar result
+            first (const UnknownHost) <$> takeMVar result
   where
-    finished = leavePlace (runningLookups connector)
+    places = runningLookups connector
 
 ------------------------------------------------------------------------
 -- Places
 ------------------------------------------------------------------------
 
--- | Run a fetch, or return 'Nothing' at once if eight others are running.
+-- | Run a fetch, or return 'Nothing' at once if eight others are running, because each one takes a connection and memory.
 withFreePlace :: Connector -> IO a -> IO (Maybe a)
 withFreePlace connector fetch = bracket (takePlace places) (`when` leavePlace places) $ \free ->
     if free then Just <$> fetch else pure Nothing
@@ -208,7 +217,9 @@ leavePlace places = atomicModifyIORef' places (\taken -> (taken - 1, ()))
 -- TCP
 ------------------------------------------------------------------------
 
--- | The last address has no limit of its own, because no other one is left to try.
+{- | Try the addresses in their order, each except the last for a second, because a server with a broken IPv6 network should still reach a site that also has an IPv4 address.
+The caller has to mask this, or a cancellation could lose a socket that has just been connected.
+-}
 openFirst :: Network -> PortNumber -> NonEmpty PublicAddress -> IO (Maybe (PublicAddress, Socket))
 openFirst access port (address :| others) = case nonEmpty others of
     Nothing -> attempt
@@ -242,16 +253,15 @@ newConnection receive send = do
 
 data PeerName = Named Text | Literal Address
 
-{- | The name of a host without the dot at its end, or its address if the host is one in any notation.
+{- | The address if the host is one in any notation, and otherwise the name, which has to come without the dot at its end.
 The resolver reads a host as an IPv4 address only if its last part is a number, which the last part of a name never is.
 -}
 peerName :: Text -> PublicAddress -> PeerName
 peerName host address
-    | Text.isPrefixOf "[" name || Text.all isDigit end || maybe False (Text.all isHexDigit) (Text.stripPrefix "0x" end) = Literal (publicAddress address)
-    | otherwise = Named name
+    | "[" `Text.isPrefixOf` host || Text.all isDigit end || any (Text.all isHexDigit) (Text.stripPrefix "0x" end) = Literal (publicAddress address)
+    | otherwise = Named host
   where
-    name = fromMaybe host (Text.stripSuffix "." host)
-    end = snd (Text.breakOnEnd "." name)
+    end = snd (Text.breakOnEnd "." host)
 
 data Limited = Limited (IORef Int) Socket
 
@@ -278,11 +288,14 @@ connectionError :: SomeException -> Maybe ()
 connectionError err =
     void (fromException @IOException err)
         <|> void (fromException @TLS.TLSException err)
+        -- This function is the only name that @http-client@ exports for the type of its own errors.
         <|> void (unHttpExceptionContentWrapper <$> fromException err)
 
-{- | The defaults of the library except for what it would take from the host itself.
+{- | The certificate has to belong to the host in the URL, be valid at the time of the clock, and lead to one of the authorities.
+A host that is an address needs a certificate for this address, and its connection sends no server name.
 
-It would write the keys of each connection to the file that the variable @SSLKEYLOGFILE@ names, and check certificates with the clock of the system.
+Everything else is the default of the library, except for what it would take from the machine that it runs on.
+The library would write the keys of each connection to the file that the variable @SSLKEYLOGFILE@ names, and check certificates with the clock of the system.
 -}
 tlsParameters :: Connector -> PeerName -> TLS.ClientParams
 tlsParameters connector peer =

@@ -21,7 +21,7 @@ import Data.Traversable (for)
 import Data.X509 (AltName (..))
 import Eselsohr.Article (renderTitle)
 import Eselsohr.Fetch (fetchTitle)
-import Eselsohr.Fetch.Address (Address (..), AnswerRefusal (..), publicAddress)
+import Eselsohr.Fetch.Address (Address (..), publicAddress)
 import Eselsohr.Fetch.Connect
 import Eselsohr.Fetch.Http
 import Eselsohr.Fetch.Network
@@ -106,10 +106,10 @@ refusedRedirectTests =
         "Refused redirects"
         [ testCase "a redirect that may not be followed leads to no connection"
             $ for_
-                [ ("http://127.0.0.1/", NotConnected (Refused NotPublic))
-                , ("//private.example/", NotConnected (Refused NotPublic))
-                , ("//mixed.example/", NotConnected (Refused NotPublic))
-                , ("//proxy.example/", NotConnected (Refused NotPublic))
+                [ ("http://127.0.0.1/", NotConnected NotPublic)
+                , ("//private.example/", NotConnected NotPublic)
+                , ("//mixed.example/", NotConnected NotPublic)
+                , ("//proxy.example/", NotConnected NotPublic)
                 , ("https://eselsohr.example/", NotVisited LeadsToOwnHost)
                 , ("ftp://site.example/", NotVisited InvalidRedirect)
                 , ("http://unknown.example/", NotConnected UnknownHost)
@@ -126,10 +126,10 @@ refusedRedirectTests =
                 let changing host = do
                         earlier <- lookups
                         record host
-                        if host == "site.example" && host `elem` earlier then pure [IPv4 127 0 0 1] else resolveHost (internet port) host
+                        if host == "site.example" && host `elem` earlier then pure (pure (IPv4 127 0 0 1)) else resolveHost (internet port) host
                 (network, attempts) <- recording (internet port){resolveHost = changing}
                 fetched <- fetch network "http://site.example/"
-                fetched @?= Left (NotConnected (Refused NotPublic))
+                fetched @?= Left (NotConnected NotPublic)
                 attempts >>= (@?= [(website, 80)])
         ]
 
@@ -346,12 +346,12 @@ fetch :: Network -> Text -> IO (Either PageFailure ByteString)
 fetch network url = connectorOf network >>= (`fetchFrom` url)
 
 fetchFrom :: Connector -> Text -> IO (Either PageFailure ByteString)
-fetchFrom connector = fetchPage connector eselsohr . valid . parseWebUrl
+fetchFrom connector = fetchPage connector . valid . parseWebUrl
 
 titleOf :: Network -> Text -> IO (Maybe Text)
 titleOf network url = do
     connector <- connectorOf network
-    runEff $ \io -> fmap renderTitle <$> fetchTitle (publicWeb io connector eselsohr) (valid (parseWebUrl url))
+    runEff $ \io -> fmap renderTitle <$> fetchTitle (publicWeb io connector) (valid (parseWebUrl url))
 
 ------------------------------------------------------------------------
 -- Requests and responses

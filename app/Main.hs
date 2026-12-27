@@ -33,6 +33,7 @@ import Eselsohr.Config (Config (..), PublicOrigin, bearerUrl, collectionsDirecto
 import Eselsohr.Fetch.Connect (Connector, newConnector)
 import Eselsohr.Fetch.Http (publicWeb)
 import Eselsohr.Fetch.Network (systemNetwork)
+import Eselsohr.Fetch.Visit (OwnHost)
 import Eselsohr.Id (CollectionId, parseCollectionId, renderCollectionId)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.Runtime.Turns (newTurns)
@@ -190,26 +191,25 @@ awaitingStop = do
 serve :: IO () -> Config -> (CollectionDirectory, IO Bool) -> IO ()
 serve awaitStop config (directory, inPlace) = do
     served <- try @IOException $ do
-        connector <- openWeb
+        connector <- openWeb (publicHost (configPublicOrigin config))
         -- Requests with one link then use up to about 50 of the 200 connections, and those with several links of a collection 100.
         -- The slowest page takes about 0.2 seconds, so a wait of 5 is enough for many of them.
         turns <- newTurns 100 5000000
-        Server.serve lookupEnv config (collections turns) (fmap (\found io -> publicWeb io found own) connector) (Server.writeMessage stderr) awaitStop
+        Server.serve lookupEnv config (collections turns) (flip publicWeb <$> connector) (Server.writeMessage stderr) awaitStop
     case served of
         Left err -> failWith ("The server stopped: " <> Text.pack (show err))
         Right () -> pure ()
   where
     collections = CollectionHost directory inPlace getCurrentTime getEntropy (configQuota config)
-    own = publicHost (configPublicOrigin config)
 
 {- | The connector to public websites, or 'Nothing' without a certificate of an authority.
 Nearly all fetches would fail then, because almost every website uses TLS, so the add form asks for a title instead.
 -}
-openWeb :: IO (Maybe Connector)
-openWeb = do
+openWeb :: OwnHost -> IO (Maybe Connector)
+openWeb own = do
     found <- try @IOException getSystemCertificateStore
     case found of
-        Right authorities | not (isEmptyCertificateStore authorities) -> Just <$> newConnector systemNetwork authorities getCurrentTime reportUnknownOrigin
+        Right authorities | not (isEmptyCertificateStore authorities) -> Just <$> newConnector systemNetwork authorities getCurrentTime own reportUnknownOrigin
         _ -> Nothing <$ Server.writeMessage stderr "No certificates of trusted authorities were found, so no titles are fetched, and every new article needs one. Install them, or name their file in SSL_CERT_FILE, and start Eselsohr again. If SSL_CERT_FILE or SSL_CERT_DIR is set, the server reads only what it names."
   where
     reportUnknownOrigin = Server.writeMessage stderr "The host of ESELSOHR_PUBLIC_ORIGIN cannot be resolved. Until it can be, no titles are fetched, and new articles without one get their URL instead. This message is not repeated."

@@ -13,20 +13,19 @@ An IPv4 address is public if it is in none of the refused blocks, because IPv4 h
 
 Two kinds of internal hosts look public: IPv4 hosts that a network makes reachable under an IPv6 prefix of its own, and hosts of the operator with a public address, except for the server itself.
 
-> checkAnswer server [IPv4 10 0 0 1] == Left NotPublic
-> checkAnswer server [IPv4 9 9 9 9, IPv4 10 0 0 1] == Left NotPublic
+> checkAnswer server (IPv4 9 9 9 9 :| [IPv4 10 0 0 1]) == Nothing
 -}
 module Eselsohr.Fetch.Address
     ( Address (..)
     , PublicAddress
     , publicAddress
     , ServerAddresses (..)
-    , AnswerRefusal (..)
     , checkAnswer
     ) where
 
+import Control.Monad (guard)
 import Data.Bits (shiftL, shiftR, (.|.))
-import Data.List.NonEmpty (NonEmpty, nonEmpty)
+import Data.List.NonEmpty (NonEmpty)
 import Data.Word (Word16, Word8)
 
 data Address
@@ -49,19 +48,10 @@ data ServerAddresses = ServerAddresses
     -}
     }
 
--- | Why no address of an answer may be used.
-data AnswerRefusal
-    = NoAddress
-    | -- | At least one address of the answer isn’t public or belongs to the server or its network.
-      NotPublic
-    deriving stock (Eq, Show)
-
-checkAnswer :: ServerAddresses -> [Address] -> Either AnswerRefusal (NonEmpty PublicAddress)
-checkAnswer server = maybe (Left NoAddress) (traverse checkAddress) . nonEmpty
+-- | Return 'Nothing' if one of the addresses isn’t public or belongs to the server or its network.
+checkAnswer :: ServerAddresses -> NonEmpty Address -> Maybe (NonEmpty PublicAddress)
+checkAnswer server = traverse $ \address -> PublicAddress address <$ guard (isPublic address && not (isServer address))
   where
-    checkAddress address
-        | isPublic address && not (isServer address) = Right (PublicAddress address)
-        | otherwise = Left NotPublic
     isServer address = any (address `isIn`) serverNetworks || address `elem` map unmapped (originAddresses server)
     serverNetworks = map (networkOf . unmapped) (interfaceAddresses server)
 
