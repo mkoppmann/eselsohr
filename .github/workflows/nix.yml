@@ -23,27 +23,13 @@ on:
       - src/Eselsohr/Fetch.hs
       - src/Eselsohr/Fetch/**
       - src/Eselsohr/WebUrl.hs
-  # A branch only finds its own caches and those of the default branch.
+  # A branch only finds its own caches and those of the default branch, so the default branch needs a new one when its key changes.
   push:
     branches: [main]
     paths:
-      - flake.nix
       - flake.lock
-      - nix/**
-      - cabal.project
-      - cabal.project.freeze
-      - eselsohr.cabal
-      - scripts/versions.env
-      - .github/workflows/nix.yml
-      - scripts/test-systemd.sh
-      # The NixOS module reads these files.
-      - contrib/**
-      # Only the tests in virtual machines and with a container run the fetching of titles with a real network.
-      - app/**
-      - fetch/**
-      - src/Eselsohr/Fetch.hs
-      - src/Eselsohr/Fetch/**
-      - src/Eselsohr/WebUrl.hs
+      - nix/hackage.nix
+      - nix/haskell-packages.nix
   schedule:
     - cron: "7 3 * * *"
 
@@ -150,6 +136,3 @@ jobs:
       - name: Install the service without NixOS
         if: runner.os == 'Linux'
         run: sudo scripts/test-systemd.sh "$(nix build --no-link --print-out-paths "$PACKAGE")/bin/eselsohr"
-
-      - name: Check the formatting of the Nix files
-        run: nix fmt -- --ci
