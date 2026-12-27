@@ -6,8 +6,7 @@ A generator that waits, throws, or removes the journal stops a reset in the midd
 -}
 module ResetTests (resetTests) where
 
-import BackupTests (contents, withStored, withStoredFile)
-import Control.Concurrent (threadDelay)
+import CollectionFiles
 import Control.Exception (throwIO, try)
 import Control.Monad (forM_, void, when)
 import Data.ByteString qualified as ByteString
@@ -21,15 +20,15 @@ import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Scope (..))
 import Eselsohr.Store (GrantSummary (..))
 import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, renderBearer)
-import Eselsohr.Store.SQLite.Codec (StoredGrant (..), toCollectionBytes)
+import Eselsohr.Store.SQLite.Codec (StoredGrant (..))
 import Eselsohr.Store.SQLite.Delete (deleteCollection)
 import Eselsohr.Store.SQLite.Grants (describeGrant)
 import Eselsohr.Store.SQLite.Holder (Holder (..))
-import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..), Wait (..), requestWait)
+import Eselsohr.Store.SQLite.Open (OpenError (..))
 import Eselsohr.Store.SQLite.Reset
 import LinkTree
 import SqliteFixtures
-import System.Directory (copyFile, removeFile)
+import System.Directory (removeFile)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, testCase, (@?=))
 
@@ -44,10 +43,10 @@ resultTests :: TestTree
 resultTests =
     testGroup
         "Results"
-        [ testCase "a new owner grant takes the place of all others, and the articles stay" . withStored $ \_ root stored -> do
+        [ testCase "a new owner grant takes the place of all others, and the articles stay" . withStored $ \root stored -> do
             articles <- articleRows stored
             forM_ [1, 5] $ \number -> describeGrant (holderOf stored number) >>= requireRight
-            bearer <- resetOwner fixedBytes (waitFor 0) root collection >>= requireReset
+            bearer <- resetOwner fixedBytes (waitFor 0) root collection >>= requireRight
 
             assertReplaced stored bearer
             articleRows stored >>= assertSame articles
@@ -57,31 +56,27 @@ resultTests =
             grant <- describeGrant (Holder stored bearer (pure instant)) >>= requireRight >>= requireUsable
             (summaryPermissions grant, summaryScope grant, summaryExpiresAt grant) @?= (everyPermission, WholeCollection, Nothing)
             deleteCollection (Holder stored bearer (pure instant)) >>= (@?= Right ())
-        , testCase "another reset ends the link of the one before" . withStored $ \_ root stored -> do
+        , testCase "another reset ends the link of the one before" . withStored $ \root stored -> do
             let generator byte count = pure (ByteString.replicate count byte)
-            first' <- resetOwner (generator 1) (waitFor 0) root collection >>= requireReset
-            second <- resetOwner (generator 2) (waitFor 0) root collection >>= requireReset
+            first' <- resetOwner (generator 1) (waitFor 0) root collection >>= requireRight
+            second <- resetOwner (generator 2) (waitFor 0) root collection >>= requireRight
             assertReplaced stored second
             describeGrant (Holder stored first' (pure instant)) >>= (@?= Left StoreDenied) . void
-        , testCase "the file contains the hash of the new bearer, but neither its secret nor the previous hashes and names" . withStored $ \_ root _ -> do
-            let path = pathOf root collection
+        , testCase "the file contains the hash of the new bearer, but neither its secret nor the previous hashes and names" . withStored $ \root _ -> do
+            let path = pathIn root
                 previous = map storedTokenHash (toList grantTree) <> map encodeUtf8 ["Tablet", "Contributor"]
                 contained values = (\file -> filter (`ByteString.isInfixOf` file) values) <$> ByteString.readFile path
             contained previous >>= (@?= previous)
-            bearer <- resetOwner fixedBytes (waitFor 0) root collection >>= requireReset
+            bearer <- resetOwner fixedBytes (waitFor 0) root collection >>= requireRight
             secret <- fixedBytes 32
             contained (bearerHash bearer : secret : encodeUtf8 (renderBearer bearer) : previous) >>= (@?= [bearerHash bearer])
-        , testCase "it changes no file of another collection" . withStoredFile $ \directory root -> do
-            let path = pathOf root collection
-                neighbor = pathOf root otherCollection
-            copyFile path neighbor
-            let identity = toCollectionBytes otherCollection
-            SQL.withConnection neighbor $ \connection -> SQL.execute connection "UPDATE collection_meta SET collection_id = ?" (SQL.Only identity)
-            before <- contents directory
-            _ <- resetOwner fixedBytes (waitFor 0) root collection >>= requireReset
-            after <- contents directory
+        , testCase "it changes no file of another collection" . withCollections $ \root _ -> do
+            before <- contents root
+            _ <- resetOwner fixedBytes (waitFor 0) root collection >>= requireRight
+            after <- contents root
             assertBool "nothing changed" (after /= before)
-            assertSame (filter ((/= path) . fst) before) (filter ((/= path) . fst) after)
+            let others = filter ((/= pathIn root) . fst)
+            assertSame (others before) (others after)
         , testCase "malformed grants and those that refer to nothing are replaced too"
             $ forM_
                 [ ["DELETE FROM capability_permission"]
@@ -90,9 +85,9 @@ resultTests =
                 , ["UPDATE capability SET parent_id = (SELECT id FROM capability WHERE depth = 3) WHERE depth = 2 AND petname = 'Tablet'"]
                 , ["UPDATE capability SET parent_id = zeroblob(16) WHERE depth = 3", "INSERT INTO capability_permission (capability_id, permission) VALUES (zeroblob(16), 'read')"]
                 ]
-            $ \damage -> withStored $ \_ root stored -> do
+            $ \damage -> withStored $ \root stored -> do
                 withoutForeignKeys stored $ mapM_ (SQL.execute_ stored) damage
-                resetOwner fixedBytes (waitFor 0) root collection >>= requireReset >>= assertReplaced stored
+                resetOwner fixedBytes (waitFor 0) root collection >>= requireRight >>= assertReplaced stored
         ]
 
 ------------------------------------------------------------------------
@@ -104,25 +99,23 @@ orderTests =
     testGroup
         "Order with other operations"
         [ testCase "writes that wait for a reset are denied" $
-            forM_ everyWrite $ \(name, write) -> withStored $ \_ root stored -> do
+            forM_ everyWrite $ \(name, write) -> withStored $ \root stored -> do
                 (reset, written) <- interleaved (\hold -> resetOwner (holding hold) (waitFor 0) root collection) (write (holderOf stored 5))
                 (name, written) @?= (name, Left StoreDenied)
-                requireReset reset >>= assertReplaced stored
+                requireRight reset >>= assertReplaced stored
         , testCase "writes that began before a reset finish, and it replaces the links that they stored" $
-            forM_ everyWrite $ \(name, write) -> withStored $ \_ root stored -> do
+            forM_ everyWrite $ \(name, write) -> withStored $ \root stored -> do
                 (written, reset) <- interleaved (write . pausedBy (holderOf stored 5)) (resetOwner fixedBytes (waitFor 1) root collection)
                 (name, written) @?= (name, Right ())
-                requireReset reset >>= assertReplaced stored
-        , testCase "reads see the previous grants until the reset commits" . withStored $ \_ root stored -> do
+                requireRight reset >>= assertReplaced stored
+        , testCase "reads see the previous grants until the reset commits" . withStored $ \root stored -> do
             let readBeside count = do
                     when (count == 32) $ storedGrants stored >>= assertSame (toList grantTree)
                     fixedBytes count
-            resetOwner readBeside (waitFor 0) root collection >>= requireReset >>= assertReplaced stored
+            resetOwner readBeside (waitFor 0) root collection >>= requireRight >>= assertReplaced stored
         , testCase "it waits longer than a request, whatever the lock is" $
-            forM_ ["BEGIN EXCLUSIVE", "BEGIN IMMEDIATE"] $ \begin -> withStored $ \_ root stored -> do
-                SQL.execute_ stored begin
-                let release = threadDelay (ceiling (1.4 * waitSeconds requestWait * 1000000)) >> SQL.execute_ stored "ROLLBACK"
-                blockedUntil release (resetOwner fixedBytes (waitFor 5) root collection) >>= requireReset >>= assertReplaced stored
+            forM_ ["BEGIN EXCLUSIVE", "BEGIN IMMEDIATE"] $ \begin -> withStored $ \root stored ->
+                withLongLock stored begin (resetOwner fixedBytes (waitFor 5) root collection) >>= requireRight >>= assertReplaced stored
         ]
   where
     -- The second use of the generator comes after the previous grants were deleted.
@@ -136,81 +129,61 @@ failureTests :: TestTree
 failureTests =
     testGroup
         "Failures"
-        [ testCase "an interrupted reset keeps every grant" . withStoredFile $ \directory root -> do
-            before <- contents directory
+        [ testCase "an interrupted reset keeps every grant" . withStoredFile $ \root -> do
+            before <- contents root
             uses <- newIORef (0 :: Int)
             let interrupted count = do
                     use <- atomicModifyIORef' uses (\earlier -> (earlier + 1, earlier + 1))
                     when (use == 2) $ do
-                        during <- contents directory
+                        during <- contents root
                         assertBool "nothing was written yet" (map fst during /= map fst before)
                         throwIO CallbackFailure
                     fixedBytes count
             outcome <- try (resetOwner interrupted (waitFor 0) root collection)
             either (@?= CallbackFailure) (const (assertFailure "the reset was not interrupted")) outcome
-            contents directory >>= assertSame before
-        , testCase "a generator with too few bytes keeps every grant" . withStoredFile $ \directory root -> do
-            before <- contents directory
-            forM_ [16, 32] $ \short -> do
-                resetOwner (\count -> fixedBytes (if count == short then count - 1 else count)) (waitFor 0) root collection >>= assertRefused NotStored
-                contents directory >>= assertSame before
-        , testCase "an error at the end of the commit leaves only the new grant, and another reset succeeds" . withStored $ \_ root stored -> do
+            contents root >>= assertSame before
+        , testCase "a generator with too few bytes keeps every grant" . withStoredFile $ \root ->
+            keepingFiles root . forM_ [16, 32] $ \short ->
+                resetOwner (\count -> fixedBytes (if count == short then count - 1 else count)) (waitFor 0) root collection >>= assertLeft NotStored
+        , testCase "an error at the end of the commit leaves only the new grant, and another reset succeeds" . withStored $ \root stored -> do
             -- Removing the journal is the last step of a commit.
             let withoutJournal count = do
-                    when (count == 32) $ removeFile (pathOf root collection <> "-journal")
+                    when (count == 32) $ removeFile (pathIn root <> "-journal")
                     fixedBytes count
-            resetOwner withoutJournal (waitFor 0) root collection >>= assertRefused Unconfirmed
+            resetOwner withoutJournal (waitFor 0) root collection >>= assertLeft Unconfirmed
             remaining <- storedGrants stored
             map (grantParentId . storedGrant) remaining @?= [Nothing]
             describeGrant (holderOf stored 1) >>= (@?= Left StoreDenied) . void
 
-            resetOwner (pure . (`ByteString.replicate` 3)) (waitFor 0) root collection >>= requireReset >>= assertReplaced stored
-        , testCase "a commit that a lasting read blocks keeps every grant" . withStored $ \_ root stored -> do
+            resetOwner (pure . (`ByteString.replicate` 3)) (waitFor 0) root collection >>= requireRight >>= assertReplaced stored
+        , testCase "a commit that a lasting read blocks keeps every grant" . withStored $ \root stored -> do
             SQL.execute_ stored "BEGIN DEFERRED"
             storedGrants stored >>= assertSame (toList grantTree)
             -- The commit doesn’t wait as long as the start would.
-            await (resetOwner fixedBytes (waitFor 5) root collection) >>= assertRefused (Unopened Busy)
+            await (resetOwner fixedBytes (waitFor 5) root collection) >>= assertLeft (Unopened Busy)
             SQL.execute_ stored "ROLLBACK"
             storedGrants stored >>= assertSame (toList grantTree)
-        , testCase "a collection that stays blocked is unchanged" . withStored $ \directory root stored -> do
-            before <- contents directory
-            forM_ ["BEGIN EXCLUSIVE", "BEGIN IMMEDIATE"] $ \begin -> do
+        , testCase "a collection that stays blocked is unchanged" . withStored $ \root stored ->
+            keepingFiles root . forM_ ["BEGIN EXCLUSIVE", "BEGIN IMMEDIATE"] $ \begin -> do
                 SQL.execute_ stored begin
-                resetOwner fixedBytes (waitFor 0.1) root collection >>= assertRefused (Unopened Busy)
+                resetOwner fixedBytes (waitFor 0.1) root collection >>= assertLeft (Unopened Busy)
                 SQL.execute_ stored "ROLLBACK"
-            contents directory >>= assertSame before
-        , refused "a missing collection" (Unopened Missing) (removeFile . (`pathOf` collection))
-        , refused "a collection with another identity" (Unopened InvalidMetadata) $ \root -> do
-            let identity = toCollectionBytes otherCollection
-            changing root $ \connection -> SQL.execute connection "UPDATE collection_meta SET collection_id = ?" (SQL.Only identity)
-        , refused "a newer schema version" (Unopened UnsupportedSchema) (`changing` (`SQL.execute_` "PRAGMA user_version = 2"))
-        , refused "a write-ahead log" NotStored $ \root ->
-            changing root $ \connection -> void (SQL.query_ connection "PRAGMA journal_mode = WAL" :: IO [[SQLData]])
-        , refused "a deleted collection" NoOwnerGrant $ \root ->
-            changing root $ \connection -> deleteCollection (holderOf connection 1) >>= (@?= Right ())
-        , refused "a collection that lost its owner grant" NoOwnerGrant $ \root ->
-            changing root $ \connection -> mapM_ (SQL.execute_ connection) ["PRAGMA foreign_keys = OFF", "DELETE FROM capability WHERE parent_id IS NULL"]
+        , refused "a missing collection" (Unopened Missing) removeFile
+        , refused "a collection with another identity" (Unopened InvalidMetadata) (setIdentity otherCollection)
+        , refused "a newer schema version" (Unopened UnsupportedSchema) (change ["PRAGMA user_version = 2"])
+        , refused "a write-ahead log" NotStored (change ["PRAGMA journal_mode = WAL"])
+        , refused "a deleted collection" NoOwnerGrant deleteStored
+        , refused "a collection that lost its owner grant" NoOwnerGrant (change ["DELETE FROM capability WHERE parent_id IS NULL"])
         ]
   where
-    refused :: String -> ResetError -> (CollectionDirectory -> IO ()) -> TestTree
-    refused name expected change = testCase name . withStoredFile $ \directory root -> do
-        change root
-        before <- contents directory
-        resetOwner fixedBytes (waitFor 0) root collection >>= assertRefused expected
-        contents directory >>= assertSame before
-
-    changing :: CollectionDirectory -> (Connection -> IO ()) -> IO ()
-    changing root change = withFileAt (pathOf root collection) change >>= requireRight
+    refused :: String -> ResetError -> (FilePath -> IO ()) -> TestTree
+    refused name expected prepare = testCase name . withStoredFile $ \root -> do
+        prepare (pathIn root)
+        keepingFiles root (resetOwner fixedBytes (waitFor 0) root collection) >>= assertLeft expected
 
 ------------------------------------------------------------------------
 -- Assertions
 ------------------------------------------------------------------------
-
-requireReset :: Either ResetError Bearer -> IO Bearer
-requireReset = requireRight
-
-assertRefused :: ResetError -> Either ResetError Bearer -> Assertion
-assertRefused = assertLeft
 
 assertReplaced :: Connection -> Bearer -> Assertion
 assertReplaced stored bearer = do
