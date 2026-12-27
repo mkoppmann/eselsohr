@@ -34,8 +34,7 @@ None.
 ## Dependencies and approval gates
 
 It depends on no other change.
-The decision [sqlite-library](../../decisions/sqlite-library.md) is open, and this change relies on its assumption.
-It would replace the approved decision in `openspec/config.yaml` to use the SQLite that `direct-sqlite` contains.
+The author approved [both decisions](design.md#decisions), which replace the one in `openspec/config.yaml` to use the SQLite that `direct-sqlite` contains.
 
 ## Impact
 
