@@ -3,6 +3,7 @@
 ## Purpose
 The Store, through which application code uses the presented bearer of a request without access to a database connection, SQL, the data directory, or a clock.
 The [protected-article-operations spec](../protected-article-operations/spec.md) defines what its operations check and change.
+Opening a one-time link replaces its bearer, as the [link-sharing spec](../link-sharing/spec.md) says, and offering an opening means giving a page the value that this needs.
 
 ## Requirements
 
@@ -20,7 +21,7 @@ A binding proves no authority, because every operation on the collection authori
 - **THEN** the later call is denied
 
 ### Requirement: Collection opened per operation
-Each operation SHALL open the collection, run in one transaction, and close the connection before it returns or passes on an exception.
+Each operation SHALL open the collection, run in one transaction, and close the connection before it returns or passes on an exception, except the one that only gives a value for opening a one-time link.
 So two operations can see different states of the collection, or another file.
 
 #### Scenario: Collection file replaced between operations
@@ -59,9 +60,9 @@ This clock can hold up a write transaction, so only trusted code may construct a
 - **THEN** each successful operation except offering an opening asks it once, inside of its transaction
 
 ### Requirement: Separate read and write interfaces
-Describing the bound grant, reading articles, writing them, issuing links, listing them, revoking them, and deleting the collection SHALL be separate capabilities, and a function can use only those that its caller passes.
+Describing the bound grant, reading articles, writing them, issuing links, offering an opening, opening the bound link, listing links, revoking them, and deleting the collection SHALL be separate capabilities, and a function can use only those that its caller passes.
 Code with only the first two MUST NOT be able to change anything or to list links, whatever the bearer permits.
-Previewing an addition belongs to writing, because only code that adds articles needs it.
+Previewing an addition belongs to writing, which alone needs it.
 The compiler enforces this for cooperating code.
 
 #### Scenario: Read-only composition
@@ -97,7 +98,7 @@ A fault MUST NOT be reported as a denial, and an unexpected exception MUST NOT b
 - **THEN** the operation reports a busy collection
 
 ### Requirement: Own-grant description
-The description of a valid grant SHALL contain its permissions, scope, and expiration, if any, the permissions that a link below it could have, and the time of the transaction.
+The description of a usable grant SHALL contain its permissions, scope, expiration, and additions left, if any, the permissions that a link below it could have, and the time of the transaction.
 It MUST leave out Delegate, InspectLinks, and RevokeLinks for a grant or link that can’t issue links itself, and every permission of a link below a grant that can’t.
 It MUST NOT reveal the petname, the ancestors, or another grant.
 Only a holder who can issue links learns whether its depth is three.
@@ -126,9 +127,8 @@ If the named article isn’t stored, only the requested page is returned.
 - **THEN** it receives the page of all articles that contains this one
 
 ### Requirement: Results of issuing links
-Issuing a link SHALL take its permissions, the whole collection or one article, its lifetime, and maybe a name, and nothing else.
-It returns the new bearer, the description of the link without its name, and the time from which its deadline was computed, or tells that the article is missing or that the limit of links is reached.
-No other operation returns a bearer.
+Issuing a link SHALL take its permissions, the whole collection or one article, its lifetime, maybe a name and a limit of additions, and whether it is a one-time link, and nothing else.
+It returns the new bearer, the description of the link, for a one-time link as it will be after the opening, but neither its name nor whether it is one-time, and the time from which its deadline was computed, or tells that the article is missing or that the limit of links is reached.
 
 #### Scenario: Present an issued link
 - **WHEN** application code issues a link to read one article for seven days and presents the returned bearer
@@ -136,9 +136,38 @@ No other operation returns a bearer.
 
 ### Requirement: Results of listing links
 Listing links SHALL return the time and the links below the bound grant, also expired ones, as trees, siblings newest first.
-An entry has the identifier, the name, the deadline, and the permissions that the link’s own description shows, and tells whether it reaches the collection or one article, with its title only if the bound grant may read it.
-The result MUST NOT contain a bearer, a hash, the identifier of an article, or anything about the bound grant, its ancestors, or its siblings.
+An entry has the identifier, name, deadline, additions left, and the permissions the link describes once usable, and tells if a one-time link was opened and whether it reaches one article, with its title only if the bound grant may read it.
+The result MUST NOT contain a bearer, a hash, an article’s identifier, or anything about the bound grant, its ancestors, or siblings.
 
 #### Scenario: Link to an article that the holder can’t read
 - **WHEN** application code lists links through a bearer without ReadArticles, and one of them reaches one article
 - **THEN** the entry says so without the title or the identifier of the article
+
+### Requirement: Values for opening links
+One capability, which can’t open the link, SHALL give application code a new random value for each page that offers an opening, which is stored nowhere and has no text representation besides explicit rendering.
+The value comes from the random generator alone, so it proves nothing about the bearer.
+
+#### Scenario: Value for a denied bearer
+- **WHEN** application code asks for a value through a bearer that is denied everything, and then opens the link with it
+- **THEN** it receives a value, but the opening is denied
+
+### Requirement: Results of opening a link
+With another capability, opening the bound link with such a value SHALL return the new bearer or a failure.
+Its other operation, which changes nothing, returns the same bearer if the link was opened with this value and is still valid, otherwise a denial, or a fault if the storage can’t tell.
+Besides these and issuing a link, no operation returns a bearer.
+After a fault of the opening, the link can be open nevertheless.
+
+#### Scenario: Open and ask again
+- **WHEN** application code opens an unopened link with a value and then asks for the result of this opening
+- **THEN** both return the same bearer, which can do what the link permits, while the bound one is denied
+
+#### Scenario: Another value
+- **WHEN** application code asks for the result of an opening with another value than the one that opened the link
+- **THEN** it receives a denial
+
+### Requirement: Description of an unopened grant
+The description of an unopened grant SHALL contain only its expiration and the time of the transaction, and be another kind of result than that of a usable grant, so that application code can’t confuse them.
+
+#### Scenario: Unopened grant
+- **WHEN** application code describes an unopened grant with every permission
+- **THEN** the result contains neither permissions nor a scope

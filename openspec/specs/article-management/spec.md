@@ -78,7 +78,7 @@ Without ReadArticles, the response MUST NOT tell which of the two became the tit
 
 ### Requirement: Duplicate URLs
 Adding a URL that the collection already contains, compared in canonical form, SHALL store nothing and leave the existing article unchanged.
-Unless the collection is full, a holder with ReadArticles gets a message that names this article and links to its place in the list of all articles.
+Unless the collection is full or the link used up, a holder with ReadArticles gets a message that names this article and links to its place in the list of all articles.
 For any other holder, the response MUST be the same as for a new URL, except that a nearly full disk can reject only a new one, and that only a new one takes a place of the quota.
 
 #### Scenario: Stored URL with another title
@@ -91,12 +91,12 @@ Without ReadArticles, this page MUST NOT reveal titles, tags, counts, or anythin
 An addition never gives the holder a way to read articles, not even its own.
 
 #### Scenario: Add-only contributor
-- **WHEN** a holder with only AddArticles submits an article
+- **WHEN** a holder with only AddArticles and no limit submits an article
 - **THEN** the page shows the notice and the add form, without any article, count, or link with ReadArticles
 
 ### Requirement: Collection quota
-The operator sets one quota for all collections, the number of articles that each of them can hold, and a collection that has reached it is full until it is below the quota again.
-A permitted and valid addition to a full collection MUST store and fetch nothing, and its response SHALL say that the collection is full, the same for a stored and a new URL.
+The operator sets one quota for all collections, the number of articles that each can hold, and one that has reached it is full until it is below it again.
+Unless the link is used up, a permitted and valid addition to a full collection MUST store and fetch nothing, and its response SHALL say that the collection is full, the same for a stored and a new URL.
 The quota never restricts anything else or deletes an article, even if the operator lowers it or restores a backup with more articles.
 
 #### Scenario: Last free place
@@ -155,9 +155,8 @@ The form of an invalid edit instead keeps the revision that the holder saw, so t
 
 ### Requirement: Rejected submissions
 A permitted addition or edit that is rejected SHALL change nothing and receive the holder’s page with a message about the reason.
-The status is 422 if a value is invalid, and the message names its field.
-Otherwise, it is 409, because the collection is full, a holder with ReadArticles adds a stored URL, or the edited article has changed or no longer exists.
-The submitted texts MUST stand in their form again, as escaped text, except that for a missing article, the page only says that it is gone.
+The status is 409 for any addition by a used-up link, otherwise 422 if a value is invalid, whose field the message names, and otherwise 409 if the collection is full, a holder with ReadArticles adds a stored URL, or the edited article has changed or is gone.
+Unless the article is gone, the submitted texts MUST appear again, escaped and in their form if there is one.
 
 #### Scenario: Invalid title
 - **WHEN** a holder submits an empty title for an article
@@ -210,3 +209,12 @@ The page of a rejected edit MUST contain the edited article if it exists, even i
 #### Scenario: Remove the tag that limits the list
 - **WHEN** a holder removes a tag from an article in the list of this tag
 - **THEN** it returns to the top of this list, which no longer contains the article
+
+### Requirement: Page of a link with limited additions
+The page of a holder with limited additions SHALL say at the add form how many articles the link can still add at most, and once it is used up, say so in place of the form.
+A submission after that MUST receive 409 and this page, which adds that nothing was stored now, and that another submission used the last addition, maybe the first click of a double click or one by someone else with the link.
+The submitted URL and title stand in read-only fields, so they can’t pass for text of the page.
+
+#### Scenario: Double click with a link for one article
+- **WHEN** a browser submits an article twice through a link that can add one, and only shows the second response
+- **THEN** the page says that the link is used up and explains the double click, and the article is stored once

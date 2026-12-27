@@ -37,7 +37,7 @@ None.
 ## Dependencies and approval gates
 
 This change depends on no other one, but changes the schema twice.
-The decision [opened-lifetime](../../decisions/opened-lifetime.md) is open.
+The decision [opened-lifetime](../../../decisions/opened-lifetime.md) is open.
 
 ## Impact
 
