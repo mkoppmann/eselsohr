@@ -12,7 +12,7 @@ Tasks 1.1 and 2.1 change the schema, so the stored backup of the tests has to be
   - Checks: properties of the policy and of attenuation over generated trees with unopened grants; an SQLite test that runs every operation of the Store with an unopened grant that has all permissions.
 - [x] 1.2 Open a one-time link in the Store.
   - Goal: exactly one opening succeeds, and only the secret and the state change.
-  - Scope: a request for a one-time link, which no form offers yet; the derived secret, and the two capabilities of [design.md](design.md#repeated-submissions); the deadline as [opened-lifetime](../../../decisions/opened-lifetime.md) says.
+  - Scope: a request for a one-time link, which no form offers yet; the derived secret, and the two capabilities of [design.md](design.md#repeated-submissions); [one deadline](design.md#one-deadline) for the link before and after the opening.
   - Checks: two connections for two openings, and for one beside a revocation or an expiration; every other column and grant unchanged; a used link that stays invalid whatever is opened later.
   - Execution: a second reviewer tries to get two working links, more rights, or a used link that works again.
 - [x] 1.3 Add the page that opens a link.

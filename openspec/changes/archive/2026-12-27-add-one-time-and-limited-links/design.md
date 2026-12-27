@@ -101,7 +101,8 @@ An opened link gets the same page as every other invalid one, which also names t
 
 #### One deadline
 
-The access ends when the one-time link would have, as long as the author doesn’t decide otherwise in [opened-lifetime](../../../decisions/opened-lifetime.md).
+The access ends when the one-time link would have, because the sender chooses and sees one deadline, and one that depends on the opening would tell when this happened.
+The address in the chat already stops working with the opening, and a sender who wants a shorter access can choose one day.
 
 #### Whether, but not when
 
