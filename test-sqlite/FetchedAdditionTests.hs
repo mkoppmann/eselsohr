@@ -32,6 +32,7 @@ import Eselsohr.Store.SQLite.Bearer (Bearer, newBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec (StoredArticle (..))
 import Eselsohr.Store.SQLite.Delete (deleteCollection)
 import Eselsohr.Store.SQLite.Descendants (revokeLink)
+import Eselsohr.Store.SQLite.Holder (Holder (..))
 import Eselsohr.Store.SQLite.Open (mkCollectionDirectory)
 import Eselsohr.WebUrl (WebUrl, parseWebUrl, renderWebUrl)
 import LinkTree
@@ -108,11 +109,11 @@ eventTests =
         , event "the last free place is taken" (\connection _ -> addByOwner connection otherUrl) (Right CollectionFull) (const [(otherUrl, ownTitle)])
         , testCase "the last addition is used" . withHolder [AddArticles] whole $ \connection host -> do
             limitTo 1 connection
-            let race = addArticle connection holder (pure instant) 4 (pure otherNewIdentifier) otherUrl ownTitle >>= (@?= Right Accepted)
+            let race = addArticle (Holder connection holder (pure instant)) 4 (pure otherNewIdentifier) otherUrl ownTitle >>= (@?= Right Accepted)
             add host{hostQuota = 4} holder (race >> titled) freshUrl >>= (@?= (Right LinkUsedUp, [renderWebUrl freshUrl]))
             assertArticles connection [(otherUrl, ownTitle)]
         , testCase "the collection is deleted" . withHolder [AddArticles] whole $ \connection host -> do
-            add host holder (deleteCollection connection (bearerOf 1) (pure instant) >>= (@?= Right ()) >> titled) freshUrl >>= (@?= (Left Denied, [renderWebUrl freshUrl]))
+            add host holder (deleteCollection (holderOf connection 1) >>= (@?= Right ()) >> titled) freshUrl >>= (@?= (Left Denied, [renderWebUrl freshUrl]))
             storedArticles connection >>= assertSame []
         , testCase "the URL is stored" $
             forM_ [(AlreadyStored, [AddArticles, ReadArticles]), (Accepted, [AddArticles])] $ \(expected, permissions) -> withHolder permissions whole $ \connection host -> do
@@ -125,7 +126,7 @@ eventTests =
         add host{hostClock = readIORef now} holder (answer <$ act connection (writeIORef now (later 60))) freshUrl >>= (@?= (expected, [renderWebUrl freshUrl]))
         assertArticles connection (remaining title)
     added title = [(freshUrl, title)]
-    addByOwner connection url = addArticle connection (bearerOf 1) (pure instant) 4 (pure otherNewIdentifier) url ownTitle >>= (@?= Right Accepted)
+    addByOwner connection url = addArticle (holderOf connection 1) 4 (pure otherNewIdentifier) url ownTitle >>= (@?= Right Accepted)
 
 ------------------------------------------------------------------------
 -- Failures during the request
@@ -196,7 +197,7 @@ limitTo :: Int -> Connection -> IO ()
 limitTo number connection = SQL.execute connection "UPDATE capability SET additions_left = ? WHERE depth = 2" (Only number)
 
 revoke :: Int -> Connection -> Assertion
-revoke number connection = revokeLink connection (bearerOf 1) (pure instant) (identifierOf number) >>= (@?= Right ())
+revoke number connection = revokeLink (holderOf connection 1) (identifierOf number) >>= (@?= Right ())
 
 whole :: Scope
 whole = WholeCollection

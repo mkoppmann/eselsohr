@@ -24,6 +24,7 @@ import Eselsohr.Store.SQLite.Articles (StoreError (..), deleteArticle)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Delete (deleteCollection)
 import Eselsohr.Store.SQLite.Descendants (revokeLink)
+import Eselsohr.Store.SQLite.Holder (Holder (..))
 import Eselsohr.WebUrl (renderWebUrl)
 import LinkTree
 import SqliteFixtures
@@ -45,12 +46,12 @@ resultTests =
     testGroup
         "Results"
         ( [ testCase ("link " <> show number <> " can’t delete the collection") . withTree $ \connection -> do
-                deleteCollection connection (bearerOf number) (pure instant) >>= (@?= Left StoreDenied)
+                deleteCollection (holderOf connection number) >>= (@?= Left StoreDenied)
                 assertComplete connection
           | number <- [2 .. 7]
           ]
             <> [ testCase "the owner leaves an intact file without articles and grants" . withTree $ \connection -> do
-                    deleteCollection connection (bearerOf 1) (pure instant) >>= (@?= Right ())
+                    deleteCollection (holderOf connection 1) >>= (@?= Right ())
                     assertDeleted connection
                , testCase "malformed rows and those that refer to nothing are deleted too"
                     $ forM_
@@ -67,13 +68,13 @@ resultTests =
                         SQL.execute_ connection "PRAGMA foreign_keys = OFF"
                         mapM_ (SQL.execute_ connection) damage
                         SQL.execute_ connection "PRAGMA foreign_keys = ON"
-                        deleteCollection connection (bearerOf 1) (pure instant) >>= (@?= Right ())
+                        deleteCollection (holderOf connection 1) >>= (@?= Right ())
                         assertDeleted connection
                , testCase "every bearer is denied afterward, like an unknown one" . withTree $ \connection -> do
-                    deleteCollection connection (bearerOf 1) (pure instant) >>= (@?= Right ())
+                    deleteCollection (holderOf connection 1) >>= (@?= Right ())
                     forM_ [1 .. 8] $ \number ->
-                        forM_ (("deletion", \again clock -> deleteCollection again (bearerOf number) clock) : readsOf number <> everyWriteOf number) $ \(name, operation) -> do
-                            result <- operation connection (pure instant)
+                        forM_ (("deletion", deleteCollection) : everyRead <> everyWrite) $ \(name, operation) -> do
+                            result <- operation (holderOf connection number)
                             (number, name, result) @?= (number, name, Left StoreDenied)
                     assertDeleted connection
                , testCase "the file doesn’t contain the deleted values anymore" . withTreeFile $ \path connection -> do
@@ -85,14 +86,14 @@ resultTests =
                                 <> map storedTokenHash (toList grantTree)
                         contained = (\file -> map (`ByteString.isInfixOf` file) values) <$> ByteString.readFile path
                     contained >>= (@?= map (const True) values)
-                    deleteCollection connection (bearerOf 1) (pure instant) >>= (@?= Right ())
+                    deleteCollection (holderOf connection 1) >>= (@?= Right ())
                     contained >>= (@?= map (const False) values)
                , testCase "no other operation of the owner removes the owner grant" . withTree $ \connection -> do
-                    forM_ (readsOf 1 <> everyWriteOf 1) $ \(name, operation) -> do
-                        operation connection (pure instant) >>= either (assertFailure . ((name <> ": ") <>) . show) pure
-                    forM_ [articleIdentifier, newIdentifier] $ deleteArticle connection (bearerOf 1) (pure instant) >=> (@?= Right ())
-                    forM_ [2 .. 9] $ \number -> void (revokeLink connection (bearerOf 1) (pure instant) (identifierOf number))
-                    revokeLink connection (bearerOf 1) (pure instant) (identifierOf 1) >>= (@?= Left StoreDenied)
+                    forM_ (everyRead <> everyWrite) $ \(name, operation) -> do
+                        operation (holderOf connection 1) >>= either (assertFailure . ((name <> ": ") <>) . show) pure
+                    forM_ [articleIdentifier, newIdentifier] $ deleteArticle (holderOf connection 1) >=> (@?= Right ())
+                    forM_ [2 .. 9] $ \number -> void (revokeLink (holderOf connection 1) (identifierOf number))
+                    revokeLink (holderOf connection 1) (identifierOf 1) >>= (@?= Left StoreDenied)
 
                     SQL.query_ connection "SELECT count(*) FROM article" >>= (@?= [Only (0 :: Int)])
                     remaining <- storedGrants connection
@@ -109,29 +110,29 @@ orderTests =
     testGroup
         "Order with other operations"
         [ testCase "writes that wait for a deletion are denied" $
-            forM_ (everyWriteOf 5) $ \(name, write) -> withTreeFile $ \path connection -> do
+            forM_ everyWrite $ \(name, write) -> withTreeFile $ \path connection -> do
                 result <- withFileAt path $ \other ->
-                    interleaved (deleteCollection connection (bearerOf 1)) (write other (pure instant))
+                    interleaved (deleteCollection . Holder connection (bearerOf 1)) (write (holderOf other 5))
                 (deleted, written) <- requireRight result
                 (name, deleted, written) @?= (name, Right (), Left StoreDenied)
                 assertDeleted connection
         , testCase "a second deletion that waits for the first one is denied" . withTreeFile $ \path connection -> do
             result <- withFileAt path $ \other ->
-                interleaved (deleteCollection connection (bearerOf 1)) (deleteCollection other (bearerOf 1) (pure instant))
+                interleaved (deleteCollection . Holder connection (bearerOf 1)) (deleteCollection (holderOf other 1))
             requireRight result >>= (@?= (Right (), Left StoreDenied))
             assertDeleted connection
         , testCase "reads that wait for a deletion are denied" $
-            forM_ (readsOf 5) $ \(name, readStored) -> withTreeFile $ \path connection ->
+            forM_ everyRead $ \(name, readStored) -> withTreeFile $ \path connection ->
                 deletingWhileRead path connection $ \release finished -> do
                     result <- withFileAt path $ \other -> do
                         awaitBlocked other
-                        blockedUntil release (readStored other (pure instant))
+                        blockedUntil release (readStored (holderOf other 5))
                     (name, result) @?= (name, Right (Left StoreDenied))
                     finished >>= (@?= Right ())
         , testCase "operations that began before a deletion finish, and it deletes what they stored" $
-            forM_ (readsOf 5 <> everyWriteOf 5) $ \(name, operation) -> withTreeFile $ \path connection -> do
+            forM_ (everyRead <> everyWrite) $ \(name, operation) -> withTreeFile $ \path connection -> do
                 result <- withFileAt path $ \other ->
-                    interleaved (operation other) (deleteCollection connection (bearerOf 1) (pure instant))
+                    interleaved (operation . Holder other (bearerOf 5)) (deleteCollection (holderOf connection 1))
                 (finished, deleted) <- requireRight result
                 (name, finished, deleted) @?= (name, Right (), Right ())
                 assertDeleted connection
@@ -161,7 +162,7 @@ deletingWhileRead path connection use = SQL.withConnection path $ \reader -> do
     let release = do
             rowCounts reader >>= (@?= before)
             SQL.execute_ reader "ROLLBACK"
-    bracket (forkFinally (deleteCollection connection (bearerOf 1) (pure instant)) (putMVar finished)) killThread $ \_ ->
+    bracket (forkFinally (deleteCollection (holderOf connection 1)) (putMVar finished)) killThread $ \_ ->
         use release (await (takeMVar finished) >>= either throwIO pure)
 
 ------------------------------------------------------------------------
@@ -174,14 +175,14 @@ failureTests =
         "Failures"
         [ testCase "a failure in the last statement keeps every row" . withTree $ \connection -> do
             SQL.execute_ connection "CREATE TEMP TRIGGER failing BEFORE DELETE ON main.article BEGIN SELECT RAISE(ABORT, 'failed'); END"
-            deleteCollection connection (bearerOf 1) (pure instant) >>= (@?= Left StoreFault)
+            deleteCollection (holderOf connection 1) >>= (@?= Left StoreFault)
             assertComplete connection
         , testCase "a cancellation before the commit keeps every row" . withTreeFile $ \path connection -> do
             finished <- newEmptyMVar
             SQL.withConnection path $ \reader -> do
                 SQL.execute_ reader "BEGIN DEFERRED"
                 rowCounts reader >>= (@?= completeCounts)
-                bracket (forkFinally (deleteCollection connection (bearerOf 1) (pure instant)) (putMVar finished)) killThread $ \worker -> do
+                bracket (forkFinally (deleteCollection (holderOf connection 1)) (putMVar finished)) killThread $ \worker -> do
                     -- New reads are only kept out after every row has been deleted and the commit waits.
                     requireRight =<< withFileAt path awaitBlocked
                     killThread worker
@@ -193,7 +194,7 @@ failureTests =
             SQL.withConnection path $ \reader -> do
                 SQL.execute_ reader "BEGIN DEFERRED"
                 rowCounts reader >>= (@?= completeCounts)
-                await (deleteCollection connection (bearerOf 1) (pure instant)) >>= (@?= Left StoreBusy)
+                await (deleteCollection (holderOf connection 1)) >>= (@?= Left StoreBusy)
                 SQL.execute_ reader "ROLLBACK"
             assertComplete connection
         ]

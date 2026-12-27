@@ -34,7 +34,7 @@ import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.Text (Text)
 import Data.Time (UTCTime)
-import Database.SQLite.Simple (Connection, Only (..))
+import Database.SQLite.Simple (Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Authorization (Operation (..))
 import Eselsohr.Capability (GrantSnapshot (..), Scope (..))
@@ -43,6 +43,7 @@ import Eselsohr.Link (LinkRequest (..), OpeningValue, proposeChild, renderLinkNa
 import Eselsohr.Store (IssueResult (..), IssuedLink (..), summarize)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, newBearer, openedBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromCapabilityBytes, toArticleBytes, toCapabilityBytes, toGrantRows, wholeMicroseconds)
+import Eselsohr.Store.SQLite.Holder (Holder (..))
 import Eselsohr.Store.SQLite.Internal.Authority (authorize, authorizeAt, authorizeChild)
 import Eselsohr.Store.SQLite.Internal.GrantRows (insertGrantRows)
 import Eselsohr.Store.SQLite.Internal.Random (randomUuidBytes)
@@ -67,9 +68,9 @@ type role IssuanceRequest nominal
 -- | The checked child with the hash of its bearer, this bearer, and the time on which the deadline is based.
 data IssuanceRequest tx = IssuanceRequest StoredGrant Bearer UTCTime
 
-issueLink :: Connection -> Bearer -> IO UTCTime -> LinkLimits -> (Int -> IO ByteString) -> LinkRequest -> IO (Either StoreError IssueResult)
-issueLink connection bearer clock limits randomBytes request =
-    runWriteTransaction connection bearer clock $ do
+issueLink :: Holder -> LinkLimits -> (Int -> IO ByteString) -> LinkRequest -> IO (Either StoreError IssueResult)
+issueLink holder limits randomBytes request =
+    runWriteTransaction holder $ do
         issuance <- checkIssuance randomBytes request
         full <- isFull limits issuance
         if full then pure LinkLimitReached else writeLink issuance
@@ -126,9 +127,9 @@ type role OpeningRequest nominal
 -- | The grant that may be opened, and the bearer that it gets.
 data OpeningRequest tx = OpeningRequest CapabilityId Bearer
 
-openLink :: Connection -> Bearer -> IO UTCTime -> OpeningValue -> IO (Either StoreError Text)
-openLink connection bearer clock value =
-    runWriteTransaction connection bearer clock $ checkOpening value >>= writeOpening
+openLink :: Holder -> OpeningValue -> IO (Either StoreError Text)
+openLink holder value =
+    runWriteTransaction holder $ checkOpening value >>= writeOpening
 
 checkOpening :: OpeningValue -> WriteTx tx (OpeningRequest tx)
 checkOpening value = do
@@ -142,7 +143,7 @@ writeOpening (OpeningRequest target opened) = do
     writing $ \connection -> SQL.execute connection "UPDATE capability SET token_hash = ?, one_time = 'opened' WHERE id = ?" (bearerHash opened, identifier)
     pure (renderBearer opened)
 
-openedLink :: Connection -> Bearer -> IO UTCTime -> OpeningValue -> IO (Either StoreError Text)
-openedLink connection bearer clock value = case generated (openedBearer bearer value) of
+openedLink :: Holder -> OpeningValue -> IO (Either StoreError Text)
+openedLink holder value = case generated (openedBearer (holderBearer holder) value) of
     Left err -> pure (Left err)
-    Right opened -> runReadTransaction connection opened clock (renderBearer opened <$ authorize DescribeOwnGrant)
+    Right opened -> runReadTransaction holder{holderBearer = opened} (renderBearer opened <$ authorize DescribeOwnGrant)

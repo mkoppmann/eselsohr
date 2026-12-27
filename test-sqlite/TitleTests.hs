@@ -26,6 +26,7 @@ import Eselsohr.Store (EditResult (..))
 import Eselsohr.Store.SQLite.Articles
 import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Codec
+import Eselsohr.Store.SQLite.Holder (Holder (..))
 import OwnedCollection
 import SqliteFixtures
 import System.Timeout (timeout)
@@ -92,9 +93,7 @@ authorityTests =
             result <-
                 requireRight
                     =<< runWriteTransaction
-                        connection
-                        bearer
-                        (pure instant)
+                        (Holder connection bearer (pure instant))
                         ( do
                             first <- checkEdit articleIdentifier (titled newTitle) 0
                             second <- checkEdit secondIdentifier (titled otherTitle) 7
@@ -110,9 +109,7 @@ authorityTests =
         , testCase "checking another request does not replace the earlier request's expected revision" . withTitleDatabase $ \_ connection bearer -> do
             result <-
                 runWriteTransaction
-                    connection
-                    bearer
-                    (pure instant)
+                    (Holder connection bearer (pure instant))
                     ( do
                         stale <- checkEdit articleIdentifier (titled newTitle) 1
                         _ <- checkEdit articleIdentifier (titled newTitle) 0
@@ -124,9 +121,7 @@ authorityTests =
         , testCase "executing the same title-change request twice conflicts" . withTitleDatabase $ \_ connection bearer -> do
             result <-
                 runWriteTransaction
-                    connection
-                    bearer
-                    (pure instant)
+                    (Holder connection bearer (pure instant))
                     ( do
                         request <- checkEdit articleIdentifier (titled newTitle) 0
                         _ <- writeEdit request
@@ -244,9 +239,7 @@ revisionTests =
             SQL.execute_ connection "CREATE TRIGGER ignore_title BEFORE UPDATE ON article WHEN OLD.revision = 7 BEGIN SELECT RAISE(IGNORE); END"
             result <-
                 runWriteTransaction
-                    connection
-                    bearer
-                    (pure instant)
+                    (Holder connection bearer (pure instant))
                     ( do
                         _ <- checkEdit articleIdentifier (titled newTitle) 0 >>= writeEdit
                         checkEdit secondIdentifier (titled newTitle) 7 >>= writeEdit
@@ -266,7 +259,7 @@ tagTests =
     testGroup
         "Tags"
         [ testCase "an edit replaces the title and the tags of one article at one revision" . withTitleDatabase $ \path connection bearer -> do
-            let edit title tags = editArticle connection bearer (pure instant) articleIdentifier (NewTitle title :| [NewTags (tagsFrom tags)])
+            let edit title tags = editArticle (Holder connection bearer (pure instant)) articleIdentifier (NewTitle title :| [NewTags (tagsFrom tags)])
                 first = renamed newTitle 1 (tagged (tagsFrom "haskell, security") 1 articleFixture)
                 second = tagged (tagsFrom "Über") 2 first
                 third = tagged noTags 3 second
@@ -291,23 +284,23 @@ tagTests =
                             , (NewTags (tagsFrom "last") :| [NewTitle title], [ChangeTitles, ChangeTags])
                             ]
                         attempt current (changes, needed) = do
-                            result <- editArticle connection bearer (pure instant) articleIdentifier changes (storedRevision current)
+                            result <- editArticle (Holder connection bearer (pure instant)) articleIdentifier changes (storedRevision current)
                             if all (`elem` permissions) (ReadArticles : needed)
                                 then let expected = edited changes current in assertEdited connection expected result >> pure expected
                                 else assertLeft StoreDenied result >> assertStored connection current >> pure current
                     foldM_ attempt articleFixture edits
 
                     forM_ edits $ \(changes, _) ->
-                        editArticle connection bearer (pure instant) secondIdentifier changes 7 >>= assertLeft StoreDenied
+                        editArticle (Holder connection bearer (pure instant)) secondIdentifier changes 7 >>= assertLeft StoreDenied
                     assertStored connection secondArticle
         , testCase "an edit of title and tags samples the time once" . withTitleDatabase $ \_ connection _ -> do
             bearer <- installState connection [ReadArticles, ChangeTitles, ChangeTags]
             calls <- newIORef (0 :: Int)
             let clock = modifyIORef' calls (+ 1) >> pure instant
-            void (requireRight =<< editArticle connection bearer clock articleIdentifier (NewTitle newTitle :| [NewTags noTags]) 0)
+            void (requireRight =<< editArticle (Holder connection bearer clock) articleIdentifier (NewTitle newTitle :| [NewTags noTags]) 0)
             readIORef calls >>= (@?= 1)
         , testCase "a checked request keeps its tags after another check" . withTitleDatabase $ \_ connection bearer -> do
-            result <- runWriteTransaction connection bearer (pure instant) $ do
+            result <- runWriteTransaction (Holder connection bearer (pure instant)) $ do
                 first <- checkEdit articleIdentifier (onlyTags (tagsFrom "first")) 0
                 second <- checkEdit secondIdentifier (onlyTags (tagsFrom "second")) 7
                 (,) <$> writeEdit first <*> writeEdit second
@@ -331,14 +324,14 @@ tagTests =
             tagAt connection bearer articleIdentifier noTags 2 >>= assertLeft StoreFault
         , testCase "a failure between the statements of a change rolls all of them back" . withTitleDatabase $ \_ connection bearer -> do
             SQL.execute_ connection "CREATE TRIGGER reject_tag BEFORE INSERT ON article_tag WHEN NEW.tag = 'second' BEGIN SELECT RAISE(ABORT, 'fixture'); END"
-            editArticle connection bearer (pure instant) articleIdentifier (NewTitle newTitle :| [NewTags (tagsFrom "first, second")]) 0 >>= assertLeft StoreFault
+            editArticle (Holder connection bearer (pure instant)) articleIdentifier (NewTitle newTitle :| [NewTags (tagsFrom "first, second")]) 0 >>= assertLeft StoreFault
             assertStored connection articleFixture
             assertAutocommit connection
         , testCase "an exception after a change of the tags restores them" . withTitleDatabase $ \_ connection bearer -> do
             clock <- failingOnSecondUse instant (throwIO CallbackFailure)
             result <-
                 try @CallbackFailure $
-                    runWriteTransaction connection bearer clock $ do
+                    runWriteTransaction (Holder connection bearer clock) $ do
                         _ <- checkEdit articleIdentifier titleAndTags 0 >>= writeEdit
                         checkEdit secondIdentifier (titled newTitle) 7 >>= writeEdit
             either (const (pure ())) (const (assertFailure "exception was swallowed")) result
@@ -411,9 +404,7 @@ transactionTests =
             result <-
                 try @CallbackFailure $
                     runWriteTransaction
-                        connection
-                        bearer
-                        clock
+                        (Holder connection bearer clock)
                         ( do
                             _ <- checkEdit articleIdentifier (titled newTitle) 0 >>= writeEdit
                             checkEdit secondIdentifier (titled newTitle) 7 >>= writeEdit
@@ -431,9 +422,7 @@ transactionTests =
             clock <- failingOnSecondUse instant (putMVar entered () >> takeMVar blocked)
             let action =
                     runWriteTransaction
-                        connection
-                        bearer
-                        clock
+                        (Holder connection bearer clock)
                         ( do
                             _ <- checkEdit articleIdentifier titleAndTags 0 >>= writeEdit
                             checkEdit secondIdentifier (titled newTitle) 7 >>= writeEdit
@@ -497,9 +486,7 @@ transactionTests =
             SQL.execute_ connection "CREATE TRIGGER reject_title BEFORE UPDATE ON article WHEN OLD.revision = 7 BEGIN SELECT RAISE(ROLLBACK, 'fixture'); END"
             result <-
                 runWriteTransaction
-                    connection
-                    bearer
-                    (pure instant)
+                    (Holder connection bearer (pure instant))
                     ( do
                         _ <- checkEdit articleIdentifier (titled newTitle) 0 >>= writeEdit
                         checkEdit secondIdentifier (titled newTitle) 7 >>= writeEdit
@@ -605,7 +592,7 @@ stateTests =
             assertStored connection secondArticle
         , testCase "expired and revoked bearers are denied" . withTitleDatabase $ \_ connection _ -> do
             bearer <- installState connection [ReadArticles, ChangeReadState]
-            editArticle connection bearer (pure deadline) articleIdentifier (marking Read) 0 >>= assertLeft StoreDenied
+            editArticle (Holder connection bearer (pure deadline)) articleIdentifier (marking Read) 0 >>= assertLeft StoreDenied
             revokeAncestor connection
             markAt connection bearer articleIdentifier Read 0 >>= assertLeft StoreDenied
             assertStored connection articleFixture
@@ -615,7 +602,7 @@ stateTests =
             SQL.withConnection path $ \holder -> do
                 SQL.execute_ holder "BEGIN IMMEDIATE"
                 let release = writeIORef now deadline >> SQL.execute_ holder "ROLLBACK"
-                blockedUntil release (editArticle connection bearer (readIORef now) articleIdentifier (marking Read) 0) >>= assertLeft StoreDenied
+                blockedUntil release (editArticle (Holder connection bearer (readIORef now)) articleIdentifier (marking Read) 0) >>= assertLeft StoreDenied
             assertStored connection articleFixture
         , testCase "a denial precedes article reads and revision checks" . withTitleDatabase $ \_ connection _ -> do
             bearer <- installState connection [ReadArticles, ChangeTitles]
@@ -723,13 +710,13 @@ writeAt :: Connection -> Bearer -> ArticleId -> Title -> Integer -> IO (Either S
 writeAt = writeWithClock (pure instant)
 
 writeWithClock :: IO UTCTime -> Connection -> Bearer -> ArticleId -> Title -> Integer -> IO (Either StoreError EditResult)
-writeWithClock clock connection bearer identifier = editArticle connection bearer clock identifier . titled
+writeWithClock clock connection bearer identifier = editArticle (Holder connection bearer clock) identifier . titled
 
 storedTags :: Tags
 storedTags = articleTags (storedArticle articleFixture)
 
 tagAt :: Connection -> Bearer -> ArticleId -> Tags -> Integer -> IO (Either StoreError EditResult)
-tagAt connection bearer identifier = editArticle connection bearer (pure instant) identifier . onlyTags
+tagAt connection bearer identifier = editArticle (Holder connection bearer (pure instant)) identifier . onlyTags
 
 titleAndTags :: NonEmpty Change
 titleAndTags = NewTitle newTitle :| [NewTags (tagsFrom "new")]
@@ -741,7 +728,7 @@ onlyTags :: Tags -> NonEmpty Change
 onlyTags = NonEmpty.singleton . NewTags
 
 markAt :: Connection -> Bearer -> ArticleId -> ArticleState -> Integer -> IO (Either StoreError EditResult)
-markAt connection bearer identifier = editArticle connection bearer (pure instant) identifier . marking
+markAt connection bearer identifier = editArticle (Holder connection bearer (pure instant)) identifier . marking
 
 marking :: ArticleState -> NonEmpty Change
 marking = NonEmpty.singleton . NewReadState

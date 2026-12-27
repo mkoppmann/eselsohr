@@ -31,15 +31,14 @@ import Data.Either (isRight)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Time (UTCTime)
-import Database.SQLite.Simple (Connection, Only (..), (:.) (..))
+import Database.SQLite.Simple (Only (..), (:.) (..))
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Authorization (Operation (..), decide, inspectBelow)
 import Eselsohr.Capability
 import Eselsohr.Id (CapabilityId)
 import Eselsohr.Store (GrantSummary (..), LinkList (..), LinkTarget (..), ListedLink (..), summarize)
-import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Codec
+import Eselsohr.Store.SQLite.Holder (Holder)
 import Eselsohr.Store.SQLite.Internal.Authority (authorizeChain, authorizeRevocation)
 import Eselsohr.Store.SQLite.Internal.Transaction
 
@@ -55,9 +54,9 @@ data InspectionRequest tx = InspectionRequest ValidChain Bool
 -- | A grant with its permissions, separated by single spaces, and the title of its article if this may be read.
 type LinkRow = GrantRow :. (Maybe Text, Maybe Text)
 
-listLinks :: Connection -> Bearer -> IO UTCTime -> IO (Either StoreError LinkList)
-listLinks connection bearer clock =
-    (>>= uncurry describeLinks) <$> runReadTransaction connection bearer clock (checkInspection >>= selectLinks)
+listLinks :: Holder -> IO (Either StoreError LinkList)
+listLinks holder =
+    (>>= uncurry describeLinks) <$> runReadTransaction holder (checkInspection >>= selectLinks)
 
 checkInspection :: ReadTx tx (InspectionRequest tx)
 checkInspection = do
@@ -97,9 +96,9 @@ describeLink (row :. (permissions, title)) = do
 type role RevocationRequest nominal
 newtype RevocationRequest tx = RevocationRequest CapabilityId
 
-revokeLink :: Connection -> Bearer -> IO UTCTime -> CapabilityId -> IO (Either StoreError ())
-revokeLink connection bearer clock target =
-    runWriteTransaction connection bearer clock $ checkRevocation target >>= mapM_ removeLink
+revokeLink :: Holder -> CapabilityId -> IO (Either StoreError ())
+revokeLink holder target =
+    runWriteTransaction holder $ checkRevocation target >>= mapM_ removeLink
 
 checkRevocation :: CapabilityId -> WriteTx tx (Maybe (RevocationRequest tx))
 checkRevocation target = (RevocationRequest target <$) <$> authorizeRevocation target

@@ -47,6 +47,7 @@ import Database.SQLite3 qualified as SQLite
 import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Codec (CodecError, catchConversionErrors)
+import Eselsohr.Store.SQLite.Holder (Holder (..))
 import Eselsohr.Store.SQLite.Open (Wait, requestWait, whileBlocked)
 
 ------------------------------------------------------------------------
@@ -63,12 +64,10 @@ data StoreError
     | StoreTransactionActive
     deriving stock (Eq, Show)
 
-data TxContext = TxContext Connection Bearer (IO UTCTime)
-
 data TxMode = ReadMode | WriteMode
 
 type role Tx nominal nominal representational
-newtype Tx (mode :: TxMode) tx a = Tx (TxContext -> IO (Either StoreError a))
+newtype Tx (mode :: TxMode) tx a = Tx (Holder -> IO (Either StoreError a))
 
 type ReadTx tx = Tx ReadMode tx
 type WriteTx tx = Tx WriteMode tx
@@ -81,21 +80,21 @@ instance Applicative (Tx mode tx) where
     (<*>) = ap
 
 instance Monad (Tx mode tx) where
-    Tx action >>= next = Tx $ \context -> do
-        result <- action context
+    Tx action >>= next = Tx $ \holder -> do
+        result <- action holder
         case result of
             Left err -> pure (Left err)
             Right value -> case next value of
-                Tx following -> following context
+                Tx following -> following holder
 
 ------------------------------------------------------------------------
 -- Running transactions
 ------------------------------------------------------------------------
 
-runReadTransaction :: Connection -> Bearer -> IO UTCTime -> (forall tx. ReadTx tx a) -> IO (Either StoreError a)
+runReadTransaction :: Holder -> (forall tx. ReadTx tx a) -> IO (Either StoreError a)
 runReadTransaction = runPresented ReadMode
 
-runWriteTransaction :: Connection -> Bearer -> IO UTCTime -> (forall tx. WriteTx tx a) -> IO (Either StoreError a)
+runWriteTransaction :: Holder -> (forall tx. WriteTx tx a) -> IO (Either StoreError a)
 runWriteTransaction = runPresented WriteMode
 
 {- | Write for a command of the operator, which nothing authorizes.
@@ -104,9 +103,9 @@ Only the start waits this long, because a waiting commit keeps out new reads.
 runOperatorTransaction :: Wait -> Connection -> IO (Either StoreError a) -> IO (Either StoreError a)
 runOperatorTransaction = runTransaction WriteMode
 
-runPresented :: TxMode -> Connection -> Bearer -> IO UTCTime -> (forall tx. Tx mode tx a) -> IO (Either StoreError a)
-runPresented mode connection bearer clock action = case action of
-    Tx perform -> runTransaction mode requestWait connection (perform (TxContext connection bearer clock))
+runPresented :: TxMode -> Holder -> (forall tx. Tx mode tx a) -> IO (Either StoreError a)
+runPresented mode holder action = case action of
+    Tx perform -> runTransaction mode requestWait (holderConnection holder) (perform holder)
 
 runTransaction :: TxMode -> Wait -> Connection -> IO (Either StoreError a) -> IO (Either StoreError a)
 runTransaction mode wait connection action = mask $ \restore -> do
@@ -223,13 +222,13 @@ storeCheck action =
 
 -- | The bearer for which the transaction runs.
 askBearer :: Tx mode tx Bearer
-askBearer = Tx (\(TxContext _ bearer _) -> pure (Right bearer))
+askBearer = Tx (pure . Right . holderBearer)
 
 sampleClock :: Tx mode tx UTCTime
-sampleClock = Tx (\(TxContext _ _ clock) -> Right <$> clock)
+sampleClock = Tx (fmap Right . holderClock)
 
 reading :: (Connection -> IO a) -> Tx mode tx a
-reading query = Tx (\(TxContext connection _ _) -> Right <$> query connection)
+reading query = Tx (fmap Right . query . holderConnection)
 
 writing :: (Connection -> IO a) -> WriteTx tx a
 writing = reading

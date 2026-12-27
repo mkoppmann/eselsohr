@@ -3,7 +3,7 @@ Module      : SqliteFixtures
 Description : Shared database fixtures and SQLite test assertions
 
 Most helpers keep their files and connections within the callback.
-A t'Holder' is a bearer text and the host it is presented to, and 'withPresented' runs an application function with the capabilities that the host yields for it, as the web server does.
+A t'Visitor' is a bearer text and the host it is presented to, and 'withPresented' runs an application function with the capabilities that the host yields for it, as the web server does.
 -}
 module SqliteFixtures
     ( -- * Fixture values
@@ -44,7 +44,7 @@ module SqliteFixtures
     , insertGrants
 
       -- * Presented bearers
-    , Holder (..)
+    , Visitor (..)
     , hostAt
     , withPresented
 
@@ -230,14 +230,14 @@ insertGrants connection grants = do
 -- Presented bearers
 ------------------------------------------------------------------------
 
-data Holder = Holder CollectionHost Text.Text
+data Visitor = Visitor CollectionHost Text.Text
 
 -- | A host for a directory in its place, with the generator 'fixedBytes'.
 hostAt :: UTCTime -> CollectionDirectory -> IO CollectionHost
 hostAt now directory = CollectionHost directory (pure True) (pure now) fixedBytes 5000 <$> newTurns 100 1000000
 
-withPresented :: Holder -> (forall e es. (e <: es) => Presented e -> Eff es a) -> IO a
-withPresented (Holder host bearer) use = runEff $ \io ->
+withPresented :: Visitor -> (forall e es. (e <: es) => Presented e -> Eff es a) -> IO a
+withPresented (Visitor host bearer) use = runEff $ \io ->
     withHost io host $ \collections ->
         maybe (effIO io (assertFailure "the bearer is malformed")) use (present collections bearer)
 

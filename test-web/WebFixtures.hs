@@ -97,6 +97,7 @@ import Eselsohr.Store.Runtime.Turns (newTurns)
 import Eselsohr.Store.SQLite.Bearer (bearerCollection, bearerHash, newBearer, parseBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Create (createCollection)
+import Eselsohr.Store.SQLite.Holder (Holder (..))
 import Eselsohr.Store.SQLite.Links (openLink)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, collectionPath, mkCollectionDirectory, withExistingCollection)
 import Eselsohr.Web.BearerPage (Occasion (..), Readable (..), renderBearerPage)
@@ -245,7 +246,7 @@ limitGrant collection token number = do
 openGrant :: Collection -> Text -> IO Text
 openGrant collection token = do
     bearer <- requireRight (parseBearer token)
-    withDatabase collection (\connection -> openLink connection bearer getCurrentTime (OpeningValue (ByteString.replicate 32 1))) >>= requireRight
+    withDatabase collection (\connection -> openLink (Holder connection bearer getCurrentTime) (OpeningValue (ByteString.replicate 32 1))) >>= requireRight
 
 -- | Lock out readers and writers during an action.
 holdExclusive :: Collection -> IO a -> IO a

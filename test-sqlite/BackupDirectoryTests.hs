@@ -31,6 +31,7 @@ import Eselsohr.Store.SQLite.BackupDirectory
 import Eselsohr.Store.SQLite.Check (CopyError (..), checkCopy)
 import Eselsohr.Store.SQLite.Codec (toCollectionBytes)
 import Eselsohr.Store.SQLite.Delete (deleteCollection)
+import Eselsohr.Store.SQLite.Holder (Holder (..))
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..))
 import LinkTree (bearerOf)
 import Numeric.Natural (Natural)
@@ -190,7 +191,7 @@ runTests =
             remaining target >>= (@?= map daysAgo [33, 32, 31])
             remainingOf otherCollection target >>= (@?= [now])
         , testCase "a deleted collection keeps its last backup for 30 days after the deletion" . withCollections $ \root target -> do
-            deleted <- withFileAt (pathOf root collection) $ \connection -> deleteCollection connection (bearerOf 1) (pure now)
+            deleted <- withFileAt (pathOf root collection) $ \connection -> deleteCollection (Holder connection (bearerOf 1) (pure now))
             deleted @?= Right (Right ())
             setModificationTime (pathOf root collection) (begun (daysAgo 1))
             place target (map daysAgo [33, 32])
@@ -204,7 +205,7 @@ runTests =
             remaining target >>= (@?= [])
         , testCase "a collection that is deleted during the run keeps its backup" . withCollections $ \root target -> do
             removeFile (pathOf root otherCollection)
-            deleted <- withFileAt (pathOf root collection) $ \connection -> deleteCollection connection (bearerOf 1) (pure now)
+            deleted <- withFileAt (pathOf root collection) $ \connection -> deleteCollection (Holder connection (bearerOf 1) (pure now))
             deleted @?= Right (Right ())
             setModificationTime (pathOf root collection) (addUTCTime 5 now)
             place target [daysAgo 1]
@@ -212,7 +213,7 @@ runTests =
             backUpAll (atomicModifyIORef' clock (\time -> (addUTCTime 10 time, time))) 0 days root (osPath target) >>= (@?= Just [])
             remaining target >>= (@?= [daysAgo 1])
         , testCase "the deletion of another collection, whose file has this name, keeps all backups" . withCollections $ \root target -> do
-            deleted <- withFileAt (pathOf root collection) $ \connection -> deleteCollection connection (bearerOf 1) (pure now)
+            deleted <- withFileAt (pathOf root collection) $ \connection -> deleteCollection (Holder connection (bearerOf 1) (pure now))
             deleted @?= Right (Right ())
             setIdentity (pathOf root collection) otherCollection
             setModificationTime (pathOf root collection) (begun (daysAgo 31))

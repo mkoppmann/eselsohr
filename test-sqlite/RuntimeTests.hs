@@ -103,15 +103,15 @@ operationTests =
         [ testCase "operations act only on the bearer's collection" . withCollections $ \directory host -> do
             otherTitle <- requireRight (mkTitle "Other collection")
             createCollection (collectionFile directory otherCollection) otherCollection (ownerFixture otherDigest) [retitled otherTitle 0 articleFixture]
-            let owner = Holder host goldenToken
-                other = Holder host otherToken
+            let owner = Visitor host goldenToken
+                other = Visitor host otherToken
             newTitle <- requireRight (mkTitle "Changed in A")
 
             changeWith owner articleIdentifier newTitle (Revision 0) >>= (@?= Right Edited)
             listWith owner >>= assertSame (Right [revised (retitled newTitle 1 articleFixture)])
             readWith other articleIdentifier >>= assertSame (Right (Just (revised (retitled otherTitle 0 articleFixture))))
         , testCase "an addition has the time and the identifier that the host supplies" . withCollections $ \_ host -> do
-            let owner = Holder host goldenToken
+            let owner = Visitor host goldenToken
             generated <- requireRight (parseArticleId "20212223-2425-4627-a829-2a2b2c2d2e2f")
             url <- requireRight (parseWebUrl "https://example.com/added")
             title <- requireRight (mkTitle "Added")
@@ -119,7 +119,7 @@ operationTests =
             addWith owner url title >>= (@?= Right Accepted)
             readWith owner generated >>= assertSame (Right (Just (Revised (newArticle generated title url instant) (Revision 0))))
         , testCase "an addition and its preview respect the quota of the host" . withCollections $ \_ host -> do
-            let holder limit = Holder host{hostQuota = limit} goldenToken
+            let holder limit = Visitor host{hostQuota = limit} goldenToken
                 add limit = addWith (holder limit) (articleUrl stored) (articleTitle stored)
                 preview limit = previewWith (holder limit) (articleUrl stored)
                 stored = storedArticle articleFixture
@@ -127,8 +127,8 @@ operationTests =
                 attempt 1 >>= (@?= Right CollectionFull)
                 attempt 2 >>= (@?= Right AlreadyStored)
         , testCase "a lowered quota keeps every article available until enough are deleted" . withCollections $ \_ host -> do
-            let owner = Holder host goldenToken
-                limited = Holder host{hostQuota = 1} goldenToken
+            let owner = Visitor host goldenToken
+                limited = Visitor host{hostQuota = 1} goldenToken
             second <- requireRight (parseArticleId "20212223-2425-4627-a829-2a2b2c2d2e2f")
             url <- requireRight (parseWebUrl "https://example.com/second")
             title <- requireRight (mkTitle "Second")
@@ -147,12 +147,12 @@ operationTests =
             let stored = storedArticle articleFixture
                 grant = GrantSummary (Set.singleton ReadArticles) (OneArticle articleIdentifier) (Just (addUTCTime nominalDay instant)) Set.empty Nothing
             request <- LinkRequest (Set.singleton ReadArticles) (OneArticle articleIdentifier) <$> requireRight (mkLifetime 1) <*> pure Nothing <*> pure False <*> pure Nothing
-            issued <- issueWith (Holder host goldenToken) request >>= requireRight
+            issued <- issueWith (Visitor host goldenToken) request >>= requireRight
             text <- case issued of
                 Issued (IssuedLink text issued' described) -> text <$ ((issued', described) @?= (instant, grant))
                 _ -> assertFailure "no link was issued"
 
-            let reader = Holder host text
+            let reader = Visitor host text
             withPresented reader (describeGrant . presentedGrant) >>= (@?= Right (UsableGrant (DescribedGrant instant grant)))
             withPresented reader (pure . presentedCollection) >>= (@?= collection)
             readWith reader articleIdentifier >>= assertSame (Right (Just (revised articleFixture)))
@@ -161,11 +161,11 @@ operationTests =
             listWith reader >>= assertLeft Denied
             addWith reader (articleUrl stored) (articleTitle stored) >>= (@?= Left Denied)
             issueWith reader request >>= assertLeft Denied
-            readWith (Holder host{hostClock = pure (addUTCTime nominalDay instant)} text) articleIdentifier >>= assertLeft Denied
+            readWith (Visitor host{hostClock = pure (addUTCTime nominalDay instant)} text) articleIdentifier >>= assertLeft Denied
         , testCase "a one-time link is opened with a value from the generator of the host" . withCollections $ \_ host -> do
             randomBytes <- ascendingBytes 0x20
-            let owner = Holder host{hostRandomBytes = randomBytes} goldenToken
-            sent <- Holder (host{hostRandomBytes = randomBytes}) . issuedBearer <$> (issueWith owner readRequest{requestedOneTime = True} >>= requireIssued)
+            let owner = Visitor host{hostRandomBytes = randomBytes} goldenToken
+            sent <- Visitor (host{hostRandomBytes = randomBytes}) . issuedBearer <$> (issueWith owner readRequest{requestedOneTime = True} >>= requireIssued)
             value <- offerWith sent
             other <- offerWith sent
             map openingBytes [value, other] @?= [ByteString.pack [0x50 .. 0x6f], ByteString.pack [0x70 .. 0x8f]]
@@ -173,13 +173,13 @@ operationTests =
             listWith sent >>= assertLeft Denied
 
             opened <- openWith sent value >>= requireRight
-            listWith (Holder host opened) >>= assertSame (Right [revised articleFixture])
+            listWith (Visitor host opened) >>= assertSame (Right [revised articleFixture])
             listWith sent >>= assertLeft Denied
             openWith sent value >>= (@?= Left Denied)
             openedWith sent value >>= (@?= Right opened)
             openedWith sent other >>= (@?= Left Denied)
         , testCase "an issued link is listed for the owner, and its holder sees no other link" . withCollections $ \_ host -> do
-            let owner = Holder host goldenToken
+            let owner = Visitor host goldenToken
                 permissions = Set.fromList [Delegate, InspectLinks]
             request <- LinkRequest permissions WholeCollection <$> requireRight (mkLifetime 1) <*> (Just <$> requireRight (mkLinkName "Phone")) <*> pure False <*> pure Nothing
             text <- issuedBearer <$> (issueWith owner request >>= requireIssued)
@@ -187,21 +187,21 @@ operationTests =
             listed <- inspectWith owner >>= requireRight
             listedAt listed @?= instant
             map (map (\link -> (renderLinkName <$> linkName link, linkPermissions link, linkTarget link, linkExpiresAt link)) . toList) (listedLinks listed) @?= [[(Just "Phone", permissions, EveryArticle, addUTCTime nominalDay instant)]]
-            inspectWith (Holder host text) >>= (@?= Right (LinkList instant []))
+            inspectWith (Visitor host text) >>= (@?= Right (LinkList instant []))
         , testCase "a revoked link is denied like an unknown one, and revoking it can be repeated" . withCollections $ \_ host -> do
-            let owner = Holder host goldenToken
+            let owner = Visitor host goldenToken
             text <- issuedBearer <$> (issueWith owner readRequest >>= requireIssued)
             identifiers <- map linkId . concatMap toList . listedLinks <$> (inspectWith owner >>= requireRight)
-            listWith (Holder host text) >>= assertSame (Right [revised articleFixture])
+            listWith (Visitor host text) >>= assertSame (Right [revised articleFixture])
 
             forM_ (identifiers <> identifiers) $ revokeWith owner >=> (@?= Right ())
-            listWith (Holder host text) >>= assertLeft Denied
+            listWith (Visitor host text) >>= assertLeft Denied
             inspectWith owner >>= (@?= Right (LinkList instant []))
             revokeWith owner rootIdentifier >>= (@?= Left Denied)
             listWith owner >>= assertSame (Right [revised articleFixture])
         , testCase "a holder fills a collection up to 900 links, and its owner up to 1,000" . withCollections $ \directory host -> do
             let path = collectionFile directory collection
-                drawing byte = Holder host{hostRandomBytes = \count -> pure (ByteString.replicate count byte)}
+                drawing byte = Visitor host{hostRandomBytes = \count -> pure (ByteString.replicate count byte)}
                 holder = flip drawing zeroToken
                 owner = flip drawing goldenToken
                 inserted grant = requireRight =<< withFileAt path (`insertGrant` grant)
@@ -222,8 +222,8 @@ operationTests =
             issueWith (owner 5) request >>= assertSame (Right LinkLimitReached)
         , testCase "a deletion reaches only the collection of its bearer and can be repeated" . withCollections $ \directory host -> do
             createCollection (collectionFile directory otherCollection) otherCollection (ownerFixture otherDigest) [articleFixture]
-            let owner = Holder host goldenToken
-                other = Holder host otherToken
+            let owner = Visitor host goldenToken
+                other = Visitor host otherToken
 
             deleteWith owner articleIdentifier >>= (@?= Right ())
             deleteWith owner articleIdentifier >>= (@?= Right ())
@@ -233,7 +233,7 @@ operationTests =
             createCollection (collectionFile directory otherCollection) otherCollection (ownerFixture otherDigest) [articleFixture]
             other <- ByteString.readFile (collectionFile directory otherCollection)
             files <- listDirectory directory
-            let owner = Holder host goldenToken
+            let owner = Visitor host goldenToken
 
             deleteCollectionWith owner >>= (@?= Right ())
             deleteCollectionWith owner >>= (@?= Left Denied)
@@ -241,7 +241,7 @@ operationTests =
             listDirectory directory >>= (@?= files)
             ByteString.readFile (collectionFile directory otherCollection) >>= assertSame other
         , testCase "the presented grant is described and its collection named" . withCollections $ \_ host -> do
-            let owner = Holder host goldenToken
+            let owner = Visitor host goldenToken
             withPresented owner (describeGrant . presentedGrant) >>= (@?= Right (UsableGrant (DescribedGrant instant ownerSummary)))
             withPresented owner (pure . presentedCollection) >>= (@?= collection)
         , testCase "a missing collection is denied, or a fault if its directory isn’t in its place, without creating a file" . withCollections $ \directory host -> do
@@ -249,7 +249,7 @@ operationTests =
             before <- listDirectory directory
 
             forM_ [(True, Denied), (False, Fault Unavailable)] $ \(inPlace, failure) -> do
-                let holder = Holder host{hostInPlace = pure inPlace}
+                let holder = Visitor host{hostInPlace = pure inPlace}
                     other = holder otherToken
                 listWith (holder goldenToken) >>= assertSame (Right [revised articleFixture])
                 withPresented other (describeGrant . presentedGrant) >>= (@?= Left failure)
@@ -270,13 +270,13 @@ operationTests =
             let target = directory </> "target.sqlite"
             createCollection target collection (ownerFixture goldenDigest) [articleFixture]
             createSymbolicLink target (collectionFile directory collection)
-            let owner = Holder host goldenToken
+            let owner = Visitor host goldenToken
 
             listWith owner >>= assertLeft (Fault Unavailable)
         , testCase "a read-only bearer can neither add nor change nor delete an article, nor issue, open, list, or revoke links, nor delete the collection" . withCollections $ \directory host -> do
             addDelegatedReader (collectionFile directory collection)
-            let reader = Holder host zeroToken
-                owner = Holder host goldenToken
+            let reader = Visitor host zeroToken
+                owner = Visitor host goldenToken
             newTitle <- requireRight (mkTitle "Not allowed")
             url <- requireRight (parseWebUrl "https://example.com/not-allowed")
 
@@ -292,7 +292,7 @@ operationTests =
             deleteCollectionWith reader >>= (@?= Left Denied)
             listWith owner >>= assertSame (Right [revised articleFixture])
         , testCase "a read-state change is listed afterwards and conflicts when repeated" . withCollections $ \_ host -> do
-            let owner = Holder host goldenToken
+            let owner = Visitor host goldenToken
                 expected = revised (StoredArticle (setReadState Read (storedArticle articleFixture)) 1)
             markWith owner articleIdentifier Read (Revision 0) >>= (@?= Right Edited)
             markWith owner articleIdentifier Read (Revision 0) >>= (@?= Right EditConflict)
@@ -300,7 +300,7 @@ operationTests =
         , testCase "revoking an ancestor denies the next call" . withCollections $ \directory host -> do
             let path = collectionFile directory collection
             addDelegatedReader path
-            let reader = Holder host zeroToken
+            let reader = Visitor host zeroToken
 
             listWith reader >>= assertSame (Right [revised articleFixture])
             requireRight =<< withFileAt path revokeChild
@@ -308,18 +308,18 @@ operationTests =
         , testCase "expiry between calls through an advancing clock denies the later call" . withCollections $ \directory host -> do
             addDelegatedReader (collectionFile directory collection)
             now <- newIORef instant
-            let reader = Holder host{hostClock = readIORef now} zeroToken
+            let reader = Visitor host{hostClock = readIORef now} zeroToken
 
             listWith reader >>= assertSame (Right [revised articleFixture])
             writeIORef now afterDeadline
             listWith reader >>= assertLeft Denied
         , testCase "a malformed stored row is corruption" . withCollections $ \directory host -> do
             requireRight =<< withFileAt (collectionFile directory collection) (`SQL.execute_` "UPDATE article SET url = 'invalid'")
-            let owner = Holder host goldenToken
+            let owner = Visitor host goldenToken
 
             listWith owner >>= assertLeft (Fault Corrupt)
         , testCase "a held write lock is a retryable fault" . withCollections $ \directory host -> do
-            let owner = Holder host goldenToken
+            let owner = Visitor host goldenToken
             newTitle <- requireRight (mkTitle "Blocked")
 
             SQL.withConnection (collectionFile directory collection) $ \holder -> do
@@ -337,17 +337,17 @@ operationTests =
             let shared = host{hostTurns = turns}
                 slow = shared{hostClock = putMVar entered () >> readMVar release >> pure instant}
 
-            bracket (forkIO (void (changeWith (Holder slow goldenToken) articleIdentifier newTitle (Revision 0)))) killThread $ \_ -> do
+            bracket (forkIO (void (changeWith (Visitor slow goldenToken) articleIdentifier newTitle (Revision 0)))) killThread $ \_ -> do
                 await (takeMVar entered)
-                await (listWith (Holder shared goldenToken)) >>= assertLeft (Fault Busy)
-                blockedUntil (putMVar release ()) (listWith (Holder shared zeroToken)) >>= assertSame (Right [revised (retitled newTitle 1 articleFixture)])
+                await (listWith (Visitor shared goldenToken)) >>= assertLeft (Fault Busy)
+                blockedUntil (putMVar release ()) (listWith (Visitor shared zeroToken)) >>= assertSame (Right [revised (retitled newTitle 1 articleFixture)])
         , testCase "with too many operations of its link, a request can’t start, while the later operations of others wait" . withCollections $ \_ host -> do
             newTitle <- requireRight (mkTitle "Changed first")
             turns <- newTurns 1 10000000
             entered <- newEmptyMVar
             release <- newEmptyMVar
-            let owner = Holder host{hostTurns = turns} goldenToken
-                slow = Holder host{hostTurns = turns, hostClock = putMVar entered () >> readMVar release >> pure instant} goldenToken
+            let owner = Visitor host{hostTurns = turns} goldenToken
+                slow = Visitor host{hostTurns = turns, hostClock = putMVar entered () >> readMVar release >> pure instant} goldenToken
 
             bracket (forkIO (void (changeWith slow articleIdentifier newTitle (Revision 0)))) killThread $ \_ -> do
                 await (takeMVar entered)
@@ -356,7 +356,7 @@ operationTests =
                     await (withPresented owner (describeGrant . presentedGrant)) >>= assertLeft (Fault Busy)
                     blockedUntil (putMVar release ()) (listWith owner) >>= assertSame (Right [revised (retitled newTitle 1 articleFixture)])
         , testCase "each operation opens the current collection file" . withCollections $ \directory host -> do
-            let owner = Holder host goldenToken
+            let owner = Visitor host goldenToken
             replacementTitle <- requireRight (mkTitle "Replacement")
             let replacement = directory </> "replacement.tmp"
 
@@ -373,13 +373,13 @@ operationTests =
             SQL.withConnection path $ \probe -> do
                 let sample = sampleLock probe samples
                     sampled = host{hostClock = instant <$ sample, hostRandomBytes = \count -> sample >> fixedBytes count}
-                    owner = Holder sampled goldenToken
+                    owner = Visitor sampled goldenToken
                     value = OpeningValue (ByteString.replicate 32 7)
                 listWith owner >>= assertSame (Right [revised articleFixture])
                 changeWith owner articleIdentifier newTitle (Revision 0) >>= (@?= Right Edited)
                 previewWith owner url >>= (@?= Right Accepted)
                 addWith owner url newTitle >>= (@?= Right Accepted)
-                sent <- Holder sampled . issuedBearer <$> (issueWith owner readRequest{requestedOneTime = True} >>= requireIssued)
+                sent <- Visitor sampled . issuedBearer <$> (issueWith owner readRequest{requestedOneTime = True} >>= requireIssued)
                 openWith sent value >>= assertBool "opening failed" . isRight
                 openedWith sent value >>= assertBool "repeating the opening failed" . isRight
                 inspectWith owner >>= assertBool "listing failed" . isRight
@@ -401,7 +401,7 @@ presentedTests =
         "Presented bearers"
         [ testCase "a created owner bearer reads its collection" . withHostDirectory $ \_ host -> do
             owner <- requireRight =<< Create.createCollection getEntropy (hostDirectory host)
-            listWith (Holder host (renderBearer owner)) >>= assertSame (Right [])
+            listWith (Visitor host (renderBearer owner)) >>= assertSame (Right [])
         , testCase "malformed and oversized text yields no capabilities" . withHostDirectory $ \path host -> do
             forM_ ["", "v2.", Text.dropEnd 1 goldenToken, goldenToken <> "A", Text.replicate 1000000 "A"] $ \text -> do
                 rejected <- runEff $ \io ->
@@ -419,19 +419,19 @@ applicationTests =
     testGroup
         "Application functions"
         [ testCase "a read and title change at the returned revision runs with the presented capabilities" . withCollections $ \_ host -> do
-            let owner = Holder host goldenToken
+            let owner = Visitor host goldenToken
             newTitle <- requireRight (mkTitle "Retitled")
             let expected = revised (retitled newTitle 1 articleFixture)
 
             retitleWith owner articleIdentifier newTitle >>= (@?= Right (Just Edited))
             listWith owner >>= assertSame (Right [expected])
         , testCase "a missing article stops before the title change" . withCollections $ \_ host -> do
-            let owner = Holder host goldenToken
+            let owner = Visitor host goldenToken
             missing <- requireRight (parseArticleId "123e4567-e89b-42d3-a456-426614174099")
 
             retitleWith owner missing (articleTitle (storedArticle articleFixture)) >>= (@?= Right Nothing)
         , testCase "a read-only route runs with only the reader under an owner bearer" . withCollections $ \_ host -> do
-            let owner = Holder host goldenToken
+            let owner = Visitor host goldenToken
             withPresented owner (readOnlyRoute . presentedReader) >>= assertSame (Right [articleTitle (storedArticle articleFixture)])
         ]
 
@@ -448,7 +448,7 @@ retitleArticle reader writer identifier title = do
         Right Nothing -> pure (Right Nothing)
         Right (Just (Revised _ current)) -> fmap Just <$> editArticle writer identifier (NewTitle title :| []) current
 
-retitleWith :: Holder -> ArticleId -> Title -> IO (Either Failure (Maybe EditResult))
+retitleWith :: Visitor -> ArticleId -> Title -> IO (Either Failure (Maybe EditResult))
 retitleWith holder identifier title = withPresented holder $ \presented ->
     retitleArticle (presentedReader presented) (presentedWriter presented) identifier title
 
@@ -462,7 +462,7 @@ cleanupTests =
         "Cleanup"
         [ testCase "an exception from the clock propagates after rollback" . withCollections $ \directory host -> do
             newTitle <- requireRight (mkTitle "Never stored")
-            let failing = Holder host{hostClock = throwIO CallbackFailure} goldenToken
+            let failing = Visitor host{hostClock = throwIO CallbackFailure} goldenToken
 
             result <- try @CallbackFailure (changeWith failing articleIdentifier newTitle (Revision 0))
             case result of
@@ -474,7 +474,7 @@ cleanupTests =
             entered <- newEmptyMVar
             blocked <- newEmptyMVar @()
             finished <- newEmptyMVar
-            let blocking = Holder host{hostClock = putMVar entered () >> takeMVar blocked >> pure instant} goldenToken
+            let blocking = Visitor host{hostClock = putMVar entered () >> takeMVar blocked >> pure instant} goldenToken
                 action = changeWith blocking articleIdentifier newTitle (Revision 0)
 
             bracket (forkFinally action (putMVar finished)) killThread $ \thread -> do
@@ -491,7 +491,7 @@ cleanupTests =
 -- | The article is unchanged, and another connection can take the write lock.
 assertUnchangedAndReleased :: FilePath -> CollectionHost -> Assertion
 assertUnchangedAndReleased directory host = do
-    let owner = Holder host goldenToken
+    let owner = Visitor host goldenToken
     listWith owner >>= assertSame (Right [revised articleFixture])
     released <- withFileAt (collectionFile directory collection) $ \other ->
         bracket_ (SQL.execute_ other "BEGIN EXCLUSIVE") (SQL.execute_ other "ROLLBACK") (pure ())
@@ -501,47 +501,47 @@ assertUnchangedAndReleased directory host = do
 -- Presentation fixtures
 ------------------------------------------------------------------------
 
-readWith :: Holder -> ArticleId -> IO (Either Failure (Maybe (Revised Article)))
+readWith :: Visitor -> ArticleId -> IO (Either Failure (Maybe (Revised Article)))
 readWith holder identifier = withPresented holder $ \presented -> readArticle (presentedReader presented) identifier
 
-listWith :: Holder -> IO (Either Failure [Revised Article])
+listWith :: Visitor -> IO (Either Failure [Revised Article])
 listWith holder = withPresented holder $ \presented ->
     fmap listingArticles <$> listArticles (presentedReader presented) (unlimited Everything 1) Nothing
 
-previewWith :: Holder -> WebUrl -> IO (Either Failure AddResult)
+previewWith :: Visitor -> WebUrl -> IO (Either Failure AddResult)
 previewWith holder url = withPresented holder $ \presented -> previewAddition (presentedWriter presented) url
 
-addWith :: Holder -> WebUrl -> Title -> IO (Either Failure AddResult)
+addWith :: Visitor -> WebUrl -> Title -> IO (Either Failure AddResult)
 addWith holder url title = withPresented holder $ \presented -> addArticle (presentedWriter presented) url title
 
-changeWith :: Holder -> ArticleId -> Title -> Revision -> IO (Either Failure EditResult)
+changeWith :: Visitor -> ArticleId -> Title -> Revision -> IO (Either Failure EditResult)
 changeWith holder identifier title expected = withPresented holder $ \presented ->
     editArticle (presentedWriter presented) identifier (NewTitle title :| []) expected
 
-markWith :: Holder -> ArticleId -> ArticleState -> Revision -> IO (Either Failure EditResult)
+markWith :: Visitor -> ArticleId -> ArticleState -> Revision -> IO (Either Failure EditResult)
 markWith holder identifier state expected = withPresented holder $ \presented ->
     editArticle (presentedWriter presented) identifier (NewReadState state :| []) expected
 
-deleteWith :: Holder -> ArticleId -> IO (Either Failure ())
+deleteWith :: Visitor -> ArticleId -> IO (Either Failure ())
 deleteWith holder identifier = withPresented holder $ \presented -> deleteArticle (presentedWriter presented) identifier
 
-issueWith :: Holder -> LinkRequest -> IO (Either Failure IssueResult)
+issueWith :: Visitor -> LinkRequest -> IO (Either Failure IssueResult)
 issueWith holder request = withPresented holder $ \presented -> issueLink (presentedIssuer presented) request
 
-offerWith :: Holder -> IO OpeningValue
+offerWith :: Visitor -> IO OpeningValue
 offerWith holder = withPresented holder $ \presented -> offerOpening (presentedOfferer presented)
 
-openWith, openedWith :: Holder -> OpeningValue -> IO (Either Failure Text.Text)
+openWith, openedWith :: Visitor -> OpeningValue -> IO (Either Failure Text.Text)
 openWith holder value = withPresented holder $ \presented -> openLink (presentedOpener presented) value
 openedWith holder value = withPresented holder $ \presented -> openedLink (presentedOpener presented) value
 
-inspectWith :: Holder -> IO (Either Failure LinkList)
+inspectWith :: Visitor -> IO (Either Failure LinkList)
 inspectWith holder = withPresented holder $ \presented -> listLinks (presentedInspector presented)
 
-revokeWith :: Holder -> CapabilityId -> IO (Either Failure ())
+revokeWith :: Visitor -> CapabilityId -> IO (Either Failure ())
 revokeWith holder identifier = withPresented holder $ \presented -> revokeLink (presentedRevoker presented) identifier
 
-deleteCollectionWith :: Holder -> IO (Either Failure ())
+deleteCollectionWith :: Visitor -> IO (Either Failure ())
 deleteCollectionWith holder = withPresented holder $ \presented -> deleteCollection (presentedDeleter presented)
 
 withHostDirectory :: (FilePath -> CollectionHost -> IO a) -> IO a
