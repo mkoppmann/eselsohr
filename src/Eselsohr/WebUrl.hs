@@ -14,19 +14,26 @@ module Eselsohr.WebUrl
     , renderWebUrl
     , urlHost
     , urlTarget
+    , isHttps
     ) where
 
-import Data.ByteString qualified as ByteString
-import Data.Char (isAscii, isControl, isSpace, ord, toLower)
+import Control.Monad (unless, when)
+import Data.Bifunctor (first)
+import Data.Char (isAscii, isControl, isSpace, toLower)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding qualified as Text
-import Data.Word (Word8)
+import Network.URI (URI (..), URIAuth (..))
 import Network.URI qualified as URI
-import Numeric (readHex)
 import Text.IDNA2008 qualified as IDNA
 
-newtype WebUrl = WebUrl Text
+-- | The parts of a t'URI', but without lists of characters, which would take much more memory.
+data WebUrl = WebUrl
+    { scheme :: Text
+    , host :: Text
+    , path :: Text
+    , query :: Text
+    , fragment :: Text
+    }
     deriving stock (Eq)
 
 data WebUrlError
@@ -39,105 +46,84 @@ data WebUrlError
     deriving stock (Eq, Show)
 
 parseWebUrl :: Text -> Either WebUrlError WebUrl
-parseWebUrl input = do
-    text <- checkInput input
-    uri <- maybe (Left InvalidUrlSyntax) Right (URI.parseURI text)
-    let scheme = map toLower (URI.uriScheme uri)
-    defaultPort <- case scheme of
+parseWebUrl input = parseWith URI.parseURI input >>= normalize
+
+-- | Resolve a reference, such as the target of a redirect, against the URL that answered with it.
+resolveReference :: WebUrl -> Text -> Either WebUrlError WebUrl
+resolveReference base input = do
+    reference <- parseWith URI.parseURIReference input
+    -- Resolving an absolute reference without a host could turn a part of its path into one.
+    normalize (if null (uriScheme reference) then reference `URI.relativeTo` toUri base else reference)
+
+parseWith :: (String -> Maybe URI) -> Text -> Either WebUrlError URI
+parseWith parser input = do
+    when (isTooLong input) (Left UrlTooLong)
+    when (Text.any forbidden input) (Left InvalidUrlSyntax)
+    maybe (Left InvalidUrlSyntax) Right . parser . URI.escapeURIString isAscii $ Text.unpack input
+  where
+    forbidden c = isControl c || isSpace c || c `elem` ['\\', '\x2028', '\x2029']
+
+isTooLong :: Text -> Bool
+isTooLong text = Text.compareLength text 8192 == GT
+
+normalize :: URI -> Either WebUrlError WebUrl
+normalize uri = do
+    let lowered = map toLower (uriScheme uri)
+    defaultPort <- case lowered of
         "http:" -> Right "80"
         "https:" -> Right "443"
         _ -> Left UnsupportedScheme
 
-    auth <- maybe (Left InvalidHost) Right (URI.uriAuthority uri)
-    if null (URI.uriUserInfo auth) then Right () else Left UserInfoNotAllowed
-    let port = URI.uriPort auth
-    if null port || dropWhile (== '0') (drop 1 port) == defaultPort
-        then Right ()
-        else Left NonstandardPort
+    authority <- maybe (Left InvalidHost) Right (uriAuthority uri)
+    unless (null (uriUserInfo authority)) (Left UserInfoNotAllowed)
+    let port = uriPort authority
+    unless (null port || dropWhile (== '0') (drop 1 port) == defaultPort) (Left NonstandardPort)
+    normalized <- normalizeHost (Text.pack (uriRegName authority))
 
-    host <- normalizeHost (URI.uriRegName auth)
-    let normalized =
-            uri
-                { URI.uriScheme = scheme
-                , URI.uriAuthority = Just auth{URI.uriRegName = host, URI.uriPort = ""}
+    let url =
+            WebUrl
+                { scheme = Text.pack lowered
+                , host = normalized
+                , path = Text.pack (uriPath uri)
+                , query = Text.pack (uriQuery uri)
+                , fragment = Text.pack (uriFragment uri)
                 }
-        rendered = Text.pack (URI.uriToString id normalized "")
+    when (isTooLong (renderWebUrl url)) (Left UrlTooLong)
+    Right url
 
-    if Text.compareLength rendered 8192 == GT
-        then Left UrlTooLong
-        else Right (WebUrl rendered)
+toUri :: WebUrl -> URI
+toUri url =
+    URI
+        { uriScheme = Text.unpack (scheme url)
+        , uriAuthority = Just (URIAuth "" (Text.unpack (host url)) "")
+        , uriPath = Text.unpack (path url)
+        , uriQuery = Text.unpack (query url)
+        , uriFragment = Text.unpack (fragment url)
+        }
 
--- | Resolve a reference, such as the target of a redirect, against the URL that answered with it.
-resolveReference :: WebUrl -> Text -> Either WebUrlError WebUrl
-resolveReference (WebUrl base) input = do
-    text <- checkInput input
-    reference <- maybe (Left InvalidUrlSyntax) Right (URI.parseURIReference text)
-    -- Resolving an absolute reference without a host could turn a part of its path into one.
-    if null (URI.uriScheme reference)
-        then do
-            baseUri <- maybe (Left InvalidUrlSyntax) Right (URI.parseURI (Text.unpack base))
-            parseWebUrl (Text.pack (URI.uriToString id (reference `URI.relativeTo` baseUri) ""))
-        else parseWebUrl input
-
-checkInput :: Text -> Either WebUrlError String
-checkInput input
-    | Text.compareLength input 8192 == GT = Left UrlTooLong
-    | Text.any forbiddenCharacter input = Left InvalidUrlSyntax
-    | otherwise = Right (URI.escapeURIString isAscii (Text.unpack input))
-  where
-    forbiddenCharacter c =
-        isControl c || isSpace c || c `elem` ['\\', '\x2028', '\x2029']
-
-normalizeHost :: String -> Either WebUrlError String
-normalizeHost host
-    | null host = Left InvalidHost
-    | Text.isPrefixOf "[" (Text.pack host) =
-        if URI.isIPv6address . Text.unpack . Text.dropEnd 1 . Text.drop 1 $ Text.pack host
-            then Right (map toLower host)
-            else Left InvalidHost
-    | otherwise = do
-        decoded <- decodeHost host
-        -- The IDNA library also accepts DNS presentation escapes, which URLs do not use.
-        if Text.any (== '\\') decoded then Left InvalidHost else Right ()
-        (domain, _) <-
-            either (const (Left InvalidHost)) Right $
-                IDNA.parseDomainOpts IDNA.idnLabelForms flags decoded
-        if null (IDNA.toLabels domain) then Left InvalidHost else Right ()
-
-        let ascii = IDNA.domainToAscii domain
-            trailingDot = if Text.isSuffixOf "." decoded then "." else ""
-        Right (Text.unpack (ascii <> trailingDot))
+normalizeHost :: Text -> Either WebUrlError Text
+normalizeHost name = case Text.stripPrefix "[" name >>= Text.stripSuffix "]" of
+    Just address -> do
+        unless (URI.isIPv6address (Text.unpack address)) (Left InvalidHost)
+        Right (Text.toLower name)
+    Nothing -> do
+        let decoded = Text.pack (URI.unEscapeString (Text.unpack name))
+        (domain, _) <- first (const InvalidHost) (IDNA.parseDomainOpts IDNA.idnLabelForms flags decoded)
+        when (null (IDNA.toLabels domain)) (Left InvalidHost)
+        Right (IDNA.domainToAscii domain <> if "." `Text.isSuffixOf` decoded then "." else "")
   where
     flags = IDNA.defaultIdnaFlags <> IDNA.MAPCASE <> IDNA.MAPNFC
 
-decodeHost :: String -> Either WebUrlError Text
-decodeHost host = do
-    bytes <- decode host
-    either (const (Left InvalidHost)) Right . Text.decodeUtf8' $ ByteString.pack bytes
-  where
-    decode :: String -> Either WebUrlError [Word8]
-    decode [] = Right []
-    decode ('%' : a : b : rest) = case readHex [a, b] of
-        [(byte, "")] -> (byte :) <$> decode rest
-        _ -> Left InvalidHost
-    decode ('%' : _) = Left InvalidHost
-    decode (c : rest)
-        | isAscii c = (fromIntegral (ord c) :) <$> decode rest
-        | otherwise = Left InvalidHost
-
 renderWebUrl :: WebUrl -> Text
-renderWebUrl (WebUrl url) = url
+renderWebUrl url = scheme url <> "//" <> host url <> path url <> query url <> fragment url
 
 -- | The host without user information or a port; an IPv6 address keeps its brackets.
 urlHost :: WebUrl -> Text
-urlHost = fst . splitHost
+urlHost = host
 
+-- | The path and the query, as a request contains them.
 urlTarget :: WebUrl -> Text
-urlTarget url
-    | "/" `Text.isPrefixOf` target = target
-    | otherwise = "/" <> target
-  where
-    target = Text.takeWhile (/= '#') (snd (splitHost url))
+urlTarget url = (if Text.null (path url) then "/" else path url) <> query url
 
-splitHost :: WebUrl -> (Text, Text)
-splitHost = Text.break (`elem` ['/', '?', '#']) . Text.drop 3 . snd . Text.breakOn "://" . renderWebUrl
+isHttps :: WebUrl -> Bool
+isHttps = (== "https:") . scheme
