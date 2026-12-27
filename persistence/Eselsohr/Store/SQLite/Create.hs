@@ -24,11 +24,11 @@ import Data.ByteString (ByteString)
 import Database.SQLite.Simple (Connection)
 import Eselsohr.Capability (rootGrant)
 import Eselsohr.Id (CapabilityId, CollectionId)
-import Eselsohr.Store.SQLite.Bearer (Bearer, bearerHash, newBearer)
+import Eselsohr.Store.SQLite.Bearer (Bearer, bearerHash)
 import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromCapabilityBytes, fromCollectionBytes, toGrantRow)
 import Eselsohr.Store.SQLite.Internal.Files (createPrivate)
 import Eselsohr.Store.SQLite.Internal.GrantRows (insertGrantRows)
-import Eselsohr.Store.SQLite.Internal.Random (randomUuidBytes)
+import Eselsohr.Store.SQLite.Internal.Random (randomBearer, randomId)
 import Eselsohr.Store.SQLite.Internal.Transaction (StoreError (..), runOperatorTransaction)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, collectionPath, withExistingFile)
 import Eselsohr.Store.SQLite.Schema (installSchema)
@@ -38,29 +38,22 @@ import System.IO (hClose)
 import System.IO.Error (isAlreadyExistsError)
 import System.OsPath (OsPath)
 
--- | 'CollectionExists' reports an existing path, 'CreateUnavailable' a directory that can’t hold the file, and 'CreateFault' any later failure.
+-- | 'CollectionExists' reports an existing path, 'CreateUnavailable' a file that can’t be created or opened, and 'CreateFault' one that can’t store the collection.
 data CreateError = CollectionExists | CreateUnavailable | CreateFault
     deriving stock (Eq, Show)
 
 createCollection :: (Int -> IO ByteString) -> CollectionDirectory -> IO (Either CreateError Bearer)
 createCollection randomBytes directory = do
-    identifier <- randomUuidBytes randomBytes
-    case fromCollectionBytes identifier of
-        Left _ -> pure (Left CreateFault)
-        Right collection -> do
-            owner <- newOwner randomBytes collection
-            case owner of
-                Nothing -> pure (Left CreateFault)
-                Just (root, bearer) -> fmap (bearer <$) (createCollectionWith directory collection root)
+    collection <- randomId fromCollectionBytes randomBytes
+    (root, bearer) <- newOwner randomBytes collection
+    fmap (bearer <$) (createCollectionWith directory collection root)
 
--- | Draw a new root grant and its bearer. Only a generator that returns a wrong number of bytes gives 'Nothing'.
-newOwner :: (Int -> IO ByteString) -> CollectionId -> IO (Maybe (StoredGrant, Bearer))
+-- | Draw a new root grant and its bearer.
+newOwner :: (Int -> IO ByteString) -> CollectionId -> IO (StoredGrant, Bearer)
 newOwner randomBytes collection = do
-    rootBytes <- randomUuidBytes randomBytes
-    secret <- randomBytes 32
-    pure $ case (fromCapabilityBytes rootBytes, newBearer collection secret) of
-        (Right root, Right bearer) -> Just (ownerGrant root bearer, bearer)
-        _ -> Nothing
+    root <- randomId fromCapabilityBytes randomBytes
+    bearer <- randomBearer collection randomBytes
+    pure (ownerGrant root bearer, bearer)
 
 ownerGrant :: CapabilityId -> Bearer -> StoredGrant
 ownerGrant identifier bearer =

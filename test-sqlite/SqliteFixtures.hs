@@ -60,6 +60,7 @@ module SqliteFixtures
     , requireUsable
     , assertSame
     , assertLeft
+    , assertIOException
     , await
     , assertAutocommit
     , assertEmpty
@@ -82,7 +83,7 @@ import Assertions (requireRight, valid)
 import Bluefin.Eff (Eff, type (<:))
 import Bluefin.IO (effIO, runEff)
 import Control.Concurrent (ThreadId, forkFinally, isEmptyMVar, killThread, newEmptyMVar, putMVar, takeMVar, threadDelay, yield)
-import Control.Exception (AsyncException (..), Exception (..), bracket, bracket_, throwIO, try)
+import Control.Exception (AsyncException (..), Exception (..), IOException, bracket, bracket_, throwIO, try)
 import Control.Monad (forM_, forever, unless, when)
 import Data.ByteString qualified as ByteString
 import Data.IORef (atomicModifyIORef', newIORef)
@@ -305,6 +306,9 @@ assertSame expected actual = assertBool "values differ" (expected == actual)
 
 assertLeft :: (HasCallStack, Eq e, Show e) => e -> Either e a -> Assertion
 assertLeft expected = either (@?= expected) (const (assertFailure "unexpected success"))
+
+assertIOException :: (HasCallStack) => IO a -> Assertion
+assertIOException action = try @IOException action >>= either (const (pure ())) (const (assertFailure "unexpected success"))
 
 await :: (HasCallStack) => IO a -> IO a
 await action = timeout 2000000 action >>= maybe (assertFailure "timed out") pure

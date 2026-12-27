@@ -68,7 +68,7 @@ createTests =
             Base64.decodeUnpadded (encodedSecret bearer) @?= Right (ByteString.pack [0xe0 .. 0xff])
         , testCase "a generator that returns a wrong number of bytes creates no file" . withDirectory $ \directory root ->
             forM_ [min 15, min 31, (+ 1)] $ \wrong -> do
-                createCollection (getEntropy . wrong) root >>= assertLeft CreateFault
+                assertIOException (createCollection (getEntropy . wrong) root)
                 listDirectory directory >>= (@?= [])
         , testCase "an existing file or link at the path is left unchanged" . withDirectory $ \directory root -> do
             let path = pathOf root collection
