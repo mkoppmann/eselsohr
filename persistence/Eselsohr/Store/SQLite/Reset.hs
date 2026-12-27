@@ -21,7 +21,7 @@ import Eselsohr.Store.SQLite.Codec (toGrantRows)
 import Eselsohr.Store.SQLite.Create (newOwner)
 import Eselsohr.Store.SQLite.Internal.GrantRows (deleteGrantRows, insertGrantRows)
 import Eselsohr.Store.SQLite.Internal.Transaction (StoreError (..), runOperatorTransaction)
-import Eselsohr.Store.SQLite.Open (CollectionDirectory, Connection, OpenError (..), Wait (..), withPatience)
+import Eselsohr.Store.SQLite.Open (CollectionDirectory, Connection, OpenError (..), Wait, withPatience)
 
 -- | Only 'Unconfirmed' can have changed the collection.
 data ResetError
@@ -35,17 +35,15 @@ data ResetError
     deriving stock (Eq, Show)
 
 {- | Outside of tests, the generator must be the one of the operating system, because its bytes are the secret.
-Opening and starting the transaction each wait about this many seconds, with short pauses, because writes that follow each other closely leave the collection free only for a few milliseconds.
+Opening the collection and starting the transaction each wait this long.
 -}
-resetOwner :: (Int -> IO ByteString) -> Double -> CollectionDirectory -> CollectionId -> IO (Either ResetError Bearer)
-resetOwner randomBytes seconds directory collection = do
+resetOwner :: (Int -> IO ByteString) -> Wait -> CollectionDirectory -> CollectionId -> IO (Either ResetError Bearer)
+resetOwner randomBytes wait directory collection = do
     opened <- withPatience wait directory collection $ \connection ->
         runOperatorTransaction wait connection (replaceOwner randomBytes collection connection)
     pure $ case opened of
         Left err -> Left (Unopened err)
         Right result -> either (Left . resetError) (maybe (Left NoOwnerGrant) Right) result
-  where
-    wait = Wait{waitSeconds = seconds, longestPause = 1000}
 
 resetError :: StoreError -> ResetError
 resetError = \case

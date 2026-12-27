@@ -4,8 +4,12 @@ Description : Copying a stored collection for a backup or an export
 
 The functions with a callback copy a collection, which the application may use at the same time, into a file that loses its name before it is filled, so that nothing remains of the copy when the process ends for any reason.
 The callbacks can take their time, because nothing blocks the application anymore.
+No other connection of this process may use the collection, because closing a file releases all locks that the process holds on it.
 
-'withBackup' and 'withSeparateBackup' also rebuild the copy, which leaves behind everything that belongs to no row, and check it again, so their callbacks only get a file that a restore accepts.
+SQLite never opens the stored collection for 'withSeparateBackup'.
+'withBackup' and 'withCheckedCopy' let it do this before they copy, so that it undoes an interrupted write.
+
+The backups are also rebuilt, which leaves behind everything that belongs to no row, and checked again, so their callbacks only get a file that a restore accepts.
 The first check comes before the rebuild, because SQLite would run the definitions of a foreign schema and could repair some damage without a word.
 The temporary file needs as much space as the collection, and the rebuild as much memory.
 -}
@@ -18,21 +22,19 @@ module Eselsohr.Store.SQLite.Backup
     , emptyCopies
     ) where
 
-import Control.Exception (bracket, finally, handle, mask_, try)
+import Control.Exception (bracket, finally, handle, try)
 import Control.Monad (filterM, unless)
 import Data.Bifunctor (first)
 import Data.ByteString qualified as ByteString
 import Data.Char (isAlphaNum, isAscii)
-import Data.Int (Int64)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Database.SQLite.Simple (Connection (..), Only (..))
+import Database.SQLite.Simple (Connection, Only (..))
 import Database.SQLite.Simple qualified as SQL
-import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Id (CollectionId)
 import Eselsohr.Store.SQLite.Check (CopyError (..), checkCopyOf, inOrder)
 import Eselsohr.Store.SQLite.Internal.Files (createTemporary, fileName, nameText, openRegular, pathStatus)
-import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..), Wait (..), collectionPath, directoryPath, whileBlocked, withExistingFile, withLockedCollection)
+import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..), Wait (..), collectionPath, directoryPath, whileBlocked, withExistingFile, withPatience)
 import Foreign.C.Error (Errno (..), eACCES, eAGAIN)
 import GHC.IO.Exception (IOException (..))
 import System.Directory.OsPath (listDirectory, removeFile)
@@ -54,35 +56,50 @@ data BackupError
       Refused CopyError
     deriving stock (Eq, Show)
 
--- | Pass a handle at the start of the copy to the callback, which must not keep it. The time is the one of 'withCheckedCopy'.
-withBackup :: Double -> CollectionDirectory -> CollectionId -> (Handle -> IO a) -> IO (Either BackupError a)
-withBackup seconds directory collection =
-    rebuiltCopy (directoryPath directory) collection $ \_ -> copyStored seconds directory collection
+-- | Pass a handle at the start of the copy to the callback, which must not keep it.
+withBackup :: Wait -> CollectionDirectory -> CollectionId -> (Handle -> IO a) -> IO (Either BackupError a)
+withBackup wait directory collection =
+    withRebuiltCopy (directoryPath directory) collection (copyRecovered wait directory collection)
 
-{- | Make the copy in another directory, whose absolute path contains no links.
+{- | Make the copy in the first directory, whose absolute path contains no links.
 
 Somebody who can write to the collections directory could place files there that make SQLite change others, such as a journal that names a file, which SQLite then deletes.
 So SQLite only opens the copy.
-No other connection of this process may use the collection, because closing a file releases all locks that the process holds on it.
 -}
-withSeparateBackup :: OsPath -> Double -> CollectionDirectory -> CollectionId -> (Handle -> IO a) -> IO (Either BackupError a)
-withSeparateBackup temporary seconds directory collection =
-    rebuiltCopy temporary collection $ \file _ -> copyBytes seconds (collectionPath directory collection) file
+withSeparateBackup :: OsPath -> Wait -> CollectionDirectory -> CollectionId -> (Handle -> IO a) -> IO (Either BackupError a)
+withSeparateBackup temporary wait directory collection =
+    withRebuiltCopy temporary collection (whileBlocked wait (== Left (NotOpened Busy)) . copyBytes (collectionPath directory collection))
 
--- | Pass on a file that the action filled, after a check, a rebuild, and another check.
-rebuiltCopy :: OsPath -> CollectionId -> (Handle -> Connection -> IO (Either BackupError ())) -> (Handle -> IO a) -> IO (Either BackupError a)
-rebuiltCopy temporary collection fill use = withEmptyFile temporary $ \path file -> do
-    made <- copyInto path file collection (fill file) $ \copy -> inOrder [rebuild copy, check file collection copy]
-    case made of
+-- | Pass a connection to the copy to the callback, which must not keep it.
+withCheckedCopy :: Wait -> CollectionDirectory -> CollectionId -> (Connection -> IO (Either BackupError a)) -> IO (Either BackupError a)
+withCheckedCopy wait directory collection use =
+    copyChecked (directoryPath directory) collection (copyRecovered wait directory collection) (const use)
+
+withRebuiltCopy :: OsPath -> CollectionId -> (Handle -> IO (Either BackupError ())) -> (Handle -> IO a) -> IO (Either BackupError a)
+withRebuiltCopy temporary collection fill use = copyChecked temporary collection fill $ \file copy -> do
+    rebuilt <- inOrder [avoidJournal copy, databaseStep (Right () <$ SQL.execute_ copy "VACUUM"), check file collection copy]
+    case rebuilt of
         Left err -> pure (Left err)
         Right () -> hSeek file AbsoluteSeek 0 >> Right <$> use file
 
-{- | Pass a connection to the copy to the callback, which must not keep it.
-If another connection blocks the collection, repeat opening and copying it for about this many seconds, without a lock in between.
-The pauses stay short, because additions that follow each other closely leave the collection free only for a few milliseconds.
--}
-withCheckedCopy :: Double -> CollectionDirectory -> CollectionId -> (Connection -> IO (Either BackupError a)) -> IO (Either BackupError a)
-withCheckedCopy seconds directory collection use = withEmptyFile (directoryPath directory) $ \path file -> copyInto path file collection (copyStored seconds directory collection) use
+-- | Let the action write the copy to a file in the directory, and use it if it is the one of this collection and passes the check.
+copyChecked :: OsPath -> CollectionId -> (Handle -> IO (Either BackupError ())) -> (Handle -> Connection -> IO (Either BackupError a)) -> IO (Either BackupError a)
+copyChecked temporary collection fill use = withEmptyFile temporary $ \path file -> do
+    let removeName = try @IOException (removeFile path)
+    used <- withExistingFile path $ \copy -> do
+        made <-
+            inOrder
+                [ first (const NotCopied) <$> removeName
+                , -- SQLite may read nothing before this step, because it would remember the encoding and the schema of the empty file.
+                  fill file
+                , check file collection copy
+                ]
+        case made of
+            Left err -> pure (Left err)
+            Right () -> use file copy
+    case used of
+        Left _ -> Left NotCopied <$ removeName
+        Right result -> pure result
 
 withEmptyFile :: OsPath -> (OsPath -> Handle -> IO (Either BackupError a)) -> IO (Either BackupError a)
 withEmptyFile directory use = bracket create (mapM_ (hClose . snd)) $ \case
@@ -99,25 +116,6 @@ emptyCopies directory = listDirectory directory >>= filterM isEmpty . map (direc
     isRandom part = Text.length part == 6 && Text.all (\c -> isAscii c && isAlphaNum c) part
     isEmpty path = (\status -> isRegularFile status && fileSize status == 0) <$> pathStatus path
 
--- | Remove the name of the empty file, let the action fill it, and use the copy if it is the one of this collection and passes the check.
-copyInto :: OsPath -> Handle -> CollectionId -> (Connection -> IO (Either BackupError ())) -> (Connection -> IO (Either BackupError a)) -> IO (Either BackupError a)
-copyInto path file collection fill use = do
-    used <- withExistingFile path $ \copy -> do
-        made <-
-            inOrder
-                [ first (const NotCopied) <$> removeName
-                , fill copy
-                , check file collection copy
-                ]
-        case made of
-            Left err -> pure (Left err)
-            Right () -> use copy
-    case used of
-        Left _ -> Left NotCopied <$ removeName
-        Right result -> pure result
-  where
-    removeName = try @IOException (removeFile path)
-
 -- | SQLite would look for a journal by the name that the file no longer has. Nobody needs an unfinished copy after a power loss.
 avoidJournal :: Connection -> IO (Either BackupError ())
 avoidJournal copy = databaseStep $ do
@@ -125,50 +123,20 @@ avoidJournal copy = databaseStep $ do
     SQL.execute_ copy "PRAGMA main.synchronous = OFF"
     pure (unless (journal == [Only "off"]) (Left NotCopied))
 
-copyStored :: Double -> CollectionDirectory -> CollectionId -> Connection -> IO (Either BackupError ())
-copyStored seconds directory collection copy = inOrder [avoidJournal copy, patiently seconds copyLocked]
+-- | Let SQLite open the collection before each attempt to copy it, because another write can be interrupted in between.
+copyRecovered :: Wait -> CollectionDirectory -> CollectionId -> Handle -> IO (Either BackupError ())
+copyRecovered wait directory collection copy =
+    whileBlocked wait (`elem` [Left (NotOpened Busy), Left Interrupted]) $ inOrder [recover, copyBytes (collectionPath directory collection) copy]
   where
-    copyLocked =
-        either (Left . NotOpened) id
-            <$> withLockedCollection directory collection (\stored -> inOrder [checkStored (collectionPath directory collection) stored, copyPages stored copy])
-
-patiently :: Double -> IO (Either BackupError ()) -> IO (Either BackupError ())
-patiently seconds = whileBlocked Wait{waitSeconds = seconds, longestPause = 1000} (== Left (NotOpened Busy))
-
-{- | Refuse a file that lacks its last bytes, which SQLite would read as zeros, so that the complete copy would hide the damage.
-A file with a write-ahead log can lack whole pages, which are in the log, and is refused as well.
-A longer file isn’t damaged, because SQLite shortens a file only after a commit.
--}
-checkStored :: OsPath -> Connection -> IO (Either BackupError ())
-checkStored path stored = databaseStep $ do
-    size <- try @IOException (fileSize <$> pathStatus path)
-    journal <- SQL.query_ stored "PRAGMA main.journal_mode" :: IO [Only Text]
-    pages <- SQL.query_ stored "SELECT page_count * page_size FROM pragma_page_count, pragma_page_size" :: IO [Only Int64]
-    pure $ case (size, pages) of
-        _ | journal == [Only "wal"] -> Left (Refused UnsupportedJournal)
-        (Right actual, [Only expected]) | toInteger actual >= toInteger expected -> Right ()
-        _ -> Left (Refused WrongLength)
-
--- | Copy all pages in one step. Closing the connections fails as long as a backup isn’t finished.
-copyPages :: Connection -> Connection -> IO (Either BackupError ())
-copyPages stored copy = mask_ $ do
-    started <- Direct.backupInit (connectionHandle copy) "main" (connectionHandle stored) "main"
-    case started of
-        Left _ -> pure (Left NotCopied)
-        Right backup -> do
-            copied <- Direct.backupStep backup (-1)
-            finished <- Direct.backupFinish backup
-            pure $ case (copied, finished) of
-                (Right Direct.BackupDone, Right ()) -> Right ()
-                _ -> Left NotCopied
+    recover = first NotOpened <$> withPatience wait{waitSeconds = 0} directory collection (const (pure ()))
 
 {- | Copy the file without SQLite, but under the same lock as one of its readers, so that no connection can write to the file meanwhile.
-A journal that starts with something else than a zero then belongs to an interrupted write, because SQLite only begins it like this under its exclusive lock.
+A journal that starts with something else than a zero then belongs to an interrupted write, or to an unfinished one of a program that doesn’t synchronize it, because SQLite otherwise only begins it like this under its exclusive lock.
 -}
-copyBytes :: Double -> OsPath -> Handle -> IO (Either BackupError ())
-copyBytes seconds path copy = bracket (try @IOException (openStored path)) (mapM_ (hClose . snd)) $ \case
+copyBytes :: OsPath -> Handle -> IO (Either BackupError ())
+copyBytes path copy = bracket (try @IOException (openStored path)) (mapM_ (hClose . snd)) $ \case
     Left err -> pure (Left (NotOpened (if isDoesNotExistError err then Missing else Unavailable)))
-    Right (descriptor, stored) -> patiently seconds (inOrder [lockShared descriptor, checkJournal, copied stored])
+    Right (descriptor, stored) -> inOrder [lockShared descriptor, checkJournal, copied stored]
   where
     openStored file = openRegular file ReadOnly defaultFileFlags
     checkJournal = do
@@ -199,9 +167,6 @@ copyRest from to = do
 
 check :: Handle -> CollectionId -> Connection -> IO (Either BackupError ())
 check file collection copy = first Refused <$> checkCopyOf collection file copy
-
-rebuild :: Connection -> IO (Either BackupError ())
-rebuild copy = inOrder [avoidJournal copy, databaseStep (Right () <$ SQL.execute_ copy "VACUUM")]
 
 databaseStep :: IO (Either BackupError ()) -> IO (Either BackupError ())
 databaseStep = handle (\(_ :: SQL.SQLError) -> pure (Left NotCopied))

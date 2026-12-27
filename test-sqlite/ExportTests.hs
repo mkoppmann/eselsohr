@@ -33,34 +33,39 @@ exportTests =
             SQL.execute_ stored "UPDATE article SET state = 'read' WHERE rowid % 2 = 0"
             before <- contents directory
 
-            exported <- allArticles 0 root collection >>= requireRight
+            exported <- allArticles (waitFor 0) root collection >>= requireRight
             contents directory >>= assertSame before
             articles <- SQL.query_ stored selectArticles >>= mapM (fmap storedArticle . requireRight . fromArticleRow)
             assertSame (sortOn (\article -> (Down (articleCreatedAt article), articleId article)) articles) exported
             [length (filter ((== state) . articleState) exported) | state <- [Unread, Read]] @?= [31, 31]
         , testCase "nothing locks the collection while the articles are used" . withStored $ \_ root stored -> do
-            exported <- allArticles 0 root collection
+            exported <- allArticles (waitFor 0) root collection
             SQL.withExclusiveTransaction stored (pure ())
             length <$> exported @?= Right 2
         , testCase "it waits longer than a request" . withStored $ \_ root stored -> do
             SQL.execute_ stored "BEGIN EXCLUSIVE"
             let release = threadDelay (ceiling (1.4 * waitSeconds requestWait * 1000000)) >> SQL.execute_ stored "ROLLBACK"
-            exported <- blockedUntil release (allArticles 5 root collection)
+            exported <- blockedUntil release (allArticles (waitFor 5) root collection)
             length <$> exported @?= Right 2
         , testCase "a collection that can’t be backed up can’t be exported either" . withStored $ \_ root stored -> do
-            allArticles 0 root otherCollection >>= refusal (CopyFailed (NotOpened Missing))
+            allArticles (waitFor 0) root otherCollection >>= refusal (CopyFailed (NotOpened Missing))
             SQL.execute_ stored "BEGIN EXCLUSIVE"
-            allArticles 0 root collection >>= refusal (CopyFailed (NotOpened Busy))
+            allArticles (waitFor 0) root collection >>= refusal (CopyFailed (NotOpened Busy))
             SQL.execute_ stored "ROLLBACK"
             mapM_ (SQL.execute_ stored) ["DELETE FROM capability_permission", "DELETE FROM capability"]
-            allArticles 0 root collection >>= refusal (CopyFailed (Refused NoOwner))
+            allArticles (waitFor 0) root collection >>= refusal (CopyFailed (Refused NoOwner))
+        , testCase "a collection with another text encoding is refused" . withDirectory $ \_ root -> do
+            SQL.withConnection (pathOf root collection) $ \connection -> do
+                SQL.execute_ connection "PRAGMA encoding = 'UTF-16le'"
+                createSchema connection collection
+            allArticles (waitFor 0) root collection >>= refusal (CopyFailed (Refused ForeignSchema))
         , testCase "one malformed article among valid ones fails the export" $
             forM_ malformations $ \change ->
                 withStored $ \_ root stored -> do
                     fill stored
-                    allArticles 0 root collection >>= (@?= Right 62) . fmap length
+                    allArticles (waitFor 0) root collection >>= (@?= Right 62) . fmap length
                     SQL.execute_ stored change
-                    allArticles 0 root collection >>= refusal MalformedArticle
+                    allArticles (waitFor 0) root collection >>= refusal MalformedArticle
         ]
   where
     -- The check of the copy accepts these.

@@ -19,7 +19,6 @@ module Eselsohr.Store.SQLite.Open
     , storedCollections
     , withExistingCollection
     , withPatience
-    , withLockedCollection
     , recoverCollection
     , Connection
     , checkCollection
@@ -32,6 +31,7 @@ module Eselsohr.Store.SQLite.Open
     , Wait (..)
     , whileBlocked
     , requestWait
+    , commandWait
     ) where
 
 import Control.Concurrent (threadDelay)
@@ -94,18 +94,6 @@ withExistingCollection = withPatience requestWait
 withPatience :: Wait -> CollectionDirectory -> CollectionId -> (Connection -> IO a) -> IO (Either OpenError a)
 withPatience wait directory collection = withCheckedFile (collectionPath directory collection) $ \connection ->
     whileBlocked wait (== Left Busy) (checkCollection connection collection)
-
-{- | Open a collection for a callback that only reads, and keep the read lock of the checks until it has ended.
-This doesn’t wait for the lock, so the caller can repeat it without holding one in between.
-Beside writes that follow each other closely, one moment in which the collection is free is then enough.
--}
-withLockedCollection :: CollectionDirectory -> CollectionId -> (Connection -> IO a) -> IO (Either OpenError a)
-withLockedCollection directory collection = withCheckedFile (collectionPath directory collection) $ \connection -> do
-    -- The first query of the transaction takes the lock, and closing the connection releases it.
-    begun <- databaseCheck (SQL.execute_ connection "BEGIN DEFERRED")
-    case begun of
-        Left err -> pure (Left err)
-        Right () -> checkCollection connection collection
 
 {- | Let SQLite undo an interrupted transaction and look at the result, for a caller that replaces or removes the file afterward.
 Another connection that reads or writes makes this fail with 'Busy', without a wait.
@@ -302,3 +290,9 @@ whileBlocked wait blocked action = do
 -- | Somebody waits for the page, so this is short, but with long pauses, so that many waiting threads don’t keep the processor busy themselves.
 requestWait :: Wait
 requestWait = Wait{waitSeconds = 0.5, longestPause = 50000}
+
+{- | A missing backup is worse than a late one, so this is longer than the wait of a request.
+The pauses stay short, because writes that follow each other closely leave the collection free only for a few milliseconds.
+-}
+commandWait :: Wait
+commandWait = Wait{waitSeconds = 10, longestPause = 1000}

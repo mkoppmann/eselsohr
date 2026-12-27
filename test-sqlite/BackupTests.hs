@@ -28,7 +28,7 @@ import Eselsohr.Store.SQLite.Codec (toCollectionBytes)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..), Wait (..), mkCollectionDirectory, requestWait)
 import LinkTree (withTreeFile)
 import SqliteFixtures
-import System.Directory (copyFile, createDirectoryIfMissing, doesFileExist, listDirectory, removeDirectory, removeFile)
+import System.Directory (copyFile, createDirectoryIfMissing, doesFileExist, listDirectory, removeFile)
 import System.FilePath (takeDirectory, (</>))
 import System.IO (Handle, IOMode (..), withBinaryFile)
 import System.IO.Temp (withSystemTempDirectory)
@@ -55,7 +55,7 @@ copyTests =
             copyFile (pathOf root collection) (pathOf root otherCollection)
             before <- contents directory
 
-            backup <- withBackup 0 root collection ByteString.hGetContents >>= requireRight
+            backup <- withBackup (waitFor 0) root collection ByteString.hGetContents >>= requireRight
             contents directory >>= assertSame before
             withFile backup $ \path -> do
                 withBinaryFile path ReadMode (withFileAt path . checkCopy) >>= (@?= Right (Right collection))
@@ -72,10 +72,10 @@ copyTests =
             let remains = ["Filler", "https://example.com/filler", "deleted tag", "Deleted link", ByteString.drop 8 (ByteString.take 32 tokenHash)]
                 foundIn bytes = filter (`ByteString.isInfixOf` bytes) remains
             ByteString.readFile (pathOf root collection) >>= (@?= remains) . foundIn
-            withBackup 0 root collection ByteString.hGetContents >>= requireRight >>= (@?= []) . foundIn
+            withBackup (waitFor 0) root collection ByteString.hGetContents >>= requireRight >>= (@?= []) . foundIn
         , testCase "it belongs to a file without a name that only its owner could open" . withStored $ \directory root _ -> do
             before <- listDirectory directory
-            result <- withBackup 0 root collection $ \copy -> do
+            result <- withBackup (waitFor 0) root collection $ \copy -> do
                 listDirectory directory >>= (@?= before)
                 descriptor <- handleToFd copy
                 status <- getFdStatus descriptor
@@ -87,7 +87,7 @@ copyTests =
             expected <- rows stored
             original <- ByteString.readFile (pathOf root collection)
             withInterruptedWrite directory root stored $ \interrupted other -> do
-                backup <- withBackup 0 other collection ByteString.hGetContents >>= requireRight
+                backup <- withBackup (waitFor 0) other collection ByteString.hGetContents >>= requireRight
                 withFile backup $ \copy -> SQL.withConnection copy rows >>= assertSame expected
                 contents interrupted >>= assertSame [(pathOf other collection, original)]
         , testCase "a separate one contains every row too, and changes neither directory" . withStored $ \directory root stored -> do
@@ -97,7 +97,7 @@ copyTests =
             forM_ ["", ByteString.replicate 512 0] $ \journal -> withSystemTempDirectory "eselsohr-separate" $ \temporary -> do
                 ByteString.writeFile (pathOf root collection <> "-journal") journal
                 before <- contents directory
-                backup <- withSeparateBackup (osPath temporary) 0 root collection ByteString.hGetContents >>= requireRight
+                backup <- withSeparateBackup (osPath temporary) (waitFor 0) root collection ByteString.hGetContents >>= requireRight
                 withFile backup $ \copy -> SQL.withConnection copy rows >>= assertSame expected
                 listDirectory temporary >>= (@?= [])
                 contents directory >>= assertSame before
@@ -105,10 +105,10 @@ copyTests =
             fill stored
             withInterruptedWrite directory root stored $ \interrupted other -> withSystemTempDirectory "eselsohr-separate" $ \temporary -> do
                 before <- contents interrupted
-                let separate = withSeparateBackup (osPath temporary) 0 other collection (const (pure ()))
+                let separate = withSeparateBackup (osPath temporary) (waitFor 0) other collection (const (pure ()))
                 separate >>= (@?= Left Interrupted)
                 contents interrupted >>= assertSame before
-                withBackup 0 other collection (const (pure ())) >>= (@?= Right ())
+                withBackup (waitFor 0) other collection (const (pure ())) >>= (@?= Right ())
                 separate >>= (@?= Right ())
         ]
 
@@ -123,16 +123,24 @@ lockingTests =
         [ testCase "nothing locks the collection while the copy is used, not even for another backup" . withStored $ \directory root stored -> do
             ByteString.writeFile (directory </> "backupAbc123.tmp") ""
             before <- contents directory
-            result <- withBackup 0 root collection $ \first -> do
+            result <- withBackup (waitFor 0) root collection $ \first -> do
                 SQL.withExclusiveTransaction stored (pure ())
-                second <- withBackup 0 root collection ByteString.hGetContents
+                second <- withBackup (waitFor 0) root collection ByteString.hGetContents
                 (== second) . Right <$> ByteString.hGetContents first
             result @?= Right True
             contents directory >>= assertSame before
         , testCase "a backup waits longer than a request" . withStored $ \_ root stored -> do
             SQL.execute_ stored "BEGIN EXCLUSIVE"
             let release = threadDelay (ceiling (1.4 * waitSeconds requestWait * 1000000)) >> SQL.execute_ stored "ROLLBACK"
-            result <- blockedUntil release (withBackup 5 root collection (const (pure ())))
+            result <- blockedUntil release (withBackup (waitFor 5) root collection (const (pure ())))
+            result @?= Right ()
+        , testCase "a backup waits for the end of a change whose journal looks like the one of an interrupted write" . withStored $ \_ root stored -> do
+            -- The journal is complete before the change locks out readers if SQLite doesn’t synchronize it.
+            SQL.execute_ stored "PRAGMA synchronous = OFF"
+            SQL.execute_ stored "BEGIN IMMEDIATE"
+            SQL.execute_ stored "UPDATE article SET revision = revision + 1"
+            withBackup (waitFor 0) root collection (const (pure ())) >>= (@?= Left Interrupted)
+            result <- blockedUntil (threadDelay 100000 >> commitWhileWaiting stored) (withBackup (waitFor 5) root collection (const (pure ())))
             result @?= Right ()
         ]
 
@@ -166,31 +174,27 @@ refusalTests =
             forM_ [1 .. 8] $ \missing -> do
                 ByteString.writeFile (pathIn root) (ByteString.dropEnd missing bytes)
                 before <- contents directory
-                withBackup 0 root collection unexpected >>= (@?= Left (Refused WrongLength))
+                withBackup (waitFor 0) root collection unexpected >>= (@?= Left (Refused WrongLength))
                 contents directory >>= assertSame before
                 withSystemTempDirectory "eselsohr-separate" $ \temporary ->
-                    withSeparateBackup (osPath temporary) 0 root collection unexpected >>= (@?= Left (Refused WrongLength))
+                    withSeparateBackup (osPath temporary) (waitFor 0) root collection unexpected >>= (@?= Left (Refused WrongLength))
+        , refused "a file that is longer than its header says" (Refused WrongLength) (\root -> ByteString.appendFile (pathIn root) (ByteString.replicate 512 0))
         , -- The refusal has another reason than the length of the file, which is shorter than the collection here.
           testCase "a write-ahead log that contains the newest pages" . withStored $ \_ root stored -> do
             _ <- SQL.query_ stored "PRAGMA journal_mode = WAL" :: IO [[SQLData]]
             fill stored
-            withBackup 0 root collection unexpected >>= (@?= Left (Refused UnsupportedJournal))
+            withBackup (waitFor 0) root collection unexpected >>= (@?= Left (Refused UnsupportedJournal))
         , testCase "a collection that stays blocked" . withStored $ \directory root stored -> do
             before <- contents directory
             SQL.execute_ stored "BEGIN EXCLUSIVE"
-            withBackup 0.1 root collection unexpected >>= (@?= Left (NotOpened Busy))
+            withBackup (waitFor 0.1) root collection unexpected >>= (@?= Left (NotOpened Busy))
             contents directory >>= assertSame before
-        , testCase "a directory that can’t hold the copy" . withDirectory $ \directory root -> do
-            removeDirectory directory
-            withBackup 0 root collection unexpected >>= (@?= Left NotCopied)
-            createDirectoryIfMissing False directory
-        , testCase "a missing directory for a separate copy" . withStored $ \directory root _ ->
-            withSeparateBackup (osPath (directory </> "missing")) 0 root collection unexpected >>= (@?= Left NotCopied)
-        , testCase "a path that is too long for SQLite, where no empty file stays behind" . withDirectory $ \directory _ -> do
+        , testCase "a missing directory for the copy" . withStored $ \directory root _ ->
+            withSeparateBackup (osPath (directory </> "missing")) (waitFor 0) root collection unexpected >>= (@?= Left NotCopied)
+        , testCase "a path that is too long for SQLite, where no empty file stays behind" . withStored $ \directory root _ -> do
             let long = foldl (</>) directory (replicate 3 (replicate 200 'x'))
             createDirectoryIfMissing True long
-            root <- requireRight =<< mkCollectionDirectory (osPath long)
-            withBackup 0 root collection unexpected >>= (@?= Left NotCopied)
+            withSeparateBackup (osPath long) (waitFor 0) root collection unexpected >>= (@?= Left NotCopied)
             listDirectory long >>= (@?= [])
         ]
   where
@@ -204,10 +208,10 @@ refusalTests =
     refused name expected change = testCase name $ withStoredFile $ \directory root -> do
         change root
         before <- contents directory
-        withBackup 0 root collection unexpected >>= (@?= Left expected)
+        withBackup (waitFor 0) root collection unexpected >>= (@?= Left expected)
         contents directory >>= assertSame before
         withSystemTempDirectory "eselsohr-separate" $ \temporary -> do
-            withSeparateBackup (osPath temporary) 0 root collection unexpected >>= (@?= Left (inCopy expected))
+            withSeparateBackup (osPath temporary) (waitFor 0) root collection unexpected >>= (@?= Left (inCopy expected))
             listDirectory temporary >>= (@?= [])
         contents directory >>= assertSame before
 
