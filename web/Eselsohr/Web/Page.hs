@@ -44,7 +44,7 @@ import Eselsohr.Link (LinkScope (..))
 import Eselsohr.Listing (Filter (..), Limits (..), Listing (..), Sizes (..), View (..), listingPages, noLimits, renderSearchText, withNeighbors)
 import Eselsohr.Store (DescribedGrant (..), GrantSummary (..), Revised (..))
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditField (..), EditInput (..), EditProblem (..), LinkProblem (..), RejectedEdit (..), emptyAddInput, rejectedArticle, renderEdition, submittedText)
-import Eselsohr.Web.Html (ariaLabel, describedBy, document, invalidValue, pageLinks, pageTitle, unknownLanguage)
+import Eselsohr.Web.Html (ariaLabel, describedBy, document, hiddenField, invalidValue, pageLinks, pageTitle, unknownLanguage)
 import Eselsohr.Web.Offer
 import Eselsohr.Web.View (renderView, viewFields)
 import Eselsohr.Web.Wording (additionsLeft, expiration)
@@ -130,7 +130,7 @@ shareButton bearer grant view = form_ [id_ "share", method_ "get", action_ ("/b/
     button_ (if coversCollection grant then "Share this collection" else "Share this article")
 
 hiddenView :: View -> Html ()
-hiddenView view = forM_ (viewFields view) $ \(name, value) -> input_ [type_ "hidden", name_ name, value_ (fold value)]
+hiddenView view = forM_ (viewFields view) $ \(name, value) -> hiddenField name (fold value)
 
 ------------------------------------------------------------------------
 -- Adding articles

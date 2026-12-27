@@ -33,7 +33,7 @@ import Eselsohr.Link (LinkScope (..))
 import Eselsohr.Listing (View)
 import Eselsohr.Store (DescribedGrant (..), GrantSummary (..))
 import Eselsohr.Web.Form (permissionName, scopeName)
-import Eselsohr.Web.Html (backLink, describedBy, document, unknownLanguage)
+import Eselsohr.Web.Html (backLink, checkbox, describedBy, document, hiddenField, unknownLanguage)
 import Eselsohr.Web.Offer (aboutLinks, isOwner, shareable, subjectOf)
 import Eselsohr.Web.Page (returnAddress)
 import Eselsohr.Web.View (renderShared)
@@ -107,7 +107,7 @@ deviceForm action = do
     p_ "Use the new link on your phone or computer instead of the owner link, with which you opened this page. Keep the owner link in a safe place, because it allows everything and never expires."
     p_ "The new link allows reading all articles with their tags, and adding, changing, and deleting articles, until it expires."
     linkForm action LinkToCollection $ do
-        input_ [type_ "hidden", name_ "permission", value_ (permissionNames (Set.fromList [minBound .. maxBound] `Set.difference` aboutLinks))]
+        hiddenField "permission" (permissionNames (Set.fromList [minBound .. maxBound] `Set.difference` aboutLinks))
         permissionField [] aboutLinks "Let the device create further links, which can’t do more than its own"
         daysField 90 []
         oneTimeField "one-time-device"
@@ -116,7 +116,7 @@ deviceForm action = do
 
 linkForm :: Text -> LinkScope -> Html () -> Html ()
 linkForm action scope fields = form_ [method_ "post", action_ action] $ do
-    input_ [type_ "hidden", name_ "scope", value_ (scopeName scope)]
+    hiddenField "scope" (scopeName scope)
     fields
 
 ------------------------------------------------------------------------
@@ -125,11 +125,6 @@ linkForm action scope fields = form_ [method_ "post", action_ action] $ do
 
 permissionField :: [Attribute] -> Permissions -> Text -> Html ()
 permissionField attributes permissions = checkbox ([name_ "permission", value_ (permissionNames permissions)] <> attributes)
-
-checkbox :: [Attribute] -> Text -> Html ()
-checkbox attributes text = label_ [class_ "choice"] $ do
-    input_ (type_ "checkbox" : attributes)
-    " " <> toHtml text
 
 permissionNames :: Permissions -> Text
 permissionNames = Text.unwords . map permissionName . Set.toList

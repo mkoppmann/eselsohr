@@ -7,10 +7,11 @@ The checkbox has a name, so the server receives it and doesn’t depend on the b
 -}
 module Eselsohr.Web.DeletionPage (renderDeletionPage) where
 
+import Control.Monad (when)
 import Data.ByteString.Lazy (LazyByteString)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Eselsohr.Web.Html (backLink, describedBy, document, invalidValue)
+import Eselsohr.Web.Html (backLink, checkbox, describedBy, document, invalidValue)
 import Lucid
 
 -- | The page for the presented bearer, after a submission without a confirmation or before any, with the number of articles.
@@ -20,10 +21,10 @@ renderDeletionPage bearer unconfirmed count = renderBS . document title heading 
     p_ "Deleting it removes every article permanently and ends every link to it, including the one that you are using."
     p_ "Backups of the server can still contain the collection."
     form_ [class_ "delete", method_ "post", action_ ("/b/" <> bearer <> "/delete-collection")] $ do
-        mconcat [p_ [id_ problem, class_ "error"] "Nothing was deleted, because this confirmation was missing." | unconfirmed]
-        label_ [class_ "choice"] $ do
-            input_ ([type_ "checkbox", name_ "confirm", value_ "yes", required_ ""] <> mconcat [invalidValue : describedBy [problem] | unconfirmed])
-            " Delete the collection with all its articles permanently"
+        when unconfirmed $ p_ [id_ problem, class_ "error"] "Nothing was deleted, because this confirmation was missing."
+        checkbox
+            ([name_ "confirm", value_ "yes", required_ ""] <> [invalidValue | unconfirmed] <> describedBy [problem | unconfirmed])
+            "Delete the collection with all its articles permanently"
         button_ "Delete collection"
     backLink ("/b/" <> bearer)
   where
