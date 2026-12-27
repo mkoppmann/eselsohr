@@ -8,7 +8,7 @@ module LinkTests (linkTests) where
 
 import Assertions (gives)
 import Data.ByteString qualified as ByteString
-import Data.Either (isRight)
+import Data.Maybe (isJust)
 import Data.Text qualified as Text
 import Eselsohr.Link
 import Test.Tasty (TestTree, testGroup)
@@ -20,9 +20,9 @@ linkTests =
     testGroup
         "Link"
         [ testCase "a lifetime has 1 to 36,500 days" $
-            (isRight . mkLifetime) `gives` [(-1, False), (0, False), (1, True), (2, True), (36499, True), (36500, True), (36501, False), (2 ^ (64 :: Int) + 1, False)]
+            (isJust . mkLifetime) `gives` [(-1, False), (0, False), (1, True), (2, True), (36499, True), (36500, True), (36501, False), (2 ^ (64 :: Int) + 1, False)]
         , testCase "a limit of additions has 1 to 1,000 articles" $
-            (isRight . mkAdditionLimit) `gives` [(-1, False), (0, False), (1, True), (2, True), (999, True), (1000, True), (1001, False), (2 ^ (64 :: Int) + 1, False)]
+            (isJust . mkAdditionLimit) `gives` [(-1, False), (0, False), (1, True), (2, True), (999, True), (1000, True), (1001, False), (2 ^ (64 :: Int) + 1, False)]
         , testCase "a name is normalized like a title, and has at most 100 characters" $
             (fmap renderLinkName . mkLinkName)
                 `gives` [ ("  Book \t club\n", Right "Book club")
@@ -46,11 +46,11 @@ openingValueTests =
             let bytes = ByteString.pack ([0 .. 15] <> [0xf0 .. 0xff])
                 digits = "000102030405060708090a0b0c0d0e0ff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
             renderOpeningValue (OpeningValue bytes) @?= digits
-            (openingBytes <$> parseOpeningValue digits) @?= Right bytes
+            (openingBytes <$> parseOpeningValue digits) @?= Just bytes
         , testCase "every other text is rejected" $
-            (fmap openingBytes . parseOpeningValue) `gives` [(input, Left InvalidOpeningValue) | input <- invalidValues]
+            (fmap openingBytes . parseOpeningValue) `gives` [(input, Nothing) | input <- invalidValues]
         , testProperty "an opening value is read back unchanged" . forAll (ByteString.pack <$> vectorOf 32 arbitrary) $ \bytes ->
-            (openingBytes <$> parseOpeningValue (renderOpeningValue (OpeningValue bytes))) === Right bytes
+            (openingBytes <$> parseOpeningValue (renderOpeningValue (OpeningValue bytes))) === Just bytes
         ]
   where
     invalidValues =

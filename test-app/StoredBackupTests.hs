@@ -8,6 +8,7 @@ import Control.Monad (forM_, replicateM)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
+import Data.Foldable (toList)
 import Data.List (nub, sort)
 import Data.String (IsString (..))
 import Data.Text qualified as Text
@@ -86,7 +87,7 @@ storedBackupTests =
                     , "There is no new backup of collection " <> name taken <> ". It could not be written to the directory for the backups. If another backup of it began in the same second, run the command again."
                     ]
             files <- listDirectory (backups directory)
-            sort (nub (map (backedUp . snd) (parsed files))) @?= sort (map bearerCollection [intact, ahead, stuck, taken] <> either (const []) pure (parseCollectionId (Text.pack someCollection)))
+            sort (nub (map (backedUp . snd) (parsed files))) @?= sort (map bearerCollection [intact, ahead, stuck, taken] <> toList (parseCollectionId (Text.pack someCollection)))
 
             runIn directory ["backup", identifierOf interrupted] >>= (@?= ExitSuccess) . finishedStatus
             again <- backUpAll directory []

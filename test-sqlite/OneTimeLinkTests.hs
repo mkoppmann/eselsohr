@@ -85,7 +85,7 @@ resultTests =
             forM_ (zip [1, 2] [LinkRequest everyPermission, LinkRequest (Set.singleton ReadArticles)]) $ \(issuer, request) -> do
                 let generate count = pure (ByteString.replicate count (0x30 + fromIntegral issuer))
                 IssuedLink text _ grant <- issueLink (holderOf connection issuer) linkLimits generate (request (requestedScope readRequest) (requestedLifetime readRequest) (Just (named "Phone")) True (Just (valid (mkAdditionLimit 3)))) >>= requireIssued
-                sent <- requireRight (parseBearer text)
+                sent <- requireJust (parseBearer text)
                 expiry <- maybe (fail "the link never expires") pure (summaryExpiresAt grant)
                 describeGrant (Holder connection sent (pure instant)) >>= (@?= Right (UnopenedGrant (DescribedUnopened instant expiry)))
 
@@ -187,7 +187,7 @@ orderTests =
   where
     assertEnded :: Connection -> Assertion
     assertEnded connection = do
-        opened <- requireRight (openedBearer (bearerOf 5) value)
+        opened <- requireJust (openedBearer (bearerOf 5) value)
         forM_ [bearerOf 5, opened] $ \bearer -> describeGrant (Holder connection bearer (pure instant)) >>= (@?= Left StoreDenied)
         openedLink (holderOf connection 5) value >>= (@?= Left StoreDenied)
 
@@ -237,7 +237,7 @@ value = OpeningValue (ByteString.pack [0x40 .. 0x5f])
 otherValue = OpeningValue (ByteString.pack [0x60 .. 0x7f])
 
 requireBearer :: Either StoreError Text -> IO Bearer
-requireBearer result = requireRight result >>= requireRight . parseBearer
+requireBearer result = requireRight result >>= requireJust . parseBearer
 
 secretOf :: Bearer -> ByteString
 secretOf = valid . Base64.decodeUnpadded . encodeUtf8 . Text.takeWhileEnd (/= '.') . renderBearer

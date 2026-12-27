@@ -60,9 +60,7 @@ newtype Collections e = Collections (Text -> Maybe (Presented e))
 
 -- | Run a computation with the collections of a host, whose capabilities end with it.
 withHost :: (e1 <: es) => IOE e1 -> CollectionHost -> (forall e. Collections e -> Eff (e :& es) a) -> Eff es a
-withHost io host use = useImplIn use $ Collections (fmap (bound io host) . parsed)
-  where
-    parsed = either (const Nothing) Just . parseBearer
+withHost io host use = useImplIn use $ Collections (fmap (bound io host) . parseBearer)
 
 ------------------------------------------------------------------------
 -- Presenting bearers

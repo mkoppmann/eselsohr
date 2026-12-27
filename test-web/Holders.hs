@@ -62,7 +62,7 @@ module Holders
     , unchanged
     ) where
 
-import Assertions (requireRight, valid)
+import Assertions (requireJust, requireRight, valid)
 import Control.Monad (forM, forM_)
 import Data.Bifunctor (bimap)
 import Data.ByteString (ByteString)
@@ -188,8 +188,8 @@ addLinks holder links = withDatabase holder $ \connection -> do
     [(bytes, depth)] <- SQL.query connection "SELECT id, depth FROM capability WHERE token_hash = ?" (Only (hashOf holder))
     parent <- requireRight (fromCapabilityBytes bytes)
     SQL.withTransaction connection . forM links $ \link -> do
-        bearer <- random 32 >>= requireRight . newBearer collection
-        identifier <- random 6 >>= requireRight . parseCapabilityId . ("123e4567-e89b-42d3-a456-" <>) . Text.pack . concatMap (printf "%02x") . ByteString.unpack
+        bearer <- random 32 >>= requireJust . newBearer collection
+        identifier <- random 6 >>= requireJust . parseCapabilityId . ("123e4567-e89b-42d3-a456-" <>) . Text.pack . concatMap (printf "%02x") . ByteString.unpack
         let scope = maybe WholeCollection (OneArticle . articleId) (onlyFor link)
             grant = GrantSnapshot identifier (Just parent) scope (Set.fromList (permissions link)) (Just (until link)) (depth + 1) (oneTime link) (additionsLeft link)
         row <- requireRight (toGrantRow (StoredGrant grant (bearerHash bearer) (name link)))

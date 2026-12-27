@@ -55,6 +55,7 @@ module SqliteFixtures
     , withPresented
 
       -- * Assertions and failures
+    , requireJust
     , requireRight
     , requireIssued
     , requireUsable
@@ -79,7 +80,7 @@ module SqliteFixtures
     , awaitWaiting
     ) where
 
-import Assertions (requireRight, valid)
+import Assertions (requireJust, requireRight, valid)
 import Bluefin.Eff (Eff, type (<:))
 import Bluefin.IO (effIO, runEff)
 import Control.Concurrent (ThreadId, forkFinally, isEmptyMVar, killThread, newEmptyMVar, putMVar, takeMVar, threadDelay, yield)

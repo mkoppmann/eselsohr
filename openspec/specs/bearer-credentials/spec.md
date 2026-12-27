@@ -7,7 +7,7 @@ The credential in each link, the digest that is stored in place of its secret, a
 
 ### Requirement: Canonical bearer format
 A bearer SHALL have the form `v2.<collection-id>.<secret>` with the 16 bytes of the collection’s UUIDv4 and a secret of 32 bytes, both in canonical base64url without padding.
-Every other text MUST be rejected with an error that does not contain it, and an oversized one before it is decoded.
+Every other text MUST be rejected, and an oversized one before it is decoded.
 Parsing can’t tell whether a secret has enough entropy.
 
 #### Scenario: Reject a noncanonical encoding

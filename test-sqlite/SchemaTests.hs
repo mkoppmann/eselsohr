@@ -113,7 +113,7 @@ constraintTests =
             [step | (_, _, _, step) <- plan] @?= ["SEARCH article_tag USING COVERING INDEX article_tag_tag (tag=?)"]
         , testCase "the URL index allows one article per stored URL" . withDatabase $ \connection -> do
             insertArticle connection articleFixture
-            other <- requireRight (parseArticleId "123e4567-e89b-42d3-a456-426614174009")
+            let other = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174009")
             assertConstraint (insertArticle connection articleFixture{storedArticle = (storedArticle articleFixture){articleId = other}})
         , testCase "tag rows reject duplicates, separators, empty and missing texts, and missing articles" . withDatabase $ \connection -> do
             insertArticle connection articleFixture

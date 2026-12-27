@@ -21,17 +21,17 @@ idTests =
         , testsOf "Links" (fmap renderCapabilityId . parseCapabilityId)
         ]
 
-testsOf :: TestName -> (Text -> Either IdError Text) -> TestTree
+testsOf :: TestName -> (Text -> Maybe Text) -> TestTree
 testsOf name readAgain =
     testGroup
         name
         [ testCase "a lowercase UUID of version 4 is accepted unchanged" $
-            readAgain `gives` [(input, Right input) | variant <- ["8", "9", "a", "b"], let input = "123e4567-e89b-42d3-" <> variant <> "456-426614174000"]
+            readAgain `gives` [(input, Just input) | variant <- ["8", "9", "a", "b"], let input = "123e4567-e89b-42d3-" <> variant <> "456-426614174000"]
         , testCase "every other text is rejected" $
-            readAgain `gives` [(input, Left InvalidId) | input <- invalidIds]
+            readAgain `gives` [(input, Nothing) | input <- invalidIds]
         , testProperty "a replaced character is accepted only where the format allows it" . checkCoverage . forAll genAlmostId $ \(isId, input) ->
             cover 20 isId "accepted" . cover 20 (not isId) "rejected" $
-                readAgain input === if isId then Right input else Left InvalidId
+                readAgain input === if isId then Just input else Nothing
         ]
 
 invalidIds :: [Text]

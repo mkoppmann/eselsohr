@@ -108,7 +108,7 @@ operationTests =
             readWith other articleIdentifier >>= assertSame (Right (Just (revised (retitled otherTitle 0 articleFixture))))
         , testCase "an addition has the time and the identifier that the host supplies" . withCollection $ \_ host -> do
             let owner = visitor host 1
-            generated <- requireRight (parseArticleId "20212223-2425-4627-a829-2a2b2c2d2e2f")
+            let generated = valid (parseArticleId "20212223-2425-4627-a829-2a2b2c2d2e2f")
             url <- requireRight (parseWebUrl "https://example.com/added")
             title <- requireRight (mkTitle "Added")
 
@@ -125,7 +125,7 @@ operationTests =
         , testCase "a lowered quota keeps every article available until enough are deleted" . withCollection $ \_ host -> do
             let owner = visitor host 1
                 limited = visitor host{hostQuota = 1} 1
-            second <- requireRight (parseArticleId "20212223-2425-4627-a829-2a2b2c2d2e2f")
+            let second = valid (parseArticleId "20212223-2425-4627-a829-2a2b2c2d2e2f")
             url <- requireRight (parseWebUrl "https://example.com/second")
             title <- requireRight (mkTitle "Second")
             addWith owner url title >>= (@?= Right Accepted)
@@ -142,7 +142,7 @@ operationTests =
         , testCase "an issued link is presented like any other" . withCollection $ \_ host -> do
             let stored = storedArticle articleFixture
                 grant = GrantSummary (Set.singleton ReadArticles) (OneArticle articleIdentifier) (Just (addUTCTime nominalDay instant)) Set.empty Nothing
-            request <- LinkRequest (Set.singleton ReadArticles) (OneArticle articleIdentifier) <$> requireRight (mkLifetime 1) <*> pure Nothing <*> pure False <*> pure Nothing
+            let request = LinkRequest (Set.singleton ReadArticles) (OneArticle articleIdentifier) (valid (mkLifetime 1)) Nothing False Nothing
             issued <- issueWith (visitor host 1) request >>= requireRight
             text <- case issued of
                 Issued (IssuedLink text issued' described) -> text <$ ((issued', described) @?= (instant, grant))
@@ -176,7 +176,7 @@ operationTests =
         , testCase "an issued link is listed for the owner, and its holder sees no other link" . withCollection $ \_ host -> do
             let owner = visitor host 1
                 permissions = Set.fromList [Delegate, InspectLinks]
-            request <- LinkRequest permissions WholeCollection <$> requireRight (mkLifetime 1) <*> (Just <$> requireRight (mkLinkName "Phone")) <*> pure False <*> pure Nothing
+            let request = LinkRequest permissions WholeCollection (valid (mkLifetime 1)) (Just (valid (mkLinkName "Phone"))) False Nothing
             text <- issuedBearer <$> (issueWith owner request >>= requireIssued)
 
             listed <- inspectWith owner >>= requireRight
@@ -200,7 +200,7 @@ operationTests =
                 holder = drawing 2
                 owner = drawing 1
             requireRight =<< withFileAt path (`insertGrant` grantBelow 1 2 (Set.singleton Delegate) WholeCollection 90 Nothing)
-            request <- LinkRequest Set.empty WholeCollection <$> requireRight (mkLifetime 1) <*> pure Nothing <*> pure False <*> pure Nothing
+            let request = LinkRequest Set.empty WholeCollection (valid (mkLifetime 1)) Nothing False Nothing
             let assertIssued bearer =
                     issueWith bearer request >>= requireRight >>= \case
                         Issued _ -> pure ()

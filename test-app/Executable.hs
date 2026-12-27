@@ -55,7 +55,7 @@ module Executable
     , awaitFile
     ) where
 
-import Assertions (requireRight)
+import Assertions (requireJust)
 import Control.Concurrent (forkIO, killThread, threadDelay)
 import Control.Exception (bracket)
 import Control.Monad (forM_, unless)
@@ -191,7 +191,7 @@ printedOwner :: Finished -> IO (ByteString, Bearer)
 printedOwner finished = case Char8.lines (finishedOutput finished) of
     [introduction, "", url]
         | Just bearer <- ByteString.stripPrefix "https://example.org/b/" url ->
-            (introduction,) <$> requireRight (parseBearer (decodeUtf8 bearer))
+            (introduction,) <$> requireJust (parseBearer (decodeUtf8 bearer))
     _ -> assertFailure (show finished)
 
 identifierOf :: (IsString text) => Bearer -> text

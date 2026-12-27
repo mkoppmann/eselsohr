@@ -129,7 +129,7 @@ requireInput = do
         _ -> failWith "Standard input is closed, so nothing was done."
 
 collectionNamed :: OsString -> IO CollectionId
-collectionNamed = orStop (const "The collection has to be named by its identifier, which is the name of its file without .sqlite.") . parseCollectionId . settingText
+collectionNamed = maybe (failWith "The collection has to be named by its identifier, which is the name of its file without .sqlite.") pure . parseCollectionId . settingText
 
 numberOfDays :: OsString -> IO Natural
 numberOfDays = maybe (failWith "The number of days has to be a positive whole number, such as 30.") pure . parsePositive . settingText

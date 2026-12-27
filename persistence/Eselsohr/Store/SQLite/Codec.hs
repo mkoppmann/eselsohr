@@ -280,11 +280,10 @@ fromArticleBytes = fromUuidBytes parseArticleId
 toUuidBytes :: UUID -> ByteString
 toUuidBytes = Lazy.toStrict . UUID.toByteString
 
-fromUuidBytes :: (Text -> Either IdError a) -> ByteString -> Either CodecError a
+fromUuidBytes :: (Text -> Maybe a) -> ByteString -> Either CodecError a
 fromUuidBytes parse bytes = do
     unless (ByteString.length bytes == 16) (Left InvalidValue)
-    uuid <- maybe (Left InvalidValue) Right . UUID.fromByteString $ Lazy.fromStrict bytes
-    first (const InvalidValue) . parse $ UUID.toText uuid
+    maybe (Left InvalidValue) Right (UUID.fromByteString (Lazy.fromStrict bytes) >>= parse . UUID.toText)
 
 ------------------------------------------------------------------------
 -- Timestamp encoding

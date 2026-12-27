@@ -148,7 +148,7 @@ parseBackupFileName name = case Text.splitOn "." <$> nameText name of
     Just [identifier, time, extension] -> do
         file <-
             BackupFile
-                <$> either (const Nothing) Just (parseCollectionId identifier)
+                <$> parseCollectionId identifier
                 <*> parseTimeM False defaultTimeLocale timeFormat (Text.unpack time)
                 <*> lookup extension [("sqlite", Complete), ("tmp", Incomplete)]
         file <$ guard (backupFileName file == name)

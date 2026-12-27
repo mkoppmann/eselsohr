@@ -4,7 +4,7 @@ Description : Tests of the command reset-owner
 -}
 module ResetTests (resetTests) where
 
-import Assertions (requireRight)
+import Assertions (requireJust)
 import Control.Monad (forM_, void)
 import Data.ByteString qualified as ByteString
 import Data.List (nub)
@@ -26,7 +26,7 @@ resetTests =
         [ testCase "a running server accepts only the new link afterward, which shows the articles" . withData $ \directory -> do
             owner <- createOwner directory
             neighbor <- createOwner directory
-            child <- requireRight (newBearer (bearerCollection owner) (ByteString.replicate 32 1))
+            child <- requireJust (newBearer (bearerCollection owner) (ByteString.replicate 32 1))
             SQL.withConnection (storedPath directory owner) $ \connection -> do
                 SQL.execute connection "INSERT INTO capability SELECT x'123e4567e89b42d3a456426614174001', ?, id, NULL, 4000000000000000, 1, 'Shared', NULL, NULL FROM capability WHERE parent_id IS NULL" (SQL.Only (bearerHash child))
                 SQL.execute_ connection "INSERT INTO capability_permission VALUES (x'123e4567e89b42d3a456426614174001', 'read')"
