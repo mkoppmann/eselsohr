@@ -43,9 +43,10 @@ import Eselsohr.Store.SQLite.Cleanup (cleanUp)
 import Eselsohr.Store.SQLite.Create (createCollection)
 import Eselsohr.Store.SQLite.Export (allArticles)
 import Eselsohr.Store.SQLite.Lock (ExclusiveLock, holdExclusiveLock, holdSharedLock)
-import Eselsohr.Store.SQLite.Open (CollectionDirectory, commandWait, mkCollectionDirectory)
+import Eselsohr.Store.SQLite.Open (CollectionDirectory, mkCollectionDirectory)
 import Eselsohr.Store.SQLite.Reset (resetOwner)
 import Eselsohr.Store.SQLite.Restore (restoreCollection)
+import Eselsohr.Store.SQLite.Wait (commandWait)
 import Eselsohr.Version (version)
 import Eselsohr.Web.Server qualified as Server
 import Messages
