@@ -2,7 +2,7 @@
 Module      : BearerPageTests
 Description : Tests of the page that a link leads to, through the whole application
 
-"PageTests" has the details of the page, and these tests show which holder sees what, and who sees nothing.
+"StructureTests" has the details of the page, and these tests show which holder sees what, and who sees nothing.
 -}
 module BearerPageTests (bearerPageTests) where
 

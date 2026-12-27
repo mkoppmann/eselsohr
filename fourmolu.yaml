@@ -1,2 +1,4 @@
 function-arrows: leading
 import-export-style: leading
+fixities:
+  - "infix 1 `gives`"
