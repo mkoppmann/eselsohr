@@ -23,3 +23,5 @@ cradle:
         component: "eselsohr:lib:web"
       - path: "./test-web"
         component: "test:eselsohr-web-test"
+      - path: "./test-app"
+        component: "test:eselsohr-app-test"

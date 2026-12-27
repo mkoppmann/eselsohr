@@ -2,7 +2,7 @@
 Module      : CleanupTests
 Description : Tests of removing the files of deleted collections
 
-What the command prints, and that a running server prevents it, is tested in @ExecutableTests@ of the web suite.
+What the command prints, and that a running server prevents it, is tested in @test-app@.
 -}
 module CleanupTests (cleanupTests) where
 

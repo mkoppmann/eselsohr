@@ -2,7 +2,7 @@
 Module      : UnixSocketTests
 Description : Tests for what the path of a Unix socket can lead to
 
-"ExecutableTests" checks the mode of the socket and the messages of the server.
+@test-app@ checks the mode of the socket and the messages of the server.
 -}
 module UnixSocketTests (unixSocketTests) where
 

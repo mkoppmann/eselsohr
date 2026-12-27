@@ -3,7 +3,7 @@ Module      : BackupDirectoryTests
 Description : Tests of storing backups and deleting old ones
 
 The files that the tests place in the directory before a run contain their own names, so that a changed one is noticed.
-What the command prints is tested in @ExecutableTests@ of the web suite.
+What the command prints is tested in @test-app@.
 -}
 module BackupDirectoryTests (backupDirectoryTests, withCollections) where
 

@@ -29,12 +29,13 @@ This order leads from the rules to the pages:
 
 ## Tests and checks
 
-`cabal test all` runs four suites:
+`cabal test all` runs five suites:
 
 - `test/` tests the domain, often with random values.
 - `test-sqlite/` tests `persistence/` and `runtime/` with real files.
 - `test-fetch/` tests `fetch/` with invented websites on local ports.
-- `test-web/` tests the pages, the server, and the executable.
+- `test-web/` tests the pages and the server: each page in a module of its own, whole visits in `FlowTests.hs`, and what holds for every route in `ServerTests.hs`.
+- `test-app/` runs the built executable as an operator does, with a module for each command.
 
 `test-support/` is a library for them.
 

@@ -51,6 +51,7 @@ mkDerivation {
     base64-bytestring
     bluefin
     bytestring
+    case-insensitive
     containers
     cryptohash-sha256
     crypton-x509-store
@@ -96,7 +97,6 @@ mkDerivation {
     base64-bytestring
     bluefin
     bytestring
-    case-insensitive
     containers
     cryptohash-sha256
     crypton

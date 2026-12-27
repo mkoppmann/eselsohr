@@ -2,7 +2,7 @@
 Module      : RestoreTests
 Description : Tests of replacing a collection by a backup
 
-How the command reads a backup, and that a running server prevents it, is tested in @ExecutableTests@ of the web suite.
+How the command reads a backup, and that a running server prevents it, is tested in @test-app@.
 -}
 module RestoreTests (restoreTests) where
 

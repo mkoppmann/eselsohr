@@ -2,7 +2,7 @@
 Module      : ExportTests
 Description : Tests of reading all articles of a collection for an export
 
-How the command writes the articles, and what a server can do meanwhile, is tested in @ExecutableTests@ of the web suite.
+How the command writes the articles, and what a server can do meanwhile, is tested in @test-app@.
 -}
 module ExportTests (exportTests) where
 

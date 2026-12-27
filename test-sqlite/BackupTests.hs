@@ -2,7 +2,7 @@
 Module      : BackupTests
 Description : Tests of copying a collection for a backup
 
-How the command writes a backup, what a server can do meanwhile, and the lock of 'withSeparateBackup', which has no effect within one process, are tested in @ExecutableTests@ of the web suite.
+How the command writes a backup, what a server can do meanwhile, and the lock of 'withSeparateBackup', which has no effect within one process, are tested in @test-app@.
 -}
 module BackupTests
     ( backupTests
