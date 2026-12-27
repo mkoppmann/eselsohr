@@ -29,9 +29,12 @@ module Eselsohr.Web.Route
     ( Route (..)
     , Action (..)
     , route
+    , bearerPath
+    , actionPath
     ) where
 
 import Data.Functor ((<&>))
+import Data.List (find)
 import Data.Text (Text)
 import Network.HTTP.Types (Method)
 
@@ -49,15 +52,15 @@ data Route
     deriving stock (Eq, Show)
 
 data Action = AddArticle | EditArticle | ChangeReadState | DeleteArticle | IssueLink | RevokeLink | DeleteCollection | OpenLink
-    deriving stock (Eq, Show)
+    deriving stock (Eq, Show, Enum, Bounded)
 
 route :: Method -> [Text] -> Maybe Route
 route method segments = case segments of
     ["b", bearer] | readOnly -> Just (BearerPage bearer)
-    ["b", bearer, verb]
-        | method == "POST" -> BearerAction bearer <$> action verb
+    ["b", bearer, name]
+        | method == "POST" -> BearerAction bearer <$> actionNamed name
         | readOnly ->
-            action verb <&> \case
+            actionNamed name <&> \case
                 IssueLink -> SharePage bearer
                 RevokeLink -> LinksPage bearer
                 DeleteCollection -> DeletionPage bearer
@@ -68,14 +71,24 @@ route method segments = case segments of
   where
     readOnly = method == "GET" || method == "HEAD"
 
-action :: Text -> Maybe Action
-action = \case
-    "add" -> Just AddArticle
-    "edit" -> Just EditArticle
-    "state" -> Just ChangeReadState
-    "delete" -> Just DeleteArticle
-    "link" -> Just IssueLink
-    "links" -> Just RevokeLink
-    "delete-collection" -> Just DeleteCollection
-    "open" -> Just OpenLink
-    _ -> Nothing
+-- | The path of the page of a bearer.
+bearerPath :: Text -> Text
+bearerPath bearer = "/b/" <> bearer
+
+-- | The path to which a form of this action posts.
+actionPath :: Text -> Action -> Text
+actionPath bearer action = bearerPath bearer <> "/" <> actionName action
+
+actionName :: Action -> Text
+actionName = \case
+    AddArticle -> "add"
+    EditArticle -> "edit"
+    ChangeReadState -> "state"
+    DeleteArticle -> "delete"
+    IssueLink -> "link"
+    RevokeLink -> "links"
+    DeleteCollection -> "delete-collection"
+    OpenLink -> "open"
+
+actionNamed :: Text -> Maybe Action
+actionNamed name = find ((== name) . actionName) [minBound .. maxBound]

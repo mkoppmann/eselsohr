@@ -69,6 +69,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient)
 import Eselsohr.Fetch.Visit (OwnHost, parseOwnHost)
+import Eselsohr.Web.Route (bearerPath)
 import Network.URI (isIPv4address, isIPv6address)
 import Numeric.Natural (Natural)
 import System.OsPath (OsPath, unsafeEncodeUtf, unsafeFromChar, (</>))
@@ -194,7 +195,7 @@ publicHost (PublicOrigin _ host) = host
 
 -- | The URL that gives its holder what the bearer permits.
 bearerUrl :: PublicOrigin -> Text -> Text
-bearerUrl origin bearer = renderPublicOrigin origin <> "/b/" <> bearer
+bearerUrl origin bearer = renderPublicOrigin origin <> bearerPath bearer
 
 ------------------------------------------------------------------------
 -- Collection quota
