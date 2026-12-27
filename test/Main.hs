@@ -1,23 +1,39 @@
 {- |
 Module      : Main
-Description : Domain and policy test suite entry point
+Description : Entry point of the tests for the domain and the policy
 -}
 module Main (main) where
 
-import Articles (articleTests)
+import ArticleTests (articleTests)
 import AuthorizationTests (authorizationTests)
-import BookmarkFiles (bookmarkFileTests)
+import BookmarkFileTests (bookmarkFileTests)
 import CapabilityTests (capabilityTests)
-import Eselsohr.Version (version)
-import FetchAddresses (fetchAddressTests)
-import FetchTitles (fetchTitleTests)
-import FetchVisits (fetchVisitTests)
-import StoreInterface (storeInterfaceTests)
+import FetchAddressTests (fetchAddressTests)
+import FetchTitleTests (fetchTitleTests)
+import FetchVisitTests (fetchVisitTests)
+import IdTests (idTests)
+import LinkTests (linkTests)
+import ListingTests (listingTests)
 import Suite (suiteMain)
 import SuiteTests (suiteTests)
 import Test.Tasty (testGroup)
-import Test.Tasty.HUnit (testCase, (@?=))
-import Values (valueTests)
+import WebUrlTests (webUrlTests)
 
 main :: IO ()
-main = suiteMain $ testGroup "Eselsohr" [testCase "package version" (version @?= "2.0.0"), valueTests, articleTests, bookmarkFileTests, capabilityTests, authorizationTests, fetchAddressTests, fetchVisitTests, fetchTitleTests, storeInterfaceTests, suiteTests]
+main =
+    suiteMain $
+        testGroup
+            "Eselsohr"
+            [ idTests
+            , webUrlTests
+            , articleTests
+            , listingTests
+            , bookmarkFileTests
+            , capabilityTests
+            , linkTests
+            , authorizationTests
+            , fetchAddressTests
+            , fetchVisitTests
+            , fetchTitleTests
+            , suiteTests
+            ]

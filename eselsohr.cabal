@@ -236,7 +236,6 @@ test-suite eselsohr-test
     main-is:          Main.hs
     hs-source-dirs:   test
     build-depends:
-        bluefin,
         bytestring,
         containers,
         eselsohr,
@@ -247,17 +246,20 @@ test-suite eselsohr-test
         text,
         time
     other-modules:
-        Articles
+        ArticleTests
         AuthorizationTests
-        BookmarkFiles
+        BookmarkFileTests
         CapabilityTests
-        FetchAddresses
-        FetchTitles
-        FetchVisits
+        Characters
+        FetchAddressTests
+        FetchTitleTests
+        FetchVisitTests
         Grants
-        StoreInterface
+        IdTests
+        LinkTests
+        ListingTests
         SuiteTests
-        Values
+        WebUrlTests
 
 test-suite eselsohr-sqlite-test
     import:           shared

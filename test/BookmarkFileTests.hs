@@ -1,12 +1,13 @@
 {- |
-Module      : BookmarkFiles
-Description : Tests of the file with the bookmarks of an export
+Module      : BookmarkFileTests
+Description : The file with the bookmarks of an export
 
 A property reads generated files again, with a reader that finds another bookmark or none if a text isn’t escaped.
 What browsers and bookmark managers make of such a file was only tried by hand.
 -}
-module BookmarkFiles (bookmarkFileTests) where
+module BookmarkFileTests (bookmarkFileTests) where
 
+import Assertions (valid)
 import Data.Bifunctor (first)
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Text (Text)
@@ -106,9 +107,6 @@ article :: Text -> Text -> Text -> ArticleState -> NominalDiffTime -> Article
 article url title tags state seconds = Article identifier (valid (mkTitle title)) (valid (parseWebUrl url)) (valid (parseTags tags)) state (addUTCTime seconds epoch)
   where
     identifier = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174002")
-
-valid :: (Show e) => Either e a -> a
-valid = either (error . show) id
 
 epoch :: UTCTime
 epoch = UTCTime (fromGregorian 1970 1 1) 0

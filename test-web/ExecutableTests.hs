@@ -31,7 +31,6 @@ import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, newBe
 import Eselsohr.Store.SQLite.Codec (fromTimestamp)
 import Eselsohr.Store.SQLite.Lock (LockError (..), holdExclusiveLock)
 import Eselsohr.Store.SQLite.Open (Wait (..), mkCollectionDirectory, requestWait)
-import Eselsohr.Version (version)
 import Network.Socket (Family (..), PortNumber, SockAddr (..), Socket, SocketType (..), bind, close, connect, defaultProtocol, listen, socket, tupleToHostAddress, withFdSocket)
 import Network.Wai.Handler.Warp (openFreePort)
 import Paths (filePath, osPath)
@@ -68,7 +67,7 @@ commandTests =
     testGroup
         "Commands and configuration"
         [ testCase "--version prints the name and the version" $ do
-            run [] ["--version"] >>= (@?= Finished ExitSuccess ("eselsohr " <> Char8.pack version <> "\n") "")
+            run [] ["--version"] >>= (@?= Finished ExitSuccess "eselsohr 2.0.0\n" "")
         , testCase "other arguments print the usage" $ do
             let usage = "Usage: eselsohr serve | eselsohr create-collection | eselsohr backup COLLECTION | eselsohr backup-all [--days DAYS] DIRECTORY | eselsohr export COLLECTION | eselsohr reset-owner COLLECTION | eselsohr restore [--replace COLLECTION] | eselsohr cleanup [--backups DIRECTORY] | eselsohr --version\n"
             finished <- mapM (run []) [[], ["--help"], ["serve", "extra"], ["create-collection", "extra"], ["backup"], ["backup", someCollection, "extra"], ["backup-all"], ["backup-all", "--days"], ["backup-all", "--days", "30"], ["backup-all", "directory", "extra"], ["backup-all", "--days", "30", "directory", "extra"], ["export"], ["export", someCollection, "extra"], ["reset-owner"], ["reset-owner", someCollection, "extra"], ["restore", someCollection], ["restore", "--replace"], ["restore", "--replace", someCollection, "extra"], ["cleanup", "directory"], ["cleanup", "--backups"], ["cleanup", "--backups", "directory", "extra"], ["--version", "extra"]]
