@@ -1,8 +1,8 @@
 {- |
-Module      : FetchTitles
-Description : Tests of the search for the title of a page
+Module      : FetchTitleTests
+Description : The search for the title of a page
 -}
-module FetchTitles (fetchTitleTests) where
+module FetchTitleTests (fetchTitleTests) where
 
 import Data.ByteString (ByteString)
 import Data.ByteString.Char8 qualified as Char8
@@ -14,6 +14,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Eselsohr.Article (mkTitle, renderTitle)
 import Eselsohr.Fetch.Title
+import GHC.Stack (HasCallStack)
 import Test.Tasty (TestTree, localOption, mkTimeout, testGroup)
 import Test.Tasty.HUnit (Assertion, testCase, (@?=))
 import Test.Tasty.QuickCheck
@@ -39,8 +40,8 @@ fetchTitleTests =
             "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>First</title></head></html>" `hasTitle` "First"
             "<p>1 < 2 <3 << </ p><body><title>First</title>" `hasTitle` "First"
         , testCase "a tag is recognized in each form that HTML allows" $
-            for_ ["<title>", "<TITLE>", "<Title\n>", "<title/ >", "<title lang=en>", "<title a='>' b=\">\" c = '\"' d>", "<title a=b\"c>", "<title a=b=\"c>", "<title \"a>", "<title a=>", "<title =a>", "<title =\">"] $ \start ->
-                for_ ["</title>", "</TITLE>", "</title >", "</title\t>", "</title/>", "</title a=\"b\">", "</title "] $ \end ->
+            for_ startTags $ \start ->
+                for_ endTags $ \end ->
                     (start <> "First" <> end) `hasTitle` "First"
         , testCase "the text of a title contains no tags, but can look like some" $ do
             "<title>The <b> element</b></title>" `hasTitle` "The <b> element</b>"
@@ -51,12 +52,12 @@ fetchTitleTests =
                 (other <> "<title>First</title>") `hasTitle` "First"
                 hasNone other
         , testCase "a page without a complete title has none" $
-            for_ ["", "First", "<title", "<title>", "<title>First", "<title>First</title", "<titles>First</titles>", "<title a=\">First</title>", "<!-- <title>First</title>", "<script><title>First</title>", "<title></title><title>Second</title>", "<", "</", "<!", "<!-", "<!--", "<a", "<a b", "<a b=", "<a b='"] hasNone
+            for_ incompletePages hasNone
         , testCase "references to characters are replaced" $
             for_ references $ \(written, text) ->
                 ("<title>a" <> written <> "b</title>") `hasTitle` ("a" <> text <> "b")
         , testCase "anything else after an ampersand stays as it is" $
-            for_ ["&", "&&", "& ", "&;", "&amp", "&AMP;", "&unknown;", "&#;", "&#x;", "&#xg;", "&#x0x41;", "&#1a;", "&#-1;", "&#1114112;", "&#x110000;", "&#18446744073709551681;", "&a#b;", "&uuml&uuml"] $ \written ->
+            for_ notReferences $ \written ->
                 ("<title>a" <> encodeUtf8 written <> "b</title>") `hasTitle` ("a" <> written <> "b")
         , testCase "a replaced reference starts no other one" $
             "<title>&amp;lt; &#38;lt; &#x26;amp;</title>" `hasTitle` "&lt; &lt; &amp;"
@@ -77,7 +78,7 @@ fetchTitleTests =
             hasNone (title 2731)
         , testProperty "a title with escaped characters is found in every page" . forAll ((,,) <$> listOf (elements harmless) <*> genTitle <*> listOf (elements fragments)) $ \(before, title, after) ->
             (renderTitle <$> pageTitle (Char8.concat before <> "<title>" <> encodeUtf8 (escape title) <> "</title>" <> Char8.concat after)) === either (const Nothing) (Just . renderTitle) (mkTitle title)
-        , testProperty "the search works for every page" . checkCoverage . forAll (Char8.concat <$> listOf (elements (fragments <> harmless))) $ \page ->
+        , testProperty "a title that is found in any page follows the rules for articles" . checkCoverage . forAll (Char8.concat <$> listOf (elements (fragments <> harmless))) $ \page ->
             let found = pageTitle page
              in cover 10 (isJust found) "title" . property $ all (isRight . mkTitle . renderTitle) found
         , -- A search that starts again at each of these places would take minutes.
@@ -86,11 +87,62 @@ fetchTitleTests =
                 hasNone (start <> Char8.concat (replicate (1048576 `div` Char8.length part) part))
         ]
 
-hasTitle :: ByteString -> Text -> Assertion
+hasTitle :: (HasCallStack) => ByteString -> Text -> Assertion
 hasTitle page expected = (page, renderTitle <$> pageTitle page) @?= (page, Just expected)
 
-hasNone :: ByteString -> Assertion
+hasNone :: (HasCallStack) => ByteString -> Assertion
 hasNone page = (Char8.take 100 page, renderTitle <$> pageTitle page) @?= (Char8.take 100 page, Nothing)
+
+startTags :: [ByteString]
+startTags =
+    [ "<title>"
+    , "<TITLE>"
+    , "<Title\n>"
+    , "<title/ >"
+    , "<title lang=en>"
+    , "<title a='>' b=\">\" c = '\"' d>"
+    , "<title a=b\"c>"
+    , "<title a=b=\"c>"
+    , "<title \"a>"
+    , "<title a=>"
+    , "<title =a>"
+    , "<title =\">"
+    ]
+
+endTags :: [ByteString]
+endTags =
+    [ "</title>"
+    , "</TITLE>"
+    , "</title >"
+    , "</title\t>"
+    , "</title/>"
+    , "</title a=\"b\">"
+    , "</title "
+    ]
+
+incompletePages :: [ByteString]
+incompletePages =
+    [ ""
+    , "First"
+    , "<title"
+    , "<title>"
+    , "<title>First"
+    , "<title>First</title"
+    , "<titles>First</titles>"
+    , "<title a=\">First</title>"
+    , "<!-- <title>First</title>"
+    , "<script><title>First</title>"
+    , "<title></title><title>Second</title>"
+    , "<"
+    , "</"
+    , "<!"
+    , "<!-"
+    , "<!--"
+    , "<a"
+    , "<a b"
+    , "<a b="
+    , "<a b='"
+    ]
 
 -- | Parts of a page that contain a title, but not the one of the page.
 others :: [ByteString]
@@ -166,6 +218,28 @@ references =
       ("&#128;&#130;&#140;", "€‚Œ")
     , ("&#145;&#146;&#147;&#148;&#x95;&#x96;&#x97;", "‘’“”•–—")
     , ("&#153;&#159;", "™Ÿ")
+    ]
+
+notReferences :: [Text]
+notReferences =
+    [ "&"
+    , "&&"
+    , "& "
+    , "&;"
+    , "&amp"
+    , "&AMP;"
+    , "&unknown;"
+    , "&#;"
+    , "&#x;"
+    , "&#xg;"
+    , "&#x0x41;"
+    , "&#1a;"
+    , "&#-1;"
+    , "&#1114112;"
+    , "&#x110000;"
+    , "&#18446744073709551681;"
+    , "&a#b;"
+    , "&uuml&uuml"
     ]
 
 genTitle :: Gen Text

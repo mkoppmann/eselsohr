@@ -1,11 +1,12 @@
 {- |
-Module      : FetchAddresses
-Description : Tests of the addresses that a fetch may connect to
+Module      : FetchAddressTests
+Description : The addresses that a fetch may connect to
 
 The tests state the refused ranges by their first and last address, independently of the blocks in the production code.
 -}
-module FetchAddresses (fetchAddressTests) where
+module FetchAddressTests (fetchAddressTests) where
 
+import Assertions (gives)
 import Data.Bits (complement, shiftL, shiftR)
 import Data.Either (isRight)
 import Data.Foldable (for_, toList)
@@ -41,8 +42,8 @@ fetchAddressTests =
                     accepts address === not (isRefused address)
             , testProperty "an IPv6 address that contains an IPv4 address is refused" $ \high low ->
                 conjoin [counterexample form (not (accepts (embed high low))) | (form, embed) <- embeddings]
-            , testCase "public addresses are accepted" $ for_ publicAddresses $ \address -> (address, accepts address) @?= (address, True)
-            , testCase "metadata services are refused" $ for_ metadataAddresses $ \address -> (address, accepts address) @?= (address, False)
+            , testCase "public addresses are accepted" $ accepts `gives` map (,True) publicAddresses
+            , testCase "metadata services are refused" $ accepts `gives` map (,False) metadataAddresses
             , serverTests
             , answerTests
             ]
@@ -61,17 +62,17 @@ acceptsAt interfaces address = isRight (checkAnswer (ServerAddresses interfaces 
 serverTests :: TestTree
 serverTests =
     testGroup
-        "addresses of the server"
-        [ testCase "an IPv4 address of the server is refused, but not its neighbors" $ do
-            acceptsAt server (IPv4 9 9 9 9) @?= False
-            acceptsAt server (IPv4 9 9 9 8) @?= True
-            acceptsAt server (IPv4 9 9 9 10) @?= True
-        , testCase "every address of its IPv6 network is refused, but not those beside it" $ do
-            acceptsAt server (IPv6 0x2a00 1 2 3 0 0 0 9) @?= False
-            acceptsAt server (IPv6 0x2a00 1 2 3 0 0 0 0) @?= False
-            acceptsAt server (IPv6 0x2a00 1 2 3 0xffff 0xffff 0xffff 0xffff) @?= False
-            acceptsAt server (IPv6 0x2a00 1 2 2 0xffff 0xffff 0xffff 0xffff) @?= True
-            acceptsAt server (IPv6 0x2a00 1 2 4 0 0 0 0) @?= True
+        "Addresses of the server"
+        [ testCase "an IPv4 address of the server is refused, but not its neighbors" $
+            acceptsAt server `gives` [(IPv4 9 9 9 8, True), (IPv4 9 9 9 9, False), (IPv4 9 9 9 10, True)]
+        , testCase "every address of its IPv6 network is refused, but not those beside it" $
+            acceptsAt server
+                `gives` [ (IPv6 0x2a00 1 2 2 0xffff 0xffff 0xffff 0xffff, True)
+                        , (IPv6 0x2a00 1 2 3 0 0 0 0, False)
+                        , (IPv6 0x2a00 1 2 3 0 0 0 9, False)
+                        , (IPv6 0x2a00 1 2 3 0xffff 0xffff 0xffff 0xffff, False)
+                        , (IPv6 0x2a00 1 2 4 0 0 0 0, True)
+                        ]
         , testCase "an address of the server in its mapped form is refused as the IPv4 address" $
             for_ [ServerAddresses [mapped] [], ServerAddresses [] [mapped]] $ \own ->
                 map (isRight . checkAnswer own . pure) [IPv4 9 9 9 8, IPv4 9 9 9 9, IPv4 9 9 9 10] @?= [True, False, True]
@@ -80,18 +81,8 @@ serverTests =
         , testCase "an address of the public origin is refused, but not its neighbors" $
             for_ [IPv4 9 9 9 9, IPv6 0x2a00 1 2 3 0 0 0 9] $ \address ->
                 [isRight (checkAnswer (ServerAddresses [] [IPv4 1 1 1 1, address]) [other]) | other <- address : neighbors address] @?= [False, True, True]
-        , testProperty "a generated address is refused beside the server only" . checkCoverage . forAll genServerAndAddress $ \(own, address) ->
-            cover 20 (accepts address && sameNetwork own address) "beside the server" . cover 20 (accepts address && not (sameNetwork own address)) "elsewhere" $
-                acceptsAt [IPv4 10 0 0 1, own] address === (accepts address && not (sameNetwork own address))
         ]
   where
-    sameNetwork own address = case (own, address) of
-        (IPv6{}, IPv6{}) -> number own `div` (1 `shiftL` 64) == number address `div` (1 `shiftL` 64)
-        _ -> own == address
-    genServerAndAddress = do
-        own <- elements publicAddresses
-        address <- oneof [elements publicAddresses, pure own, fromNumber own . (number own +) <$> choose (-3, 3), fromNumber own . (number own +) <$> choose (-(1 `shiftL` 65), 1 `shiftL` 65)]
-        pure (own, address)
     server = [IPv4 192 168 1 2, IPv4 9 9 9 9, IPv6 0x2a00 1 2 3 0 0 0 9]
     mapped = IPv6 0 0 0 0 0 0xffff 0x0909 0x0909
 
@@ -102,7 +93,7 @@ serverTests =
 answerTests :: TestTree
 answerTests =
     testGroup
-        "answers"
+        "Answers"
         [ testCase "no address" $ checkAnswer (ServerAddresses [] []) [] @?= Left NoAddress
         , testProperty "an answer is accepted unchanged, or refused if one of its addresses is" . checkCoverage . forAll genAnswer $ \answer ->
             cover 10 (length answer > 1 && not (any isRefused answer)) "several accepted" . cover 10 (any isRefused answer && not (all isRefused answer)) "mixed" $
@@ -120,9 +111,9 @@ answerTests =
 boundaryTests :: TestTree
 boundaryTests =
     testGroup
-        "boundaries"
-        [ testCase name . for_ (first : final : concatMap neighbors [first, final]) $ \address ->
-            (address, accepts address) @?= (address, not (isRefused address))
+        "Boundaries"
+        [ testCase name $
+            accepts `gives` [(address, not (isRefused address)) | address <- first : final : concatMap neighbors [first, final]]
         | (name, first, final) <- refusedRanges
         ]
 

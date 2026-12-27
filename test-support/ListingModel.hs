@@ -8,7 +8,7 @@ The storage tests compare the Store with it, and the web tests render its listin
 -}
 module ListingModel (listingOf, isFoundIn, newestFirst) where
 
-import Data.List (elemIndex, find, sortOn)
+import Data.List (find, sortOn)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Ord (Down (..))
@@ -23,16 +23,39 @@ listingOf :: (stored -> Article) -> [stored] -> View -> Maybe Focus -> Listing s
 listingOf article collection requested focus =
     Listing
         { listingView = View chosen limits page
-        , listingSizes = Sizes (length (list OnlyUnread limits)) (length (list Everything limits))
+        , listingSizes = Sizes (length (matching OnlyUnread limits)) (length (matching Everything limits))
         , listingTotal = length collection
-        , listingTags = Set.fromList (take 200 (sortOn (\used -> (Down (Map.lookup used numbers), used)) (Map.keys numbers)))
-        , listingBefore = if page == 1 then Nothing else Just (last before)
-        , listingArticles = shown
-        , listingAfter = listToMaybe after
-        , listingFound = named
+        , listingTags = Set.fromList (take 200 (sortOn (\used -> (Down (Map.lookup used uses), used)) (Map.keys uses)))
+        , listingBefore = listToMaybe (reverse (concat (take (page - 1) pages)))
+        , listingArticles = pages !! (page - 1)
+        , listingAfter = listToMaybe (concat (drop page pages))
+        , listingFound = found
         }
   where
-    list selected (Limits tag text) =
+    View chosen limits wanted = fromMaybe requested $ case focus of
+        Just (ShowArticle identifier) -> firstPlace identifier [(viewFilter requested, viewLimits requested), (Everything, viewLimits requested), (Everything, noLimits)]
+        _ -> Nothing
+    pages = pagesOf chosen limits
+    page = max 1 (min (length pages) wanted)
+    found = case focus of
+        Just (FindUrl url) -> do
+            stored <- find ((== url) . articleUrl . article) collection
+            place <- firstPlace (articleId (article stored)) [(Everything, noLimits)]
+            pure (place, stored)
+        _ -> Nothing
+
+    firstPlace identifier lists =
+        listToMaybe
+            [ View selected limited number
+            | (selected, limited) <- lists
+            , (number, shown) <- zip [1 ..] (pagesOf selected limited)
+            , identifier `elem` map (articleId . article) shown
+            ]
+    pagesOf selected = split . matching selected
+    split list = case splitAt 50 list of
+        (rest, []) -> [rest]
+        (first, rest) -> first : split rest
+    matching selected (Limits tag text) =
         [ stored
         | stored <- newestFirst article collection
         , selected == Everything || articleState (article stored) == Unread
@@ -40,23 +63,7 @@ listingOf article collection requested focus =
         , all ((`isFoundIn` article stored) . renderSearchText) text
         ]
     tagsOf = tagList . articleTags . article
-    numbers = Map.fromListWith (+) [(used, 1 :: Int) | stored <- collection, used <- tagsOf stored]
-    pages = max 1 ((length (list chosen limits) + 49) `div` 50)
-    (before, rest) = splitAt (50 * (page - 1)) (list chosen limits)
-    (shown, after) = splitAt 50 rest
-
-    View chosen limits wanted = fromMaybe requested $ case focus of
-        Just (ShowArticle identifier) -> firstPlace identifier [(viewFilter requested, viewLimits requested), (Everything, viewLimits requested), (Everything, noLimits)]
-        _ -> Nothing
-    page = max 1 (min pages wanted)
-    named = case focus of
-        Just (FindUrl url) -> do
-            stored <- find ((== url) . articleUrl . article) collection
-            place <- firstPlace (articleId (article stored)) [(Everything, noLimits)]
-            pure (place, stored)
-        _ -> Nothing
-
-    firstPlace identifier lists = listToMaybe [View selected limited (index `div` 50 + 1) | (selected, limited) <- lists, Just index <- [elemIndex identifier (map (articleId . article) (list selected limited))]]
+    uses = Map.fromListWith (+) [(used, 1 :: Int) | stored <- collection, used <- tagsOf stored]
 
 isFoundIn :: Text -> Article -> Bool
 isFoundIn text article = any (Text.isInfixOf (Text.toCaseFold text) . Text.toCaseFold) [renderTitle (articleTitle article), Text.take 500 (renderWebUrl (articleUrl article))]
