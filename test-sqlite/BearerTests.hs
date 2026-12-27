@@ -19,7 +19,7 @@ import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Scope (..))
 import Eselsohr.Id (CollectionId)
 import Eselsohr.Link (OpeningValue (..))
-import Eselsohr.Store (GrantView (..))
+import Eselsohr.Store (GrantSummary (..))
 import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer
 import Eselsohr.Store.SQLite.Codec
@@ -128,21 +128,21 @@ lookupTests =
         "Grant lookup"
         [ testCase "a bearer finds the grant with the hash of its secret" $
             forM_ [(goldenToken, goldenDigest), (zeroToken, zeroDigest), (ffToken, ffDigest)] $ \(token, digest) -> withBearerDatabase collection digest $ \connection -> do
-                present connection token >>= (@?= Right ownerView)
+                present connection token >>= (@?= Right ownerSummary)
                 forM_ (filter (/= token) [goldenToken, zeroToken, ffToken]) $ present connection >=> (@?= Left StoreDenied)
         , testCase "two grants of one collection are told apart" . withBearerDatabase collection goldenDigest $ \connection -> do
             insertArticle connection articleFixture
             insertGrant connection collection childFixture{storedGrant = (storedGrant childFixture){grantExpiresAt = Just expiry}, storedTokenHash = zeroDigest}
-            present connection goldenToken >>= (@?= Right ownerView)
-            present connection zeroToken >>= (@?= Right (GrantView (Set.singleton ReadArticles) (OneArticle collection articleIdentifier) (Just expiry) Set.empty Nothing))
+            present connection goldenToken >>= (@?= Right ownerSummary)
+            present connection zeroToken >>= (@?= Right (GrantSummary (Set.singleton ReadArticles) (OneArticle collection articleIdentifier) (Just expiry) Set.empty Nothing))
         , testCase "an unknown bearer is denied before any permission is loaded" . withBearerDatabase collection goldenDigest $ \connection -> do
             SQL.execute_ connection "DROP TABLE capability_permission"
             present connection zeroToken >>= (@?= Left StoreDenied)
             present connection goldenToken >>= (@?= Left StoreFault)
         , testCase "a bearer is only valid for the collection in it" $
             withBearerDatabase collection goldenDigest $ \first -> withBearerDatabase otherCollection otherDigest $ \second -> do
-                present first goldenToken >>= (@?= Right ownerView)
-                present second otherToken >>= (@?= Right ownerView{viewScope = WholeCollection otherCollection})
+                present first goldenToken >>= (@?= Right ownerSummary)
+                present second otherToken >>= (@?= Right ownerSummary{summaryScope = WholeCollection otherCollection})
                 present first otherToken >>= (@?= Left StoreCorrupt)
                 present second goldenToken >>= (@?= Left StoreCorrupt)
         , testCase "a hash that was copied into another collection is worth nothing there" . withBearerDatabase otherCollection goldenDigest $ \connection -> do
@@ -178,7 +178,7 @@ lookupTests =
         SQL.execute_ connection mutation
         result <- present connection goldenToken
         (mutation, result) @?= (mutation, Left StoreCorrupt)
-    ownerView = GrantView everyPermission (WholeCollection collection) Nothing everyPermission Nothing
+    ownerSummary = GrantSummary everyPermission (WholeCollection collection) Nothing everyPermission Nothing
     everyPermission = Set.fromList [minBound .. maxBound]
     expiry = fromTimestamp 1
 
@@ -187,7 +187,7 @@ lookupTests =
 ------------------------------------------------------------------------
 
 -- | What the grant of this bearer permits at the time zero.
-present :: Connection -> Text -> IO (Either StoreError GrantView)
+present :: Connection -> Text -> IO (Either StoreError GrantSummary)
 present connection token = do
     bearer <- bearerFor token
     describeGrant connection bearer (pure (fromTimestamp 0)) >>= traverse requireUsable

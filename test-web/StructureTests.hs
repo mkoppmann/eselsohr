@@ -22,7 +22,7 @@ import Eselsohr.Article (Article (..), ArticleState (..), mkTitle, newArticle, p
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (parseArticleId, parseCollectionId, renderArticleId)
 import Eselsohr.Listing (Filter (..), Limits (..), View (..), mkSearchText, noLimits, unlimited)
-import Eselsohr.Store (DescribedGrant (..), GrantView (..), Revised (..), Revision (..))
+import Eselsohr.Store (DescribedGrant (..), GrantSummary (..), Revised (..), Revision (..))
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditField (..), EditInput (..), EditProblem (..), LinkProblem (..), RejectedEdit (..))
 import Eselsohr.Web.Page (PageExtras (..), Readable (..), plainPage, renderBearerPage)
 import Eselsohr.WebUrl (parseWebUrl, renderWebUrl)
@@ -56,7 +56,7 @@ structureTests =
                     @?= [(Just "url", True, False), (Just "title", not optional, optional)]
         , testCase "the field for the URL refers to the number of additions left, and the form is gone without any" $
             forM_ ((,) <$> [[AddArticles], [ReadArticles, AddArticles]] <*> [(Nothing, [[]], []), (Just 3, [["This link can add at most 3 more articles."]], ["This link can add at most 3 more articles."]), (Just 0, [], ["This link can’t add any more articles."])]) $ \(permissions, (remaining, descriptions, sentences)) -> do
-                let grant = (viewOf (Set.fromList permissions) whole Nothing){viewAdditionsLeft = remaining}
+                let grant = (summaryOf (Set.fromList permissions) whole Nothing){summaryAdditionsLeft = remaining}
                     page = parsePage (renderedPage plainPage firstPage grant [Revised first' (Revision 3)])
                 [map content (described page input) | input <- elements ["input"] page, attribute "name" input == Just "url"] @?= descriptions
                 [content text | text <- elements ["p"] page, "This link" `Text.isPrefixOf` content text] @?= sentences
@@ -164,7 +164,7 @@ structureTests =
                 articles = [article{articleTitle = valid (mkTitle (Text.replicate 11 "Word " <> "Words")), articleUrl = valid (parseWebUrl url), articleTags = valid (parseTags ("economics, public transport " <> Text.show (number `mod` 50)))} | number <- [1 .. 150], let article = numberedArticle number]
                 listing = listingOf revisedValue (map (`Revised` Revision 3) articles) (View Everything limits 2) Nothing
                 bearer = Text.justifyLeft 69 'x' "v2."
-                size = LazyByteString.length (renderBearerPage bearer plainPage (DescribedGrant (day 0) (viewOf (Set.fromList [minBound .. maxBound]) whole Nothing)) (ReadableCollection listing))
+                size = LazyByteString.length (renderBearerPage bearer plainPage (DescribedGrant (day 0) (summaryOf (Set.fromList [minBound .. maxBound]) whole Nothing)) (ReadableCollection listing))
             assertBool (show size <> " bytes") (size < most)
         , testCase "a holder who may issue links finds a button at each article of a list, which belongs to the form with the view" $ do
             let page = render [ReadArticles, Delegate] whole plainPage (unlimited Everything 2) (map numberedArticle [1 .. 60])
@@ -330,7 +330,7 @@ render :: [Permission] -> Scope -> PageExtras -> View -> [Article] -> [Node]
 render permissions scope extras view = parsePage . renderedPage extras view grant . map (`Revised` Revision 3)
   where
     -- Only a used-up link has this problem.
-    grant = (viewOf (Set.fromList permissions) scope Nothing){viewAdditionsLeft = if UsedUpLink `elem` inputProblems (extrasInput extras) then Just 0 else Nothing}
+    grant = (summaryOf (Set.fromList permissions) scope Nothing){summaryAdditionsLeft = if UsedUpLink `elem` inputProblems (extrasInput extras) then Just 0 else Nothing}
 
 firstPage :: View
 firstPage = unlimited OnlyUnread 1

@@ -31,7 +31,7 @@ import Eselsohr.Capability (Permission (..), Permissions, maxAdditions)
 import Eselsohr.Id (ArticleId)
 import Eselsohr.Link (LinkScope (..))
 import Eselsohr.Listing (View)
-import Eselsohr.Store (DescribedGrant (..), GrantView (..))
+import Eselsohr.Store (DescribedGrant (..), GrantSummary (..))
 import Eselsohr.Web.Form (permissionName, scopeName)
 import Eselsohr.Web.Html (backLink, describedBy, document, unknownLanguage)
 import Eselsohr.Web.Offer (aboutLinks, isOwner, shareable, subjectOf)
@@ -49,7 +49,7 @@ data Shared
 
 -- | The page for the presented bearer, whose holder came from this view of the list.
 renderSharePage :: Text -> View -> DescribedGrant -> Shared -> LazyByteString
-renderSharePage presented listed described@(DescribedGrant _ view) = \case
+renderSharePage bearer view described@(DescribedGrant _ grant) = \case
     SharedCollection -> page "Share this collection" (back Nothing) $ do
         when owner (h2_ "With someone else")
         shareForm (action Nothing) LinkToCollection described
@@ -63,9 +63,9 @@ renderSharePage presented listed described@(DescribedGrant _ view) = \case
         page "Share this article" (back Nothing) $
             p_ [class_ "error"] "This article no longer exists, so it can’t be shared."
   where
-    owner = isOwner view
-    action article = "/b/" <> presented <> "/link" <> renderShared listed article
-    back = returnAddress presented listed view
+    owner = isOwner grant
+    action article = "/b/" <> bearer <> "/link" <> renderShared view article
+    back = returnAddress bearer view grant
 
 page :: Text -> Text -> Html () -> LazyByteString
 page heading address content = renderBS . document heading heading $ do
@@ -77,7 +77,7 @@ page heading address content = renderBS . document heading heading $ do
 ------------------------------------------------------------------------
 
 shareForm :: Text -> LinkScope -> DescribedGrant -> Html ()
-shareForm action scope (DescribedGrant instant view) = do
+shareForm action scope (DescribedGrant instant grant) = do
     p_ "Everyone who has the link can use it until it expires, unless you make it a one-time link."
     linkForm action scope $ do
         fieldset_ $ do
@@ -92,7 +92,7 @@ shareForm action scope (DescribedGrant instant view) = do
         p_ [class_ "quiet", id_ "name-readers"] (if isJust deadline then "Whoever opens the link doesn’t see its name, but those who gave you your own link may." else "Whoever opens the link doesn’t see its name.")
         button_ [class_ "main"] "Create link"
   where
-    offered = shareable view scope
+    offered = shareable grant scope
     canRead = ReadArticles `Set.member` offered
     subject = subjectOf scope
     notes = withoutReading subject Nothing offered
@@ -100,7 +100,7 @@ shareForm action scope (DescribedGrant instant view) = do
         | permissions == Set.singleton ReadArticles = permissionField (checked_ : describedBy ["without-reading" | not (null notes)]) permissions text
         | permissions == Set.singleton AddArticles = permissionField (describedBy ["with-reading" | canRead]) permissions text >> additionsField canRead
         | otherwise = permissionField [] permissions text
-    deadline = viewExpiresAt view
+    deadline = summaryExpiresAt grant
 
 deviceForm :: Text -> Html ()
 deviceForm action = do

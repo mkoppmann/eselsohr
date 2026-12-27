@@ -40,9 +40,9 @@ _mayAdd :: (e <: es) => GrantReader e -> Eff es (Either Failure Bool)
 _mayAdd grants = fmap allowed <$> describeGrant grants
   where
     allowed = \case
-        UsableGrant (DescribedGrant _ view) -> mayAdd view
+        UsableGrant (DescribedGrant _ grant) -> mayAdd grant
         UnopenedGrant _ -> False
-    mayAdd view = AddArticles `Set.member` viewPermissions view && isWhole (viewScope view)
+    mayAdd grant = AddArticles `Set.member` summaryPermissions grant && isWhole (summaryScope grant)
     isWhole = \case
         WholeCollection _ -> True
         OneArticle _ _ -> False

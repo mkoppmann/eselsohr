@@ -18,7 +18,7 @@ import Data.Text.Encoding (encodeUtf8)
 import Database.SQLite.Simple (Connection, SQLData)
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Scope (..))
-import Eselsohr.Store (GrantView (..))
+import Eselsohr.Store (GrantSummary (..))
 import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, renderBearer)
 import Eselsohr.Store.SQLite.Codec (StoredGrant (..), toCollectionBytes)
@@ -53,8 +53,8 @@ resultTests =
             forM_ [1, 5] $ \number -> forM_ (("deletion", (`deleteCollection` bearerOf number)) : readsOf number <> everyWriteOf number) $ \(name, operation) -> do
                 result <- operation stored (pure instant)
                 (number, name, result) @?= (number, name, Left StoreDenied)
-            view <- describeGrant stored bearer (pure instant) >>= requireRight >>= requireUsable
-            (viewPermissions view, viewScope view, viewExpiresAt view) @?= (everyPermission, WholeCollection collection, Nothing)
+            grant <- describeGrant stored bearer (pure instant) >>= requireRight >>= requireUsable
+            (summaryPermissions grant, summaryScope grant, summaryExpiresAt grant) @?= (everyPermission, WholeCollection collection, Nothing)
             deleteCollection stored bearer (pure instant) >>= (@?= Right ())
         , testCase "another reset ends the link of the one before" . withStored $ \_ root stored -> do
             let generator byte count = pure (ByteString.replicate count byte)

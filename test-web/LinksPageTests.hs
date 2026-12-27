@@ -165,9 +165,9 @@ renderedTests =
             (warning (rendered 1 (branches 2)), elements ["form", "details"] (rendered 1 (branches 2))) @?= ([], [])
         ]
   where
-    owner = viewOf (Set.fromList [minBound .. maxBound]) (WholeCollection collection) Nothing
-    rendered = renderedFor (viewOf (Set.fromList [Delegate, InspectLinks]) (WholeCollection collection) Nothing)
-    renderedFor view number trees = parsePage (LazyByteString.toStrict (renderLinksPage "token" number view (LinkList (day 0) trees)))
+    owner = summaryOf (Set.fromList [minBound .. maxBound]) (WholeCollection collection) Nothing
+    rendered = renderedFor (summaryOf (Set.fromList [Delegate, InspectLinks]) (WholeCollection collection) Nothing)
+    renderedFor grant number trees = parsePage (LazyByteString.toStrict (renderLinksPage "token" number grant (LinkList (day 0) trees)))
     collection = valid (parseCollectionId "123e4567-e89b-42d3-a456-426614174000")
     -- Each branch has a link with two others, one of which has another one.
     branches amount = [Node (link number) [Node (link (number + 1)) [Node (link (number + 2)) []], Node (link (number + 3)) []] | number <- take amount [1, 5 ..]]

@@ -42,7 +42,7 @@ import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId, renderArticleId)
 import Eselsohr.Link (LinkScope (..))
 import Eselsohr.Listing (Filter (..), Limits (..), Listing (..), Sizes (..), View (..), listingPages, noLimits, renderSearchText, withNeighbors)
-import Eselsohr.Store (DescribedGrant (..), GrantView (..), Revised (..))
+import Eselsohr.Store (DescribedGrant (..), GrantSummary (..), Revised (..))
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditField (..), EditInput (..), EditProblem (..), LinkProblem (..), RejectedEdit (..), emptyAddInput, rejectedArticle, renderEdition, submittedText)
 import Eselsohr.Web.Html (ariaLabel, describedBy, document, invalidValue, pageLinks, pageTitle, unknownLanguage)
 import Eselsohr.Web.Offer
@@ -73,45 +73,45 @@ plainPage :: PageExtras
 plainPage = PageExtras False False False emptyAddInput Nothing Nothing
 
 renderBearerPage :: Text -> PageExtras -> DescribedGrant -> Readable -> LazyByteString
-renderBearerPage presented extras (DescribedGrant instant view) readable = renderBS . document title heading $ do
+renderBearerPage bearer extras (DescribedGrant instant grant) readable = renderBS . document title heading $ do
     when (extrasSubmitted extras) $ p_ [class_ "notice"] (if canRead then "Your article was added." else "Your article was added, unless the collection already contained its URL. This link doesn’t show the articles.")
     -- A bookmark can contain the address with this notice, so it is also true later.
     when (extrasOpened extras) $ p_ [class_ "notice"] "Keep the address of this page, for example as a bookmark. It works for everyone who has it, but the one-time link no longer does."
     when missing $ p_ [class_ "error"] "The article you edited no longer exists."
     mapM_ (p_ [class_ "error"] . linkProblemText) (extrasLink extras)
-    mapM_ (staleState presented (listingView <$> listing)) stale
-    mapM_ (\deadline -> p_ [class_ "quiet"] ("This link " <> toHtml (expiration instant deadline) <> ".")) (viewExpiresAt view)
+    mapM_ (staleState bearer (listingView <$> listing)) stale
+    mapM_ (\deadline -> p_ [class_ "quiet"] ("This link " <> toHtml (expiration instant deadline) <> ".")) (summaryExpiresAt grant)
     when mayAdd $
-        if isUsedUp view
+        if isUsedUp grant
             then usedUpLink (extrasInput extras)
-            else addForm presented (extrasTitleOptional extras) (viewAdditionsLeft view) (extrasInput extras) listing
-    when (mayShare view (ownScope view)) . div_ [class_ "actions"] $ do
-        shareButton presented view (listingView <$> listing)
+            else addForm bearer (extrasTitleOptional extras) (summaryAdditionsLeft grant) (extrasInput extras) listing
+    when (mayShare grant (ownScope grant)) . div_ [class_ "actions"] $ do
+        shareButton bearer grant (listingView <$> listing)
         -- A grant without the button needs no list, because it can create no links, or only for articles that this page doesn’t show.
-        when (mayInspectLinks view) (a_ [href_ ("/b/" <> presented <> "/links")] "Created links")
+        when (mayInspectLinks grant) (a_ [href_ ("/b/" <> bearer <> "/links")] "Created links")
     case readable of
-        ReadableCollection shown -> do
-            collectionList presented (extrasRejected extras) view shown
-            when (mayDeleteCollection view) (div_ [class_ "actions"] (a_ [href_ ("/b/" <> presented <> "/delete-collection")] "Delete this collection"))
-        ReadableArticle _ -> articleList presented (extrasRejected extras) view (map (noPlaces,) articles)
-        NothingReadable -> case viewScope view of
-            OneArticle _ identifier | mayDeleteArticle view identifier -> unseenArticle presented identifier
+        ReadableCollection list -> do
+            collectionList bearer (extrasRejected extras) grant list
+            when (mayDeleteCollection grant) (div_ [class_ "actions"] (a_ [href_ ("/b/" <> bearer <> "/delete-collection")] "Delete this collection"))
+        ReadableArticle _ -> articleList bearer (extrasRejected extras) grant (map (noPlaces,) articles)
+        NothingReadable -> case summaryScope grant of
+            OneArticle _ identifier | mayDeleteArticle grant identifier -> unseenArticle bearer identifier
             _ -> unless mayAdd (p_ "This link offers no actions on this page.")
   where
-    canRead = ReadArticles `Set.member` viewPermissions view
-    mayAdd = mayAddArticles view
+    canRead = ReadArticles `Set.member` summaryPermissions grant
+    mayAdd = mayAddArticles grant
     listing = case readable of
-        ReadableCollection shown -> Just shown
+        ReadableCollection list -> Just list
         _ -> Nothing
     articles = case readable of
         NothingReadable -> []
-        ReadableCollection shown -> listingArticles shown
+        ReadableCollection list -> listingArticles list
         ReadableArticle article -> toList article
     stale = [article | Just (StaleState identifier) <- [extrasRejected extras], Revised article _ <- articles, articleId article == identifier]
     -- The listing for a rejected edit is the page of its article, unless this no longer exists.
     missing = any (\rejected -> not (any (concerns rejected) articles)) (extrasRejected extras)
     unsaved = isJust (extrasRejected extras) || isJust (extrasLink extras) || not (null (inputProblems (extrasInput extras)))
-    heading = if coversCollection view then "Collection" else "Article"
+    heading = if coversCollection grant then "Collection" else "Article"
     title = (if unsaved then "Not saved: " else "") <> maybe heading listTitle listing
 
 linkProblemText :: LinkProblem -> Html ()
@@ -124,10 +124,10 @@ linkProblemText = \case
 ------------------------------------------------------------------------
 
 -- | The form for all buttons that open the page with the forms for links, because a link at each article would repeat the bearer.
-shareButton :: Text -> GrantView -> Maybe View -> Html ()
-shareButton presented view listed = form_ [id_ "share", method_ "get", action_ ("/b/" <> presented <> "/link")] $ do
-    mapM_ hiddenView listed
-    button_ (if coversCollection view then "Share this collection" else "Share this article")
+shareButton :: Text -> GrantSummary -> Maybe View -> Html ()
+shareButton bearer grant view = form_ [id_ "share", method_ "get", action_ ("/b/" <> bearer <> "/link")] $ do
+    mapM_ hiddenView view
+    button_ (if coversCollection grant then "Share this collection" else "Share this article")
 
 hiddenView :: View -> Html ()
 hiddenView view = forM_ (viewFields view) $ \(name, value) -> input_ [type_ "hidden", name_ name, value_ value]
@@ -138,7 +138,7 @@ hiddenView view = forM_ (viewFields view) $ \(name, value) -> input_ [type_ "hid
 
 -- | The add form, folded unless it has a message or the holder sees no articles in the collection.
 addForm :: Text -> Bool -> Maybe Natural -> AddInput -> Maybe (Listing (Revised Article)) -> Html ()
-addForm presented titleOptional remaining input listing
+addForm bearer titleOptional remaining input listing
     | maybe 0 listingTotal listing == 0 = section_ $ do
         h2_ "Add an article"
         form
@@ -146,7 +146,7 @@ addForm presented titleOptional remaining input listing
         summary_ "Add an article"
         form
   where
-    form = form_ [method_ "post", action_ ("/b/" <> presented <> "/add" <> foldMap (renderView . listingView) listing)] $ do
+    form = form_ [method_ "post", action_ ("/b/" <> bearer <> "/add" <> foldMap (renderView . listingView) listing)] $ do
         when (FullCollection `elem` inputProblems input) $ p_ [class_ "error"] (problemText FullCollection)
         mapM_ (p_ [id_ "additions-left"] . toHtml . additionsLeft) remaining
         field "url-problem" [InvalidUrl, StoredUrl] ["additions-left" | isJust remaining] "URL" [type_ "url", name_ "url", required_ "", maxlength_ "8192", value_ (inputUrl input)]
@@ -164,7 +164,7 @@ addForm presented titleOptional remaining input listing
         if titleOptional && problem == InvalidTitle
             then "The title can have at most 500 characters once spaces are joined, and no control characters."
             else problemText problem
-        when (problem == StoredUrl) (mapM_ (\(place, Revised article _) -> articleLink presented place article) (listing >>= listingFound))
+        when (problem == StoredUrl) (mapM_ (\(place, Revised article _) -> articleLink bearer place article) (listing >>= listingFound))
 
 {- | What stands in place of the add form once no addition is left, with a rejected submission, so that the holder doesn’t lose it.
 Its texts stand in fields, because they could otherwise pass for text of the page, and someone else can have written them.
@@ -192,18 +192,18 @@ problemText = \case
 -- Listed articles
 ------------------------------------------------------------------------
 
-collectionList :: Text -> Maybe RejectedEdit -> GrantView -> Listing (Revised Article) -> Html ()
-collectionList presented rejected view listing = do
-    when (listingTotal listing > 0 || limits /= noLimits) (searchForm presented shown (listingTags listing))
+collectionList :: Text -> Maybe RejectedEdit -> GrantSummary -> Listing (Revised Article) -> Html ()
+collectionList bearer rejected grant listing = do
+    when (listingTotal listing > 0 || limits /= noLimits) (searchForm bearer view (listingTags listing))
     nav_ [ariaLabel "Lists"] $ do
         listLink OnlyUnread "Unread" (sizeUnread sizes)
         listLink Everything "All" (sizeAll sizes)
     if null (listingArticles listing) && listingTotal listing > 0
         then p_ ((if sizeAll sizes > 0 then "No unread articles" else "No articles") <> (if limits == noLimits then "." else " match your search."))
-        else articleList presented rejected view [(places listed neighbor, listed) | (listed, neighbor) <- withNeighbors listing]
-    pageLinks "Newer" "Older" (\number -> listAddress presented shown{viewPage = number}) page (listingPages listing)
+        else articleList bearer rejected grant [(places listed neighbor, listed) | (listed, neighbor) <- withNeighbors listing]
+    pageLinks "Newer" "Older" (\number -> listAddress bearer view{viewPage = number}) page (listingPages listing)
   where
-    shown@(View chosen limits page) = listingView listing
+    view@(View chosen limits page) = listingView listing
     sizes = listingSizes listing
     -- After a rejected read state, the browser would skip the message at the top of the page if it found the target of the fragment.
     isTarget = case rejected of
@@ -212,10 +212,10 @@ collectionList presented rejected view listing = do
     places article neighbor = Places{isTarget, afterEdit = same, afterState = if chosen == OnlyUnread then next else same, afterDeletion = next}
       where
         same = placeOf article
-        next = maybe (renderView shown) placeOf neighbor
-    placeOf = articlePlace shown . articleId . revisedValue
+        next = maybe (renderView view) placeOf neighbor
+    placeOf = articlePlace view . articleId . revisedValue
     listLink list name size =
-        a_ (href_ (listAddress presented shown{viewFilter = list, viewPage = 1}) : [makeAttribute "aria-current" "true" | list == chosen]) (name <> " (" <> toHtml (Text.show size) <> ")")
+        a_ (href_ (listAddress bearer view{viewFilter = list, viewPage = 1}) : [makeAttribute "aria-current" "true" | list == chosen]) (name <> " (" <> toHtml (Text.show size) <> ")")
 
 {- | The form that limits both lists, and the limits that are in effect.
 When the holder goes back to a page, a browser would show the last input again beside a list with other limits, unless the form has @autocomplete="off"@.
@@ -223,8 +223,8 @@ The page also states the limits as text, for browsers that ignore this and for h
 The form offers the current tag even if it isn’t among the given ones, because it would otherwise choose another limit.
 -}
 searchForm :: Text -> View -> Set Tag -> Html ()
-searchForm presented shown@(View _ limits@(Limits limit text) _) tags = do
-    form_ [class_ "search", role_ "search", method_ "get", action_ ("/b/" <> presented), autocomplete_ "off"] $ do
+searchForm bearer view@(View _ limits@(Limits tag text) _) tags = do
+    form_ [class_ "search", role_ "search", method_ "get", action_ ("/b/" <> bearer), autocomplete_ "off"] $ do
         hiddenView unsearched
         label_ $ do
             "Search titles and URLs "
@@ -233,19 +233,19 @@ searchForm presented shown@(View _ limits@(Limits limit text) _) tags = do
             "Tag "
             select_ [name_ "tag", lang_ ""] $ do
                 option_ [value_ "", lang_ "en"] "Any"
-                forM_ (Set.toAscList offered) $ \tag ->
-                    option_ [selected_ "" | Just tag == limit] (toHtml (renderTag tag))
+                forM_ (Set.toAscList offered) $ \choice ->
+                    option_ [selected_ "" | Just choice == tag] (toHtml (renderTag choice))
         button_ "Search"
     unless (limits == noLimits) . div_ [class_ "notice"] $ do
         "Only articles "
-        forM_ limit $ \tag -> "with the tag " <> isolated (renderTag tag) <> " "
-        when (isJust limit && isJust text) "and "
+        forM_ tag $ \name -> "with the tag " <> isolated (renderTag name) <> " "
+        when (isJust tag && isJust text) "and "
         forM_ text $ \searched -> "with " <> isolated ("“" <> renderSearchText searched <> "”") <> " in their title or URL "
         "are listed. "
-        a_ [href_ (listAddress presented unsearched)] "Clear the search"
+        a_ [href_ (listAddress bearer unsearched)] "Clear the search"
   where
-    offered = maybe id Set.insert limit tags
-    unsearched = shown{viewLimits = noLimits, viewPage = 1}
+    offered = maybe id Set.insert tag tags
+    unsearched = view{viewLimits = noLimits, viewPage = 1}
 
 {- | The name of the selected list with its page and limits.
 Only the name of the application follows the tag, because nothing in a title could keep its characters from changing the direction of the text after it.
@@ -260,13 +260,13 @@ listTitle listing = pageTitle name page (listingPages listing) <> foldMap ((", s
         Everything -> "All articles"
 
 listAddress :: Text -> View -> Text
-listAddress presented view = "/b/" <> presented <> renderView view
+listAddress bearer view = "/b/" <> bearer <> renderView view
 
 -- | The way back to a view and, if it is a list, to the place of this article.
-returnAddress :: Text -> View -> GrantView -> Maybe ArticleId -> Text
-returnAddress presented listed view = \case
-    Just identifier | ReadArticles `Set.member` viewPermissions view && coversCollection view -> "/b/" <> presented <> articlePlace listed identifier
-    _ -> listAddress presented listed
+returnAddress :: Text -> View -> GrantSummary -> Maybe ArticleId -> Text
+returnAddress bearer view grant = \case
+    Just identifier | ReadArticles `Set.member` summaryPermissions grant && coversCollection grant -> "/b/" <> bearer <> articlePlace view identifier
+    _ -> listAddress bearer view
 
 articlePlace :: View -> ArticleId -> Text
 articlePlace view identifier = renderView view <> "#" <> articleAnchor identifier
@@ -276,12 +276,12 @@ articleAnchor :: ArticleId -> Text
 articleAnchor = Text.takeEnd 12 . renderArticleId
 
 articleLink :: Text -> View -> Article -> Html ()
-articleLink presented view article = p_ $ a_ (unknownLanguage <> [href_ ("/b/" <> presented <> articlePlace view (articleId article))]) (toHtml (renderTitle (articleTitle article)))
+articleLink bearer view article = p_ $ a_ (unknownLanguage <> [href_ ("/b/" <> bearer <> articlePlace view (articleId article))]) (toHtml (renderTitle (articleTitle article)))
 
 staleState :: Text -> Maybe View -> Article -> Html ()
-staleState presented shown article = div_ [class_ "error"] $ do
+staleState bearer view article = div_ [class_ "error"] $ do
     "The article below changed after you opened the page, so your last change was not saved. It is now marked as " <> toHtml (Text.toLower (stateText (articleState article))) <> "."
-    mapM_ (\view -> articleLink presented view article) shown
+    mapM_ (\list -> articleLink bearer list article) view
 
 -- | Whether the element of an article is the target of its fragment, and the query and the fragment in the action of each of its forms.
 data Places = Places
@@ -294,12 +294,12 @@ data Places = Places
 noPlaces :: Places
 noPlaces = Places False "" "" ""
 
-articleList :: Text -> Maybe RejectedEdit -> GrantView -> [(Places, Revised Article)] -> Html ()
-articleList presented rejected view = \case
+articleList :: Text -> Maybe RejectedEdit -> GrantSummary -> [(Places, Revised Article)] -> Html ()
+articleList bearer rejected grant = \case
     [] -> p_ "No articles yet."
     articles -> ul_ (zipWithM_ item [1 :: Int ..] articles)
   where
-    item number (places, listed) = articleItem presented places (rejectedInput listed) view ("t" <> Text.show number) listed
+    item number (places, listed) = articleItem bearer places (rejectedInput listed) grant ("t" <> Text.show number) listed
     rejectedInput listed = case rejected of
         Just (RejectedInput input problem) | editedArticle input == articleId (revisedValue listed) -> Just (input, problem)
         _ -> Nothing
@@ -318,8 +318,8 @@ concerns :: RejectedEdit -> Revised Article -> Bool
 concerns rejected listed = rejectedArticle rejected == articleId (revisedValue listed)
 
 -- | A listed article, whose title gets the given identifier, which is short because many controls refer to it.
-articleItem :: Text -> Places -> Maybe (EditInput, EditProblem) -> GrantView -> Text -> Revised Article -> Html ()
-articleItem presented places rejected view heading listed@(Revised article _) = li_ ([id_ (articleAnchor identifier) | isTarget places] <> [class_ "unread" | articleState article == Unread]) $ do
+articleItem :: Text -> Places -> Maybe (EditInput, EditProblem) -> GrantSummary -> Text -> Revised Article -> Html ()
+articleItem bearer places rejected grant heading listed@(Revised article _) = li_ ([id_ (articleAnchor identifier) | isTarget places] <> [class_ "unread" | articleState article == Unread]) $ do
     h2_ $ a_ (id_ heading : unknownLanguage <> [href_ (renderWebUrl (articleUrl article)), rel_ "noreferrer"]) (toHtml (renderTitle (articleTitle article)))
     p_ [class_ "quiet"] $ do
         toHtml (stateText (articleState article) <> ", " <> urlHost (articleUrl article) <> ", added ")
@@ -327,18 +327,18 @@ articleItem presented places rejected view heading listed@(Revised article _) = 
     unless (null tags) . p_ [class_ "quiet tags"] $
         "Tags: " <> tagLine tags
 
-    when (mayChangeReadState view identifier) (stateForm presented (afterState places) heading listed)
-    when (coversCollection view && mayShare view (LinkToArticle identifier)) $
+    when (mayChangeReadState grant identifier) (stateForm bearer (afterState places) heading listed)
+    when (coversCollection grant && mayShare grant (LinkToArticle identifier)) $
         submitButton "article" (renderArticleId identifier) [heading] [form_ "share"] "Share"
     when (mayEdit || mayDelete) . details_ [open_ "" | isJust rejected] $ do
         summary_ (describedBy [heading]) (if mayEdit then "Edit" else "Delete")
-        when mayEdit (editForm presented (afterEdit places) rejected view heading listed)
-        when mayDelete (deleteForm presented (afterDeletion places) [heading] identifier)
+        when mayEdit (editForm bearer (afterEdit places) rejected grant heading listed)
+        when mayDelete (deleteForm bearer (afterDeletion places) [heading] identifier)
   where
     identifier = articleId article
     tags = tagList (articleTags article)
-    mayEdit = mayChangeTitle view identifier || mayChangeTags view identifier
-    mayDelete = mayDeleteArticle view identifier
+    mayEdit = mayChangeTitle grant identifier || mayChangeTags grant identifier
+    mayDelete = mayDeleteArticle grant identifier
 
 stateText :: ArticleState -> Text
 stateText = \case
@@ -346,20 +346,20 @@ stateText = \case
     Read -> "Read"
 
 stateForm :: Text -> Text -> Text -> Revised Article -> Html ()
-stateForm presented place heading (Revised article stored) =
-    articleForm presented "state" place (submitButton opposite (renderEdition (articleId article) stored) [heading] [] label)
+stateForm bearer place heading (Revised article stored) =
+    articleForm bearer "state" place (submitButton opposite (renderEdition (articleId article) stored) [heading] [] label)
   where
     (opposite, label) = case articleState article of
         Unread -> ("read", "Mark as read")
         Read -> ("unread", "Mark as unread")
 
-editForm :: Text -> Text -> Maybe (EditInput, EditProblem) -> GrantView -> Text -> Revised Article -> Html ()
-editForm presented place rejected view heading (Revised article stored) = articleForm presented "edit" place $ do
+editForm :: Text -> Text -> Maybe (EditInput, EditProblem) -> GrantSummary -> Text -> Revised Article -> Html ()
+editForm bearer place rejected grant heading (Revised article stored) = articleForm bearer "edit" place $ do
     when stale $
         div_ [id_ "stale-edit", class_ "error"] "This article changed after you opened the page, so your edit was not saved. Submit the form again to replace what is shown above with the values below."
-    when (mayChangeTitle view identifier) $
+    when (mayChangeTitle grant identifier) $
         field TitleField "edit-title-problem" (problemText InvalidTitle) "Title" (required_ "" : titleField (text TitleField (renderTitle (articleTitle article))))
-    when (mayChangeTags view identifier) $
+    when (mayChangeTags grant identifier) $
         field TagsField "edit-tags-problem" "Separate the tags by commas: at most ten, each with at most 50 characters and no control characters." "Tags, separated by commas" (tagsField (text TagsField (renderTags (articleTags article))))
     submitButton "edition" (renderEdition identifier expected) [heading] [class_ "main"] "Save"
   where
@@ -378,13 +378,13 @@ editForm presented place rejected view heading (Revised article stored) = articl
 ------------------------------------------------------------------------
 
 unseenArticle :: Text -> ArticleId -> Html ()
-unseenArticle presented identifier = section_ $ do
+unseenArticle bearer identifier = section_ $ do
     p_ "This link lets you delete one article, but not see it."
-    deleteForm presented (afterDeletion noPlaces) [] identifier
+    deleteForm bearer (afterDeletion noPlaces) [] identifier
 
 -- | The checkbox has no name, so only the browser asks for this confirmation.
 deleteForm :: Text -> Text -> [Text] -> ArticleId -> Html ()
-deleteForm presented place context identifier = articleForm presented "delete" place $ do
+deleteForm bearer place context identifier = articleForm bearer "delete" place $ do
     label_ $ do
         input_ ([type_ "checkbox", required_ ""] <> describedBy context)
         " Delete this article permanently"
@@ -392,7 +392,7 @@ deleteForm presented place context identifier = articleForm presented "delete" p
 
 -- | A form that posts to an action of the bearer, and whose 'submitButton' names the article.
 articleForm :: Text -> Text -> Text -> Html () -> Html ()
-articleForm presented verb place = form_ [class_ verb, method_ "post", action_ ("/b/" <> presented <> "/" <> verb <> place)]
+articleForm bearer verb place = form_ [class_ verb, method_ "post", action_ ("/b/" <> bearer <> "/" <> verb <> place)]
 
 -- | A button that sends a field with this name and value, and refers to the elements with these identifiers.
 submitButton :: Text -> Text -> [Text] -> [Attribute] -> Html () -> Html ()

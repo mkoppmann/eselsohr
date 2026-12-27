@@ -15,17 +15,17 @@ import Lucid
 
 -- | The page for the presented bearer, after a submission without a confirmation or before any, with the number of articles.
 renderDeletionPage :: Text -> Bool -> Int -> LazyByteString
-renderDeletionPage presented unconfirmed count = renderBS . document title heading $ do
+renderDeletionPage bearer unconfirmed count = renderBS . document title heading $ do
     p_ ("This collection contains " <> articles <> ".")
     p_ "Deleting it removes every article permanently and ends every link to it, including the one that you are using."
     p_ "Backups of the server can still contain the collection."
-    form_ [class_ "delete", method_ "post", action_ ("/b/" <> presented <> "/delete-collection")] $ do
+    form_ [class_ "delete", method_ "post", action_ ("/b/" <> bearer <> "/delete-collection")] $ do
         mconcat [p_ [id_ problem, class_ "error"] "Nothing was deleted, because this confirmation was missing." | unconfirmed]
         label_ [class_ "choice"] $ do
             input_ ([type_ "checkbox", name_ "confirm", value_ "yes", required_ ""] <> mconcat [invalidValue : describedBy [problem] | unconfirmed])
             " Delete the collection with all its articles permanently"
         button_ "Delete collection"
-    backLink ("/b/" <> presented)
+    backLink ("/b/" <> bearer)
   where
     heading = "Delete this collection"
     title = (if unconfirmed then "Not deleted: " else "") <> heading

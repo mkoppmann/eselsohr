@@ -40,7 +40,7 @@ import Eselsohr.Authorization (Operation (..))
 import Eselsohr.Capability (GrantSnapshot (..), Scope (..))
 import Eselsohr.Id (CapabilityId)
 import Eselsohr.Link (LinkRequest (..), OpeningValue, proposeChild, renderLinkName)
-import Eselsohr.Store (IssueResult (..), IssuedLink (..), grantView)
+import Eselsohr.Store (IssueResult (..), IssuedLink (..), summarize)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, newBearer, openedBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromCapabilityBytes, toArticleBytes, toCapabilityBytes, toGrantRows, wholeMicroseconds)
 import Eselsohr.Store.SQLite.Internal.Authority (authorize, authorizeAt, authorizeChild)
@@ -105,7 +105,7 @@ writeLink (IssuanceRequest child issued instant) = do
         then do
             rows <- decoded (toGrantRows (bearerCollection bearer) child)
             writing (`insertGrantRows` rows)
-            pure . Issued $ IssuedLink (renderBearer issued) instant (grantView grant)
+            pure . Issued $ IssuedLink (renderBearer issued) instant (summarize grant)
         else pure ArticleMissing
   where
     grant = storedGrant child

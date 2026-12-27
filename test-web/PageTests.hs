@@ -25,7 +25,7 @@ import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Permissions, Sc
 import Eselsohr.Id (ArticleId, CollectionId, parseArticleId, parseCapabilityId, parseCollectionId)
 import Eselsohr.Link (LinkRequest (..), LinkScope (..), mkAdditionLimit, mkLifetime, renderLinkName)
 import Eselsohr.Listing (Filter (..), unlimited)
-import Eselsohr.Store (Revised (..), Revision (..), grantView)
+import Eselsohr.Store (Revised (..), Revision (..), summarize)
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditField (..), EditInput (..), EditProblem (..), RejectedEdit (..), StateInput (..), decodeAddForm, decodeDeleteForm, decodeEditForm, decodeLinkForm, decodeStateForm, validateAdd, validateEdit)
 import Eselsohr.Web.Offer (mayAddArticles, mayChangeReadState, mayChangeTags, mayChangeTitle, mayDeleteArticle, mayInspectLinks, mayIssueLinks, mayRevokeLinks)
 import Eselsohr.Web.Page (PageExtras (..), plainPage)
@@ -40,22 +40,22 @@ pageTests =
     testGroup
         "Bearer page sections"
         [ testCase "whole-collection AddArticles shows the add form" $ do
-            let html = render (viewOf (Set.singleton AddArticles) whole Nothing) []
+            let html = render (summaryOf (Set.singleton AddArticles) whole Nothing) []
             assertContains html "action=\"/b/token/add\""
             mapM_ (assertMissing html) ["<li", "No articles yet.", "This link offers no actions"]
         , testCase "AddArticles on one article shows no add form" $ do
-            let html = render (viewOf (Set.fromList [AddArticles, ChangeTitles]) oneArticle Nothing) []
+            let html = render (summaryOf (Set.fromList [AddArticles, ChangeTitles]) oneArticle Nothing) []
             assertMissing html "<form"
             assertContains html "This link offers no actions on this page."
         , testCase "an empty readable collection says so" $ do
-            let html = render (viewOf (Set.singleton ReadArticles) whole Nothing) []
+            let html = render (summaryOf (Set.singleton ReadArticles) whole Nothing) []
             assertContains html "No articles yet."
             assertMissing html "<form"
             assertMissing html "This link offers no actions"
         , testCase "a grant without permissions shows the neutral text" $
-            assertContains (render (viewOf Set.empty whole Nothing) []) "This link offers no actions on this page."
+            assertContains (render (summaryOf Set.empty whole Nothing) []) "This link offers no actions on this page."
         , testCase "the submission notice and a failed submission's values and messages" $ do
-            let adder = viewOf (Set.singleton AddArticles) whole Nothing
+            let adder = summaryOf (Set.singleton AddArticles) whole Nothing
                 input = AddInput "\"><script>" "<b>title</b>" [InvalidUrl, InvalidTitle]
                 notice = renderedPage plainPage{extrasSubmitted = True} firstPage adder []
                 rejected = renderedPage plainPage{extrasInput = input} firstPage adder []
@@ -67,7 +67,7 @@ pageTests =
             assertContains rejected "value=\"&lt;b&gt;title&lt;/b&gt;\""
             assertMissing rejected "<script"
         , testCase "a URL that the collection already contains has its own message at the add form" $ do
-            let html = renderedPage plainPage{extrasInput = AddInput "https://example.com/" "Submitted" [StoredUrl]} firstPage (viewOf (Set.fromList [ReadArticles, AddArticles]) whole Nothing) [listed]
+            let html = renderedPage plainPage{extrasInput = AddInput "https://example.com/" "Submitted" [StoredUrl]} firstPage (summaryOf (Set.fromList [ReadArticles, AddArticles]) whole Nothing) [listed]
             mapM_ (assertContains html) ["This collection already contains an article with this URL, so nothing was added. The article keeps its title.", "value=\"https://example.com/\"", "value=\"Submitted\"", ">Listed</a>"]
             mapM_ (assertMissing html) ["Your article was added", "The URL must be", "The title must"]
         , testCase "form decoding ignores other fields and rejects non-UTF-8 text" $ do
@@ -93,14 +93,14 @@ pageTests =
                 result source "" empty @?= Left [InvalidUrl]
         , testCase "ReadArticles and ChangeTitles show a form with the title of each article" $ do
             let editor = Set.fromList [ReadArticles, ChangeTitles]
-                html = render (viewOf editor whole Nothing) [listed]
+                html = render (summaryOf editor whole Nothing) [listed]
             assertContains html "action=\"/b/token/edit#426614174002\""
             assertContains html "name=\"edition\" value=\"123e4567-e89b-42d3-a456-426614174002.3\""
             assertContains html "name=\"title\""
             assertContains html "value=\"Listed\""
-            assertMissing (render (viewOf (Set.singleton ReadArticles) whole Nothing) [listed]) "method=\"post\""
+            assertMissing (render (summaryOf (Set.singleton ReadArticles) whole Nothing) [listed]) "method=\"post\""
         , testCase "ReadArticles and ChangeReadState show a form with the opposite state of each article" $ do
-            let page state = render (viewOf (Set.fromList [ReadArticles, ChangeReadState]) oneArticle Nothing) [listed{revisedValue = setReadState state (revisedValue listed)}]
+            let page state = render (summaryOf (Set.fromList [ReadArticles, ChangeReadState]) oneArticle Nothing) [listed{revisedValue = setReadState state (revisedValue listed)}]
                 unread = page Unread
                 read' = page Read
             forM_ [unread, read'] $ \html -> do
@@ -113,24 +113,24 @@ pageTests =
         , testCase "the checks for the forms agree with the operation policy, and only grants that can pass on something useful issue links, for all permissions and scopes" $
             forM_ [(permissions, scope, additions) | permissions <- map Set.fromList (subsequences [minBound .. maxBound]), scope <- [whole, oneArticle], additions <- Nothing : [Just 3 | AddArticles `Set.member` permissions]] $ \choice@(permissions, scope, additions) -> do
                 let acting = delegated permissions scope additions
-                    view = grantView acting
-                    offered = [mayAddArticles view, mayInspectLinks view, mayRevokeLinks view] <> [may view target | target <- [article, otherArticle], may <- [mayChangeTitle, mayChangeTags, mayChangeReadState, mayDeleteArticle]]
+                    grant = summarize acting
+                    offered = [mayAddArticles grant, mayInspectLinks grant, mayRevokeLinks grant] <> [may grant target | target <- [article, otherArticle], may <- [mayChangeTitle, mayChangeTags, mayChangeReadState, mayDeleteArticle]]
                     onArticles = [operation collection target | target <- [article, otherArticle], operation <- [RenameArticle, TagArticle, ChangeArticleReadState, DeleteArticle]]
                     permitted = permittedBy acting
                 (choice, offered) @?= (choice, map permitted ([AddArticle collection, InspectDescendants, RevokeDescendants] <> onArticles))
 
                 -- Other grants could only issue links that do nothing, and a limited one can’t pass on AddArticles.
                 let useful = any permitted (ReadArticlesIn scope : [AddArticle collection | isNothing additions] <> onArticles)
-                (choice, mayIssueLinks view) @?= (choice, permitted (IssueChild (linkBelow acting)) && useful)
+                (choice, mayIssueLinks grant) @?= (choice, permitted (IssueChild (linkBelow acting)) && useful)
         , testCase "ReadArticles and DeleteArticles show a deletion form without a revision for each article" $ do
-            let html = render (viewOf (Set.fromList [ReadArticles, DeleteArticles]) whole Nothing) [listed]
+            let html = render (summaryOf (Set.fromList [ReadArticles, DeleteArticles]) whole Nothing) [listed]
             assertContains html "action=\"/b/token/delete\""
             assertContains html "name=\"article\" value=\"123e4567-e89b-42d3-a456-426614174002\""
             assertContains html ">Delete</button>"
             mapM_ (assertMissing html) ["426614174002.", "/b/token/edit", "/b/token/state"]
-            assertMissing (render (viewOf (Set.fromList [ReadArticles, DeleteArticles]) oneArticle Nothing) [listed]) "but not see it"
+            assertMissing (render (summaryOf (Set.fromList [ReadArticles, DeleteArticles]) oneArticle Nothing) [listed]) "but not see it"
         , testCase "a listed article has one deletion form for each scope and state, also beside a rejected edit" $ do
-            let deleter = viewOf (Set.fromList [ReadArticles, ChangeTitles, DeleteArticles])
+            let deleter = summaryOf (Set.fromList [ReadArticles, ChangeTitles, DeleteArticles])
                 rejected = RejectedInput (EditInput article (Revision 1) (NonEmpty.singleton (TitleField, "Submitted"))) StaleInput
             forM_ ((,,) <$> [whole, oneArticle] <*> [Unread, Read] <*> [Nothing, Just rejected]) $ \(scope, state, rejection) -> do
                 let shown = listed{revisedValue = setReadState state (revisedValue listed)}
@@ -138,12 +138,12 @@ pageTests =
                 Text.count "/b/token/delete" (decodeUtf8 html) @?= 1
         , testCase "DeleteArticles without Read shows a deletion form only for the article of its scope" $ do
             let blind = Set.delete ReadArticles (Set.fromList [minBound .. maxBound])
-                scoped = render (viewOf blind oneArticle Nothing) []
+                scoped = render (summaryOf blind oneArticle Nothing) []
             assertContains scoped "This link lets you delete one article, but not see it."
             assertContains scoped "name=\"article\" value=\"123e4567-e89b-42d3-a456-426614174002\""
-            render (viewOf (Set.difference blind (Set.fromList [Delegate, InspectLinks, RevokeLinks])) oneArticle Nothing) [] @?= render (viewOf (Set.singleton DeleteArticles) oneArticle Nothing) []
+            render (summaryOf (Set.difference blind (Set.fromList [Delegate, InspectLinks, RevokeLinks])) oneArticle Nothing) [] @?= render (summaryOf (Set.singleton DeleteArticles) oneArticle Nothing) []
             assertMissing scoped "This link offers no actions"
-            let unnamed = render (viewOf (Set.singleton DeleteArticles) whole Nothing) []
+            let unnamed = render (summaryOf (Set.singleton DeleteArticles) whole Nothing) []
             assertMissing unnamed "<form"
             assertContains unnamed "This link offers no actions on this page."
         , testCase "deletion form decoding needs only a well-formed article" $ do
@@ -151,7 +151,7 @@ pageTests =
             decodeDeleteForm "article=123e4567-e89b-42d3-a456-426614174002&article=123e4567-e89b-42d3-a456-426614174003" @?= Just article
             mapM_ (\body -> decodeDeleteForm body @?= Nothing) ["", "edition=123e4567-e89b-42d3-a456-426614174002.0", "article=", "article=x", "article=%FF"]
         , testCase "a rejected edit appears in the form of its article, or as a notice without one" $ do
-            let editor = viewOf (Set.fromList [ReadArticles, ChangeTitles, ChangeTags]) whole Nothing
+            let editor = summaryOf (Set.fromList [ReadArticles, ChangeTitles, ChangeTags]) whole Nothing
                 rejected problem = plainPage{extrasRejected = Just (RejectedInput (EditInput article (Revision 1) ((TitleField, "\"><script>") :| [(TagsField, "<b>\"")])) problem)}
                 page problem = renderedPage (rejected problem) firstPage editor
                 stale = page StaleInput [listed]
@@ -167,7 +167,7 @@ pageTests =
             assertContains missing "The article you edited no longer exists."
             assertMissing missing "script"
         , testCase "a stale read-state edit appears in a message and leaves the form for the title alone" $ do
-            let editor = viewOf (Set.fromList [ReadArticles, ChangeTitles, ChangeReadState]) whole Nothing
+            let editor = summaryOf (Set.fromList [ReadArticles, ChangeTitles, ChangeReadState]) whole Nothing
                 page = renderedPage plainPage{extrasRejected = Just (StaleState article)} firstPage editor
                 stale = page [listed]
             assertContains stale "so your last change was not saved. It is now marked as unread."
@@ -228,7 +228,7 @@ pageTests =
             validated ((TitleField, "") :| [(TagsField, "\0")]) @?= Left [TitleField, TagsField]
         , testCase "an expiring grant shows its deadline and the time left" $
             assertContains
-                (render (viewOf (Set.singleton ReadArticles) whole (Just (UTCTime (fromGregorian 2026 1 5) 3600))) [])
+                (render (summaryOf (Set.singleton ReadArticles) whole (Just (UTCTime (fromGregorian 2026 1 5) 3600))) [])
                 "This link expires within 5 days, on 2026-01-05 at 01:00 UTC."
         ]
   where

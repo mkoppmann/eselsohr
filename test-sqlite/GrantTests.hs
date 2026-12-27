@@ -12,7 +12,7 @@ import Database.SQLite.Simple (Connection (..), Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Capability
-import Eselsohr.Store (DescribedGrant (..), DescribedUnopened (..), GrantDescription (..), GrantView (..))
+import Eselsohr.Store (DescribedGrant (..), DescribedUnopened (..), GrantDescription (..), GrantSummary (..))
 import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer (newBearer)
 import Eselsohr.Store.SQLite.Codec
@@ -31,17 +31,17 @@ grantTests =
         [ testCase "the owner sees every permission on the whole collection without expiration" . withGrantDatabase $ \connection -> do
             owner <- bearerFor goldenToken
             describeGrant connection owner (pure instant)
-                >>= (@?= Right (UsableGrant (DescribedGrant instant (GrantView (Set.fromList [minBound .. maxBound]) (WholeCollection collection) Nothing (Set.fromList [minBound .. maxBound]) Nothing))))
+                >>= (@?= Right (UsableGrant (DescribedGrant instant (GrantSummary (Set.fromList [minBound .. maxBound]) (WholeCollection collection) Nothing (Set.fromList [minBound .. maxBound]) Nothing))))
         , testCase "a delegated reader sees its permissions, article, and deadline, but not its petname" . withGrantDatabase $ \connection -> do
             insertGrant connection collection reader
             child <- bearerFor zeroToken
             describeGrant connection child (pure instant)
-                >>= (@?= Right (UsableGrant (DescribedGrant instant (GrantView (Set.singleton ReadArticles) (OneArticle collection articleIdentifier) (Just deadline) Set.empty Nothing))))
+                >>= (@?= Right (UsableGrant (DescribedGrant instant (GrantSummary (Set.singleton ReadArticles) (OneArticle collection articleIdentifier) (Just deadline) Set.empty Nothing))))
         , testCase "an add-only contributor sees only its own grant" . withGrantDatabase $ \connection -> do
             insertGrant connection collection contributor
             child <- bearerFor zeroToken
             describeGrant connection child (pure instant)
-                >>= (@?= Right (UsableGrant (DescribedGrant instant (GrantView (Set.singleton AddArticles) (WholeCollection collection) (Just deadline) Set.empty Nothing))))
+                >>= (@?= Right (UsableGrant (DescribedGrant instant (GrantSummary (Set.singleton AddArticles) (WholeCollection collection) (Just deadline) Set.empty Nothing))))
         , testCase "a contributor with limited additions sees how many are left, also none, but nothing if the number is invalid" . withGrantDatabase $ \connection -> do
             insertGrant connection collection contributor
             child <- bearerFor zeroToken
@@ -50,7 +50,7 @@ grantTests =
                     describeGrant connection child (pure instant)
             forM_ [(1000, 1000), (1, 1), (0, 0)] $ \(stored, additions) ->
                 describedWith stored
-                    >>= (@?= Right (UsableGrant (DescribedGrant instant (GrantView (Set.singleton AddArticles) (WholeCollection collection) (Just deadline) Set.empty (Just additions)))))
+                    >>= (@?= Right (UsableGrant (DescribedGrant instant (GrantSummary (Set.singleton AddArticles) (WholeCollection collection) (Just deadline) Set.empty (Just additions)))))
             describedWith 1001 >>= (@?= Left StoreCorrupt)
         , testCase "unknown, expired, and revoked bearers are denied" . withGrantDatabase $ \connection -> do
             insertGrant connection collection reader
@@ -68,7 +68,7 @@ grantTests =
             describeGrant connection child (pure deadline) >>= (@?= Left StoreDenied)
             SQL.execute_ connection "UPDATE capability SET one_time = 'opened' WHERE one_time = 'unopened'"
             describeGrant connection child (pure instant)
-                >>= (@?= Right (UsableGrant (DescribedGrant instant (GrantView (Set.singleton AddArticles) (WholeCollection collection) (Just deadline) Set.empty Nothing))))
+                >>= (@?= Right (UsableGrant (DescribedGrant instant (GrantSummary (Set.singleton AddArticles) (WholeCollection collection) (Just deadline) Set.empty Nothing))))
         , testCase "everything else is denied to an unopened grant with every permission, and changes nothing" $
             forM_ (("deletion of the collection", \connection -> deleteCollection connection (bearerOf 5)) : drop 1 (readsOf 5) <> everyWriteOf 5) $ \(name, operation) ->
                 forM_ [Nothing, Just Opened, Just Unopened] $ \state -> withGrants (treeWith state 5) $ \_ connection -> do
