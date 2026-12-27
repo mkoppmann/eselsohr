@@ -18,16 +18,17 @@ module Eselsohr.Store.SQLite.Restore
     ( RestoreError (..)
     , restoreCollection
     , replacementSteps
-    , copyPath
+    , unfinishedPath
     ) where
 
 import Control.Exception (IOException, bracket, finally, handle, try)
 import Control.Monad (join, unless)
-import Data.Bifunctor (bimap, first)
+import Data.Bifunctor (first)
 import Data.ByteString qualified as ByteString
 import Eselsohr.Id (CollectionId)
-import Eselsohr.Store.SQLite.Check (CopyError, checkCopy, inOrder)
+import Eselsohr.Store.SQLite.Check (CopyError, checkCopy)
 import Eselsohr.Store.SQLite.Internal.Files (createPrivate, exists, fileName, journals, removeFiles, synchronize, withJournals)
+import Eselsohr.Store.SQLite.Internal.Steps (attempt, inOrder)
 import Eselsohr.Store.SQLite.Lock (ExclusiveLock, lockedDirectory)
 import Eselsohr.Store.SQLite.Open (OpenError (..), collectionPath, directoryPath, recoverCollection, storedIdentity, withExistingFile)
 import System.Directory.OsPath (renameFile)
@@ -72,15 +73,15 @@ restoreCollection lock replaced input = (`finally` try @IOException (removeFiles
                 Left err -> pure (Left err)
                 Right () -> (collection <$) <$> inOrder (replacementSteps lock collection)
   where
-    path = copyPath lock
+    path = unfinishedPath lock
 
 permitReplacement :: Maybe CollectionId -> CollectionId -> Bool -> Either RestoreError ()
 permitReplacement (Just replaced) collection _ = unless (replaced == collection) (Left (OtherCollection collection))
 permitReplacement Nothing collection stored = if stored then Left (AlreadyStored collection) else Right ()
 
 -- | The file that a restore leaves behind if it is killed, maybe with journals.
-copyPath :: ExclusiveLock -> OsPath
-copyPath lock = directoryPath (lockedDirectory lock) </> fileName "restore.tmp"
+unfinishedPath :: ExclusiveLock -> OsPath
+unfinishedPath lock = directoryPath (lockedDirectory lock) </> fileName "restore.tmp"
 
 ------------------------------------------------------------------------
 -- Copying the backup
@@ -94,7 +95,7 @@ copyBackup input path = handle (\(_ :: IOException) -> pure (Left NotWritten)) $
         written <- copyInput input file
         case written of
             Left err -> pure (Left err)
-            Right () -> join . bimap (const NotWritten) (first InvalidBackup) <$> withExistingFile path (checkCopy file)
+            Right () -> either (const (Left NotWritten)) (first InvalidBackup) <$> withExistingFile path (checkCopy file)
     case checked of
         Left err -> pure (Left err)
         -- Otherwise, a power loss after the renaming could leave an incomplete collection.
@@ -117,7 +118,7 @@ copyInput input file = do
 
 1. If the collection has a file, SQLite locks it and undoes an interrupted transaction. Without this step, the next one would damage an intact collection.
 2. All journals that are left are removed, because SQLite would apply them to the new file.
-3. The directory is synchronized, because a power loss could otherwise bring them back beside the new file.
+3. The directory is synchronized, because a power loss could otherwise bring them back beside the new file. On a file system that can’t do this, a restore fails.
 4. The copy gets the name of the collection.
 5. The directory is synchronized again.
 
@@ -128,7 +129,7 @@ replacementSteps lock collection =
     [ replaceable collection . join <$> recoverCollection directory collection storedIdentity
     , attempt NotReplaced (removeFiles (journals path))
     , attempt NotReplaced (synchronize (directoryPath directory))
-    , attempt NotReplaced (renameFile (copyPath lock) path)
+    , attempt NotReplaced (renameFile (unfinishedPath lock) path)
     , attempt (NotSynchronized collection) (synchronize (directoryPath directory))
     ]
   where
@@ -142,6 +143,3 @@ replaceable collection = \case
     Left InvalidMetadata -> Right ()
     Left err -> Left (NotRecovered err)
     Right stored -> unless (stored == collection) (Left (OtherStored stored))
-
-attempt :: RestoreError -> IO () -> IO (Either RestoreError ())
-attempt err action = first (const err) <$> try @IOException action

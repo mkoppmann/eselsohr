@@ -39,6 +39,7 @@ import Eselsohr.Id (CollectionId, parseCollectionId, renderCollectionId)
 import Eselsohr.Store.SQLite.Backup (BackupError (..), withSeparateBackup)
 import Eselsohr.Store.SQLite.Check (CopyError (..))
 import Eselsohr.Store.SQLite.Internal.Files (createPrivate, exists, fileName, nameText, pathStatus, removeFiles, synchronize, synchronizeDirectory)
+import Eselsohr.Store.SQLite.Internal.Steps (attempt)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, Wait, collectionPath, storedCollections)
 import Numeric.Natural (Natural)
 import System.Directory.OsPath (canonicalizePath, listDirectory, renameFile)
@@ -76,23 +77,25 @@ backUpAll clock wait days directory target = do
   where
     -- The files were listed before the clock was read, so a run at the same time can’t add one that seems to be from the future.
     backUp temporary files collection = do
-        now <- clock
-        let new = BackupFile collection now Complete
+        start <- clock
+        let new = BackupFile collection start Complete
             earlier = filter ((== collection) . backedUp) files
-        stored <- withSeparateBackup temporary wait directory collection (attempt FileNotWritten . storeFile (pathOf new) (pathOf new{completeness = Incomplete}))
+        written <- withSeparateBackup temporary wait directory collection (attempt FileNotWritten . storeFile (pathOf new) (pathOf new{completeness = Incomplete}))
         -- The owner can delete the collection while this waits for it, so the clock before that is no measure.
         later <- clock
-        case stored of
-            Right (Right ()) -> deleteOutdated (outdated later days Nothing (new : earlier))
+        case written of
+            Right (Right ()) -> deleteOutdated later Nothing (new : earlier)
             Right (Left problem) -> pure (Left problem)
             Left (Refused Deleted) -> do
                 deletion <- attempt NotDeleted (lastChange (collectionPath directory collection))
                 case deletion of
                     Left problem -> pure (Left problem)
-                    Right time -> deleteOutdated (outdated later days (Just time) earlier)
+                    Right time -> deleteOutdated later (Just time) earlier
             Left err -> pure (Left (NotBackedUp err))
 
-    deleteOutdated = either (pure . Left) (attempt NotDeleted . removeFiles . map pathOf)
+    deleteOutdated now deletion backups = case outdated now days deletion backups of
+        Left problem -> pure (Left problem)
+        Right old -> attempt NotDeleted (removeFiles (map pathOf old))
     pathOf = (target </>) . backupFileName
 
 -- | Also contains incomplete backups.
@@ -115,9 +118,6 @@ storeFile path incomplete copy = do
 -- | Nothing writes to the file of a deleted collection, so this is the time of its deletion, unless the operator corrected it.
 lastChange :: OsPath -> IO UTCTime
 lastChange path = posixSecondsToUTCTime . modificationTimeHiRes <$> pathStatus path
-
-attempt :: BackupProblem -> IO a -> IO (Either BackupProblem a)
-attempt problem action = first (const problem) <$> try @IOException action
 
 ------------------------------------------------------------------------
 -- Names

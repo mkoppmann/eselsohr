@@ -19,19 +19,18 @@ module Eselsohr.Store.SQLite.Cleanup
     ) where
 
 import Control.Exception (IOException, bracket, try)
-import Data.Bifunctor (bimap)
 import Data.List (sort)
-import Data.Maybe (mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Eselsohr.Id (CollectionId)
-import Eselsohr.Store.SQLite.Backup (emptyCopies)
+import Eselsohr.Store.SQLite.Backup (leftoverCopies)
 import Eselsohr.Store.SQLite.BackupDirectory (BackupFile (..), backupFiles)
 import Eselsohr.Store.SQLite.Check (CopyError (..), checkCopyOf)
 import Eselsohr.Store.SQLite.Internal.Files (journals, openRegular, removeFiles, withJournals)
+import Eselsohr.Store.SQLite.Internal.Steps (attempt)
 import Eselsohr.Store.SQLite.Lock (ExclusiveLock, lockedDirectory)
 import Eselsohr.Store.SQLite.Open (OpenError (..), collectionPath, directoryPath, recoverCollection, storedCollections)
-import Eselsohr.Store.SQLite.Restore (copyPath)
+import Eselsohr.Store.SQLite.Restore (unfinishedPath)
 import System.IO (hClose)
 import System.OsPath (OsPath)
 import System.Posix.IO.PosixString (OpenMode (..), defaultFileFlags)
@@ -71,29 +70,30 @@ cleanUp lock target =
                 (Right (), Right collections) -> do
                     let known = Set.fromList (map backedUp files)
                     results <- traverse (\collection -> (collection,) <$> cleanUpCollection lock known collection) (sort collections)
-                    pure (Right (mapMaybe (traverse sequenceA) results))
+                    pure (Right [(collection, outcome) | (collection, Just outcome) <- results])
                 _ -> pure (Left NoCollections)
 
 -- | Because of the lock, no restore or backup is running.
 removeLeftovers :: ExclusiveLock -> IO ()
 removeLeftovers lock = do
-    empty <- emptyCopies (directoryPath (lockedDirectory lock))
-    removeFiles (withJournals (copyPath lock) <> empty)
+    copies <- leftoverCopies (directoryPath (lockedDirectory lock))
+    removeFiles (withJournals (unfinishedPath lock) <> copies)
 
 -- | A collection that can still be used gives 'Nothing', and one in the set keeps its file.
-cleanUpCollection :: ExclusiveLock -> Set CollectionId -> CollectionId -> IO (Either CleanupProblem (Maybe Cleaned))
-cleanUpCollection lock known collection = either (Left . NotOpened) id <$> recoverCollection directory collection checkRecovered
+cleanUpCollection :: ExclusiveLock -> Set CollectionId -> CollectionId -> IO (Maybe (Either CleanupProblem Cleaned))
+cleanUpCollection lock known collection = either (Just . Left . NotOpened) id <$> recoverCollection directory collection checkRecovered
   where
     directory = lockedDirectory lock
     path = collectionPath directory collection
 
     -- Closing this file also releases the locks of SQLite, so it stays open until the end.
     checkRecovered connection = bracket (try @IOException (openRegular path ReadOnly defaultFileFlags)) (mapM_ (hClose . snd)) $ \case
-        Left _ -> pure (Left (NotOpened Unavailable))
+        Left _ -> pure (Just (Left (NotOpened Unavailable)))
         Right (_, file) -> checkCopyOf collection file connection >>= settle
 
     settle = \case
-        Right () -> pure (Right Nothing)
-        Left Deleted | collection `Set.member` known -> pure (Right (Just Kept))
-        Left Deleted -> bimap (const NotRemoved) (const (Just Removed)) <$> try @IOException (removeFiles (journals path <> [path]))
-        Left err -> pure (Left (Refused err))
+        Right () -> pure Nothing
+        Left Deleted
+            | collection `Set.member` known -> pure (Just (Right Kept))
+            | otherwise -> Just <$> attempt NotRemoved (Removed <$ removeFiles (journals path <> [path]))
+        Left err -> pure (Just (Left (Refused err)))

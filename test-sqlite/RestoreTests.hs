@@ -18,7 +18,7 @@ import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Id (CollectionId)
 import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Backup (withBackup)
-import Eselsohr.Store.SQLite.Check (CopyError (..), inOrder)
+import Eselsohr.Store.SQLite.Check (CopyError (..))
 import Eselsohr.Store.SQLite.Descendants (revokeLink)
 import Eselsohr.Store.SQLite.Lock (ExclusiveLock, holdExclusiveLock)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..), withExistingCollection)
@@ -118,7 +118,7 @@ interruptionTests =
                 lock <- alone root
                 let steps = replacementSteps lock collection
                 length steps @?= 5
-                inOrder (take count steps) >>= (@?= Right ())
+                forM_ (take count steps) (>>= (@?= Right ()))
 
                 left <- openedElsewhere directory
                 restored <- openedAs collection backup

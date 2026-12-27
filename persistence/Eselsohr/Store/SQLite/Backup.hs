@@ -19,7 +19,7 @@ module Eselsohr.Store.SQLite.Backup
     , withSeparateBackup
     , lockShared
     , withCheckedCopy
-    , emptyCopies
+    , leftoverCopies
     ) where
 
 import Control.Exception (bracket, finally, handle, try)
@@ -32,8 +32,9 @@ import Data.Text qualified as Text
 import Database.SQLite.Simple (Connection, Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Id (CollectionId)
-import Eselsohr.Store.SQLite.Check (CopyError (..), checkCopyOf, inOrder)
+import Eselsohr.Store.SQLite.Check (CopyError (..), checkCopyOf)
 import Eselsohr.Store.SQLite.Internal.Files (createTemporary, fileName, nameText, openRegular, pathStatus)
+import Eselsohr.Store.SQLite.Internal.Steps (attempt, inOrder)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..), Wait (..), collectionPath, directoryPath, whileBlocked, withExistingFile, withPatience)
 import Foreign.C.Error (Errno (..), eACCES, eAGAIN)
 import GHC.IO.Exception (IOException (..))
@@ -85,11 +86,11 @@ withRebuiltCopy temporary collection fill use = copyChecked temporary collection
 -- | Let the action write the copy to a file in the directory, and use it if it is the one of this collection and passes the check.
 copyChecked :: OsPath -> CollectionId -> (Handle -> IO (Either BackupError ())) -> (Handle -> Connection -> IO (Either BackupError a)) -> IO (Either BackupError a)
 copyChecked temporary collection fill use = withEmptyFile temporary $ \path file -> do
-    let removeName = try @IOException (removeFile path)
+    let removeName = attempt NotCopied (removeFile path)
     used <- withExistingFile path $ \copy -> do
         made <-
             inOrder
-                [ first (const NotCopied) <$> removeName
+                [ removeName
                 , -- SQLite may read nothing before this step, because it would remember the encoding and the schema of the empty file.
                   fill file
                 , check file collection copy
@@ -109,8 +110,8 @@ withEmptyFile directory use = bracket create (mapM_ (hClose . snd)) $ \case
     create = try @IOException (createTemporary (directory </> fileName "backup") (fileName ".tmp"))
 
 -- | The files that 'withEmptyFile' created and a killed backup left behind before it removed the name.
-emptyCopies :: OsPath -> IO [OsPath]
-emptyCopies directory = listDirectory directory >>= filterM isEmpty . map (directory </>) . filter named
+leftoverCopies :: OsPath -> IO [OsPath]
+leftoverCopies directory = listDirectory directory >>= filterM isEmpty . map (directory </>) . filter named
   where
     named name = any isRandom (nameText name >>= Text.stripPrefix "backup" >>= Text.stripSuffix ".tmp")
     isRandom part = Text.length part == 6 && Text.all (\c -> isAscii c && isAlphaNum c) part
@@ -144,7 +145,7 @@ copyBytes path copy = bracket (try @IOException (openStored path)) (mapM_ (hClos
         pure $ case begun of
             Left err -> unless (isDoesNotExistError err) (Left (NotOpened Unavailable))
             Right start -> unless (ByteString.all (== 0) start) (Left Interrupted)
-    copied stored = first (const NotCopied) <$> try @IOException (copyRest stored copy)
+    copied stored = attempt NotCopied (copyRest stored copy)
 
 {- | Lock a file for reading like SQLite, until it is closed.
 The first of the two locks only lasts a moment.
