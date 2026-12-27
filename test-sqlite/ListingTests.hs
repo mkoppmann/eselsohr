@@ -172,9 +172,9 @@ authorityTests =
     testGroup
         "Authority"
         [ testCase "only ReadArticles on the whole collection permits a listing, and a denial reads neither articles nor tags" $
-            forM_ [([ReadArticles], WholeCollection collection, True), (filter (/= ReadArticles) [minBound .. maxBound], WholeCollection collection, False), ([minBound .. maxBound], OneArticle collection articleIdentifier, False)] $ \(permissions, scope, allowed) ->
+            forM_ [([ReadArticles], WholeCollection, True), (filter (/= ReadArticles) [minBound .. maxBound], WholeCollection, False), ([minBound .. maxBound], OneArticle articleIdentifier, False)] $ \(permissions, scope, allowed) ->
                 forM_ ["article", "article_tag"] $ \table -> withCollection [articleFixture] $ \connection _ -> do
-                    insertGrant connection collection (childOf permissions scope)
+                    insertGrant connection (childOf permissions scope)
                     bearer <- bearerFor zeroToken
                     -- Without the table, a query on it would be a fault.
                     SQL.execute_ connection "PRAGMA foreign_keys = OFF"
@@ -185,7 +185,7 @@ authorityTests =
         , testCase "an unknown bearer and an expired grant are denied" . withCollection [articleFixture] $ \connection _ -> do
             bearer <- bearerFor zeroToken
             list connection bearer (unlimited Everything 1) Nothing >>= assertLeft StoreDenied
-            insertGrant connection collection (childOf [ReadArticles] (WholeCollection collection))
+            insertGrant connection (childOf [ReadArticles] WholeCollection)
             listAt deadline connection bearer (unlimited Everything 1) Nothing >>= assertLeft StoreDenied
             list connection bearer (unlimited Everything 1) Nothing >>= assertSame (Right (expected [articleFixture] (unlimited Everything 1)))
         , testCase "a checked request keeps its view and focus after another check" . withCollection (map numbered [1 .. 120]) $ \connection bearer -> do
@@ -332,7 +332,7 @@ withCollection articles use = withEmptyDatabase $ \_ _ connection -> do
     -- The properties create many collections, which don’t have to survive a power loss.
     SQL.execute_ connection "PRAGMA synchronous = OFF"
     createSchema connection collection
-    insertGrant connection collection (ownerFixture collection goldenDigest)
+    insertGrant connection (ownerFixture goldenDigest)
     SQL.withTransaction connection $ mapM_ (insertArticle connection) articles
     bearerFor goldenToken >>= use connection
 

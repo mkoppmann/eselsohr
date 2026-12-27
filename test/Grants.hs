@@ -7,9 +7,7 @@ A path leads from a grant to the root, as the validation expects it, and 'deepes
 -}
 module Grants
     ( -- * Identifiers
-      collectionA
-    , collectionB
-    , articleA
+      articleA
     , articleB
     , numbered
 
@@ -48,10 +46,6 @@ import Test.Tasty.QuickCheck (Gen, chooseInteger, elements, oneof, sublistOf)
 -- Identifiers
 ------------------------------------------------------------------------
 
-collectionA, collectionB :: CollectionId
-collectionA = valid (parseCollectionId "123e4567-e89b-42d3-a456-426614174100")
-collectionB = valid (parseCollectionId "123e4567-e89b-42d3-a456-426614174101")
-
 articleA, articleB :: ArticleId
 articleA = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174200")
 articleB = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174201")
@@ -65,7 +59,7 @@ numbered number = valid . parseCapabilityId $ "123e4567-e89b-42d3-a456-" <> Text
 ------------------------------------------------------------------------
 
 root :: GrantSnapshot
-root = GrantSnapshot (numbered 1) Nothing (WholeCollection collectionA) everyPermission Nothing 0 Nothing Nothing
+root = GrantSnapshot (numbered 1) Nothing WholeCollection everyPermission Nothing 0 Nothing Nothing
 
 -- | A child with the scope of its parent. It is valid if its parent can have one with these permissions and this deadline.
 childOf :: GrantSnapshot -> CapabilityId -> Permissions -> UTCTime -> GrantSnapshot
@@ -107,8 +101,8 @@ genChild instant identifier parent = do
     -- Half of the children get as many permissions as possible, because few deep grants could do anything otherwise.
     permissions <- Set.fromList <$> oneof [pure inheritable, sublistOf inheritable]
     scope <- case grantScope parent of
-        WholeCollection collection -> elements [WholeCollection collection, OneArticle collection articleA, OneArticle collection articleB]
-        OneArticle collection article -> pure (OneArticle collection article)
+        WholeCollection -> elements [WholeCollection, OneArticle articleA, OneArticle articleB]
+        OneArticle article -> pure (OneArticle article)
     seconds <- chooseInteger (1, maybe 1000000 (floor . (`diffUTCTime` instant)) (grantExpiresAt parent))
     state <- elements [Nothing, Nothing, Nothing, Just Opened, Just Opened, Just Unopened]
     additions <- if AddArticles `Set.member` permissions then elements [Nothing, Nothing, Just 0, Just 1, Just 1000] else pure Nothing

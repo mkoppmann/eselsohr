@@ -124,8 +124,8 @@ answer origin collections messages web nextChunk request
         ChangeReadState -> submission decodeStateForm (submitState grants reader writer view) (outcomeResponse own (\() -> backToList))
         DeleteArticle ->
             submission decodeDeleteForm (submitDeletion grants writer) $ \case
-                WholeCollection _ -> backToList
-                OneArticle _ _ -> redirect "/deleted"
+                WholeCollection -> backToList
+                OneArticle _ -> redirect "/deleted"
         IssueLink ->
             submission decodeLinkForm (submitLink grants reader (presentedIssuer presented) view) $
                 outcomeResponse own (createdResponse origin bearer view)
@@ -225,8 +225,8 @@ createdResponse origin bearer view (CreatedLink grant request link) =
     htmlResponse status200 (renderNewLinkPage back (bearerUrl origin (issuedBearer link)) request link)
   where
     back = returnAddress bearer view grant $ case summaryScope (issuedGrant link) of
-        WholeCollection _ -> Nothing
-        OneArticle _ identifier -> Just identifier
+        WholeCollection -> Nothing
+        OneArticle identifier -> Just identifier
 
 invalidLink :: Response
 invalidLink = pageResponse status404 InvalidLinkPage

@@ -146,7 +146,7 @@ createTests =
         ]
 
 validRoot :: CollectionId -> StoredGrant
-validRoot owner = ownerGrant owner rootIdentifier (fixedBearer owner)
+validRoot owner = ownerGrant rootIdentifier (fixedBearer owner)
 
 fixedBearer :: CollectionId -> Bearer
 fixedBearer owner = valid (newBearer owner (ByteString.replicate 32 9))

@@ -20,7 +20,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Eselsohr.Article (Article (..), ArticleState (..), mkTitle, newArticle, parseTags, renderTag, renderTitle, retag, setReadState, tagList)
 import Eselsohr.Capability (Permission (..), Scope (..))
-import Eselsohr.Id (parseArticleId, parseCollectionId, renderArticleId)
+import Eselsohr.Id (parseArticleId, renderArticleId)
 import Eselsohr.Listing (Filter (..), Limits (..), View (..), mkSearchText, noLimits, unlimited)
 import Eselsohr.Store (DescribedGrant (..), GrantSummary (..), Revised (..), Revision (..))
 import Eselsohr.Web.BearerPage (Occasion (..), Readable (..), renderBearerPage)
@@ -337,10 +337,8 @@ firstPage :: View
 firstPage = unlimited OnlyUnread 1
 
 whole, one :: Scope
-whole = WholeCollection (valid (parseCollectionId "123e4567-e89b-42d3-a456-426614174000"))
-one = case whole of
-    WholeCollection collection -> OneArticle collection (articleId first')
-    scope -> scope
+whole = WholeCollection
+one = OneArticle (articleId first')
 
 -- | Two unread articles, the newer one first and with tags; their titles and tags contain markup and characters that reverse the text after them.
 first', second' :: Article

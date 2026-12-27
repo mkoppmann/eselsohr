@@ -72,8 +72,8 @@ requestTests =
             map Text.length (nub values) @?= replicate 10 64
         , testCase "an expired or revoked link gets the page of an invalid one, although nobody has opened it" . withCollections $ \_ host -> do
             owner <- newCollection host
-            expired <- addGrant owner 1 (Set.singleton ReadArticles) (whole owner) (day 1)
-            revoked <- addGrant owner 2 (Set.singleton ReadArticles) (whole owner) later
+            expired <- addGrant owner 1 (Set.singleton ReadArticles) WholeCollection (day 1)
+            revoked <- addGrant owner 2 (Set.singleton ReadArticles) WholeCollection later
             mapM_ (closeGrant owner) [expired, revoked]
             removeGrant owner revoked
             forM_ [expired, revoked] $ \bearer -> do
@@ -139,8 +139,8 @@ submissionTests =
                 submitLogging ignoreMessages host bearer action body >>= assertInvalid host
             submit host bearer (opening 1) >>= (@?= 303) . exchangeStatus
         , testCase "a link that can’t be opened gets the page of an invalid one, also while another connection writes" . withUnopened $ \host owner _ -> do
-            usual <- addGrant owner 2 (Set.fromList [minBound .. maxBound]) (whole owner) later
-            expired <- addGrant owner 3 (Set.fromList [minBound .. maxBound]) (whole owner) (day 1)
+            usual <- addGrant owner 2 (Set.fromList [minBound .. maxBound]) WholeCollection later
+            expired <- addGrant owner 3 (Set.fromList [minBound .. maxBound]) WholeCollection (day 1)
             closeGrant owner expired
             unknown <- unknownBearer owner
             let denied = forM_ ["v2.malformed", ownerToken owner, usual, expired, unknown] $ \bearer -> submit host bearer (opening 1) >>= assertInvalid host
@@ -182,7 +182,7 @@ failureTests =
             submit host bearer (opening 2) >>= assertInvalid host
         , testCase "a link that expires during its opening gets the page of an invalid one" . withCollections $ \_ host -> do
             owner <- newCollection host
-            bearer <- addGrant owner 1 (Set.singleton ReadArticles) (whole owner) (day 3)
+            bearer <- addGrant owner 1 (Set.singleton ReadArticles) WholeCollection (day 3)
             closeGrant owner bearer
             clock <- clockWithSamples 1 (day 2) (day 3)
             submit host{hostClock = clock} bearer (opening 1) >>= assertInvalid host
@@ -192,24 +192,21 @@ failureTests =
 -- Links
 ------------------------------------------------------------------------
 
-whole :: Collection -> Scope
-whole = WholeCollection . collectionIdentifier
-
 -- | Links that can do everything, only read, only add, delete one article, or do nothing.
 recipients :: Collection -> IO [Text]
 recipients owner = forM (zip [1 ..] grants) $ \(seed, (permissions, scope)) -> addGrant owner seed (Set.fromList permissions) scope later
   where
     grants =
-        [ ([minBound .. maxBound], whole owner)
-        , ([ReadArticles], whole owner)
-        , ([AddArticles], whole owner)
-        , ([DeleteArticles], OneArticle (collectionIdentifier owner) (articleId (numberedArticle 1)))
-        , ([], whole owner)
+        [ ([minBound .. maxBound], WholeCollection)
+        , ([ReadArticles], WholeCollection)
+        , ([AddArticles], WholeCollection)
+        , ([DeleteArticles], OneArticle (articleId (numberedArticle 1)))
+        , ([], WholeCollection)
         ]
 
 unopenedLink :: Collection -> IO Text
 unopenedLink owner = do
-    bearer <- addGrant owner 1 (Set.fromList [minBound .. maxBound]) (whole owner) later
+    bearer <- addGrant owner 1 (Set.fromList [minBound .. maxBound]) WholeCollection later
     bearer <$ closeGrant owner bearer
 
 -- | A collection with one article and an unopened link that can do everything.

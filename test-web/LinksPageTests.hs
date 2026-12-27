@@ -21,7 +21,7 @@ import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Data.Tree (Tree (..))
 import Eselsohr.Article (mkTitle)
 import Eselsohr.Capability (OneTime (..), Permission (..), Scope (..))
-import Eselsohr.Id (CapabilityId, parseCapabilityId, parseCollectionId, renderArticleId, renderCapabilityId)
+import Eselsohr.Id (CapabilityId, parseCapabilityId, renderArticleId, renderCapabilityId)
 import Eselsohr.Link (mkLinkName)
 import Eselsohr.Store (LinkList (..), LinkTarget (..), ListedLink (..))
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
@@ -165,10 +165,9 @@ renderedTests =
             (warning (rendered 1 (branches 2)), elements ["form", "details"] (rendered 1 (branches 2))) @?= ([], [])
         ]
   where
-    owner = summaryOf (Set.fromList [minBound .. maxBound]) (WholeCollection collection) Nothing
-    rendered = renderedFor (summaryOf (Set.fromList [Delegate, InspectLinks]) (WholeCollection collection) Nothing)
+    owner = summaryOf (Set.fromList [minBound .. maxBound]) WholeCollection Nothing
+    rendered = renderedFor (summaryOf (Set.fromList [Delegate, InspectLinks]) WholeCollection Nothing)
     renderedFor grant number trees = parsePage (LazyByteString.toStrict (renderLinksPage "token" number grant (LinkList (day 0) trees)))
-    collection = valid (parseCollectionId "123e4567-e89b-42d3-a456-426614174000")
     -- Each branch has a link with two others, one of which has another one.
     branches amount = [Node (link number) [Node (link (number + 1)) [Node (link (number + 2)) []], Node (link (number + 3)) []] | number <- take amount [1, 5 ..]]
     subtrees tree = tree : concatMap subtrees (subForest tree)
@@ -224,11 +223,10 @@ holderTests =
             _ <- issue host (ownerToken owner) "Neighbor" [] "collection"
             let open bearer = answerOf host (pageRequest bearer)
             open (ownerToken owner) >>= (@?= ["/b/" <> ownerToken owner <> "/links"]) . offered
-            let whole = WholeCollection (collectionIdentifier owner)
-                allBut permission = Set.delete permission (Set.fromList [minBound .. maxBound])
-            blind <- addGrant owner 1 (allBut InspectLinks) whole later
-            childless <- addGrant owner 2 (allBut Delegate) whole later
-            expired <- addGrant owner 3 (Set.fromList [minBound .. maxBound]) whole (day 0)
+            let allBut permission = Set.delete permission (Set.fromList [minBound .. maxBound])
+            blind <- addGrant owner 1 (allBut InspectLinks) WholeCollection later
+            childless <- addGrant owner 2 (allBut Delegate) WholeCollection later
+            expired <- addGrant owner 3 (Set.fromList [minBound .. maxBound]) WholeCollection (day 0)
             forM_ [blind, childless] $ \bearer -> do
                 page <- open bearer
                 offered page @?= []

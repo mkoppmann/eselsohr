@@ -146,7 +146,7 @@ addGrant collection seed permissions scope deadline = do
     root <- ownerIdentifier collection
     withDatabase collection $ \connection -> do
         let grant = StoredGrant (GrantSnapshot identifier (Just root) scope permissions (Just deadline) 1 Nothing Nothing) (bearerHash bearer) Nothing
-        (row, rows) <- requireRight (toGrantRows (collectionIdentifier collection) grant)
+        (row, rows) <- requireRight (toGrantRows grant)
         SQL.execute connection "INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time, additions_left) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)" row
         SQL.executeMany connection "INSERT INTO capability_permission (capability_id, permission) VALUES (?, ?)" rows
     pure (renderBearer bearer)
@@ -429,8 +429,8 @@ renderedPage (titleRule, occasion) view grant articles = LazyByteString.toStrict
     readable
         | ReadArticles `Set.notMember` summaryPermissions grant = NothingReadable
         | otherwise = case summaryScope grant of
-            WholeCollection _ -> ReadableCollection (listingOf revisedValue articles view focus)
-            OneArticle _ identifier -> ReadableArticle (find ((== identifier) . articleId . revisedValue) articles)
+            WholeCollection -> ReadableCollection (listingOf revisedValue articles view focus)
+            OneArticle identifier -> ReadableArticle (find ((== identifier) . articleId . revisedValue) articles)
     focus = case occasion of
         EditRejected edit -> Just (ShowArticle (rejectedArticle edit))
         AdditionRejected input StoredUrl -> Just (FindUrl (valid (parseWebUrl (Text.strip (inputUrl input)))))

@@ -18,10 +18,6 @@ An edit needs ReadArticles, because its response shows the article, and ChangeTi
 - **WHEN** a grant with ReadArticles and ChangeTitles but without ChangeTags requests a change of the tags
 - **THEN** the decision denies it, while it allows one of the title
 
-#### Scenario: An article in another collection
-- **WHEN** a grant for one collection requests an operation on the same article identifier in another collection
-- **THEN** the decision denies it
-
 ### Requirement: Only validated chains act
 The acting grant SHALL be supplied as a validated chain, and every decision applies to the time at which this chain was validated.
 A transaction therefore validates the chain itself before it decides, and never takes one from an earlier transaction.

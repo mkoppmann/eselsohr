@@ -28,7 +28,7 @@ import Database.SQLite3 qualified as SQLite
 import Eselsohr.Article (Article (..), ArticleState (..), Change (..), Title, mkTitle, newArticle, rename, setReadState)
 import Eselsohr.Capability
 import Eselsohr.Id
-import Eselsohr.Link (LinkRequest (..), LinkScope (..), OpeningValue (..), mkLifetime, mkLinkName, renderLinkName)
+import Eselsohr.Link (LinkRequest (..), OpeningValue (..), mkLifetime, mkLinkName, renderLinkName)
 import Eselsohr.Listing (Filter (..), Listing (..), unlimited)
 import Eselsohr.Store
 import Eselsohr.Store.Runtime
@@ -102,7 +102,7 @@ operationTests =
         "Operations"
         [ testCase "operations act only on the bearer's collection" . withCollections $ \directory host -> do
             otherTitle <- requireRight (mkTitle "Other collection")
-            createCollection (collectionFile directory otherCollection) otherCollection (ownerFixture otherCollection otherDigest) [retitled otherTitle 0 articleFixture]
+            createCollection (collectionFile directory otherCollection) otherCollection (ownerFixture otherDigest) [retitled otherTitle 0 articleFixture]
             let owner = Holder host goldenToken
                 other = Holder host otherToken
             newTitle <- requireRight (mkTitle "Changed in A")
@@ -145,8 +145,8 @@ operationTests =
             addWith limited url title >>= (@?= Right Accepted)
         , testCase "an issued link is presented like any other" . withCollections $ \_ host -> do
             let stored = storedArticle articleFixture
-                grant = GrantSummary (Set.singleton ReadArticles) (OneArticle collection articleIdentifier) (Just (addUTCTime nominalDay instant)) Set.empty Nothing
-            request <- LinkRequest (Set.singleton ReadArticles) (LinkToArticle articleIdentifier) <$> requireRight (mkLifetime 1) <*> pure Nothing <*> pure False <*> pure Nothing
+                grant = GrantSummary (Set.singleton ReadArticles) (OneArticle articleIdentifier) (Just (addUTCTime nominalDay instant)) Set.empty Nothing
+            request <- LinkRequest (Set.singleton ReadArticles) (OneArticle articleIdentifier) <$> requireRight (mkLifetime 1) <*> pure Nothing <*> pure False <*> pure Nothing
             issued <- issueWith (Holder host goldenToken) request >>= requireRight
             text <- case issued of
                 Issued (IssuedLink text issued' described) -> text <$ ((issued', described) @?= (instant, grant))
@@ -181,7 +181,7 @@ operationTests =
         , testCase "an issued link is listed for the owner, and its holder sees no other link" . withCollections $ \_ host -> do
             let owner = Holder host goldenToken
                 permissions = Set.fromList [Delegate, InspectLinks]
-            request <- LinkRequest permissions LinkToCollection <$> requireRight (mkLifetime 1) <*> (Just <$> requireRight (mkLinkName "Phone")) <*> pure False <*> pure Nothing
+            request <- LinkRequest permissions WholeCollection <$> requireRight (mkLifetime 1) <*> (Just <$> requireRight (mkLinkName "Phone")) <*> pure False <*> pure Nothing
             text <- issuedBearer <$> (issueWith owner request >>= requireIssued)
 
             listed <- inspectWith owner >>= requireRight
@@ -204,9 +204,9 @@ operationTests =
                 drawing byte = Holder host{hostRandomBytes = \count -> pure (ByteString.replicate count byte)}
                 holder = flip drawing zeroToken
                 owner = flip drawing goldenToken
-                inserted grant = requireRight =<< withFileAt path (\connection -> insertGrant connection collection grant)
-            inserted (StoredGrant (GrantSnapshot childIdentifier (Just rootIdentifier) (WholeCollection collection) (Set.singleton Delegate) (Just deadline) 1 Nothing Nothing) zeroDigest Nothing)
-            request <- LinkRequest Set.empty LinkToCollection <$> requireRight (mkLifetime 1) <*> pure Nothing <*> pure False <*> pure Nothing
+                inserted grant = requireRight =<< withFileAt path (`insertGrant` grant)
+            inserted (StoredGrant (GrantSnapshot childIdentifier (Just rootIdentifier) WholeCollection (Set.singleton Delegate) (Just deadline) 1 Nothing Nothing) zeroDigest Nothing)
+            request <- LinkRequest Set.empty WholeCollection <$> requireRight (mkLifetime 1) <*> pure Nothing <*> pure False <*> pure Nothing
             let assertIssued bearer =
                     issueWith bearer request >>= requireRight >>= \case
                         Issued _ -> pure ()
@@ -221,7 +221,7 @@ operationTests =
             assertIssued (owner 4)
             issueWith (owner 5) request >>= assertSame (Right LinkLimitReached)
         , testCase "a deletion reaches only the collection of its bearer and can be repeated" . withCollections $ \directory host -> do
-            createCollection (collectionFile directory otherCollection) otherCollection (ownerFixture otherCollection otherDigest) [articleFixture]
+            createCollection (collectionFile directory otherCollection) otherCollection (ownerFixture otherDigest) [articleFixture]
             let owner = Holder host goldenToken
                 other = Holder host otherToken
 
@@ -230,7 +230,7 @@ operationTests =
             listWith owner >>= assertSame (Right [])
             listWith other >>= assertSame (Right [revised articleFixture])
         , testCase "the owner deletes the collection of its bearer and no other" . withCollections $ \directory host -> do
-            createCollection (collectionFile directory otherCollection) otherCollection (ownerFixture otherCollection otherDigest) [articleFixture]
+            createCollection (collectionFile directory otherCollection) otherCollection (ownerFixture otherDigest) [articleFixture]
             other <- ByteString.readFile (collectionFile directory otherCollection)
             files <- listDirectory directory
             let owner = Holder host goldenToken
@@ -268,7 +268,7 @@ operationTests =
             listDirectory directory >>= (@?= before)
         , testCase "a symlinked collection file is a fault, not a denial" . withHostDirectory $ \directory host -> do
             let target = directory </> "target.sqlite"
-            createCollection target collection (ownerFixture collection goldenDigest) [articleFixture]
+            createCollection target collection (ownerFixture goldenDigest) [articleFixture]
             createSymbolicLink target (collectionFile directory collection)
             let owner = Holder host goldenToken
 
@@ -361,7 +361,7 @@ operationTests =
             let replacement = directory </> "replacement.tmp"
 
             listWith owner >>= assertSame (Right [revised articleFixture])
-            createCollection replacement collection (ownerFixture collection goldenDigest) [retitled replacementTitle 3 articleFixture]
+            createCollection replacement collection (ownerFixture goldenDigest) [retitled replacementTitle 3 articleFixture]
             renameFile replacement (collectionFile directory collection)
             listWith owner >>= assertSame (Right [revised (retitled replacementTitle 3 articleFixture)])
         , testCase "the clock and the generator of the host are sampled inside each transaction" . withCollections $ \directory host -> do
@@ -550,7 +550,7 @@ withHostDirectory use = withDirectory $ \directory root -> hostAt instant root >
 -- | Like 'withHostDirectory', but with collection A, its owner grant, and one article.
 withCollections :: (FilePath -> CollectionHost -> IO a) -> IO a
 withCollections use = withHostDirectory $ \directory host -> do
-    createCollection (collectionFile directory collection) collection (ownerFixture collection goldenDigest) [articleFixture]
+    createCollection (collectionFile directory collection) collection (ownerFixture goldenDigest) [articleFixture]
     use directory host
 
 createCollection :: FilePath -> CollectionId -> StoredGrant -> [StoredArticle] -> IO ()
@@ -558,7 +558,7 @@ createCollection path owner grant articles = do
     writeFile path ""
     created <- withFileAt path $ \connection -> do
         createSchema connection owner
-        insertGrant connection owner grant
+        insertGrant connection grant
         mapM_ (insertArticle connection) articles
     requireRight created
 
@@ -566,10 +566,10 @@ createCollection path owner grant articles = do
 addDelegatedReader :: FilePath -> IO ()
 addDelegatedReader path = do
     grandchild <- requireRight (parseCapabilityId "123e4567-e89b-42d3-a456-426614174005")
-    let delegated identifier parent permissions depth digest = StoredGrant (GrantSnapshot identifier (Just parent) (WholeCollection collection) (Set.fromList permissions) (Just deadline) depth Nothing Nothing) digest Nothing
+    let delegated identifier parent permissions depth digest = StoredGrant (GrantSnapshot identifier (Just parent) WholeCollection (Set.fromList permissions) (Just deadline) depth Nothing Nothing) digest Nothing
     inserted <- withFileAt path $ \connection -> do
-        insertGrant connection collection (delegated childIdentifier rootIdentifier [ReadArticles, Delegate] 1 (ByteString.replicate 32 2))
-        insertGrant connection collection (delegated grandchild childIdentifier [ReadArticles] 2 zeroDigest)
+        insertGrant connection (delegated childIdentifier rootIdentifier [ReadArticles, Delegate] 1 (ByteString.replicate 32 2))
+        insertGrant connection (delegated grandchild childIdentifier [ReadArticles] 2 zeroDigest)
     requireRight inserted
 
 -- | Add links without permissions below the owner link, in one transaction.
@@ -596,7 +596,7 @@ retitled :: Title -> Integer -> StoredArticle -> StoredArticle
 retitled title number stored = StoredArticle (rename title (storedArticle stored)) number
 
 ownerSummary :: GrantSummary
-ownerSummary = GrantSummary (Set.fromList [minBound .. maxBound]) (WholeCollection collection) Nothing (Set.fromList [minBound .. maxBound]) Nothing
+ownerSummary = GrantSummary (Set.fromList [minBound .. maxBound]) WholeCollection Nothing (Set.fromList [minBound .. maxBound]) Nothing
 
 afterDeadline :: UTCTime
 afterDeadline = fromTimestamp 2000001

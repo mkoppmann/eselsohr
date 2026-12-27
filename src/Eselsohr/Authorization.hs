@@ -28,24 +28,24 @@ import Data.Maybe (isNothing)
 import Data.Set qualified as Set
 import Data.Tree (Tree (..))
 import Eselsohr.Capability
-import Eselsohr.Id (ArticleId, CollectionId)
+import Eselsohr.Id (ArticleId)
 
 data Operation
     = DescribeOwnGrant
     | OpenOwnGrant
     | ReadArticlesIn Scope
-    | AddArticle CollectionId
-    | RenameArticle CollectionId ArticleId
-    | TagArticle CollectionId ArticleId
-    | ChangeArticleReadState CollectionId ArticleId
-    | DeleteArticle CollectionId ArticleId
+    | AddArticle
+    | RenameArticle ArticleId
+    | TagArticle ArticleId
+    | ChangeArticleReadState ArticleId
+    | DeleteArticle ArticleId
     | IssueChild GrantSnapshot
     | InspectDescendants
     | RevokeDescendants
     | -- | The path from the link to the root.
       InspectLink (NonEmpty GrantSnapshot)
     | RevokeLink (NonEmpty GrantSnapshot)
-    | DeleteCollection CollectionId
+    | DeleteCollection
     deriving stock (Eq, Show)
 
 data PolicyError
@@ -60,27 +60,26 @@ decide chain operation = case operation of
     OpenOwnGrant -> allow (isUnopened actor)
     _ | isUnopened actor -> Left OperationDenied
     ReadArticlesIn scope -> require [ReadArticles] scope
-    AddArticle target -> require [AddArticles] (WholeCollection target)
-    RenameArticle target article -> require [ReadArticles, ChangeTitles] (OneArticle target article)
-    TagArticle target article -> require [ReadArticles, ChangeTags] (OneArticle target article)
-    ChangeArticleReadState target article -> require [ReadArticles, ChangeReadState] (OneArticle target article)
-    DeleteArticle target article -> require [DeleteArticles] (OneArticle target article)
+    AddArticle -> require [AddArticles] WholeCollection
+    RenameArticle article -> require [ReadArticles, ChangeTitles] (OneArticle article)
+    TagArticle article -> require [ReadArticles, ChangeTags] (OneArticle article)
+    ChangeArticleReadState article -> require [ReadArticles, ChangeReadState] (OneArticle article)
+    DeleteArticle article -> require [DeleteArticles] (OneArticle article)
     IssueChild child -> do
         allow (has Delegate && grantOneTime child /= Just Opened)
-        void . first ChildChainRejected $ validateChain (chainCheckedAt chain) collection (NonEmpty.cons child path)
+        void . first ChildChainRejected $ validateChain (chainCheckedAt chain) (NonEmpty.cons child path)
     InspectDescendants -> allow (InspectLinks `Set.member` effectivePermissions actor)
     RevokeDescendants -> allow (RevokeLinks `Set.member` effectivePermissions actor)
     InspectLink link -> manage InspectLinks link
     RevokeLink link -> manage RevokeLinks link
-    DeleteCollection target -> allow (isNothing (grantParentId actor) && target == collection)
+    DeleteCollection -> allow (isNothing (grantParentId actor))
   where
     path@(actor :| _) = chainGrants chain
-    collection = scopeCollection (grantScope actor)
     has permission = permission `Set.member` grantPermissions actor
     require permissions scope = allow (all has permissions && scopeSubsetOf scope (grantScope actor))
     manage permission link = do
         allow (has permission)
-        first TargetChainRejected (validateGrantStructure collection link)
+        first TargetChainRejected (validateGrantStructure link)
         allow (toList path `isSuffixOf` NonEmpty.tail link)
 
 {- | Arrange links as trees, each with those issued below it, if the acting grant may inspect every one of them.

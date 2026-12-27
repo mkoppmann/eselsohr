@@ -78,7 +78,7 @@ bearerPageTests =
             owner <- newCollection host
             first' <- addArticle owner articleA "Shared article" "https://example.com/shared" (day 1)
             _ <- addArticle owner articleB "Private article" "https://example.com/private" (day 2)
-            reader <- addGrant owner 1 (Set.singleton ReadArticles) (OneArticle (collectionIdentifier owner) first') later
+            reader <- addGrant owner 1 (Set.singleton ReadArticles) (OneArticle first') later
 
             page <- answerOf host (pageRequest reader)
             exchangeStatus page @?= 200
@@ -87,7 +87,7 @@ bearerPageTests =
             assertMissing (exchangeBody page) "<form"
         , testCase "an add-only contributor sees the add form and nothing about articles" . withCollections $ \_ host -> do
             owner <- newCollection host
-            contributor <- addGrant owner 2 (Set.singleton AddArticles) (WholeCollection (collectionIdentifier owner)) later
+            contributor <- addGrant owner 2 (Set.singleton AddArticles) WholeCollection later
             empty <- answerOf host (pageRequest contributor)
             _ <- addArticle owner articleA "Hidden article" "https://example.com/hidden" (day 1)
 
@@ -100,7 +100,7 @@ bearerPageTests =
         , testCase "a delete-only holder of one article sees neither its contents nor its read state" . withCollections $ \_ host -> do
             owner <- newCollection host
             target <- addArticle owner articleA "Target article" "https://example.com/target" (day 1)
-            holder <- addGrant owner 3 (Set.singleton DeleteArticles) (OneArticle (collectionIdentifier owner) target) later
+            holder <- addGrant owner 3 (Set.singleton DeleteArticles) (OneArticle target) later
 
             page <- answerOf host (pageRequest holder)
             exchangeStatus page @?= 200
@@ -113,15 +113,14 @@ bearerPageTests =
             answerOf host (pageRequest holder) >>= assertSameResponse page
         , testCase "whoever may read an article sees its tags, and nobody else learns of any" . withCollections $ \_ host -> do
             owner <- newCollection host
-            let collection = collectionIdentifier owner
-                target = articleId (numberedArticle 1)
+            let target = articleId (numberedArticle 1)
                 shownTo token = answerOf host (pageRequest token)
                 tagsOn page = [map content (elements ["bdi"] [item]) | item <- elements ["li"] (parsePage (exchangeBody page))]
                 others = filter (/= ReadArticles) [minBound .. maxBound]
             addArticles owner (map numberedArticle [1 .. 3])
-            blind <- sequence [addGrant owner seed (Set.fromList permissions) scope later | (seed, permissions, scope) <- [(1, [AddArticles], WholeCollection collection), (2, others, WholeCollection collection), (3, [DeleteArticles], OneArticle collection target), (4, others, OneArticle collection target)]]
-            reader <- addGrant owner 5 (Set.singleton ReadArticles) (WholeCollection collection) later
-            guest <- addGrant owner 6 (Set.singleton ReadArticles) (OneArticle collection target) later
+            blind <- sequence [addGrant owner seed (Set.fromList permissions) scope later | (seed, permissions, scope) <- [(1, [AddArticles], WholeCollection), (2, others, WholeCollection), (3, [DeleteArticles], OneArticle target), (4, others, OneArticle target)]]
+            reader <- addGrant owner 5 (Set.singleton ReadArticles) WholeCollection later
+            guest <- addGrant owner 6 (Set.singleton ReadArticles) (OneArticle target) later
             untagged <- mapM shownTo blind
 
             damage owner "INSERT INTO article_tag (article_id, tag) SELECT id, column2 FROM article JOIN (VALUES ('Article 1', '<script>'), ('Article 1', '\x2069\x202e trains'), ('Article 2', 'economics'), ('Article 2', 'long reads')) ON column1 = title"
@@ -162,8 +161,8 @@ bearerPageTests =
             assertMissing (exchangeBody page) "a=1&b=2"
         , testCase "malformed, oversized, unknown, expired, and revoked bearers get the same response" . withCollections $ \path host -> do
             owner <- newCollection host
-            expired <- addGrant owner 4 (Set.singleton ReadArticles) (WholeCollection (collectionIdentifier owner)) (day 1)
-            revoked <- addGrant owner 5 (Set.singleton ReadArticles) (WholeCollection (collectionIdentifier owner)) later
+            expired <- addGrant owner 4 (Set.singleton ReadArticles) WholeCollection (day 1)
+            revoked <- addGrant owner 5 (Set.singleton ReadArticles) WholeCollection later
             removeGrant owner revoked
             unknownSecret <- unknownBearer owner
             before <- listDirectory path
@@ -268,7 +267,7 @@ listTests =
         , testProperty "a redirect contains the list, its limits, and the page number of the query and nothing else" . forAll generatedQuery $ \query -> ioProperty . withCollections $ \_ host -> do
             owner <- newCollection host
             target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
-            blind <- addGrant owner 1 (Set.fromList [AddArticles, DeleteArticles]) (WholeCollection (collectionIdentifier owner)) later
+            blind <- addGrant owner 1 (Set.fromList [AddArticles, DeleteArticles]) WholeCollection later
 
             let addition token = ("add", token, [("url", "https://example.com/" <> token), ("title", "New")])
                 edits = [("edit", ownerToken owner, edit target "0" "Target"), ("state", ownerToken owner, mark target "0" "unread")]
@@ -283,7 +282,7 @@ listTests =
         , testCase "a holder of one read article sees it without lists, pages, or counts, whatever the query is" . withCollections $ \_ host -> do
             owner <- newCollection host
             addArticles owner (map (setReadState Read . numberedArticle) [1, 2])
-            holder <- addGrant owner 1 (Set.singleton ReadArticles) (OneArticle (collectionIdentifier owner) (articleId (numberedArticle 1))) later
+            holder <- addGrant owner 1 (Set.singleton ReadArticles) (OneArticle (articleId (numberedArticle 1))) later
 
             page <- pageWithQuery host holder ""
             articleTitles page @?= ["Article 1"]
@@ -291,8 +290,7 @@ listTests =
             forM_ ["?all", "?page=2", "?all&page=2", "?tag=unknown", "?search=unknown"] $ pageWithQuery host holder >=> assertSameResponse page
         , testCase "a query reveals nothing to a holder without ReadArticles" . withCollections $ \_ host -> do
             owner <- newCollection host
-            let whole = WholeCollection (collectionIdentifier owner)
-            holders <- sequence [addGrant owner seed (Set.fromList permissions) whole later | (seed, permissions) <- [(1, [AddArticles]), (2, filter (/= ReadArticles) [minBound .. maxBound])]]
+            holders <- sequence [addGrant owner seed (Set.fromList permissions) WholeCollection later | (seed, permissions) <- [(1, [AddArticles]), (2, filter (/= ReadArticles) [minBound .. maxBound])]]
             empty <- mapM (flip (pageWithQuery host) "") holders
             addArticles owner [(if even number then retag (valid (parseTags "even")) else id) (numberedArticle number) | number <- [1 .. 60]]
 
@@ -300,7 +298,7 @@ listTests =
                 pageWithQuery host holder query >>= assertSameResponse page
         , testCase "a holder without ReadArticles gets the same pages, and the same responses to edits, deletions, invalid additions, and requests for links that read, with and without articles" . withCollections $ \_ host -> do
             owner <- newCollection host
-            holders <- sequence [addGrant owner seed (Set.fromList permissions) (WholeCollection (collectionIdentifier owner)) later | (seed, permissions) <- [(1, [AddArticles]), (2, [AddArticles, Delegate]), (3, filter (/= ReadArticles) [minBound .. maxBound])]]
+            holders <- sequence [addGrant owner seed (Set.fromList permissions) WholeCollection later | (seed, permissions) <- [(1, [AddArticles]), (2, [AddArticles, Delegate]), (3, filter (/= ReadArticles) [minBound .. maxBound])]]
             let article = articleId (numberedArticle 1)
                 reading scope = [("permission", "add read"), ("scope", scope), ("days", "7")]
                 addresses holder = [["b", holder] <> action | action <- [] : map pure ["add", "edit", "state", "delete", "link"]]
@@ -410,7 +408,7 @@ titleFormTests =
         , testCase "a link that can’t add any more articles still changes titles, and gives 422 for an invalid one" . withCollections $ \_ host -> do
             owner <- newCollection host
             target <- addArticle owner articleA "First" "https://example.com/a" (day 1)
-            editor <- addGrant owner 1 (Set.fromList [ReadArticles, AddArticles, ChangeTitles]) (WholeCollection (collectionIdentifier owner)) later
+            editor <- addGrant owner 1 (Set.fromList [ReadArticles, AddArticles, ChangeTitles]) WholeCollection later
             limitGrant owner editor 0
 
             rejected <- submitEdit host editor (edit target "0" "")
@@ -458,7 +456,7 @@ tagsFormTests =
             owner <- newCollection host
             target <- addArticle owner articleA "Title" "https://example.com/a" (day 1)
             _ <- submitEdit host (ownerToken owner) (editTags target "0" "stored")
-            let grantFor number permission = addGrant owner number (Set.fromList [ReadArticles, permission]) (WholeCollection (collectionIdentifier owner)) later
+            let grantFor number permission = addGrant owner number (Set.fromList [ReadArticles, permission]) WholeCollection later
                 fieldsOf html = [name | (field, around) <- elementsIn ["input"] (parsePage html), Just "edit" <- map (attribute "class") around, Just name <- [attribute "name" field]]
             editor <- grantFor 1 ChangeTitles
             tagger <- grantFor 2 ChangeTags
@@ -531,7 +529,7 @@ tagsFormTests =
         , testCase "an invalid title gets the invalid-link page or 503 if the page with it can’t be shown" . withCollections $ \_ host -> do
             owner <- newCollection host
             target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
-            holder <- addGrant owner 1 (Set.fromList [ReadArticles, ChangeTitles]) (WholeCollection (collectionIdentifier owner)) (day 3)
+            holder <- addGrant owner 1 (Set.fromList [ReadArticles, ChangeTitles]) WholeCollection (day 3)
 
             -- The description samples the clock first, and both reads of the page follow.
             forM_ [1, 2] $ \samples -> do
@@ -624,10 +622,9 @@ sharedFormTests form =
         , testCase "a grant without Read or the permission gets the invalid-link page for every edit" . withCollections $ \_ host -> do
             owner <- newCollection host
             target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
-            let whole = WholeCollection (collectionIdentifier owner)
-                everything = Set.fromList [minBound .. maxBound]
-            blind <- addGrant owner 1 (Set.delete ReadArticles everything) whole later
-            reader <- addGrant owner 2 (Set.delete (formPermission form) everything) whole later
+            let everything = Set.fromList [minBound .. maxBound]
+            blind <- addGrant owner 1 (Set.delete ReadArticles everything) WholeCollection later
+            reader <- addGrant owner 2 (Set.delete (formPermission form) everything) WholeCollection later
 
             let formFor token = flip (formOf (encodeUtf8 (formVerb form))) target . exchangeBody <$> answerOf host (pageRequest token)
             formFor (ownerToken owner) >>= (`assertContains` formOffered form)
@@ -639,7 +636,7 @@ sharedFormTests form =
             owner <- newCollection host
             target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
             other <- addArticle owner articleB "Other" "https://example.com/b" (day 2)
-            holder <- addGrant owner 1 (Set.fromList [ReadArticles, formPermission form]) (OneArticle (collectionIdentifier owner) target) later
+            holder <- addGrant owner 1 (Set.fromList [ReadArticles, formPermission form]) (OneArticle target) later
 
             withUnchangedPage host owner $ do
                 assertDenied form host holder (editsOf other)
@@ -672,7 +669,7 @@ sharedFormTests form =
         , testCase "malformed articles and revisions give 400, and a number of 19 digits that storage can’t represent gives 409" . withCollections $ \_ host -> do
             owner <- newCollection host
             target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
-            reader <- addGrant owner 1 (Set.singleton ReadArticles) (WholeCollection (collectionIdentifier owner)) later
+            reader <- addGrant owner 1 (Set.singleton ReadArticles) WholeCollection later
 
             withUnchangedPage host owner $ do
                 forM_ [("", 400), ("-1", 400), ("1.0", 400), ("x", 400), ("99999999999999999999", 400), ("9223372036854775808", 409)] $ \(number, status) -> do
@@ -685,8 +682,8 @@ sharedFormTests form =
             owner <- newCollection host
             target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
             let editor = Set.fromList [ReadArticles, formPermission form]
-            expired <- addGrant owner 1 editor (WholeCollection (collectionIdentifier owner)) (day 1)
-            revoked <- addGrant owner 2 editor (WholeCollection (collectionIdentifier owner)) later
+            expired <- addGrant owner 1 editor WholeCollection (day 1)
+            revoked <- addGrant owner 2 editor WholeCollection later
             removeGrant owner revoked
             unknown <- unknownBearer owner
 
@@ -718,12 +715,11 @@ sharedFormTests form =
             owner <- newCollection host
             target <- addArticle owner articleB "Target" "https://example.com/b" (day 1)
             other <- addArticle owner "123e4567-e89b-42d3-a456-426614174004" "Other" "https://example.com/c" (day 1)
-            let whole = WholeCollection (collectionIdentifier owner)
-                everything = Set.fromList [minBound .. maxBound]
-            blind <- addGrant owner 1 (Set.delete ReadArticles everything) whole later
-            reader <- addGrant owner 2 (Set.delete (formPermission form) everything) whole later
-            outside <- addGrant owner 3 everything (OneArticle (collectionIdentifier owner) other) later
-            revoked <- addGrant owner 4 everything whole later
+            let everything = Set.fromList [minBound .. maxBound]
+            blind <- addGrant owner 1 (Set.delete ReadArticles everything) WholeCollection later
+            reader <- addGrant owner 2 (Set.delete (formPermission form) everything) WholeCollection later
+            outside <- addGrant owner 3 everything (OneArticle other) later
+            revoked <- addGrant owner 4 everything WholeCollection later
             removeGrant owner revoked
 
             let allDenied = forM_ [blind, reader, outside, revoked] $ \token -> assertDenied form host token (editsOf target)
@@ -733,7 +729,7 @@ sharedFormTests form =
         , testCase "a grant that expires during its edit gets the invalid-link page" . withCollections $ \_ host -> do
             owner <- newCollection host
             target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
-            holder <- addGrant owner 1 (Set.fromList [ReadArticles, formPermission form]) (WholeCollection (collectionIdentifier owner)) (day 3)
+            holder <- addGrant owner 1 (Set.fromList [ReadArticles, formPermission form]) WholeCollection (day 3)
 
             -- Each transaction samples the clock once: the description, the edit, and after a conflict both reads of the page.
             withUnchangedPage host owner . forM_ [("0", 1), ("7", 1), ("7", 2), ("7", 3)] $ \(expected, samples) -> do
@@ -773,7 +769,7 @@ deletionFormTests =
                 owner <- newCollection host
                 target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
                 _ <- addArticle owner articleB "Other" "https://example.com/b" (day 2)
-                holder <- addGrant owner 1 (Set.fromList permissions) (OneArticle (collectionIdentifier owner) target) later
+                holder <- addGrant owner 1 (Set.fromList permissions) (OneArticle target) later
 
                 page <- answerOf host (pageRequest holder)
                 assertContains (formOf "delete" (exchangeBody page) target) "method=\"post\""
@@ -793,7 +789,7 @@ deletionFormTests =
         , testCase "a whole-collection holder without Read can’t tell a stored article from a missing one" . withCollections $ \_ host -> do
             owner <- newCollection host
             target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
-            holder <- addGrant owner 1 (Set.singleton DeleteArticles) (WholeCollection (collectionIdentifier owner)) later
+            holder <- addGrant owner 1 (Set.singleton DeleteArticles) WholeCollection later
 
             page <- answerOf host (pageRequest holder)
             mapM_ (assertMissing (exchangeBody page)) ["<form", "Target", "example.com"]
@@ -807,7 +803,7 @@ deletionFormTests =
             target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
             other <- addArticle owner articleB "Other" "https://example.com/b" (day 2)
             let reader seed scope = addGrant owner seed (Set.singleton ReadArticles) scope later
-            readers <- sequence [reader 1 (OneArticle (collectionIdentifier owner) target), reader 2 (OneArticle (collectionIdentifier owner) other), reader 3 (WholeCollection (collectionIdentifier owner))]
+            readers <- sequence [reader 1 (OneArticle target), reader 2 (OneArticle other), reader 3 WholeCollection]
 
             _ <- submitDeletion host (ownerToken owner) target
             pages <- mapM (answerOf host . pageRequest) readers
@@ -835,12 +831,11 @@ deletionFormTests =
             owner <- newCollection host
             target <- addArticle owner articleB "Target" "https://example.com/b" (day 1)
             other <- addArticle owner "123e4567-e89b-42d3-a456-426614174004" "Other" "https://example.com/c" (day 1)
-            let whole = WholeCollection (collectionIdentifier owner)
-                everything = Set.fromList [minBound .. maxBound]
-            keeper <- addGrant owner 1 (Set.delete DeleteArticles everything) whole later
-            outside <- addGrant owner 2 everything (OneArticle (collectionIdentifier owner) other) later
-            expired <- addGrant owner 3 everything whole (day 1)
-            revoked <- addGrant owner 4 everything whole later
+            let everything = Set.fromList [minBound .. maxBound]
+            keeper <- addGrant owner 1 (Set.delete DeleteArticles everything) WholeCollection later
+            outside <- addGrant owner 2 everything (OneArticle other) later
+            expired <- addGrant owner 3 everything WholeCollection (day 1)
+            revoked <- addGrant owner 4 everything WholeCollection later
             removeGrant owner revoked
             unknown <- unknownBearer owner
 
@@ -883,7 +878,7 @@ deletionFormTests =
         , testCase "a grant that expires during its deletion gets the invalid-link page" . withCollections $ \_ host -> do
             owner <- newCollection host
             target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
-            holder <- addGrant owner 1 (Set.singleton DeleteArticles) (OneArticle (collectionIdentifier owner) target) (day 3)
+            holder <- addGrant owner 1 (Set.singleton DeleteArticles) (OneArticle target) (day 3)
 
             -- The description samples the clock first, and the deletion follows.
             clock <- clockWithSamples 1 (day 2) (day 3)

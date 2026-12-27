@@ -60,7 +60,7 @@ linkPageTests =
         , testCase "the page with a new link says what it permits, in the words of the form" . withCollections $ \_ host -> do
             owner <- newCollection host
             target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Target" "https://example.com/target" (day 0)
-            holder <- addGrant owner 1 (Set.fromList [minBound .. maxBound]) (WholeCollection (collectionIdentifier owner)) later
+            holder <- addGrant owner 1 (Set.fromList [minBound .. maxBound]) WholeCollection later
             let everything = "read add title tags state delete delegate inspect revoke"
                 shown bearer scope permissions = do
                     response <- askForLink host bearer [("permission", permissions), ("scope", scope), ("days", "7")]
@@ -135,7 +135,7 @@ linkPageTests =
             mapM named [[], [("name", " ")]] >>= (@?= [[], []])
         , testCase "a link that would outlive the presented one shows the deadline of both" . withCollections $ \_ host -> do
             owner <- newCollection host
-            holder <- addGrant owner 1 (Set.fromList [ReadArticles, Delegate]) (WholeCollection (collectionIdentifier owner)) (addUTCTime 3600 (day 3))
+            holder <- addGrant owner 1 (Set.fromList [ReadArticles, Delegate]) WholeCollection (addUTCTime 3600 (day 3))
             response <- askForLink host{hostClock = pure (day 0)} holder collectionRequest
             assertContains (exchangeBody response) "The link expires within 4 days, on 2026-01-04 at 01:00 UTC."
         , testCase "the way back and the page of a refused request keep the list and its page" . withCollections $ \_ host -> do
@@ -153,15 +153,14 @@ linkPageTests =
             owner <- newCollection host
             target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Target" "https://example.com/target" (day 0)
             other <- addArticle owner "123e4567-e89b-42d3-a456-426614174003" "Other" "https://example.com/other" (day 0)
-            let whole = WholeCollection (collectionIdentifier owner)
-                allBut permission = Set.delete permission (Set.fromList [minBound .. maxBound])
+            let allBut permission = Set.delete permission (Set.fromList [minBound .. maxBound])
                 scopedTo article = [("permission", "read"), ("scope", encodeUtf8 (renderArticleId article)), ("days", "7")]
             unknown <- unknownPage host owner
-            withoutDelegate <- addGrant owner 1 (allBut Delegate) whole later
-            withoutRead <- addGrant owner 2 (allBut ReadArticles) whole later
-            limited <- addGrant owner 3 (Set.fromList [minBound .. maxBound]) (OneArticle (collectionIdentifier owner) target) later
-            expired <- addGrant owner 4 (Set.fromList [minBound .. maxBound]) whole (day 0)
-            contributor <- addGrant owner 5 (Set.fromList [AddArticles, Delegate]) whole later
+            withoutDelegate <- addGrant owner 1 (allBut Delegate) WholeCollection later
+            withoutRead <- addGrant owner 2 (allBut ReadArticles) WholeCollection later
+            limited <- addGrant owner 3 (Set.fromList [minBound .. maxBound]) (OneArticle target) later
+            expired <- addGrant owner 4 (Set.fromList [minBound .. maxBound]) WholeCollection (day 0)
+            contributor <- addGrant owner 5 (Set.fromList [AddArticles, Delegate]) WholeCollection later
             stranger <- unknownBearer owner
 
             before <- storedGrants owner
@@ -207,7 +206,7 @@ linkPageTests =
             storedGrants owner >>= (@?= before)
         , testCase "a link that expires during its request gets the invalid-link page" . withCollections $ \_ host -> do
             owner <- newCollection host
-            holder <- addGrant owner 1 (Set.fromList [ReadArticles, Delegate]) (WholeCollection (collectionIdentifier owner)) (day 1)
+            holder <- addGrant owner 1 (Set.fromList [ReadArticles, Delegate]) WholeCollection (day 1)
             clock <- clockWithSamples 1 (day 0) (day 1)
             before <- storedGrants owner
             unknown <- unknownPage host owner
@@ -223,7 +222,7 @@ linkPageTests =
         , testCase "a link to a missing article gives 409 with the page of the holder" . withCollections $ \_ host -> do
             owner <- newCollection host
             _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Remaining" "https://example.com/remaining" (day 0)
-            issuer <- addGrant owner 1 (Set.fromList [AddArticles, Delegate]) (WholeCollection (collectionIdentifier owner)) later
+            issuer <- addGrant owner 1 (Set.fromList [AddArticles, Delegate]) WholeCollection later
             before <- storedGrants owner
             forM_ [(ownerToken owner, assertContains), (issuer, assertMissing)] $ \(bearer, assertListed) -> do
                 response <- askForLink host bearer [("scope", "123e4567-e89b-42d3-a456-426614174009"), ("days", "7")]
@@ -233,7 +232,7 @@ linkPageTests =
             storedGrants owner >>= (@?= before)
         , testCase "a holder can’t use the last places, which are left to the owner" . withCollections $ \_ host -> do
             owner <- newCollection host
-            holder <- addGrant owner 1 (Set.fromList [ReadArticles, Delegate]) (WholeCollection (collectionIdentifier owner)) later
+            holder <- addGrant owner 1 (Set.fromList [ReadArticles, Delegate]) WholeCollection later
             let refused bearer = do
                     before <- storedGrants owner
                     response <- askForLink host bearer collectionRequest

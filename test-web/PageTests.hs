@@ -22,8 +22,8 @@ import Data.Time (UTCTime (..), fromGregorian)
 import Eselsohr.Article (ArticleState (..), Change (..), mkTitle, newArticle, parseTags, renderTitle, setReadState)
 import Eselsohr.Authorization (Operation (..), decide)
 import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Permissions, Scope (..), validateChain)
-import Eselsohr.Id (ArticleId, CollectionId, parseArticleId, parseCapabilityId, parseCollectionId)
-import Eselsohr.Link (LinkRequest (..), LinkScope (..), mkAdditionLimit, mkLifetime, renderLinkName)
+import Eselsohr.Id (ArticleId, parseArticleId, parseCapabilityId)
+import Eselsohr.Link (LinkRequest (..), mkAdditionLimit, mkLifetime, renderLinkName)
 import Eselsohr.Listing (Filter (..), unlimited)
 import Eselsohr.Store (Revised (..), Revision (..), summarize)
 import Eselsohr.Web.BearerPage (Occasion (..))
@@ -116,12 +116,12 @@ pageTests =
                 let acting = delegated permissions scope additions
                     grant = summarize acting
                     offered = [mayAddArticles grant, mayInspectLinks grant, mayRevokeLinks grant] <> [may grant target | target <- [article, otherArticle], may <- [mayChangeTitle, mayChangeTags, mayChangeReadState, mayDeleteArticle]]
-                    onArticles = [operation collection target | target <- [article, otherArticle], operation <- [RenameArticle, TagArticle, ChangeArticleReadState, DeleteArticle]]
+                    onArticles = [operation target | target <- [article, otherArticle], operation <- [RenameArticle, TagArticle, ChangeArticleReadState, DeleteArticle]]
                     permitted = permittedBy acting
-                (choice, offered) @?= (choice, map permitted ([AddArticle collection, InspectDescendants, RevokeDescendants] <> onArticles))
+                (choice, offered) @?= (choice, map permitted ([AddArticle, InspectDescendants, RevokeDescendants] <> onArticles))
 
                 -- Other grants could only issue links that do nothing, and a limited one can’t pass on AddArticles.
-                let useful = any permitted (ReadArticlesIn scope : [AddArticle collection | isNothing additions] <> onArticles)
+                let useful = any permitted (ReadArticlesIn scope : [AddArticle | isNothing additions] <> onArticles)
                 (choice, mayIssueLinks grant) @?= (choice, permitted (IssueChild (linkBelow acting)) && useful)
         , testCase "ReadArticles and DeleteArticles show a deletion form without a revision for each article" $ do
             let html = render (summaryOf (Set.fromList [ReadArticles, DeleteArticles]) whole Nothing) [listed]
@@ -185,12 +185,12 @@ pageTests =
         , testCase "link form decoding reads every permission, both scopes, and the days" $ do
             let request days permissions scope = LinkRequest (Set.fromList permissions) scope <$> either (const Nothing) Just (mkLifetime days) <*> pure Nothing <*> pure False <*> pure Nothing
             decodeLinkForm "permission=read&permission=add&permission=title&permission=tags&permission=state&permission=delete&permission=delegate&permission=inspect&permission=revoke&scope=collection&days=36500"
-                @?= request 36500 [minBound .. maxBound] LinkToCollection
+                @?= request 36500 [minBound .. maxBound] WholeCollection
             forM_ (zip ["read", "add", "title", "tags", "state", "delete", "delegate", "inspect", "revoke"] [minBound .. maxBound]) $ \(name, permission) ->
-                decodeLinkForm ("days=1&scope=123e4567-e89b-42d3-a456-426614174002&permission=" <> name) @?= request 1 [permission] (LinkToArticle article)
-            decodeLinkForm "scope=collection&days=7&_method=GET&permissions=read" @?= request 7 [] LinkToCollection
-            decodeLinkForm "permission=read&permission=read&scope=collection&days=7" @?= request 7 [ReadArticles] LinkToCollection
-            decodeLinkForm "permission=read+title&permission=delegate%20inspect+revoke&scope=collection&days=7" @?= request 7 [ReadArticles, ChangeTitles, Delegate, InspectLinks, RevokeLinks] LinkToCollection
+                decodeLinkForm ("days=1&scope=123e4567-e89b-42d3-a456-426614174002&permission=" <> name) @?= request 1 [permission] (OneArticle article)
+            decodeLinkForm "scope=collection&days=7&_method=GET&permissions=read" @?= request 7 [] WholeCollection
+            decodeLinkForm "permission=read&permission=read&scope=collection&days=7" @?= request 7 [ReadArticles] WholeCollection
+            decodeLinkForm "permission=read+title&permission=delegate%20inspect+revoke&scope=collection&days=7" @?= request 7 [ReadArticles, ChangeTitles, Delegate, InspectLinks, RevokeLinks] WholeCollection
             forM_ ["", "+", "+read", "read+", "read++add", "read,add", "read%09add", "read+owner"] $ \permissions ->
                 decodeLinkForm ("scope=collection&days=7&permission=" <> permissions) @?= Nothing
             mapM_ (\body -> decodeLinkForm body @?= Nothing) ["", "scope=collection", "days=7", "scope=collection&scope=collection&days=7", "scope=collection&days=7&days=7", "scope=collection&days=0", "scope=&days=7", "scope=collection&days=%2B7", "scope=%FF&days=7", "permission=%FF&scope=collection&days=7", "permission=Read&scope=collection&days=7"]
@@ -237,25 +237,22 @@ pageTests =
     malformedEditions = ["", "=", "=%FF", "=x.0", "=123E4567-e89b-42d3-a456-426614174002.0", "=123e4567-e89b-42d3-a456-426614174002", "=123e4567-e89b-42d3-a456-426614174002.0.0"] <> map ("=123e4567-e89b-42d3-a456-426614174002." <>) ["", "-1", "%2B1", "1x", "1.0", "10000000000000000000", "%FF"]
     render = renderedPage plainPage firstPage
     firstPage = unlimited OnlyUnread 1
-    whole = WholeCollection collection
-    oneArticle = OneArticle collection article
+    whole = WholeCollection
+    oneArticle = OneArticle article
     listed = Revised (newArticle article (valid (mkTitle "Listed")) (valid (parseWebUrl "https://example.com/")) (day 0)) (Revision 3)
 
 -- | Whether the policy permits an operation to a child of the root grant.
 permittedBy :: GrantSnapshot -> Operation -> Bool
 permittedBy child operation = isRight (decide chain operation)
   where
-    chain = valid (validateChain (day 0) collection (child :| [root]))
-    root = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174004")) Nothing (WholeCollection collection) (Set.fromList [minBound .. maxBound]) Nothing 0 Nothing Nothing
+    chain = valid (validateChain (day 0) (child :| [root]))
+    root = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174004")) Nothing WholeCollection (Set.fromList [minBound .. maxBound]) Nothing 0 Nothing Nothing
 
 delegated :: Permissions -> Scope -> Maybe Natural -> GrantSnapshot
 delegated permissions scope = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174005")) (Just (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174004"))) scope permissions (Just (day 1)) 1 Nothing
 
 linkBelow :: GrantSnapshot -> GrantSnapshot
 linkBelow parent = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174006")) (Just (grantId parent)) (grantScope parent) Set.empty (Just (day 1)) 2 Nothing Nothing
-
-collection :: CollectionId
-collection = valid (parseCollectionId "123e4567-e89b-42d3-a456-426614174000")
 
 article, otherArticle :: ArticleId
 article = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174002")

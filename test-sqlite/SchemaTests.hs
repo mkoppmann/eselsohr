@@ -81,8 +81,8 @@ constraintTests =
             row <- requireRight (toArticleRow articleFixture)
             SQL.execute connection "INSERT INTO article (id, title, title_folded, url, state, created_at) VALUES (?, ?, ?, ?, ?, ?)" (rowArticleId row, rowTitle row, rowTitle row, rowUrl row, rowState row, rowCreatedAt row)
             SQL.query_ connection "SELECT revision FROM article" >>= (@?= [Only (0 :: Int)])
-            insertGrant connection collection rootFixture
-            insertGrant connection collection childFixture
+            insertGrant connection rootFixture
+            insertGrant connection childFixture
             SQL.query_ connection "PRAGMA foreign_key_check" >>= (@?= ([] :: [[SQL.SQLData]]))
         , testCase "article keys, lengths, enums, nulls, and revision bounds" . withDatabase $ \connection -> do
             insertArticle connection articleFixture
@@ -129,10 +129,10 @@ constraintTests =
                 $ assertConstraint . SQL.execute_ connection
         , testCase "grant keys, digests, roots, deadlines, depths, and parent relationships" . withDatabase $ \connection -> do
             insertArticle connection articleFixture
-            insertGrant connection collection rootFixture
-            assertConstraint (insertGrant connection collection rootFixture)
+            insertGrant connection rootFixture
+            assertConstraint (insertGrant connection rootFixture)
             assertConstraint (SQL.execute_ connection "INSERT INTO capability SELECT randomblob(16), randomblob(32), NULL, NULL, NULL, 0, NULL, NULL, NULL FROM capability")
-            insertGrant connection collection childFixture
+            insertGrant connection childFixture
             forM_
                 [ "UPDATE capability SET id = x'00' WHERE parent_id IS NOT NULL"
                 , "UPDATE capability SET token_hash = x'00'"
@@ -155,7 +155,7 @@ constraintTests =
                 ]
                 $ assertConstraint . SQL.execute_ connection
         , testCase "permission rows reject duplicates, unknown names, and missing grants" . withDatabase $ \connection -> do
-            insertGrant connection collection rootFixture
+            insertGrant connection rootFixture
             forM_
                 [ "INSERT INTO capability_permission SELECT capability_id, permission FROM capability_permission LIMIT 1"
                 , "INSERT INTO capability_permission SELECT id, 'unknown' FROM capability"
@@ -164,8 +164,8 @@ constraintTests =
                 $ assertConstraint . SQL.execute_ connection
         , testCase "article deletion cascades through scoped descendants and permissions" . withDatabase $ \connection -> do
             insertArticle connection articleFixture
-            insertGrant connection collection rootFixture
-            insertGrant connection collection childFixture
+            insertGrant connection rootFixture
+            insertGrant connection childFixture
             SQL.execute_ connection "INSERT INTO capability SELECT randomblob(16), randomblob(32), id, scope_article_id, expires_at, 2, NULL, NULL, NULL FROM capability WHERE parent_id IS NOT NULL"
             SQL.execute_ connection "INSERT INTO capability_permission SELECT id, 'read' FROM capability WHERE depth = 2"
 

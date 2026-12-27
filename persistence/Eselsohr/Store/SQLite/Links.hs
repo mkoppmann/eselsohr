@@ -99,11 +99,10 @@ isFull limits (IssuanceRequest child _ _) = do
 
 writeLink :: IssuanceRequest tx -> WriteTx tx IssueResult
 writeLink (IssuanceRequest child issued instant) = do
-    bearer <- askBearer
     exists <- scopeExists (grantScope grant)
     if exists
         then do
-            rows <- decoded (toGrantRows (bearerCollection bearer) child)
+            rows <- decoded (toGrantRows child)
             writing (`insertGrantRows` rows)
             pure . Issued $ IssuedLink (renderBearer issued) instant (summarize grant)
         else pure ArticleMissing
@@ -112,8 +111,8 @@ writeLink (IssuanceRequest child issued instant) = do
 
 scopeExists :: Scope -> WriteTx tx Bool
 scopeExists = \case
-    WholeCollection _ -> pure True
-    OneArticle _ article -> do
+    WholeCollection -> pure True
+    OneArticle article -> do
         bytes <- decoded (toArticleBytes article)
         rows <- reading (\connection -> SQL.query connection "SELECT 1 FROM article WHERE id = ? LIMIT 1" (Only bytes)) :: WriteTx tx [Only Int]
         pure (not (null rows))

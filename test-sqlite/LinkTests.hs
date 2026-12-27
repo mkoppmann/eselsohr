@@ -47,14 +47,14 @@ storedTests =
         "Stored links"
         [ testCase "the child has the requested values, and the bearer its authority" . withLinkDatabase $ \_ connection owner -> do
             let requests =
-                    [ (LinkRequest (Set.fromList [ReadArticles, AddArticles]) LinkToCollection (days 7) Nothing False Nothing, WholeCollection collection, Set.empty)
-                    , (LinkRequest Set.empty LinkToCollection (days 7) Nothing False Nothing, WholeCollection collection, Set.empty)
-                    , (LinkRequest everyPermission (LinkToArticle articleIdentifier) (days 7) (Just (named "Book club")) False Nothing, OneArticle collection articleIdentifier, everyPermission)
+                    [ (LinkRequest (Set.fromList [ReadArticles, AddArticles]) WholeCollection (days 7) Nothing False Nothing, Set.empty)
+                    , (LinkRequest Set.empty WholeCollection (days 7) Nothing False Nothing, Set.empty)
+                    , (LinkRequest everyPermission (OneArticle articleIdentifier) (days 7) (Just (named "Book club")) False Nothing, everyPermission)
                     ]
-            forM_ requests $ \(request, scope, issuable) -> do
+            forM_ requests $ \(request, issuable) -> do
                 before <- storedGrants connection
                 IssuedLink text _ grant <- issue connection owner request >>= requireIssued
-                grant @?= GrantSummary (requestedPermissions request) scope (Just (daysAfter 7 instant)) issuable Nothing
+                grant @?= GrantSummary (requestedPermissions request) (requestedScope request) (Just (daysAfter 7 instant)) issuable Nothing
 
                 issued <- requireRight (parseBearer text)
                 describeGrant connection issued (pure instant) >>= (@?= Right (UsableGrant (DescribedGrant instant grant)))
@@ -115,7 +115,7 @@ boundTests =
         [ testCase "a link has no permission that its parent lacks" $
             forM_ [minBound .. maxBound] $ \missing -> withLinkDatabase $ \_ connection _ -> do
                 let held = Set.delete missing everyPermission
-                holder <- installHolder connection held (WholeCollection collection) (daysAfter 30 instant)
+                holder <- installHolder connection held WholeCollection (daysAfter 30 instant)
                 before <- storedGrants connection
 
                 issue connection holder readRequest{requestedPermissions = Set.singleton missing} >>= assertLeft StoreDenied
@@ -125,7 +125,7 @@ boundTests =
                 result <- issue connection holder readRequest{requestedPermissions = held}
                 if missing == Delegate then assertLeft StoreDenied result else void (requireIssued result)
         , testCase "no link below one with limited additions can add articles, whatever limit it has" . withLinkDatabase $ \_ connection _ -> do
-            holder <- installHolder connection everyPermission (WholeCollection collection) (daysAfter 30 instant)
+            holder <- installHolder connection everyPermission WholeCollection (daysAfter 30 instant)
             SQL.execute connection "UPDATE capability SET additions_left = 3 WHERE token_hash = ?" (Only zeroDigest)
             before <- storedGrants connection
             forM_ [Nothing, Just (valid (mkAdditionLimit 1))] $ \limit ->
@@ -135,18 +135,18 @@ boundTests =
             grant <- describeGrant connection holder (pure instant) >>= requireRight >>= requireUsable
             void (issue connection holder readRequest{requestedPermissions = summaryIssuable grant} >>= requireIssued)
         , testCase "a link below a one-article link reaches only this article" . withLinkDatabase $ \_ connection _ -> do
-            holder <- installHolder connection everyPermission (OneArticle collection articleIdentifier) (daysAfter 30 instant)
+            holder <- installHolder connection everyPermission (OneArticle articleIdentifier) (daysAfter 30 instant)
             before <- storedGrants connection
-            forM_ [LinkToCollection, LinkToArticle otherIdentifier, LinkToArticle missingIdentifier] $ \scope ->
+            forM_ [WholeCollection, OneArticle otherIdentifier, OneArticle missingIdentifier] $ \scope ->
                 issue connection holder readRequest{requestedScope = scope} >>= assertLeft StoreDenied
             storedGrants connection >>= assertSame before
 
-            IssuedLink _ _ grant <- issue connection holder readRequest{requestedScope = LinkToArticle articleIdentifier} >>= requireIssued
-            summaryScope grant @?= OneArticle collection articleIdentifier
+            IssuedLink _ _ grant <- issue connection holder readRequest{requestedScope = OneArticle articleIdentifier} >>= requireIssued
+            summaryScope grant @?= OneArticle articleIdentifier
         , testCase "a link never outlives its parent" $
             forM_ [(1, daysAfter 1 instant), (3, parentDeadline), (4, parentDeadline), (36500, parentDeadline)] $ \(lifetime, expected) ->
                 withLinkDatabase $ \_ connection _ -> do
-                    holder <- installHolder connection everyPermission (WholeCollection collection) parentDeadline
+                    holder <- installHolder connection everyPermission WholeCollection parentDeadline
                     IssuedLink _ _ grant <- issue connection holder readRequest{requestedLifetime = days lifetime} >>= requireIssued
                     (lifetime, summaryExpiresAt grant) @?= (lifetime, Just expected)
         , testCase "a deadline is based on the sampled time in whole microseconds, which the result contains" . withLinkDatabase $ \_ connection owner -> do
@@ -166,7 +166,7 @@ boundTests =
             grant <- describeGrant connection fourth (pure instant) >>= requireRight >>= requireUsable
             (summaryPermissions grant, summaryIssuable grant) @?= (Set.fromList [ReadArticles, AddArticles, ChangeTitles, ChangeTags, ChangeReadState, DeleteArticles], Set.empty)
         , testCase "expired and revoked bearers issue nothing" . withLinkDatabase $ \_ connection _ -> do
-            holder <- installHolder connection everyPermission (WholeCollection collection) parentDeadline
+            holder <- installHolder connection everyPermission WholeCollection parentDeadline
             issueLink connection holder (pure parentDeadline) linkLimits fixedBytes readRequest >>= assertLeft StoreDenied
             SQL.execute connection "DELETE FROM capability WHERE token_hash = ?" (Only zeroDigest)
             issue connection holder readRequest >>= assertLeft StoreDenied
@@ -184,7 +184,7 @@ orderTests =
     testGroup
         "Order"
         [ testCase "a link whose parent is revoked while its issuance waits for the write lock is denied" . withLinkDatabase $ \path connection _ -> do
-            parent <- installHolder connection everyPermission (WholeCollection collection) (daysAfter 30 instant)
+            parent <- installHolder connection everyPermission WholeCollection (daysAfter 30 instant)
             holder <- issue connection parent readRequest{requestedPermissions = everyPermission} >>= requireIssued >>= requireRight . parseBearer . issuedBearer
             SQL.withConnection path $ \writer -> do
                 SQL.execute_ writer "PRAGMA foreign_keys = ON"
@@ -193,7 +193,7 @@ orderTests =
                 blockedUntil (commitWhileWaiting writer) (issue connection holder readRequest) >>= assertLeft StoreDenied
             assertOnlyRoot connection
         , testCase "a link that expires while its issuance waits for the write lock is denied" . withLinkDatabase $ \path connection _ -> do
-            holder <- installHolder connection everyPermission (WholeCollection collection) (daysAfter 30 instant)
+            holder <- installHolder connection everyPermission WholeCollection (daysAfter 30 instant)
             before <- storedGrants connection
             now <- newIORef instant
             SQL.withConnection path $ \writer -> do
@@ -202,9 +202,9 @@ orderTests =
                 blockedUntil release (issueLink connection holder (readIORef now) linkLimits fixedBytes readRequest) >>= assertLeft StoreDenied
             storedGrants connection >>= assertSame before
         , testCase "a denied request learns neither the limit nor whether an article exists" . withLinkDatabase $ \_ connection _ -> do
-            holder <- installHolder connection (Set.fromList [AddArticles, Delegate]) (WholeCollection collection) (daysAfter 30 instant)
+            holder <- installHolder connection (Set.fromList [AddArticles, Delegate]) WholeCollection (daysAfter 30 instant)
             forM_ [LinkLimits 0 0, linkLimits] $ \limits -> forM_ [articleIdentifier, missingIdentifier] $ \article ->
-                issueLink connection holder (pure instant) limits fixedBytes readRequest{requestedScope = LinkToArticle article} >>= assertLeft StoreDenied
+                issueLink connection holder (pure instant) limits fixedBytes readRequest{requestedScope = OneArticle article} >>= assertLeft StoreDenied
         , testCase "the clock is sampled once, and the generator runs inside the write transaction" . withLinkDatabase $ \_ connection owner -> do
             samples <- newIORef ([] :: [(Text, Bool)])
             let inside label = do
@@ -220,7 +220,7 @@ orderTests =
                 _ <- checkIssuance randomBytes readRequest{requestedPermissions = everyPermission, requestedLifetime = days 100}
                 writeLink request
             IssuedLink text _ grant <- requireIssued result
-            grant @?= GrantSummary (Set.singleton ReadArticles) (WholeCollection collection) (Just (daysAfter 7 instant)) Set.empty Nothing
+            grant @?= GrantSummary (Set.singleton ReadArticles) WholeCollection (Just (daysAfter 7 instant)) Set.empty Nothing
             issued <- requireRight (parseBearer text)
             describeGrant connection issued (pure instant) >>= (@?= Right (UsableGrant (DescribedGrant instant grant)))
         ]
@@ -234,21 +234,21 @@ limitTests =
     testGroup
         "Refused requests"
         [ testCase "a link to a missing article is not stored" . withLinkDatabase $ \path connection owner -> do
-            holder <- installHolder connection everyPermission (WholeCollection collection) (daysAfter 30 instant)
+            holder <- installHolder connection everyPermission WholeCollection (daysAfter 30 instant)
             SQL.withConnection path $ \observer -> do
                 before <- dataVersion observer
                 forM_ [owner, holder] $ \bearer ->
-                    issue connection bearer readRequest{requestedScope = LinkToArticle missingIdentifier} >>= assertSame (Right ArticleMissing)
+                    issue connection bearer readRequest{requestedScope = OneArticle missingIdentifier} >>= assertSame (Right ArticleMissing)
                 dataVersion observer >>= (@?= before)
         , testCase "the owner and other holders issue links up to their own limit" . withLinkDatabase $ \path connection owner -> do
-            holder <- installHolder connection everyPermission (WholeCollection collection) (daysAfter 30 instant)
+            holder <- installHolder connection everyPermission WholeCollection (daysAfter 30 instant)
             let below bearer = issue connection bearer readRequest{requestedPermissions = everyPermission} >>= requireIssued >>= requireRight . parseBearer . issuedBearer
             second <- below holder
             third <- below second
-            insertGrant connection collection (StoredGrant (GrantSnapshot expiredIdentifier (Just rootIdentifier) (OneArticle collection articleIdentifier) Set.empty (Just (addUTCTime (-1) instant)) 1 Nothing Nothing) (ByteString.replicate 32 9) Nothing)
+            insertGrant connection (StoredGrant (GrantSnapshot expiredIdentifier (Just rootIdentifier) (OneArticle articleIdentifier) Set.empty (Just (addUTCTime (-1) instant)) 1 Nothing Nothing) (ByteString.replicate 32 9) Nothing)
 
             -- A full collection doesn’t tell whether an article exists.
-            let assertFull bearer limits = forM_ [LinkToCollection, LinkToArticle articleIdentifier, LinkToArticle missingIdentifier] $ \scope ->
+            let assertFull bearer limits = forM_ [WholeCollection, OneArticle articleIdentifier, OneArticle missingIdentifier] $ \scope ->
                     issueLink connection bearer (pure instant) limits fixedBytes readRequest{requestedScope = scope} >>= assertSame (Right LinkLimitReached)
             SQL.withConnection path $ \observer -> do
                 before <- dataVersion observer
@@ -289,7 +289,7 @@ failureTests =
     testGroup
         "Failures"
         [ testCase "a repeated identifier or secret stores nothing" . withLinkDatabase $ \_ connection owner -> do
-            holder <- installHolder connection everyPermission (WholeCollection collection) (daysAfter 30 instant)
+            holder <- installHolder connection everyPermission WholeCollection (daysAfter 30 instant)
             before <- storedGrants connection
             rootBytes <- requireRight (toCapabilityBytes rootIdentifier)
             childBytes <- requireRight (toCapabilityBytes childIdentifier)
@@ -342,12 +342,12 @@ failureTests =
 ------------------------------------------------------------------------
 
 withLinkDatabase :: (FilePath -> Connection -> Bearer -> IO a) -> IO a
-withLinkDatabase use = withGrants [ownerFixture collection goldenDigest] $ \path connection ->
+withLinkDatabase use = withGrants [ownerFixture goldenDigest] $ \path connection ->
     bearerFor goldenToken >>= use path connection
 
 installHolder :: Connection -> Permissions -> Scope -> UTCTime -> IO Bearer
 installHolder connection permissions scope deadline = do
-    insertGrant connection collection (StoredGrant (GrantSnapshot childIdentifier (Just rootIdentifier) scope permissions (Just deadline) 1 Nothing Nothing) zeroDigest Nothing)
+    insertGrant connection (StoredGrant (GrantSnapshot childIdentifier (Just rootIdentifier) scope permissions (Just deadline) 1 Nothing Nothing) zeroDigest Nothing)
     bearerFor zeroToken
 
 -- | Issue a link with a new identifier and secret.

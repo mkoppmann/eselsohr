@@ -49,7 +49,7 @@ import Eselsohr.Capability (Scope (..))
 import Eselsohr.Fetch (PublicWeb)
 import Eselsohr.Fetch.Addition (addWithFetchedTitle)
 import Eselsohr.Id (ArticleId, CapabilityId)
-import Eselsohr.Link (LinkRequest, LinkScope (..), OpeningValue)
+import Eselsohr.Link (LinkRequest, OpeningValue)
 import Eselsohr.Listing (Focus (..), Listing (..), View)
 import Eselsohr.Store
 import Eselsohr.Web.BearerPage (Occasion (..), Readable (..))
@@ -80,8 +80,8 @@ showPage reader view focus own@(DescribedGrant _ grant)
     | otherwise = pure (Right (PageContent own NothingReadable))
   where
     readable = case summaryScope grant of
-        WholeCollection _ -> fmap ReadableCollection <$> listArticles reader view focus
-        OneArticle _ identifier -> fmap ReadableArticle <$> readArticle reader identifier
+        WholeCollection -> fmap ReadableCollection <$> listArticles reader view focus
+        OneArticle identifier -> fmap ReadableArticle <$> readArticle reader identifier
 
 -- | What a page needs that only some holders get, or the page of the bearer for the others.
 data Reserved content
@@ -93,14 +93,14 @@ A malformed identifier or an article that is gone never leads to forms for the c
 -}
 showShared :: (e <: es) => ArticleReader e -> View -> Maybe (Maybe ArticleId) -> DescribedGrant -> Eff es (Either Failure (Reserved (DescribedGrant, Shared)))
 showShared reader view chosen own@(DescribedGrant _ grant) = do
-    let target = case (ownScope grant, chosen) of
-            (LinkToCollection, Just named) -> LinkToArticle <$> named
+    let target = case (summaryScope grant, chosen) of
+            (WholeCollection, Just named) -> OneArticle <$> named
             (scope, _) -> Just scope
-    if mayShare grant (fromMaybe LinkToCollection target)
+    if mayShare grant (fromMaybe WholeCollection target)
         then
             fmap (Reserved . (own,)) <$> case target of
-                Just LinkToCollection -> pure (Right SharedCollection)
-                Just (LinkToArticle identifier) -> article identifier
+                Just WholeCollection -> pure (Right SharedCollection)
+                Just (OneArticle identifier) -> article identifier
                 Nothing -> pure (Right SharedNothing)
         else fmap OwnPage <$> showPage reader view Nothing own
   where

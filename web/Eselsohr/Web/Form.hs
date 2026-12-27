@@ -58,9 +58,9 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8')
 import Data.Text.Read (decimal)
 import Eselsohr.Article (ArticleState (..), Change (..), Title, TitleError (..), mkTitle, parseTags)
-import Eselsohr.Capability (Permission (..))
+import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId, CapabilityId, parseArticleId, parseCapabilityId, renderArticleId)
-import Eselsohr.Link (AdditionLimit, Lifetime, LinkName, LinkNameError (..), LinkRequest (..), LinkScope (..), OpeningValue, mkAdditionLimit, mkLifetime, mkLinkName, parseOpeningValue)
+import Eselsohr.Link (AdditionLimit, Lifetime, LinkName, LinkNameError (..), LinkRequest (..), OpeningValue, mkAdditionLimit, mkLifetime, mkLinkName, parseOpeningValue)
 import Eselsohr.Store (Revision (..))
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)
 import Network.HTTP.Types (SimpleQuery, urlDecode)
@@ -222,15 +222,15 @@ permissionName = \case
 parsePermission :: Text -> Maybe Permission
 parsePermission name = find ((== name) . permissionName) [minBound .. maxBound]
 
-scopeName :: LinkScope -> Text
+scopeName :: Scope -> Text
 scopeName = \case
-    LinkToCollection -> "collection"
-    LinkToArticle identifier -> renderArticleId identifier
+    WholeCollection -> "collection"
+    OneArticle identifier -> renderArticleId identifier
 
-parseScope :: Text -> Maybe LinkScope
+parseScope :: Text -> Maybe Scope
 parseScope = \case
-    "collection" -> Just LinkToCollection
-    identifier -> either (const Nothing) (Just . LinkToArticle) (parseArticleId identifier)
+    "collection" -> Just WholeCollection
+    identifier -> either (const Nothing) (Just . OneArticle) (parseArticleId identifier)
 
 parseLifetime :: Text -> Maybe Lifetime
 parseLifetime text = parseNumber text >>= either (const Nothing) Just . mkLifetime

@@ -45,10 +45,10 @@ tableTests =
             forM_ ((root :| []) : map (:| [root]) actors) $ \path -> forM_ (operationsOf path) $ \operation ->
                 assertEqual (show (path, operation)) (mayPerform path operation) (allows now path operation)
         , testCase "a link that only adds articles neither reads nor lets others read" $ do
-            let contributor = actorWith (Set.fromList [AddArticles, Delegate]) (WholeCollection collectionA)
+            let contributor = actorWith (Set.fromList [AddArticles, Delegate]) WholeCollection
                 path = contributor :| [root]
-            decided now path (AddArticle collectionA) @?= Right ()
-            decided now path (ReadArticlesIn (WholeCollection collectionA)) @?= Left OperationDenied
+            decided now path AddArticle @?= Right ()
+            decided now path (ReadArticlesIn WholeCollection) @?= Left OperationDenied
             decided now path (IssueChild (childOf contributor unused (Set.singleton ReadArticles) (at 50))) @?= Left (ChildChainRejected (InvalidEdge PermissionsIncreased))
         ]
   where
@@ -56,7 +56,7 @@ tableTests =
     actors =
         [ (actorWith permissions scope){grantOneTime = state, grantAdditionsLeft = additions}
         | permissions <- map Set.fromList (subsequences (toList everyPermission))
-        , scope <- [WholeCollection collectionA, OneArticle collectionA articleA, OneArticle collectionA articleB]
+        , scope <- [WholeCollection, OneArticle articleA, OneArticle articleB]
         , state <- [Nothing, Just Unopened, Just Opened]
         , additions <- if AddArticles `Set.member` permissions then [Nothing, Just 0, Just 1] else [Nothing]
         ]
@@ -73,23 +73,23 @@ mayPerform (actor :| above) operation = case operation of
     OpenOwnGrant -> unopened
     _ | unopened -> False
     ReadArticlesIn scope -> has ReadArticles && inside scope
-    AddArticle collection -> has AddArticles && inside (WholeCollection collection)
-    RenameArticle collection article -> has ReadArticles && has ChangeTitles && inside (OneArticle collection article)
-    TagArticle collection article -> has ReadArticles && has ChangeTags && inside (OneArticle collection article)
-    ChangeArticleReadState collection article -> has ReadArticles && has ChangeReadState && inside (OneArticle collection article)
-    DeleteArticle collection article -> has DeleteArticles && inside (OneArticle collection article)
+    AddArticle -> has AddArticles && inside WholeCollection
+    RenameArticle article -> has ReadArticles && has ChangeTitles && inside (OneArticle article)
+    TagArticle article -> has ReadArticles && has ChangeTags && inside (OneArticle article)
+    ChangeArticleReadState article -> has ReadArticles && has ChangeReadState && inside (OneArticle article)
+    DeleteArticle article -> has DeleteArticles && inside (OneArticle article)
     IssueChild child -> has Delegate && all passesOn (grantPermissions child)
     InspectDescendants -> has Delegate && has InspectLinks
     RevokeDescendants -> has Delegate && has RevokeLinks
     InspectLink (link :| _) -> link /= actor && has Delegate && has InspectLinks
     RevokeLink (link :| _) -> link /= actor && has Delegate && has RevokeLinks
-    DeleteCollection collection -> owner && collection == collectionA
+    DeleteCollection -> owner
   where
     owner = null above
     unopened = grantOneTime actor == Just Unopened
     has permission = permission `Set.member` grantPermissions actor
     passesOn permission = has permission && (permission /= AddArticles || isNothing (grantAdditionsLeft actor))
-    inside scope = scope == grantScope actor || (grantScope actor == WholeCollection collectionA && scope `elem` [OneArticle collectionA articleA, OneArticle collectionA articleB])
+    inside scope = scope == grantScope actor || (grantScope actor == WholeCollection && scope `elem` [OneArticle articleA, OneArticle articleB])
 
 ------------------------------------------------------------------------
 -- Issuing links
@@ -137,7 +137,7 @@ managementTests =
     testGroup
         "Managing links"
         [ testCase "a path to a link needs the same acting grant and the same ancestors" $ do
-            let onlyA = OneArticle collectionA articleA
+            let onlyA = OneArticle articleA
             forM_
                 [ depth3 :| [depth2{grantExpiresAt = Just (at 79)}, depth1, root]
                 , depth3{grantPermissions = Set.empty} :| [depth2{grantPermissions = Set.singleton Delegate}, depth1, root]
@@ -149,13 +149,12 @@ managementTests =
                 , depth3 :| [depth2, depth1{grantParentId = Just unused}, root{grantId = unused}]
                 ]
                 $ \target -> do
-                    validateGrantStructure collectionA target @?= Right ()
+                    validateGrantStructure target @?= Right ()
                     forM_ [InspectLink, RevokeLink] $ \operation ->
                         decided now (depth2 :| [depth1, root]) (operation target) @?= Left OperationDenied
         , testCase "a path to a link has to be valid" $ do
             let managed operation path = decided now depth1Path (operation path)
             forM_ [InspectLink, RevokeLink] $ \operation -> do
-                managed operation (depth2{grantScope = WholeCollection collectionB} :| [depth1, root]) @?= Left (TargetChainRejected CollectionMismatch)
                 managed operation (depth2 :| [root]) @?= Left (TargetChainRejected (InvalidEdge ParentMismatch))
                 timeout 1000000 (managed operation (NonEmpty.repeat depth2) @?= Left (TargetChainRejected ChainTooLong)) >>= (@?= Just ())
         , testCase "a grant doesn’t manage its own link, not even that of the owner" $
@@ -163,7 +162,7 @@ managementTests =
                 decided now path (operation path) @?= Left OperationDenied
         , testCase "without the permission, a path isn’t looked at" $
             forM_ [InspectLink, RevokeLink] $ \operation ->
-                decided now (actorWith (Set.singleton Delegate) (WholeCollection collectionA) :| [root]) (operation (error "the path was evaluated")) @?= Left OperationDenied
+                decided now (actorWith (Set.singleton Delegate) WholeCollection :| [root]) (operation (error "the path was evaluated")) @?= Left OperationDenied
         , testCase "links in a cycle or with the identifier of the acting grant are denied" $ do
             let looped = depth2{grantParentId = Just (grantId depth3)}
                 imitation = childOf depth1 (grantId depth1) everyPermission (at 50)
@@ -171,7 +170,7 @@ managementTests =
                 timeout 1000000 (evaluate (isLeft (inspected now depth1Path links))) >>= (@?= Just True)
         , testCase "an invalid link denies the whole list" $ do
             inspected now depth1Path [depth3, depth2] @?= Right [Node depth2 [Node depth3 []]]
-            forM_ [depth2{grantExpiresAt = Just (at 91)}, depth2{grantDepth = 3}, depth2{grantScope = WholeCollection collectionB}] $ \invalid ->
+            forM_ [depth2{grantExpiresAt = Just (at 91)}, depth2{grantDepth = 3}] $ \invalid ->
                 assertBool (show invalid) (isLeft (inspected now depth1Path [childOf depth1 (numbered 5) Set.empty (at 1), invalid]))
         ]
 
@@ -256,7 +255,7 @@ genActor = do
 genRequest :: GrantSnapshot -> Gen (Integer, Maybe Natural, LinkRequest)
 genRequest actor = do
     permissions <- Set.fromList <$> oneof [sublistOf (toList (grantPermissions actor)), sublistOf (toList everyPermission)]
-    scope <- elements [LinkToCollection, LinkToArticle articleA, LinkToArticle articleB]
+    scope <- elements [WholeCollection, OneArticle articleA, OneArticle articleB]
     days <- elements [1 .. 20]
     oneTime <- elements [False, True]
     additions <- elements [Nothing, Just 1, Just 2, Just 1000]
@@ -271,16 +270,16 @@ covers actor request =
         && all (`Set.member` grantPermissions actor) (requestedPermissions request)
         && (AddArticles `Set.notMember` requestedPermissions request || isNothing (grantAdditionsLeft actor))
         && case (grantScope actor, requestedScope request) of
-            (WholeCollection _, _) -> True
-            (OneArticle _ held, LinkToArticle article) -> article == held
-            (OneArticle _ _, LinkToCollection) -> False
+            (WholeCollection, _) -> True
+            (OneArticle held, OneArticle article) -> article == held
+            (OneArticle _, WholeCollection) -> False
 
 ------------------------------------------------------------------------
 -- Decisions and operations
 ------------------------------------------------------------------------
 
 validated :: UTCTime -> NonEmpty GrantSnapshot -> ValidChain
-validated instant = valid . validateChain instant collectionA
+validated instant = valid . validateChain instant
 
 decided :: UTCTime -> NonEmpty GrantSnapshot -> Operation -> Either PolicyError ()
 decided instant path = decide (validated instant path)
@@ -301,12 +300,10 @@ operationsOf path@(actor :| _) =
 -- | The operations that mean the same for each grant.
 operationsWithoutLink :: [Operation]
 operationsWithoutLink =
-    [DescribeOwnGrant, InspectDescendants, RevokeDescendants]
-        <> concat [[ReadArticlesIn (WholeCollection collection), AddArticle collection, DeleteCollection collection] | collection <- [collectionA, collectionB]]
+    [DescribeOwnGrant, InspectDescendants, RevokeDescendants, ReadArticlesIn WholeCollection, AddArticle, DeleteCollection]
         <> concat
-            [ [ReadArticlesIn (OneArticle collection article), RenameArticle collection article, TagArticle collection article, ChangeArticleReadState collection article, DeleteArticle collection article]
-            | collection <- [collectionA, collectionB]
-            , article <- [articleA, articleB]
+            [ [ReadArticlesIn (OneArticle article), RenameArticle article, TagArticle article, ChangeArticleReadState article, DeleteArticle article]
+            | article <- [articleA, articleB]
             ]
 
 managementOf :: NonEmpty GrantSnapshot -> [Operation]

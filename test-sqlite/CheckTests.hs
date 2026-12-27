@@ -24,7 +24,6 @@ import Database.SQLite.Simple (Connection (..), Only (..), SQLData)
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Article
-import Eselsohr.Capability (GrantSnapshot (..), Scope (..))
 import Eselsohr.Id (CollectionId, parseArticleId)
 import Eselsohr.Store.SQLite.Check
 import Eselsohr.Store.SQLite.Codec
@@ -51,7 +50,7 @@ acceptedTests =
     testGroup
         "Accepted files"
         [ testCase "a new collection" . withDirectory $ \_ root -> do
-            createCollectionWith root otherCollection rootFixture{storedGrant = (storedGrant rootFixture){grantScope = WholeCollection otherCollection}} >>= (@?= Right ())
+            createCollectionWith root otherCollection rootFixture >>= (@?= Right ())
             check (pathOf root otherCollection) >>= (@?= Right otherCollection)
         , testCase "a filled collection, which stays unchanged" . withFilled $ \path -> do
             before <- ByteString.readFile path
@@ -148,7 +147,7 @@ schemaTests =
         , testCase "another text encoding" . withEmptyDatabase $ \path _ connection -> do
             SQL.execute_ connection "PRAGMA encoding = 'UTF-16le'"
             createSchema connection collection
-            insertGrant connection collection rootFixture
+            insertGrant connection rootFixture
             check path >>= (@?= Left ForeignSchema)
         ]
 

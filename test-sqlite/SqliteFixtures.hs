@@ -87,7 +87,7 @@ import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Article
 import Eselsohr.Capability
 import Eselsohr.Id
-import Eselsohr.Link (LinkRequest (..), LinkScope (..), mkLifetime)
+import Eselsohr.Link (LinkRequest (..), mkLifetime)
 import Eselsohr.Store (DescribedGrant (..), GrantDescription (..), GrantSummary, IssueResult (..), IssuedLink)
 import Eselsohr.Store.Runtime (Presented, present, withHost)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
@@ -127,11 +127,11 @@ articleFixture = StoredArticle (retag (valid (parseTags "haskell, functional pro
     article = newArticle articleIdentifier (valid (mkTitle "A title")) (valid (parseWebUrl "https://example.com/")) (fromTimestamp 1234567)
 
 rootFixture, childFixture :: StoredGrant
-rootFixture = StoredGrant (GrantSnapshot rootIdentifier Nothing (WholeCollection collection) (Set.fromList [minBound .. maxBound]) Nothing 0 Nothing Nothing) (ByteString.replicate 32 1) Nothing
-childFixture = StoredGrant (GrantSnapshot childIdentifier (Just rootIdentifier) (OneArticle collection articleIdentifier) (Set.singleton ReadArticles) (Just (fromTimestamp (-1))) 1 Nothing Nothing) (ByteString.replicate 32 2) (Just "phone")
+rootFixture = StoredGrant (GrantSnapshot rootIdentifier Nothing WholeCollection (Set.fromList [minBound .. maxBound]) Nothing 0 Nothing Nothing) (ByteString.replicate 32 1) Nothing
+childFixture = StoredGrant (GrantSnapshot childIdentifier (Just rootIdentifier) (OneArticle articleIdentifier) (Set.singleton ReadArticles) (Just (fromTimestamp (-1))) 1 Nothing Nothing) (ByteString.replicate 32 2) (Just "phone")
 
 readRequest :: LinkRequest
-readRequest = LinkRequest (Set.singleton ReadArticles) LinkToCollection (valid (mkLifetime 7)) Nothing False Nothing
+readRequest = LinkRequest (Set.singleton ReadArticles) WholeCollection (valid (mkLifetime 7)) Nothing False Nothing
 
 fixedBytes :: Int -> IO ByteString.ByteString
 fixedBytes count = pure . ByteString.pack $ take count [0x20 ..]
@@ -215,13 +215,13 @@ storedArticles connection = SQL.query_ connection (selectArticles <> " ORDER BY 
 dataVersion :: Connection -> IO [SQL.Only Int64]
 dataVersion connection = SQL.query_ connection "PRAGMA data_version"
 
-insertGrant :: Connection -> CollectionId -> StoredGrant -> IO ()
-insertGrant connection owner grant = insertGrants connection owner [grant]
+insertGrant :: Connection -> StoredGrant -> IO ()
+insertGrant connection grant = insertGrants connection [grant]
 
 -- | Insert grants in one transaction, each after its parent.
-insertGrants :: Connection -> CollectionId -> [StoredGrant] -> IO ()
-insertGrants connection owner grants = do
-    rows <- mapM (requireRight . toGrantRows owner) grants
+insertGrants :: Connection -> [StoredGrant] -> IO ()
+insertGrants connection grants = do
+    rows <- mapM (requireRight . toGrantRows) grants
     SQL.withSavepoint connection . forM_ rows $ \(row, permissions) -> do
         SQL.execute connection "INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time, additions_left) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)" row
         SQL.executeMany connection "INSERT INTO capability_permission (capability_id, permission) VALUES (?, ?)" permissions

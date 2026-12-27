@@ -14,7 +14,7 @@ import Data.Time (UTCTime)
 import Database.SQLite.Simple (Connection)
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Authorization (Operation (..))
-import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection)
+import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Internal.Authority (authorize)
 import Eselsohr.Store.SQLite.Internal.GrantRows (deleteGrantRows)
 import Eselsohr.Store.SQLite.Internal.Transaction
@@ -28,10 +28,7 @@ deleteCollection connection bearer clock =
     runWriteTransaction connection bearer clock $ checkDeletion >>= removeContents
 
 checkDeletion :: WriteTx tx (DeletionRequest tx)
-checkDeletion = do
-    bearer <- askBearer
-    authorize (DeleteCollection (bearerCollection bearer))
-    pure DeletionRequest
+checkDeletion = DeletionRequest <$ authorize DeleteCollection
 
 -- | The rows that refer to others come first.
 removeContents :: DeletionRequest tx -> WriteTx tx ()

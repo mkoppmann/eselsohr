@@ -36,7 +36,7 @@ import Database.SQLite.Simple (Connection, Only (..), (:.) (..))
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Authorization (Operation (..), decide, inspectBelow)
 import Eselsohr.Capability
-import Eselsohr.Id (CapabilityId, CollectionId)
+import Eselsohr.Id (CapabilityId)
 import Eselsohr.Store (GrantSummary (..), LinkList (..), LinkTarget (..), ListedLink (..), summarize)
 import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Codec
@@ -74,20 +74,19 @@ selectLinks (InspectionRequest chain mayRead) = do
 
 describeLinks :: ValidChain -> [LinkRow] -> Either StoreError LinkList
 describeLinks chain rows = do
-    links <- corrupt (traverse (describeLink collection) rows)
+    links <- corrupt (traverse describeLink rows)
     trees <- corrupt (inspectBelow chain fst links)
     pure (LinkList (chainCheckedAt chain) (map (fmap snd) trees))
   where
-    collection = scopeCollection (grantScope (NonEmpty.head (chainGrants chain)))
     corrupt = first (const StoreCorrupt)
 
-describeLink :: CollectionId -> LinkRow -> Either CodecError (GrantSnapshot, ListedLink)
-describeLink collection (row :. (permissions, title)) = do
-    StoredGrant grant _ petname <- fromGrantRows collection row [PermissionRow (rowGrantId row) permission | permission <- foldMap (Text.splitOn " ") permissions]
+describeLink :: LinkRow -> Either CodecError (GrantSnapshot, ListedLink)
+describeLink (row :. (permissions, title)) = do
+    StoredGrant grant _ petname <- fromGrantRows row [PermissionRow (rowGrantId row) permission | permission <- foldMap (Text.splitOn " ") permissions]
     name <- traverse fromLinkNameText petname
     target <- case grantScope grant of
-        WholeCollection _ -> pure EveryArticle
-        OneArticle _ _ -> SingleArticle <$> traverse fromTitleText title
+        WholeCollection -> pure EveryArticle
+        OneArticle _ -> SingleArticle <$> traverse fromTitleText title
     deadline <- maybe (Left InvalidValue) Right (grantExpiresAt grant)
     pure (grant, ListedLink (grantId grant) name (summaryPermissions (summarize grant)) target deadline (grantOneTime grant) (grantAdditionsLeft grant))
 

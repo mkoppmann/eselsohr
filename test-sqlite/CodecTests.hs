@@ -119,7 +119,7 @@ grantTests =
     testGroup
         "Grant assembly"
         [ testCase "root permissions use the specified SQLite strings and enum order" $ do
-            (row, permissions) <- requireRight (toGrantRows collection rootFixture)
+            (row, permissions) <- requireRight (toGrantRows rootFixture)
 
             rowGrantId row @?= ByteString.init collectionBytes <> ByteString.singleton 3
             rowParentId row @?= Nothing
@@ -128,75 +128,73 @@ grantTests =
             rowDepth row @?= 0
             map rowPermission permissions @?= ["read", "add", "title", "tags", "state", "delete", "delegate", "inspect", "revoke"]
 
-            assertSame (Right rootFixture) (fromGrantRows collection row permissions)
-            assertSame (Right rootFixture) (fromGrantRows collection row (reverse permissions))
-            assertLeft InvalidValue (fromGrantRows collection row (drop 1 permissions))
+            assertSame (Right rootFixture) (fromGrantRows row permissions)
+            assertSame (Right rootFixture) (fromGrantRows row (reverse permissions))
+            assertLeft InvalidValue (fromGrantRows row (drop 1 permissions))
         , testCase "expired grants and optional petnames round trip unchanged" $ do
             forM_ [Nothing, Just "", Just "  phone\NUL\n"] $ \petname -> do
                 let grant = childFixture{storedPetname = petname}
-                (row, permissions) <- requireRight (toGrantRows collection grant)
+                (row, permissions) <- requireRight (toGrantRows grant)
                 rowExpiresAt row @?= Just (-1)
                 rowPetname row @?= petname
-                assertSame (Right grant) (fromGrantRows collection row permissions)
+                assertSame (Right grant) (fromGrantRows row permissions)
         , testCase "every set of permissions round trips, also the empty one" $
             forM_ (subsequences [minBound .. maxBound]) $ \permissions -> do
                 let grant = childFixture{storedGrant = (storedGrant childFixture){grantPermissions = Set.fromList permissions}}
-                (row, rows) <- requireRight (toGrantRows collection grant)
-                assertSame (Right grant) (fromGrantRows collection row (reverse rows))
+                (row, rows) <- requireRight (toGrantRows grant)
+                assertSame (Right grant) (fromGrantRows row (reverse rows))
         , testCase "the state of a one-time grant round trips, and an unknown one is rejected" $ do
             forM_ [(Nothing, Nothing), (Just Unopened, Just "unopened"), (Just Opened, Just "opened")] $ \(state, stored) -> do
                 let grant = childFixture{storedGrant = (storedGrant childFixture){grantOneTime = state}}
-                (row, permissions) <- requireRight (toGrantRows collection grant)
+                (row, permissions) <- requireRight (toGrantRows grant)
                 rowOneTime row @?= stored
-                assertSame (Right grant) (fromGrantRows collection row permissions)
-            (row, permissions) <- requireRight (toGrantRows collection childFixture)
+                assertSame (Right grant) (fromGrantRows row permissions)
+            (row, permissions) <- requireRight (toGrantRows childFixture)
             forM_ ["", "Opened", "unopened "] $ \unknown ->
-                assertLeft InvalidValue (fromGrantRows collection row{rowOneTime = Just unknown} permissions)
+                assertLeft InvalidValue (fromGrantRows row{rowOneTime = Just unknown} permissions)
         , testCase "the additions left round trip, and other numbers or one without AddArticles are rejected" $ do
             let limited = childFixture{storedGrant = (storedGrant childFixture){grantPermissions = Set.singleton AddArticles, grantAdditionsLeft = Just 1000}}
             forM_ [Nothing, Just 0, Just 1, Just 1000] $ \additions -> do
                 let grant = limited{storedGrant = (storedGrant limited){grantAdditionsLeft = additions}}
-                (row, permissions) <- requireRight (toGrantRows collection grant)
+                (row, permissions) <- requireRight (toGrantRows grant)
                 rowAdditionsLeft row @?= fromIntegral <$> additions
-                assertSame (Right grant) (fromGrantRows collection row permissions)
-            (row, permissions) <- requireRight (toGrantRows collection limited)
+                assertSame (Right grant) (fromGrantRows row permissions)
+            (row, permissions) <- requireRight (toGrantRows limited)
             forM_ [minBound, -1, 1001, maxBound] $ \number ->
-                assertLeft InvalidValue (fromGrantRows collection row{rowAdditionsLeft = Just number} permissions)
-            assertLeft InvalidValue (fromGrantRows collection row [])
+                assertLeft InvalidValue (fromGrantRows row{rowAdditionsLeft = Just number} permissions)
+            assertLeft InvalidValue (fromGrantRows row [])
         , testCase "permission rows reject duplicates, unknown values, foreign keys, and unbounded input" $ do
-            (row, [permission]) <- requireRight (toGrantRows collection childFixture)
+            (row, [permission]) <- requireRight (toGrantRows childFixture)
             forM_ [[permission, permission], [permission{rowPermission = "owner"}], [permission{rowPermissionGrantId = collectionBytes}], repeat permission] $ \rows ->
-                await (pure $! fromGrantRows collection row rows) >>= assertLeft InvalidValue
+                await (pure $! fromGrantRows row rows) >>= assertLeft InvalidValue
         , testCase "grant row IDs, hash lengths, parent IDs, deadlines, and depths are checked" $ do
-            (row, permissions) <- requireRight (toGrantRows collection childFixture)
+            (row, permissions) <- requireRight (toGrantRows childFixture)
             forM_ malformedUuids $ \identifier -> do
-                assertLeft InvalidValue (fromGrantRows collection row{rowGrantId = identifier} permissions)
-                assertLeft InvalidValue (fromGrantRows collection row{rowParentId = Just identifier} permissions)
-                assertLeft InvalidValue (fromGrantRows collection row{rowScopeArticleId = Just identifier} permissions)
+                assertLeft InvalidValue (fromGrantRows row{rowGrantId = identifier} permissions)
+                assertLeft InvalidValue (fromGrantRows row{rowParentId = Just identifier} permissions)
+                assertLeft InvalidValue (fromGrantRows row{rowScopeArticleId = Just identifier} permissions)
             forM_ [0, 31, 33] $ \size ->
-                assertLeft InvalidValue (fromGrantRows collection row{rowTokenHash = ByteString.replicate size 0} permissions)
+                assertLeft InvalidValue (fromGrantRows row{rowTokenHash = ByteString.replicate size 0} permissions)
             forM_ [minBound, -1, 0, 5, maxBound] $ \depth ->
-                assertLeft InvalidValue (fromGrantRows collection row{rowDepth = depth} permissions)
-            assertLeft InvalidValue (fromGrantRows collection row{rowParentId = Just (rowGrantId row)} permissions)
-            assertLeft InvalidValue (fromGrantRows collection row{rowExpiresAt = Nothing} permissions)
+                assertLeft InvalidValue (fromGrantRows row{rowDepth = depth} permissions)
+            assertLeft InvalidValue (fromGrantRows row{rowParentId = Just (rowGrantId row)} permissions)
+            assertLeft InvalidValue (fromGrantRows row{rowExpiresAt = Nothing} permissions)
         , testCase "malformed roots are rejected" $ do
-            (row, permissions) <- requireRight (toGrantRows collection rootFixture)
-            assertLeft InvalidValue (fromGrantRows collection row{rowDepth = 1} permissions)
-            assertLeft InvalidValue (fromGrantRows collection row{rowExpiresAt = Just 0} permissions)
-            assertLeft InvalidValue (fromGrantRows collection row{rowScopeArticleId = Just collectionBytes} permissions)
+            (row, permissions) <- requireRight (toGrantRows rootFixture)
+            assertLeft InvalidValue (fromGrantRows row{rowDepth = 1} permissions)
+            assertLeft InvalidValue (fromGrantRows row{rowExpiresAt = Just 0} permissions)
+            assertLeft InvalidValue (fromGrantRows row{rowScopeArticleId = Just collectionBytes} permissions)
             forM_ ["unopened", "opened"] $ \state ->
-                assertLeft InvalidValue (fromGrantRows collection row{rowOneTime = Just state} permissions)
-            assertLeft InvalidValue (fromGrantRows collection row{rowAdditionsLeft = Just 1} permissions)
-        , testCase "encoding rejects a wrong collection, invalid grant fields or hash length, and times SQLite cannot store" $ do
-            assertLeft CollectionMismatch (toGrantRows otherCollection rootFixture)
-            assertLeft CollectionMismatch (toGrantRows otherCollection childFixture)
-            assertLeft InvalidValue (toGrantRows collection childFixture{storedTokenHash = ByteString.empty})
+                assertLeft InvalidValue (fromGrantRows row{rowOneTime = Just state} permissions)
+            assertLeft InvalidValue (fromGrantRows row{rowAdditionsLeft = Just 1} permissions)
+        , testCase "encoding rejects invalid grant fields or hash length, and times SQLite cannot store" $ do
+            assertLeft InvalidValue (toGrantRows childFixture{storedTokenHash = ByteString.empty})
             forM_ [Nothing, Just (fromTimestamp 0)] $ \expiry ->
-                assertLeft InvalidValue (toGrantRows collection rootFixture{storedGrant = (storedGrant rootFixture){grantExpiresAt = expiry, grantDepth = 1}})
-            assertLeft InvalidValue (toGrantRows collection childFixture{storedGrant = (storedGrant childFixture){grantParentId = Just childIdentifier}})
-            assertLeft InvalidValue (toGrantRows collection childFixture{storedGrant = (storedGrant childFixture){grantAdditionsLeft = Just 1}})
+                assertLeft InvalidValue (toGrantRows rootFixture{storedGrant = (storedGrant rootFixture){grantExpiresAt = expiry, grantDepth = 1}})
+            assertLeft InvalidValue (toGrantRows childFixture{storedGrant = (storedGrant childFixture){grantParentId = Just childIdentifier}})
+            assertLeft InvalidValue (toGrantRows childFixture{storedGrant = (storedGrant childFixture){grantAdditionsLeft = Just 1}})
             let precise = UTCTime (fromGregorian 1970 1 1) (picosecondsToDiffTime 1)
-            assertLeft UnrepresentableValue (toGrantRows collection childFixture{storedGrant = (storedGrant childFixture){grantExpiresAt = Just precise}})
+            assertLeft UnrepresentableValue (toGrantRows childFixture{storedGrant = (storedGrant childFixture){grantExpiresAt = Just precise}})
         ]
 
 ------------------------------------------------------------------------
@@ -209,17 +207,17 @@ sqlTests =
         "SQL instances"
         [ testCase "article and grant DTOs round trip through SQLite" . withDatabase $ \connection -> do
             insertArticle connection articleFixture
-            insertGrant connection collection rootFixture
-            insertGrant connection collection childFixture
+            insertGrant connection rootFixture
+            insertGrant connection childFixture
 
             rows <- requireRight =<< catchConversionErrors (SQL.query_ connection selectArticles :: IO [ArticleRow])
             assertSame (Right [articleFixture]) (traverse fromArticleRow rows)
 
             forM_ [rootFixture, childFixture] $ \grant -> do
-                (expected, _) <- requireRight (toGrantRows collection grant)
+                (expected, _) <- requireRight (toGrantRows grant)
                 [row] <- requireRight =<< catchConversionErrors (SQL.query connection "SELECT id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time, additions_left FROM capability WHERE id = ?" (Only (rowGrantId expected)) :: IO [GrantRow])
                 permissions <- requireRight =<< catchConversionErrors (SQL.query connection "SELECT capability_id, permission FROM capability_permission WHERE capability_id = ? ORDER BY permission DESC" (Only (rowGrantId row)) :: IO [PermissionRow])
-                assertSame (Right grant) (fromGrantRows collection row permissions)
+                assertSame (Right grant) (fromGrantRows row permissions)
         , testCase "same article ID in independent files preserves each value" . withDatabase $ \first -> withDatabase $ \second -> do
             title <- requireRight (mkTitle "second")
             let other = articleFixture{storedArticle = (storedArticle articleFixture){articleTitle = title}}
@@ -257,7 +255,7 @@ sqlTests =
                 Left (ManyErrors [_, unexpected]) -> fromException unexpected @?= Just CallbackFailure
                 _ -> assertFailure "unexpected aggregate was swallowed or changed"
         , testCase "grant and permission row conversion failures are sanitized" . withDatabase $ \connection -> do
-            (row, [permission]) <- requireRight (toGrantRows collection childFixture)
+            (row, [permission]) <- requireRight (toGrantRows childFixture)
             let fields = SQL.toRow row
             forM_ [0 .. 8] $ \index ->
                 catchConversionErrors (SQL.query connection "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?" (take index fields <> [SQL.SQLFloat 1.5] <> drop (index + 1) fields) :: IO [GrantRow]) >>= assertLeft InvalidValue

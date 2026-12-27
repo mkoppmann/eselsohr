@@ -132,9 +132,9 @@ lookupTests =
                 forM_ (filter (/= token) [goldenToken, zeroToken, ffToken]) $ present connection >=> (@?= Left StoreDenied)
         , testCase "two grants of one collection are told apart" . withBearerDatabase collection goldenDigest $ \connection -> do
             insertArticle connection articleFixture
-            insertGrant connection collection childFixture{storedGrant = (storedGrant childFixture){grantExpiresAt = Just expiry}, storedTokenHash = zeroDigest}
+            insertGrant connection childFixture{storedGrant = (storedGrant childFixture){grantExpiresAt = Just expiry}, storedTokenHash = zeroDigest}
             present connection goldenToken >>= (@?= Right ownerSummary)
-            present connection zeroToken >>= (@?= Right (GrantSummary (Set.singleton ReadArticles) (OneArticle collection articleIdentifier) (Just expiry) Set.empty Nothing))
+            present connection zeroToken >>= (@?= Right (GrantSummary (Set.singleton ReadArticles) (OneArticle articleIdentifier) (Just expiry) Set.empty Nothing))
         , testCase "an unknown bearer is denied before any permission is loaded" . withBearerDatabase collection goldenDigest $ \connection -> do
             SQL.execute_ connection "DROP TABLE capability_permission"
             present connection zeroToken >>= (@?= Left StoreDenied)
@@ -142,7 +142,7 @@ lookupTests =
         , testCase "a bearer is only valid for the collection in it" $
             withBearerDatabase collection goldenDigest $ \first -> withBearerDatabase otherCollection otherDigest $ \second -> do
                 present first goldenToken >>= (@?= Right ownerSummary)
-                present second otherToken >>= (@?= Right ownerSummary{summaryScope = WholeCollection otherCollection})
+                present second otherToken >>= (@?= Right ownerSummary)
                 present first otherToken >>= (@?= Left StoreCorrupt)
                 present second goldenToken >>= (@?= Left StoreCorrupt)
         , testCase "a hash that was copied into another collection is worth nothing there" . withBearerDatabase otherCollection goldenDigest $ \connection -> do
@@ -178,7 +178,7 @@ lookupTests =
         SQL.execute_ connection mutation
         result <- present connection goldenToken
         (mutation, result) @?= (mutation, Left StoreCorrupt)
-    ownerSummary = GrantSummary everyPermission (WholeCollection collection) Nothing everyPermission Nothing
+    ownerSummary = GrantSummary everyPermission WholeCollection Nothing everyPermission Nothing
     everyPermission = Set.fromList [minBound .. maxBound]
     expiry = fromTimestamp 1
 
@@ -195,7 +195,7 @@ present connection token = do
 withBearerDatabase :: CollectionId -> ByteString -> (Connection -> IO a) -> IO a
 withBearerDatabase owner digest use = withEmptyDatabaseFor owner $ \_ _ connection -> do
     createSchema connection owner
-    insertGrant connection owner (ownerFixture owner digest)
+    insertGrant connection (ownerFixture digest)
     use connection
 
 withLooseDatabase :: (Connection -> IO a) -> IO a
@@ -207,7 +207,7 @@ withLooseDatabase use = withBearerDatabase collection goldenDigest $ \connection
     SQL.execute_ connection "CREATE TABLE capability_permission (capability_id ANY, permission ANY) STRICT"
     SQL.execute_ connection "PRAGMA foreign_keys = ON"
 
-    insertGrant connection collection (ownerFixture collection goldenDigest)
+    insertGrant connection (ownerFixture goldenDigest)
 
     use connection
 

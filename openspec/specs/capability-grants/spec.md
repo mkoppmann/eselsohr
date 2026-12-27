@@ -14,12 +14,12 @@ No permission implies another.
 - **THEN** neither includes the other
 
 ### Requirement: Collection-bound scopes
-A scope SHALL be a whole collection, which includes each of its articles, or one article within a named collection.
-Scopes of different collections MUST never include each other.
+A scope SHALL be the whole collection, which includes each of its articles, or one article.
+It means the collection that stores the grant, and an operation reaches no other, because it [checks the identity of the collection](../protected-operations/spec.md) that its bearer names.
 
-#### Scenario: Repeated article identifiers across collections
-- **WHEN** two one-article scopes name the same article identifier in different collections
-- **THEN** neither includes the other
+#### Scenario: Repeated identifiers across collections
+- **WHEN** two collections store a grant and an article with the same identifiers
+- **THEN** a bearer of one collection reaches only its own article
 
 ### Requirement: Root and child grants
 A root grant SHALL have no parent, the scope of the whole collection, every permission, no expiration, and depth zero, and is neither one-time nor limited in its additions.
@@ -43,7 +43,7 @@ At the very time of its expiration, a grant has already expired.
 - **THEN** the child is rejected
 
 ### Requirement: Complete chains
-Authority SHALL come only from a complete chain of one to five grants, from the requested one to the root, in which every child passes attenuation at the supplied time and every scope belongs to the expected collection.
+Authority SHALL come only from a complete chain of one to five grants, from the requested one to the root, in which every child passes attenuation at the supplied time.
 A chain is never sorted, truncated, or repaired, and a longer one MUST be rejected without examining the rest.
 
 #### Scenario: A cycle
