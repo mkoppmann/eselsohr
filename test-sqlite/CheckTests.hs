@@ -132,6 +132,7 @@ schemaTests =
         , refused "a virtual table" ForeignSchema ["PRAGMA writable_schema = ON", "INSERT INTO sqlite_schema VALUES ('table', 'additional', 'additional', 0, 'CREATE VIRTUAL TABLE additional USING unknown(id)')"]
         , refused "another constraint in the same table" ForeignSchema ["PRAGMA writable_schema = ON", "UPDATE sqlite_schema SET sql = replace(sql, 'length(title) > 0', 'length(title) > 1') WHERE name = 'article'"]
         , refused "another spelling of the same table" ForeignSchema ["PRAGMA writable_schema = ON", "UPDATE sqlite_schema SET sql = sql || ' ' WHERE name = 'article'"]
+        , refused "a comment in the same table that isn’t UTF-8" ForeignSchema ["PRAGMA writable_schema = ON", "UPDATE sqlite_schema SET sql = sql || ' -- ' || CAST(x'ff' AS TEXT) WHERE name = 'article'"]
         , refused "a repeated definition of an index" ForeignSchema ["PRAGMA writable_schema = ON", "INSERT INTO sqlite_schema SELECT * FROM sqlite_schema WHERE name = 'sqlite_autoindex_article_1'"]
         , refused "a repeated definition of a table" Damaged ["PRAGMA writable_schema = ON", "INSERT INTO sqlite_schema SELECT * FROM sqlite_schema WHERE name = 'article'"]
         , refused

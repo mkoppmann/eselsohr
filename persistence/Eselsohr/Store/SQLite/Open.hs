@@ -40,7 +40,8 @@ import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Id (CollectionId, parseCollectionId, renderCollectionId)
 import Eselsohr.Store.SQLite.Codec (catchConversionErrors, fromCollectionBytes)
 import Eselsohr.Store.SQLite.Internal.Files (fileName, nameText, pathBytes, pathStatus)
-import Eselsohr.Store.SQLite.Schema qualified as Schema
+import Eselsohr.Store.SQLite.Internal.Steps (inOrder)
+import Eselsohr.Store.SQLite.Schema (hasKnownVersion)
 import Eselsohr.Store.SQLite.Wait (Wait, requestWait, whileBlocked)
 import System.Directory.OsPath (canonicalizePath, listDirectory, makeAbsolute)
 import System.IO.Error (isDoesNotExistError)
@@ -128,19 +129,7 @@ checkCollectionFile path = check `catch` (pure . Left . classify)
     classify exception = if isDoesNotExistError exception then Missing else Unavailable
 
 checkCollection :: Connection -> CollectionId -> IO (Either OpenError ())
-checkCollection connection collection = do
-    identity <- checkIdentity connection collection
-    case identity of
-        Left err -> pure (Left err)
-        Right () -> do
-            version <- Schema.checkSchemaVersion connection
-            pure (first schemaError version)
-
-schemaError :: Schema.SchemaError -> OpenError
-schemaError = \case
-    Schema.UnsupportedVersion -> UnsupportedSchema
-    Schema.SchemaBusy -> Busy
-    _ -> DatabaseFault
+checkCollection connection collection = inOrder [checkIdentity connection collection, checkVersion connection]
 
 ------------------------------------------------------------------------
 -- Connection setup
@@ -237,6 +226,11 @@ readIdentity connection = do
 decodeIdentity :: [[SQLData]] -> Either OpenError CollectionId
 decodeIdentity [[SQLInteger 1, SQLBlob bytes]] = first (const InvalidMetadata) (fromCollectionBytes bytes)
 decodeIdentity _ = Left InvalidMetadata
+
+checkVersion :: Connection -> IO (Either OpenError ())
+checkVersion connection = do
+    known <- databaseCheck (hasKnownVersion connection)
+    pure (known >>= \supported -> unless supported (Left UnsupportedSchema))
 
 filesystemCheck :: IO (Either OpenError a) -> IO (Either OpenError a)
 filesystemCheck action = action `catch` \(_ :: IOException) -> pure (Left Unavailable)

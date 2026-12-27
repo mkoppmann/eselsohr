@@ -98,6 +98,6 @@ discard path = removeFile path `catch` \(_ :: IOException) -> pure ()
 storeCollection :: Connection -> CollectionId -> StoredGrant -> IO (Either StoreError ())
 storeCollection connection collection root = runOperatorTransaction requestWait connection $ do
     installed <- installSchema connection collection
-    case (installed, toGrantRow root) of
-        (Right (), Right row) -> Right <$> insertGrantRows connection row
+    case toGrantRow root of
+        Right row | installed -> Right <$> insertGrantRows connection row
         _ -> pure (Left StoreFault)

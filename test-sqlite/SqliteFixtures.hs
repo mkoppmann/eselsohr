@@ -221,7 +221,7 @@ withAnother connection use = databasePath connection >>= (`withFileAt` use) >>= 
 
 -- | Give an empty database the schema and the identity of a collection, but no grant.
 createSchema :: Connection -> CollectionId -> IO ()
-createSchema connection owner = SQL.withImmediateTransaction connection $ requireRight =<< installSchema connection owner
+createSchema connection owner = SQL.withImmediateTransaction connection $ installSchema connection owner >>= (@?= True)
 
 -- | Store an article with its tags in one commit, because each one waits for the disk.
 insertArticle :: Connection -> StoredArticle -> IO ()

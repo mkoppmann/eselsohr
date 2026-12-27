@@ -13,22 +13,17 @@ A backup of version 1 belongs to the tests, as @test-sqlite\/backup-1.sqlite@, s
 -}
 module Eselsohr.Store.SQLite.Schema
     ( -- * Schema installation
-      SchemaError (..)
-    , installSchema
+      installSchema
 
       -- * Schema checks
-    , checkSchemaVersion
-    , checkSchemaObjects
+    , hasKnownVersion
+    , hasKnownObjects
     ) where
 
-import Control.Exception (catch)
-import Control.Monad (join, unless)
+import Control.Monad (when)
 import Data.Int (Int64)
-import Data.Text (Text)
-import Database.SQLite.Simple (Connection (..), Only (..), SQLData, SQLError (..))
+import Database.SQLite.Simple (Connection, Only (..), SQLData)
 import Database.SQLite.Simple qualified as SQL
-import Database.SQLite3 qualified as SQLite
-import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Id (CollectionId)
 import Eselsohr.Store.SQLite.Codec (catchConversionErrors, toCollectionBytes)
 
@@ -36,49 +31,36 @@ import Eselsohr.Store.SQLite.Codec (catchConversionErrors, toCollectionBytes)
 -- Schema installation
 ------------------------------------------------------------------------
 
-data SchemaError = NoTransaction | NonEmptyDatabase | UnsupportedVersion | ForeignSchema | SchemaBusy | SchemaFault
-    deriving stock (Eq, Show)
-
--- | Install version 1 without an owner grant. SQL exceptions propagate, so the caller’s transaction decides how they end it.
-installSchema :: Connection -> CollectionId -> IO (Either SchemaError ())
+{- | Install version 1 without an owner grant, or change nothing and return 'False' if the database isn’t empty.
+SQL exceptions propagate, so the caller’s transaction decides how they end it.
+-}
+installSchema :: Connection -> CollectionId -> IO Bool
 installSchema connection collection = do
-    autocommit <- Direct.getAutoCommit (connectionHandle connection)
-    if autocommit
-        then pure (Left NoTransaction)
-        else do
-            version <- SQL.query_ connection "PRAGMA main.user_version" :: IO [Only Int64]
-            objects <- SQL.query_ connection "SELECT name FROM main.sqlite_schema WHERE name NOT GLOB 'sqlite_*' LIMIT 1" :: IO [Only Text]
-            if version == [Only 0] && null objects
-                then do
-                    mapM_ (SQL.execute_ connection) schema
-                    SQL.execute connection "INSERT INTO collection_meta (singleton, collection_id) VALUES (1, ?)" (Only (toCollectionBytes collection))
-                    SQL.execute_ connection "PRAGMA main.user_version = 1"
-
-                    checkSchemaVersion connection
-                else pure (Left NonEmptyDatabase)
+    version <- SQL.query_ connection "PRAGMA main.user_version" :: IO [Only Int64]
+    objects <- SQL.query_ connection "SELECT name FROM main.sqlite_schema WHERE name NOT GLOB 'sqlite_*' LIMIT 1" :: IO [[SQLData]]
+    let empty = version == [Only 0] && null objects
+    when empty $ do
+        mapM_ (SQL.execute_ connection) schema
+        SQL.execute connection "INSERT INTO collection_meta (singleton, collection_id) VALUES (1, ?)" (Only (toCollectionBytes collection))
+        SQL.execute_ connection "PRAGMA main.user_version = 1"
+    pure empty
 
 ------------------------------------------------------------------------
 -- Schema checks
 ------------------------------------------------------------------------
 
 -- | This is all that opening a collection asks of the schema.
-checkSchemaVersion :: Connection -> IO (Either SchemaError ())
-checkSchemaVersion connection = do
-    result <- schemaCheck (SQL.query_ connection "PRAGMA main.user_version")
-    pure (result >>= validateSchemaVersion)
-
-validateSchemaVersion :: [Only Int64] -> Either SchemaError ()
-validateSchemaVersion [Only 1] = Right ()
-validateSchemaVersion _ = Left UnsupportedVersion
+hasKnownVersion :: Connection -> IO Bool
+hasKnownVersion connection = (== [Only (1 :: Int64)]) <$> SQL.query_ connection "PRAGMA main.user_version"
 
 {- | Compare the text encoding and everything that the database defines, down to the text of the SQL, with a new collection in memory.
 This parses the stored SQL but reads no table and runs no view, trigger, or virtual table.
 -}
-checkSchemaObjects :: Connection -> IO (Either SchemaError ())
-checkSchemaObjects connection = fmap join . schemaCheck $ do
+hasKnownObjects :: Connection -> IO Bool
+hasKnownObjects connection = do
     expected <- SQL.withConnection ":memory:" $ \new -> mapM_ (SQL.execute_ new) schema >> readObjects new
-    stored <- readObjects connection
-    pure (unless (stored == expected) (Left ForeignSchema))
+    stored <- catchConversionErrors (readObjects connection)
+    pure (stored == Right expected)
 
 -- | The text encoding, in which SQLite also sorts, and the objects in an order that doesn’t depend on when they were created.
 readObjects :: Connection -> IO ([[SQLData]], [[SQLData]])
@@ -86,14 +68,6 @@ readObjects connection = do
     encoding <- SQL.query_ connection "PRAGMA main.encoding"
     objects <- SQL.query_ connection "SELECT type, name, tbl_name, sql FROM main.sqlite_schema ORDER BY type, name, tbl_name, sql"
     pure (encoding, objects)
-
-schemaCheck :: IO a -> IO (Either SchemaError a)
-schemaCheck action =
-    fmap (either (const (Left SchemaFault)) Right) (catchConversionErrors action) `catch` \err ->
-        pure . Left $ case sqlError err of
-            SQLite.ErrorBusy -> SchemaBusy
-            SQLite.ErrorLocked -> SchemaBusy
-            _ -> SchemaFault
 
 ------------------------------------------------------------------------
 -- SQL schema
