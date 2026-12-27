@@ -9,6 +9,7 @@ module Certificates
     ( authority
     , unreadableAuthority
     , issued
+    , siteCertificate
     , websiteCertificate
     , foreignCertificate
     ) where
@@ -25,28 +26,28 @@ import Data.X509.CertificateStore (CertificateStore, makeCertificateStore)
 import Network.TLS (Credential)
 
 authority :: CertificateStore
-authority = makeCertificateStore [authorityCertificate 1]
+authority = makeCertificateStore [sign authorityKey "Authority" authorityKey [extensionEncode True (ExtBasicConstraints True Nothing)]]
 
 -- | An authority whose certificate fails as soon as its extensions are evaluated.
 unreadableAuthority :: CertificateStore
-unreadableAuthority = makeCertificateStore [sign 1 "Authority" 1 (error "unreadable")]
+unreadableAuthority = makeCertificateStore [sign authorityKey "Authority" authorityKey (error "unreadable")]
 
 issued :: UTCTime
 issued = UTCTime (fromGregorian 2026 6 1) 0
 
-websiteCertificate :: [AltName] -> Credential
-websiteCertificate = signedBy 1
+siteCertificate :: Credential
+siteCertificate = websiteCertificate [AltNameDNS "site.example"]
 
-foreignCertificate :: [AltName] -> Credential
-foreignCertificate = signedBy 2
+websiteCertificate :: [AltName] -> Credential
+websiteCertificate = signedBy authorityKey
+
+foreignCertificate :: Credential
+foreignCertificate = signedBy foreignKey [AltNameDNS "site.example"]
 
 signedBy :: Word8 -> [AltName] -> Credential
-signedBy signer names = (CertificateChain [certificate], PrivKeyEd25519 (secretKey 3))
+signedBy signer names = (CertificateChain [certificate], PrivKeyEd25519 (secretKey websiteKey))
   where
-    certificate = sign signer "Website" 3 [extensionEncode False (ExtSubjectAltName names)]
-
-authorityCertificate :: Word8 -> SignedCertificate
-authorityCertificate key = sign key "Authority" key [extensionEncode True (ExtBasicConstraints True Nothing)]
+    certificate = sign signer "Website" websiteKey [extensionEncode False (ExtSubjectAltName names)]
 
 sign :: Word8 -> ASN1CharacterString -> Word8 -> [ExtensionRaw] -> SignedCertificate
 sign signer subject key extensions = fst (objectToSignedExact signature certificate)
@@ -66,6 +67,12 @@ sign signer subject key extensions = fst (objectToSignedExact signature certific
             }
     name text = DistinguishedName [([2, 5, 4, 3], text)] -- The common name.
     day number = DateTime (Date 2026 June number) (TimeOfDay 0 0 0 0)
+
+-- | Each number stands for a pair of keys.
+authorityKey, foreignKey, websiteKey :: Word8
+authorityKey = 1
+foreignKey = 2
+websiteKey = 3
 
 secretKey :: Word8 -> Ed25519.SecretKey
 secretKey = throwCryptoError . Ed25519.secretKey . ByteString.replicate 32
