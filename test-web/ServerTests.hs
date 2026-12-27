@@ -21,19 +21,19 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
 import Data.IORef (atomicModifyIORef', newIORef, readIORef, writeIORef)
-import Data.List (nub, sort)
-import Data.Set qualified as Set
+import Data.List (nub, sort, (\\))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
-import Eselsohr.Capability (Permission (..), Scope (..))
+import Eselsohr.Capability (Permission (..))
 import Eselsohr.Config (Config (..), Listener (..), parsePublicOrigin)
 import Eselsohr.Fetch (PublicWeb (..))
-import Eselsohr.Id (renderCollectionId)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Web.Answer (bodyLimit, readDeclaredBody)
+import Eselsohr.Web.Route (Route (..), route)
 import Eselsohr.Web.Server hiding (application)
 import GHC.Conc (BlockReason (..), ThreadStatus (..), threadStatus)
+import Holders
 import Network.Socket (Family (..), PortNumber, SocketType (..), close, defaultProtocol, socketPair, socketToHandle)
 import Network.Socket.ByteString (recv, sendAll)
 import Network.Wai (Application, Request, RequestBodyLength (..), defaultRequest, pathInfo, requestBodyLength, requestMethod)
@@ -47,6 +47,7 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, assertEqual, assertFailure, testCase, (@?=))
 import Test.Tasty.QuickCheck (Gen, arbitrary, choose, elements, forAll, ioProperty, oneof, testProperty, vectorOf, (.&&.), (===))
 import WebFixtures
+import Prelude hiding (until)
 
 serverTests :: TestTree
 serverTests = testGroup "Server" [pageTests, limitTests, connectionTests, arrivalTests, boundaryTests, parallelTests, secrecyTests, headerTests, serveTests]
@@ -185,50 +186,48 @@ parallelTests :: TestTree
 parallelTests =
     testGroup
         "Parallel requests"
-        [ testCase "bearers of separate collections see and change only their own" . withCollections $ \_ host -> do
-            owners <- mapM (const (ownerToken <$> newCollection host)) numbers
+        [ testCase "the owners of separate collections see and change only their own" . withCollections $ \_ host -> do
+            owners <- mapM (const (newOwner host)) numbers
 
             meet <- newBarrier (length owners)
             replies <- serveHost host{hostClock = meet >> hostClock host} $ \send ->
                 inParallel . flip map (zip numbers owners) $ \(number, owner) ->
                     forM rounds $ \size -> do
                         let body = "url=https%3A%2F%2Fexample.com%2F" <> shown size <> "&title=" <> title number size
-                        added <- send (request "POST" (bearerPath owner <> "/add") ["Content-Length: " <> shown (ByteString.length body)] body)
-                        page <- send (request "GET" (bearerPath owner) [] "")
+                        added <- send (request "POST" (pathTo owner <> "/add") ["Content-Length: " <> shown (ByteString.length body)] body)
+                        page <- send (request "GET" (pathTo owner) [] "")
                         pure (added, page)
 
             forM_ (zip3 numbers owners replies) $ \(number, owner, received) ->
                 forM_ (zip rounds received) $ \(size, (added, page)) -> do
-                    (rawStatus added, header "Location" added) @?= (303, [bearerPath owner <> "?added"])
+                    (rawStatus added, header "Location" added) @?= (303, [pathTo owner <> "?added"])
                     rawStatus page @?= 200
                     titlesIn page @?= [title number n | n <- [1 .. size]]
-        , testCase "bearers of one collection see only what their own grant permits" . withCollections $ \_ host -> do
-            owner <- newCollection host
-            first' <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "First" "https://example.com/1" (day 0)
-            second' <- addArticle owner "123e4567-e89b-42d3-a456-426614174003" "Second" "https://example.com/2" (day 0)
-            let reader seed scope = addGrant owner seed (Set.singleton ReadArticles) scope later
+        , testCase "holders of one collection see only what their own links permit" . withOwner $ \owner -> do
+            let (first', second') = (article 1 "First", article 2 "Second")
+            store owner [first', second']
+            [readerOfFirst, reader, readerOfSecond] <- forM [Just first', Nothing, Just second'] $ \shared -> addLink owner (permitting [ReadArticles]){onlyFor = shared}
             -- The first or the last of them arrives last. It reads one article, so a request that gets its rights by mistake fails.
-            bearers <- sequence [reader 1 (OneArticle first'), pure (ownerToken owner), reader 2 WholeCollection, reader 3 (OneArticle second')]
-            alone <- mapM (fmap exchangeBody . answerOf host . pageRequest) bearers
-            length (nub alone) @?= length bearers
+            let holders = [readerOfFirst, owner, reader, readerOfSecond]
+            alone <- mapM (fmap exchangeBody . open) holders
+            length (nub alone) @?= length holders
 
-            together <- withQueueingServer host (length bearers) $ \send ->
-                inParallel . flip map bearers $ \bearer ->
-                    forM rounds . const $ send (request "GET" (bearerPath bearer) [] "")
+            together <- withQueueingServer (hostOf owner) (length holders) $ \send ->
+                inParallel . flip map holders $ \holder ->
+                    forM rounds . const $ send (request "GET" (pathTo holder) [] "")
             map (map rawBody) together @?= map (replicate (length rounds)) alone
         , testCase "operator messages of requests that fail at once stay whole" . withCollections $ \_ host -> do
-            owners <- mapM (const (newCollection host)) numbers
-            forM_ owners $ \owner -> corruptArticle owner "123e4567-e89b-42d3-a456-426614174002" (day 0)
+            owners <- mapM (const (newOwner host)) numbers
+            forM_ owners $ \owner -> damage (collectionOf owner) "DELETE FROM collection_meta"
             meet <- newBarrier (length owners)
 
             written <- withPackets $ \handle receive -> do
                 let app = application (writeMessage handle) host{hostClock = meet >> hostClock host}
                 -- Without a receiver, messages in many packets would fill the socket, and the requests couldn’t finish.
-                _ <- forkIO . void . inParallel $ map (statusOf app . pageRequest . ownerToken) owners
+                _ <- forkIO . void . inParallel $ map (statusOf app . (`requestTo` "")) owners
                 replicateM (length owners) receive
 
-            let message owner = "Collection " <> renderCollectionId (collectionIdentifier owner) <> " has corrupt data.\n"
-            sort written @?= sort (map (encodeUtf8 . message) owners)
+            sort written @?= sort (map (lineAbout "has corrupt data") owners)
         , testCase "client and server share one capability" $ getNumCapabilities >>= (@?= 1)
         ]
   where
@@ -242,10 +241,10 @@ parallelTests =
 withQueueingServer :: CollectionHost -> Int -> ((ByteString -> IO RawResponse) -> IO a) -> IO a
 withQueueingServer host parties action = do
     arrived <- newIORef []
-    let app received respond = do
+    let app received answer = do
             thread <- myThreadId
             atomicModifyIORef' arrived (\threads -> (thread : threads, ()))
-            application ignoreMessages host{hostClock = hold thread >> hostClock host} received respond
+            application ignoreMessages host{hostClock = hold thread >> hostClock host} received answer
         hold thread = do
             threads <- readIORef arrived
             when (thread `elem` threads) $ do
@@ -289,72 +288,70 @@ secrecyTests :: TestTree
 secrecyTests =
     testGroup
         "Secrecy of links"
-        [ testCase "a denied bearer" . withStored $ \host owner -> do
-            unknown <- unknownBearer owner
-            expired <- addGrant owner 2 (Set.fromList [minBound .. maxBound]) WholeCollection (day 0)
-            forM_ [ownerToken owner <> ".", wellFormed, unknown, expired] $ \bearer -> allFail host bearer 404 ""
-        , testCase "a path or method outside the route table" . withStored $ \host owner ->
+        [ testCase "a denied link" . withStored $ \owner _ -> do
+            unknown <- stranger owner
+            expired <- addLink owner (permitting everything){until = day 0}
+            forM_ [owner{bearerOf = bearerOf owner <> "."}, owner{bearerOf = wellFormed}, unknown, expired] $ \holder -> allFail holder 404 ""
+        , testCase "a path or method outside the route table" . withStored $ \owner _ ->
             forM_ [("GET", "/"), ("GET", "/unknown"), ("PUT", "/add"), ("POST", ""), ("DELETE", ""), ("POST", "/unknown")] $ \(method, path) ->
-                assertSecret host (ownerToken owner) (requestTo "evil.example" method (bearerPath (ownerToken owner) <> path) ("Content-Length: 0" : foreignOrigin) "") (Just 404) ""
-        , testCase "no served action is missing here" . withStored $ \host owner -> do
-            replies <- forM ["/add", "/edit", "/state", "/link", "/open", "/delete", "/delete-collection"] $ \path ->
-                (path,) <$> serveLogged host (request "POST" (bearerPath (ownerToken owner) <> path) ["Content-Length: 0"] "")
-            [path | (path, (reply, _)) <- replies, fmap rawStatus reply /= Just 404] @?= servedActions
-        , testCase "a rejected body" . withStored $ \host owner ->
+                assertSecret owner (requestAt "evil.example" method (pathTo owner <> path) ("Content-Length: 0" : foreignOrigin) "") (Just 404) ""
+        , testCase "the served requests contain every page and action of a link" $ do
+            let routed method path = route method ["b", "bearer", decodeUtf8 (ByteString.drop 1 path)]
+                shown = [servedPath served | served <- servedRequests, servedMethod served == "GET"]
+            [minBound .. maxBound] \\ [action | path <- servedActions, Just (BearerAction _ action) <- [routed "POST" path]] @?= []
+            [page | path <- servedActions, path `notElem` shown, Just page <- [routed "GET" path], page /= BearerPage "bearer"] @?= []
+        , testCase "a rejected body" . withStored $ \owner _ ->
             forM_ servedActions $ \path -> do
-                let rejected headers body = assertSecret host (ownerToken owner) (requestTo "evil.example" "POST" (bearerPath (ownerToken owner) <> path) (headers <> foreignOrigin) body)
+                let rejected headers body = assertSecret owner (requestAt "evil.example" "POST" (pathTo owner <> path) (headers <> foreignOrigin) body)
                 rejected ["Content-Length: " <> Char8.pack (show (bodyLimit + 1))] "" (Just 413) ""
                 rejected ["Transfer-Encoding: chunked"] "7\r\ntitle=a\r\n0\r\n\r\n" (Just 411) ""
                 rejected ["Content-Length: 21"] "title=%FF&confirm=%FF" (Just 400) ""
                 rejected ["Content-Length: 9"] "title=" Nothing ""
-        , testCase "a busy collection" . withStored $ \host owner ->
-            holdExclusive owner $ allFail host (ownerToken owner) 503 ""
-        , testCase "a corrupt collection" . withStored $ \host owner -> do
-            damage owner "DELETE FROM collection_meta"
-            allFail host (ownerToken owner) 500 (named owner "has corrupt data")
-        , testCase "an unavailable collection" . withStored $ \host owner -> do
-            damage owner "PRAGMA user_version = 99"
-            allFail host (ownerToken owner) 500 (named owner "is unavailable")
-        , testCase "a corrupt article, for each request that reads it" . withStored $ \host owner -> do
-            damage owner "UPDATE article SET title = ' Stored '"
-            forM_ [served | served <- servedRequests, (servedPath served, servedStatus served) `notElem` [("/add", 303), ("/delete", 303), ("/link", 200), ("/open", 404), ("/delete-collection", 303)]] $ \served ->
-                fails host (ownerToken owner) served 500 (named owner "has corrupt data")
-        , testCase "a collection that can be read but not written" . withStored $ \host owner -> do
+        , testCase "a busy collection" . withStored $ \owner _ ->
+            holdExclusive (collectionOf owner) $ allFail owner 503 ""
+        , testCase "a corrupt collection" . withStored $ \owner _ -> do
+            damage (collectionOf owner) "DELETE FROM collection_meta"
+            allFail owner 500 (lineAbout "has corrupt data" owner)
+        , testCase "an unavailable collection" . withStored $ \owner _ -> do
+            damage (collectionOf owner) "PRAGMA user_version = 99"
+            allFail owner 500 (lineAbout "is unavailable" owner)
+        , testCase "a corrupt article, for each request that reads it" . withStored $ \owner _ -> do
+            damage (collectionOf owner) "UPDATE article SET title = ' Stored '"
+            forM_ [served | served <- servedRequests, (servedPath served, servedStatus served) `notElem` [("/add", 303), ("/link", 200), ("/links", 200), ("/links", 303), ("/open", 404), ("/delete", 303), ("/delete-collection", 303)]] $ \served ->
+                fails owner served 500 (lineAbout "has corrupt data" owner)
+        , testCase "a collection that can be read but not written" . withStored $ \owner _ -> do
             forM_ ((,) <$> ["article", "capability"] <*> ["INSERT", "UPDATE", "DELETE"]) $ \(table, event) ->
-                damage owner ("CREATE TRIGGER reject_" <> table <> event <> " BEFORE " <> event <> " ON " <> table <> " BEGIN SELECT RAISE(ABORT, 'rejected'); END")
+                damage (collectionOf owner) ("CREATE TRIGGER reject_" <> table <> event <> " BEFORE " <> event <> " ON " <> table <> " BEGIN SELECT RAISE(ABORT, 'rejected'); END")
             forM_ [served | served <- servedRequests, servedMethod served == "POST", servedStatus served < 400] $ \served ->
-                fails host (ownerToken owner) served 500 (named owner "is unavailable")
-        , testCase "an opening that fails" . withStored $ \host owner -> do
-            bearer <- addGrant owner 3 (Set.singleton ReadArticles) WholeCollection later
-            closeGrant owner bearer
-            let failing broken = fails broken bearer (Served "POST" "/open" ("opening=" <> openingValue) 303)
-            holdExclusive owner $ failing host 503 ""
-            holdWriteLock owner $ failing host 503 ""
-            failing host{hostClock = throwIO (ErrorCall (Char8.unpack (bearerPath bearer <> openingValue)))} 500 "A request failed with an exception of type ErrorCall.\n"
-            damage owner "CREATE TRIGGER reject_opening BEFORE UPDATE ON capability BEGIN SELECT RAISE(ABORT, 'rejected'); END"
-            failing host 500 (named owner "is unavailable")
-            damage owner "DELETE FROM collection_meta"
-            failing host 500 (named owner "has corrupt data")
-        , testCase "an unexpected exception whose text contains the link" . withStored $ \host owner -> do
-            let exception = ErrorCall ("failed for " <> Char8.unpack (bearerPath (ownerToken owner)))
-            allFail host{hostClock = throwIO exception} (ownerToken owner) 500 "A request failed with an exception of type ErrorCall.\n"
-        , testCase "a request that Warp rejects itself" . withStored $ \host owner -> do
-            let rejected rest = assertSecret host (ownerToken owner) ("GET " <> bearerPath (ownerToken owner) <> rest)
+                fails owner served 500 (lineAbout "is unavailable" owner)
+        , testCase "an opening that fails" . withStored $ \owner _ -> do
+            recipient <- addLink owner (unopened (permitting [ReadArticles]))
+            let failing holder = fails holder (Served "POST" "/open" ("opening=" <> openingValue) 303)
+            holdExclusive (collectionOf owner) $ failing recipient 503 ""
+            holdWriteLock (collectionOf owner) $ failing recipient 503 ""
+            failing (recipient `withClock` throwIO (ErrorCall (Char8.unpack (pathTo recipient <> openingValue)))) 500 "A request failed with an exception of type ErrorCall.\n"
+            damage (collectionOf owner) "CREATE TRIGGER reject_opening BEFORE UPDATE ON capability BEGIN SELECT RAISE(ABORT, 'rejected'); END"
+            failing recipient 500 (lineAbout "is unavailable" owner)
+            damage (collectionOf owner) "DELETE FROM collection_meta"
+            failing recipient 500 (lineAbout "has corrupt data" owner)
+        , testCase "an unexpected exception whose text contains the link" . withStored $ \owner _ ->
+            allFail (owner `withClock` throwIO (ErrorCall ("failed for " <> Char8.unpack (pathTo owner)))) 500 "A request failed with an exception of type ErrorCall.\n"
+        , testCase "a request that Warp rejects itself" . withStored $ \owner _ -> do
+            let rejected rest = assertSecret owner ("GET " <> pathTo owner <> rest)
             rejected "\r\n\r\n" Nothing ""
             rejected " HTTX/1.1\r\n\r\n" (Just 400) ""
             rejected " HTTP/1.1\r\nHost: localhost\r\n" (Just 400) ""
-            rejected (" HTTP/1.1\r\nHost: localhost\r\nGET " <> bearerPath (ownerToken owner) <> " HTTP/1.1\r\n\r\n") (Just 400) ""
+            rejected (" HTTP/1.1\r\nHost: localhost\r\nGET " <> pathTo owner <> " HTTP/1.1\r\n\r\n") (Just 400) ""
             rejected (" HTTP/1.1\r\nHost: localhost\r\nX-Filler: " <> ByteString.replicate (51 * 1024) 97 <> "\r\n\r\n") (Just 400) ""
-        , testCase "the start of an HTTP/2 connection" . withStored $ \host owner ->
-            assertSecret host (ownerToken owner) "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n" (Just 400) ""
+        , testCase "the start of an HTTP/2 connection" . withStored $ \owner _ ->
+            assertSecret owner "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n" (Just 400) ""
         ]
   where
     servedActions = nub [servedPath served | served <- servedRequests, servedMethod served == "POST"]
     -- Every request that the owner may send fails before its route does anything of its own.
-    allFail host bearer status message =
-        forM_ [served | served <- servedRequests, servedStatus served < 400] $ \served -> fails host bearer served status message
-    fails host bearer served = assertSecret host bearer (servedRequest "evil.example" foreignOrigin bearer served) . Just
-    named owner problem = "Collection " <> encodeUtf8 (renderCollectionId (collectionIdentifier owner)) <> " " <> problem <> ".\n"
+    allFail holder status message =
+        forM_ [served | served <- servedRequests, servedStatus served < 400] $ \served -> fails holder served status message
+    fails holder served = assertSecret holder (servedRequest "evil.example" foreignOrigin holder served) . Just
 
 headerTests :: TestTree
 headerTests =
@@ -372,51 +369,47 @@ headerTests =
             ]
         ]
   where
-    -- The reply to the owner or to an unknown bearer and the page of a reader afterward, without what differs between two collections.
-    outcome host headers known served = withStored $ \collections owner -> do
-        bearer <- if known then pure (ownerToken owner) else unknownBearer owner
-        reader <- addGrant owner 2 (Set.singleton ReadArticles) WholeCollection later
-        let readerPage = exchangeBody <$> answerOf collections (pageRequest reader)
-            hide = encodeUtf8 . Text.replace (Text.dropWhileEnd (/= '.') reader) "COLLECTION." . Text.replace reader "READER" . Text.replace (ownerToken owner) "OWNER" . decodeUtf8
-            comparable reply = reply{rawHeaders = [hide <$> field | field <- rawHeaders reply, fst field /= "Date"], rawBody = hide (rawBody reply)}
+    -- The reply to the owner or to someone who guesses, and the page of a reader afterward.
+    outcome host headers known served = withStored $ \owner reader -> do
+        holder <- if known then pure owner else stranger owner
 
-        before <- readerPage
-        (reply, written) <- serveLogged collections (servedRequest host (headers (encodeUtf8 (ownerToken owner))) bearer served)
-        after <- readerPage
+        before <- exchangeBody <$> open reader
+        (reply, written) <- serveLogged (hostOf owner) (servedRequest host (headers (encodeUtf8 (bearerOf owner))) holder served)
+        after <- exchangeBody <$> open reader
 
         let expected = (Just (if known then servedStatus served else 404), "", known && servedStatus served == 303)
         assertEqual (describe known served) expected (rawStatus <$> reply, written, after /= before)
         mapM_ assertCommonHeaders reply
-        pure (comparable <$> reply, hide after)
-    describe known served = (if known then "the owner sends " else "an unknown bearer sends ") <> show served
+        pure ((\response -> response{rawHeaders = filter ((/= "Date") . fst) (rawHeaders response)}) <$> reply, after)
+    describe known served = (if known then "the owner sends " else "a stranger sends ") <> show served
 
 serveTests :: TestTree
 serveTests =
     testGroup
         "Serving until a stop"
-        [ testCase "serve announces its public origin, writes nothing else, and passes on the handler that finds titles" . withStored $ \host owner -> do
+        [ testCase "serve announces its public origin, writes nothing else, and passes on the handler that finds titles" . withStored $ \owner _ -> do
             let accepted = [served | served <- servedRequests, servedStatus served < 400]
 
-            ((port, replies), written) <- capturingStandardError . serving host $ \port stop -> do
-                replies <- forM accepted $ exchange port . servedRequest "evil.example" foreignOrigin (ownerToken owner)
+            ((port, replies), written) <- capturingStandardError . serving (hostOf owner) $ \port stop -> do
+                replies <- forM accepted $ exchange port . servedRequest "evil.example" foreignOrigin owner
                 (port, replies) <$ stop
 
             map rawStatus replies @?= map servedStatus accepted
             mapM_ ((`assertContains` "Title (optional)") . rawBody) (take 1 replies)
             written @?= "Eselsohr listens on 127.0.0.1:" <> Char8.pack (show port) <> " for https://example.org.\n"
-        , testCase "serve ends after the transactions of cancelled requests are rolled back" . withStored $ \host owner -> do
+        , testCase "serve ends after the transactions of cancelled requests are rolled back" . withStored $ \owner _ -> do
             reached <- newEmptyMVar
             let waiting = putMVar reached () >> forever (threadDelay 1000000)
                 body = "url=https%3A%2F%2Fexample.com%2Fnew&title=New"
 
             -- The transaction waits at its clock, and its end takes longer than that of the server would without waiting for it.
             reply <- newEmptyMVar
-            (_, written) <- capturingStandardError . serving host{hostClock = waiting `finally` threadDelay 500000} $ \port stop -> do
-                _ <- forkFinally (exchangeLate port (bearerPath (ownerToken owner) <> "/add") (ByteString.length body) (pure body)) (putMVar reply)
+            (_, written) <- capturingStandardError . serving (hostOf owner){hostClock = waiting `finally` threadDelay 500000} $ \port stop -> do
+                _ <- forkFinally (exchangeLate port (pathTo owner <> "/add") (ByteString.length body) (pure body)) (putMVar reply)
                 takeMVar reached
                 stop
 
-            holdExclusive owner (pure ())
+            holdExclusive (collectionOf owner) (pure ())
             takeMVar reply >>= either throwIO (@?= Nothing)
             length (Char8.lines written) @?= 1
         ]
@@ -444,7 +437,7 @@ serving host use = do
 foreignOrigin :: [ByteString]
 foreignOrigin = ["X-Forwarded-Host: evil.example", "X-Forwarded-Proto: http", "X-Forwarded-Prefix: /evil", "Forwarded: host=evil.example;proto=http"]
 
--- | A request to a route of a bearer, and the status that the owner receives.
+-- | A request to a route of a link, and the status that the owner receives.
 data Served = Served
     { servedMethod :: ByteString
     , servedPath :: ByteString
@@ -453,9 +446,10 @@ data Served = Served
     }
     deriving stock (Show)
 
-{- | The requests of an owner to each served route of a bearer, one for each kind of reply.
-A request with the status 303 has to change what a reader sees, also after the ones before it, so each edit that succeeds has an article of its own, and the deletions come last.
-A test fails if a served action is missing here.
+{- | The requests of an owner to each served route of a link, one for each kind of reply.
+
+In a new collection of 'withStored', each request with the status 303 changes what the reader sees, and all others change nothing.
+Each status is the same after the requests before it, so every edit that succeeds has an article of its own.
 -}
 servedRequests :: [Served]
 servedRequests =
@@ -464,55 +458,63 @@ servedRequests =
     , Served "GET" "/add" "" 200
     , Served "GET" "/delete" "" 200
     , Served "GET" "/link" "" 200
-    , Served "GET" ("/link?article=" <> encodeUtf8 storedArticle) "" 200
+    , Served "GET" ("/link?article=" <> stored) "" 200
+    , Served "GET" "/links" "" 200
     , Served "GET" "/delete-collection" "" 200
     , Served "GET" "/open" "" 200
     , Served "GET" "?opened" "" 200
     , Served "POST" "/add" "url=https%3A%2F%2Fexample.com%2Fnew&title=New" 303
-    , Served "POST" "/add" "url=https%3A%2F%2Fexample.com%2Fstored&title=New" 409
+    , Served "POST" "/add" "url=https%3A%2F%2Fexample.com%2F1&title=New" 409
     , Served "POST" "/add" "url=&title=" 422
-    , Served "POST" "/edit" ("edition=" <> encodeUtf8 storedArticle <> ".0&title=New&tags=new") 303
-    , Served "POST" "/edit" ("edition=" <> encodeUtf8 storedArticle <> ".0&title=") 422
-    , Served "POST" "/edit" ("edition=" <> encodeUtf8 storedArticle <> ".1&tags=new") 409
-    , Served "POST" "/edit" ("edition=" <> encodeUtf8 storedArticle <> ".9223372036854775808&tags=new") 409
-    , Served "POST" "/state" ("read=" <> encodeUtf8 otherStoredArticle <> ".0") 303
-    , Served "POST" "/state" ("read=" <> encodeUtf8 otherStoredArticle <> ".1") 409
-    , Served "POST" "/state" ("read=" <> encodeUtf8 otherStoredArticle <> ".9223372036854775808") 409
-    , Served "POST" "/link" ("permission=read&scope=" <> encodeUtf8 storedArticle <> "&days=7") 200
+    , Served "POST" "/edit" ("edition=" <> stored <> ".0&title=New&tags=new") 303
+    , Served "POST" "/edit" ("edition=" <> stored <> ".0&title=") 422
+    , Served "POST" "/edit" ("edition=" <> stored <> ".1&tags=new") 409
+    , Served "POST" "/edit" ("edition=" <> stored <> ".9223372036854775808&tags=new") 409
+    , Served "POST" "/state" ("read=" <> otherStored <> ".0") 303
+    , Served "POST" "/state" ("read=" <> otherStored <> ".1") 409
+    , Served "POST" "/state" ("read=" <> otherStored <> ".9223372036854775808") 409
+    , Served "POST" "/link" ("permission=read&scope=" <> stored <> "&days=7") 200
     , Served "POST" "/link" "permission=read&scope=123e4567-e89b-42d3-a456-426614174009&days=7" 409
     , Served "POST" "/open" ("opening=" <> openingValue) 404
-    , Served "POST" "/delete" ("article=" <> encodeUtf8 otherStoredArticle) 303
+    , Served "POST" "/delete" ("article=" <> otherStored) 303
+    , Served "POST" "/links" ("link=" <> storedReader) 303
     , Served "POST" "/delete-collection" "" 422
     , Served "POST" "/delete-collection" "confirm=yes" 303
     ]
 
-servedRequest :: ByteString -> [ByteString] -> Text -> Served -> ByteString
-servedRequest host headers bearer served =
-    requestTo host (servedMethod served) (bearerPath bearer <> servedPath served) (size : headers) (servedBody served)
+servedRequest :: ByteString -> [ByteString] -> Holder -> Served -> ByteString
+servedRequest host headers holder served =
+    requestAt host (servedMethod served) (pathTo holder <> servedPath served) (size : headers) (servedBody served)
   where
     size = "Content-Length: " <> Char8.pack (show (ByteString.length (servedBody served)))
 
-bearerPath :: Text -> ByteString
-bearerPath bearer = "/b/" <> encodeUtf8 bearer
+pathTo :: Holder -> ByteString
+pathTo holder = "/b/" <> encodeUtf8 (bearerOf holder)
 
--- | A collection with two articles, on a host with a fixed clock and fixed identifiers and secrets for one more article and one more link.
-withStored :: (CollectionHost -> Collection -> IO a) -> IO a
+lineAbout :: Text -> Holder -> ByteString
+lineAbout problem holder = encodeUtf8 (messageAbout holder problem) <> "\n"
+
+-- | The owner of a collection with two articles, and a reader of it. Each such collection is the same, also after the same requests, because the time and all random values are fixed.
+withStored :: (Holder -> Holder -> IO a) -> IO a
 withStored use = withCollections $ \_ host -> do
-    owner <- newCollection host
-    _ <- addArticle owner storedArticle "Stored" "https://example.com/stored" (day 0)
-    _ <- addArticle owner otherStoredArticle "Other" "https://example.com/other" (day 0)
-    use host{hostClock = pure (day 1), hostRandomBytes = \size -> pure (ByteString.replicate size 1)} owner
+    let fixed byte = host{hostClock = pure (day 1), hostRandomBytes = pure . (`ByteString.replicate` byte)}
+    owner <- newOwner (fixed 1)
+    store owner [article 1 "Stored", article 2 "Other"]
+    reader <- addLink owner{hostOf = fixed 2} (permitting [ReadArticles])
+    use owner{hostOf = fixed 3} reader{hostOf = fixed 3}
 
-storedArticle, otherStoredArticle :: Text
-storedArticle = "123e4567-e89b-42d3-a456-426614174002"
-otherStoredArticle = "123e4567-e89b-42d3-a456-426614174003"
+-- | The identifiers of the articles and of the reader’s link in 'withStored'.
+stored, otherStored, storedReader :: ByteString
+stored = encodeUtf8 (identifierOf (article 1 ""))
+otherStored = encodeUtf8 (identifierOf (article 2 ""))
+storedReader = "123e4567-e89b-42d3-a456-020202020202"
 
 {- | Check the status of the reply, if there is one, and all that reaches standard error.
-The secret of the bearer and the submitted value of an opening may appear in neither, and the reply may not name the origin of 'foreignOrigin'.
+The secret of the link and the submitted value of an opening may appear in neither, and the reply may not name the origin of 'foreignOrigin'.
 -}
-assertSecret :: CollectionHost -> Text -> ByteString -> Maybe Int -> ByteString -> Assertion
-assertSecret host bearer sent status written = do
-    (reply, logged) <- serveLogged host sent
+assertSecret :: Holder -> ByteString -> Maybe Int -> ByteString -> Assertion
+assertSecret holder sent status written = do
+    (reply, logged) <- serveLogged (hostOf holder) sent
     assertEqual (Char8.unpack (ByteString.take 400 sent)) (status, written) (rawStatus <$> reply, logged)
     forM_ reply $ \response -> do
         assertPageHeaders response
@@ -520,7 +522,7 @@ assertSecret host bearer sent status written = do
             assertBool ("the reply contains " <> Char8.unpack text) . not $
                 any (text `ByteString.isInfixOf`) (rawBody response : map snd (rawHeaders response))
   where
-    secret = encodeUtf8 (Text.splitOn "." bearer !! 2)
+    secret = encodeUtf8 (Text.splitOn "." (bearerOf holder) !! 2)
 
 -- | A well-formed value for the opening of a one-time link.
 openingValue :: ByteString

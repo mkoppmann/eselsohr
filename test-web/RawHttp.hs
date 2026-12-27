@@ -21,7 +21,7 @@ module RawHttp
     , withConnection
     , loopback
     , request
-    , requestTo
+    , requestAt
     , header
     ) where
 
@@ -43,10 +43,10 @@ data RawResponse = RawResponse
     deriving stock (Eq, Show)
 
 request :: ByteString -> ByteString -> [ByteString] -> ByteString -> ByteString
-request = requestTo "localhost"
+request = requestAt "localhost"
 
-requestTo :: ByteString -> ByteString -> ByteString -> [ByteString] -> ByteString -> ByteString
-requestTo host method path headers body =
+requestAt :: ByteString -> ByteString -> ByteString -> [ByteString] -> ByteString -> ByteString
+requestAt host method path headers body =
     ByteString.concat
         [ method <> " " <> path <> " HTTP/1.1\r\n"
         , "Host: " <> host <> "\r\n"

@@ -61,7 +61,6 @@ module Holders
 
 import Assertions (requireRight)
 import Control.Monad (forM)
-import Crypto.Random.Entropy (getEntropy)
 import Data.Bifunctor (bimap)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
@@ -172,8 +171,8 @@ allBut = (everything \\)
 addLink :: Holder -> Link -> IO Holder
 addLink holder link = do
     parent <- requireRight (parseBearer (bearerOf holder))
-    bearer <- getEntropy 32 >>= requireRight . newBearer collection
-    identifier <- getEntropy 6 >>= requireRight . parseCapabilityId . ("123e4567-e89b-42d3-a456-" <>) . Text.pack . concatMap (printf "%02x") . ByteString.unpack
+    bearer <- random 32 >>= requireRight . newBearer collection
+    identifier <- random 6 >>= requireRight . parseCapabilityId . ("123e4567-e89b-42d3-a456-" <>) . Text.pack . concatMap (printf "%02x") . ByteString.unpack
     withDatabase (collectionOf holder) $ \connection -> do
         [(bytes, depth)] <- SQL.query connection "SELECT id, depth FROM capability WHERE token_hash = ?" (Only (bearerHash parent))
         parentIdentifier <- requireRight (fromCapabilityBytes bytes)
@@ -185,6 +184,7 @@ addLink holder link = do
     pure holder{bearerOf = renderBearer bearer}
   where
     collection = collectionIdentifier (collectionOf holder)
+    random = hostRandomBytes (hostOf holder)
 
 removeLink :: Holder -> IO ()
 removeLink holder = removeGrant (collectionOf holder) (bearerOf holder)
