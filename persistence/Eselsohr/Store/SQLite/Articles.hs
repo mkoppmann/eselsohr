@@ -29,15 +29,10 @@ module Eselsohr.Store.SQLite.Articles
 
       -- * Reading articles
     , readArticle
-    , runReadTransaction
-    , checkRead
-    , selectArticle
     , articleColumns
 
       -- * Listing articles
     , listArticles
-    , checkList
-    , selectListing
 
       -- * Adding articles
     , previewAddition
@@ -52,8 +47,6 @@ module Eselsohr.Store.SQLite.Articles
 
       -- * Deleting articles
     , deleteArticle
-    , checkDeletion
-    , removeArticle
     ) where
 
 import Control.Monad (unless, when)

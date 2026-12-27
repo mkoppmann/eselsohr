@@ -22,8 +22,6 @@ module Eselsohr.Store.SQLite.Descendants
 
       -- * Revoking links
     , revokeLink
-    , checkRevocation
-    , removeLink
     ) where
 
 import Data.Bifunctor (first)
