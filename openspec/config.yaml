@@ -5,9 +5,7 @@ context: |
   It is also a reference for domain-driven design, secure functional software, and object-capability ideas.
   It remains a bookmark manager, not an archiving service or account platform.
 
-  Eselsohr 2 is the package `eselsohr` in the root of the repository.
-  Version 1, last at https://github.com/mkoppmann/eselsohr/tree/0ea57063ffea77251e83331b81a1fe87cf4294f0, is evidence of requirements and experiments, not an architecture to preserve.
-  Its data and URLs do not have to keep working.
+  The data and URLs of version 1 do not have to keep working.
 
   Follow AGENTS.md, above all its sections “Commands”, “Code”, “Writing”, and “Security intent”.
 
@@ -35,7 +33,6 @@ rules:
     - State the limits of each property honestly, including what a check does not establish.
   design:
     - Record the alternatives considered, each with the reason against it in one sentence.
-    - Put evidence from version 1 here, and link to the files it concerns at its last commit.
     - Keep open decisions visibly open; do not treat examples or proposals as approval.
   tasks:
     - Before applying an outlined change, expand its next slice into tasks of roughly an hour of focused work or a few hundred meaningful lines, and settle the decisions that slice consumes.

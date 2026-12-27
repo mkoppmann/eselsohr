@@ -1,7 +1,7 @@
 # security-boundaries Specification
 
 ## Purpose
-The threat model of Eselsohr 2, what it trusts, and what its mechanisms can’t enforce.
+The threat model of Eselsohr, what it trusts, and what its mechanisms can’t enforce.
 
 ## Requirements
 

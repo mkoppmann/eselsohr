@@ -4,6 +4,7 @@ Eselsohr is one executable, which answers requests with HTML pages and stores ea
 It needs no database server and no JavaScript, and leaves HTTPS to a reverse proxy.
 
 The [security model](security-model.md) explains how links are checked and protected, and the [repository structure](repository-structure.md) where to find everything else.
+The reasons for this design are in the `design.md` of each [archived change](../openspec/changes/archive/), of which a later one can replace an earlier one.
 
 ## Components
 
@@ -73,8 +74,3 @@ The operations on one collection run one after another, and each link has only o
 
 The other commands work on the same files, also while the server runs.
 Only `restore` and `cleanup` need the collections for themselves, because they replace and remove files, and a [lock](../persistence/Eselsohr/Store/SQLite/Lock.hs) makes sure of this.
-
-## Reasons
-
-The [archived changes](../openspec/changes/archive/) explain why the code is as it is.
-Each contains a `design.md` with the alternatives, for example for the [storage](../openspec/changes/archive/2026-09-13-add-protected-sqlite-storage/design.md), the [web interface](../openspec/changes/archive/2026-12-25-add-manual-bookmark-web/design.md), [Bluefin](../openspec/changes/archive/2026-12-25-adopt-bluefin-capabilities/design.md), and [fetching titles](../openspec/changes/archive/2026-12-25-add-restricted-metadata-fetch/design.md).

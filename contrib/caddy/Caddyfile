@@ -1,4 +1,4 @@
-# Offers Eselsohr 2 through Caddy, as docs/operating.md describes.
+# Offers Eselsohr through Caddy, as docs/operating.md describes.
 # Replace bookmarks.example.org by the host of the public origin everywhere.
 # The NixOS module reads the block log and both websites too.
 #

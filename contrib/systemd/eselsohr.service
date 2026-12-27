@@ -1,4 +1,4 @@
-# Runs Eselsohr 2 as a service, as docs/installing.md describes.
+# Runs Eselsohr as a service, as docs/installing.md describes.
 # The NixOS module reads this file, and sets only the programs and the variables itself.
 
 [Unit]
