@@ -376,10 +376,10 @@ test-suite eselsohr-web-test
         FormTests
         Holders
         HtmlTests
-        LinkPageTests
         LinksPageTests
         ListTests
         Markup
+        NewLinkPageTests
         OfferTests
         OpeningPageTests
         RawHttp
