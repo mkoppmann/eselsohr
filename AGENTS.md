@@ -1,13 +1,13 @@
 # Working on Eselsohr
 
 Eselsohr is a self-hostable bookmark manager and an experiment in capability-based security.
-Eselsohr 2 should stay small enough for one developer to understand the complete application.
+It should stay small enough for one developer to understand the complete application.
 
 ## Project map
 
 - [docs/repository-structure.md](docs/repository-structure.md) shows where to find everything, and [docs/architecture.md](docs/architecture.md) how the parts of the application work together. Change them and the [security model](docs/security-model.md) together with what they describe.
 - [docs/installing.md](docs/installing.md), [docs/operating.md](docs/operating.md), and `contrib/` are for operators, and tests run their commands and files.
-- [openspec/specs/](openspec/specs/) describes what Eselsohr 2 does now, and its limits.
+- [openspec/specs/](openspec/specs/) describes what Eselsohr does, and its limits.
 - [openspec/changes/](openspec/changes/) contains one change per milestone, with its design and tasks. Finished ones are in `archive/`.
 - `openspec/decisions/` contains the questions that are open for the author, if there are any.
 - [openspec/config.yaml](openspec/config.yaml) contains the approved decisions and the rules for writing specs and changes.
@@ -79,7 +79,7 @@ These rules apply to all of them:
 - Write for a reader who knows Haskell and web security, and leave out what this reader expects or can infer.
 - Start with the purpose or the reason. Say each thing once, without announcing or summarizing it.
 - Leave out how the work was done, what was tried, and measurements, unless the reader has to act on them.
-- Docs, specs, active changes, and comments describe the current state.
+- Docs, specs, and comments describe only the current state, and active changes only the planned one. Leave out what changed, when, and how it was before, because Git and the archived changes show this.
 - Join related facts into one sentence instead of a row of short ones with the same subject.
 - Delete words that claim quality or importance, such as “robust”, “seamless”, or “crucial”.
 - Keep a hedge that states real doubt, and use it once.
@@ -139,7 +139,7 @@ If the README shows an outdated page, `cp DIRECTORY/*.webp docs/screenshots/` re
 Decisions that belong to the author, including the approval gates in the changes, don’t stop the work.
 Each open one is a file `openspec/decisions/NAME.md` with a question that one word can answer, the options, the assumption with its reason, what changing it later costs, and what relies on it.
 Choose the assumption that is easiest to reverse. If changing it later is expensive, keep the code behind a narrow interface and schedule it as late as possible.
-After the answer, move the decision into the `design.md` of its change, delete the file, and do the rework that the answer requires.
+After the answer, write the result with its reason into the `design.md` of its change, but not who decided it or when, delete the file, and do the rework that the answer requires.
 
 ### Failures and waiting
 
