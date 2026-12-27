@@ -26,14 +26,13 @@ import Eselsohr.Capability (rootGrant)
 import Eselsohr.Id (CapabilityId, CollectionId)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerHash)
 import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromCapabilityBytes, fromCollectionBytes, toGrantRow)
-import Eselsohr.Store.SQLite.Internal.Files (createPrivate)
+import Eselsohr.Store.SQLite.Internal.Files (createPrivate, removeFiles, withJournals)
 import Eselsohr.Store.SQLite.Internal.GrantRows (insertGrantRows)
 import Eselsohr.Store.SQLite.Internal.Random (randomBearer, randomId)
 import Eselsohr.Store.SQLite.Internal.Transaction (StoreError (..), runOperatorTransaction)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, collectionPath, withExistingFile)
 import Eselsohr.Store.SQLite.Schema (installSchema)
 import Eselsohr.Store.SQLite.Wait (requestWait)
-import System.Directory.OsPath (removeFile)
 import System.IO (hClose)
 import System.IO.Error (isAlreadyExistsError)
 import System.OsPath (OsPath)
@@ -86,9 +85,9 @@ createExclusive path = (Right () <$ (createPrivate path >>= \file -> hClose file
   where
     classify exception = if isAlreadyExistsError exception then CollectionExists else CreateUnavailable
 
--- | A failure to remove the file leaves the original error in place.
+-- | Remove the file and what SQLite left beside it. A failure to do so leaves the original error in place.
 discard :: OsPath -> IO ()
-discard path = removeFile path `catch` \(_ :: IOException) -> pure ()
+discard path = removeFiles (withJournals path) `catch` \(_ :: IOException) -> pure ()
 
 ------------------------------------------------------------------------
 -- Initializing the database
