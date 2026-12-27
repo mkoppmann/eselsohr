@@ -2,7 +2,7 @@
 
 ## Purpose
 The Store, through which application code uses the presented bearer of a request without access to a database connection, SQL, the data directory, or a clock.
-The [protected-article-operations spec](../protected-article-operations/spec.md) defines what its operations check and change.
+The [protected-operations spec](../protected-operations/spec.md) defines what its operations check and change.
 Opening a one-time link replaces its bearer, as the [link-sharing spec](../link-sharing/spec.md) says, and offering an opening means giving a page the value that this needs.
 
 ## Requirements
