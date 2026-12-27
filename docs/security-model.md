@@ -11,8 +11,9 @@ The part after `/b/` is called a bearer, because whoever has it can use it.
 - The collection is a random identifier, which only names the file and permits nothing.
 - The secret consists of 256 random bits, which nobody can guess.
 
-The file of the collection contains only a SHA-256 hash of both, so Eselsohr can show a new link only once.
-A stolen backup therefore contains no working link, but all articles, and the names and permissions of the links.
+Instead of the secret, the file of the collection contains only a SHA-256 hash of both, so Eselsohr can show a new link only once.
+Nothing in the file is encrypted, so whoever steals a backup can read all articles in it, and the names and permissions of the links.
+The hash only keeps them from using the links on the server, for example to read later additions or to delete articles.
 
 There are no cookies either.
 Another website can therefore not use the access of its visitors, because it would need to know their link.

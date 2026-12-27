@@ -136,7 +136,7 @@ If you send it through a pipe, for example to encrypt it, use Bash with `set -o 
 Don’t copy the files in the directory `collections` while Eselsohr runs, because a copy that is made during a write can be damaged.
 For a moment, each backup needs as much memory as the file of the collection, and as much space beside it, or beside the stored backups.
 
-Whoever can read a backup can read all articles in it, but it contains only the hashes, names, permissions, and limits of the links.
+Whoever can read a backup can read all articles in it, and the names, permissions, and limits of the links, but can’t use these links on the server.
 Save the directory with the backups to another machine, in case this one is lost or somebody takes it over.
 Deleted articles, deleted collections, and revoked links stay in earlier backups and come back when one is restored, so delete these copies and single backups after 30 days too.
 
