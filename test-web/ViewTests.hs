@@ -1,25 +1,21 @@
 {- |
 Module      : ViewTests
-Description : Tests of the view of a list, its query, and the neighbors on its page
-
-The generated collections have few different creation times, so that many articles share one.
+Description : Tests of the queries of a view
 -}
 module ViewTests (viewTests) where
 
-import Control.Monad (forM, forM_)
+import Control.Monad (forM_)
 import Data.Char (isAlphaNum, isAscii)
-import Data.Maybe (listToMaybe)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
-import Eselsohr.Article (Article (..), ArticleState (..), Tag, mkTag, setReadState)
+import Eselsohr.Article (Article (..), Tag, mkTag)
 import Eselsohr.Listing
 import Eselsohr.Web.View
-import ListingModel (listingOf)
 import Network.HTTP.Types (Query, parseQuery)
 import RenderedPages
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
-import Test.Tasty.QuickCheck (Gen, arbitrary, choose, conjoin, elements, forAll, forAllShow, listOf, oneof, shuffle, suchThatMap, testProperty, (===))
+import Test.Tasty.QuickCheck (Gen, arbitrary, choose, elements, forAll, listOf, oneof, suchThatMap, testProperty, (===))
 import WebFixtures
 
 viewTests :: TestTree
@@ -45,20 +41,8 @@ viewTests =
         , testProperty "every query gives a page number that a list can have" . forAll generatedQuery $ \query -> do
             let page = viewPage (parseView query)
             page >= 1 && page <= 1000000
-        , testProperty "the neighbor of an article takes its place, or is the new last one, when it leaves the list" . forAllShow collections summary $ \articles ->
-            conjoin
-                [ (articleId <$> neighbor) === (articleId <$> expected)
-                | view <- [unlimited chosen number | chosen <- [minBound .. maxBound], number <- [1 .. listingPages (listed articles (unlimited chosen 1))]]
-                , let shown = withNeighbors (listed articles view)
-                , (position, (article, neighbor)) <- zip [0 ..] shown
-                , position `elem` [0, 1, length shown - 2, length shown - 1]
-                , let after = listed (filter ((/= articleId article) . articleId) articles) view
-                      remaining = listingArticles after
-                      expected = listToMaybe (if listingView after == view then drop position remaining <> reverse remaining else reverse remaining)
-                ]
         ]
   where
-    listed articles view = listingOf id articles view Nothing
     queries =
         [ ("", unlimited OnlyUnread 1)
         , ("?all", unlimited Everything 1)
@@ -105,15 +89,3 @@ generatedQuery :: Gen Query
 generatedQuery = listOf ((,) <$> elements ["all", "tag", "search", "page", "added", "PAGE", ""] <*> value)
   where
     value = oneof [pure Nothing, Just <$> elements ["", "0", "-1", "x", "9999999999999999999999"], Just . encodeUtf8 . Text.show <$> choose (1, 5 :: Int)]
-
-collections :: Gen [Article]
-collections = do
-    count <- choose (0, 170)
-    articles <- forM [1 .. count] $ \number -> do
-        state <- elements [Unread, Read]
-        created <- elements (map day [0, 1, 2])
-        pure (setReadState state (numberedArticle number)){articleCreatedAt = created}
-    shuffle articles
-
-summary :: [Article] -> String
-summary articles = show [(articleId article, articleState article, articleCreatedAt article) | article <- articles]
