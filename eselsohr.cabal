@@ -375,6 +375,7 @@ test-suite eselsohr-web-test
         FlowTests
         FormTests
         Holders
+        HtmlTests
         LinkPageTests
         LinksPageTests
         ListTests

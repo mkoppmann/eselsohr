@@ -25,7 +25,7 @@ import Eselsohr.Web.Server (securityHeaders)
 import Eselsohr.Web.Style
 import Holders
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
+import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, testCase, (@?=))
 import WebFixtures
 
 styleTests :: TestTree
@@ -47,16 +47,13 @@ styleTests =
             lookup "bdi" rules @?= Just [("display", "inline-block"), ("max-width", "100%"), ("vertical-align", "bottom"), ("white-space", "normal")]
             [(selector, value) | (selector, declarations) <- rules, Just value <- [lookup "white-space" declarations]] @?= [("time", "nowrap"), (".tags span", "nowrap"), ("bdi", "normal")]
         , testCase "the blocks around titles, tags, and the names of links cut off what leaves them" $
-            lookup "li, li a, .error a, h2[dir], p[dir], bdi" rules @?= Just [("overflow", "clip")]
+            ["li", "li a", ".error a", "h2[dir]", "p[dir]", "bdi"] `allHave` [("overflow", "clip")]
         , testCase "titles and the names of links have room for ordinary accents" $
-            lookup "li a, .error a, .notice a, h2[dir]" rules @?= Just [("display", "block"), ("padding", ".1875rem 0")]
+            ["li a", ".error a", ".notice a", "h2[dir]"] `allHave` [("display", "block"), ("padding", ".1875rem 0")]
         , testCase "a select contains what it paints, so that a long tag stays within the page" $
-            lookup "select" rules @?= Just [("contain", "paint")]
+            ["select"] `allHave` [("contain", "paint")]
         , testCase "it names no other resource" $
             [text | text <- ["url(", "@import", "src(", "image-set("], text `Text.isInfixOf` Text.toLower stylesheet] @?= []
-        , testCase "every page is laid out for the width of the screen" . withOwner $ \owner -> do
-            bearerPage <- exchangeBody <$> open owner
-            forM_ (bearerPage : fixedPages) (`assertContains` "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
         , testCase "the policy allows the style element of every page and nothing else" . withOwner $ \owner -> do
             store owner [numberedArticle 1]
             bearerPage <- exchangeBody <$> open owner
@@ -93,6 +90,12 @@ rules =
     declaration text = case Text.breakOn ":" text of
         (_, "") -> Nothing
         (name, value) -> Just (Text.strip name, Text.strip (Text.drop 1 value))
+
+-- | Each selector has these declarations, however the stylesheet groups its rules.
+allHave :: [Text] -> [(Text, Text)] -> Assertion
+allHave selectors expected = [(selector, declaration) | selector <- selectors, declaration <- expected, declaration `notElem` declared selector] @?= []
+  where
+    declared selector = [declaration | (group, declarations) <- rules, selector `elem` Text.splitOn ", " group, declaration <- declarations]
 
 -- | The selector of each rule with a color, this color, the one behind it, and the least contrast that the page-design spec allows.
 pairs :: [(Text, Text, Text, Double)]
