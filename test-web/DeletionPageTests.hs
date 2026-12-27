@@ -114,19 +114,18 @@ submissionTests =
             unchanged owner . forM_ (stranger owner : expired : others) $ \holder -> do
                 forM_ [[("confirm", "yes")], []] $ submit holder "delete-collection" >=> assertDenied
                 holdWriteLock owner (submit holder "delete-collection" [("confirm", "yes")]) >>= assertDenied
-        , testCase "a busy, read-only, or corrupt collection is not deleted" . withOwner $ \first -> do
-            store first (map numberedArticle [1 .. 3])
-            (owner, logged) <- logging first
+        , testCase "a busy, read-only, or corrupt collection is not deleted" . withOwner $ \owner -> do
+            store owner (map numberedArticle [1 .. 3])
             let confirmed = submit owner "delete-collection" [("confirm", "yes")]
             unchanged owner . forM_ [holdExclusive, holdWriteLock] $ \hold ->
                 hold owner confirmed >>= assertBusy
-            logged >>= (@?= [])
+            logged owner >>= (@?= [])
 
             damage owner "CREATE TRIGGER reject_deletion BEFORE DELETE ON article BEGIN SELECT RAISE(ABORT, 'rejected'); END"
             unchanged owner (confirmed >>= assertStatus 500)
             damage owner "DELETE FROM collection_meta"
             confirmed >>= assertStatus 500
-            logged >>= (@?= map (messageAbout owner) ["is unavailable", "has corrupt data"])
+            logged owner >>= (@?= map (messageAbout owner) ["is unavailable", "has corrupt data"])
         , testCase "a damaged article prevents the page with the number, but not a confirmed submission" . withOwner $ \owner -> do
             storeCorrupt owner (numberedArticle 9)
             openAt owner "/delete-collection" >>= assertStatus 500
