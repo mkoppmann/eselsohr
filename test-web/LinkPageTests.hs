@@ -8,15 +8,19 @@ A request without exactly one valid scope and lifetime must be rejected, instead
 -}
 module LinkPageTests (linkPageTests) where
 
-import Control.Monad (foldM, forM_)
+import Control.Monad (foldM, forM, forM_)
+import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
-import Data.List (subsequences)
+import Data.List (sort, subsequences)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Data.Time (addUTCTime)
+import Database.SQLite.Simple (Only (..))
+import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Article (Article)
 import Eselsohr.Capability (Permission (..))
+import Faults
 import Holders
 import Markup
 import Test.Tasty (TestTree, testGroup)
@@ -50,7 +54,7 @@ newLinkTests =
                 page <- submit owner "link" (asking chosen "collection") >>= newLink owner >>= open
                 page `contains` [expected]
                 page `lacks` ["No articles yet."]
-            storedGrants (collectionOf owner) >>= (@?= [[], ["add"], ["add", "delegate", "delete", "inspect", "read", "revoke", "state", "tags", "title"]])
+            storedPermissions owner >>= (@?= [[], ["add"], ["add", "delegate", "delete", "inspect", "read", "revoke", "state", "tags", "title"]])
         , testCase "a link that would outlive the presented one shows the deadline of both" . withOwner $ \owner -> do
             holder <- addLink owner (permitting [ReadArticles, Delegate]){until = addUTCTime 3600 (day 3)}
             submit (holder `at` day 0) "link" (asking "read" "collection") >>= (`contains` ["The link expires within 4 days, on 2026-01-04 at 01:00 UTC."])
@@ -168,7 +172,6 @@ deniedTests =
             contributor <- addLink owner (permitting [AddArticles, Delegate])
             limited <- addLink owner (permitting everything){onlyFor = Just target}
             expired <- addLink owner (permitting everything){until = day 0}
-            unknown <- stranger owner
 
             unchanged owner $ do
                 forM_
@@ -179,10 +182,10 @@ deniedTests =
                     , (limited, "read", "collection")
                     , (limited, "read", identifierOf other)
                     , (expired, "read", "collection")
-                    , (unknown, "read", "collection")
+                    , (stranger owner, "read", "collection")
                     ]
                     $ \(holder, permission, scope) -> submit holder "link" (asking permission scope) >>= assertDenied
-                holdWriteLock (collectionOf owner) . forM_ [withoutDelegate, expired, unknown] $ \holder ->
+                holdWriteLock owner . forM_ [withoutDelegate, expired, stranger owner] $ \holder ->
                     submit holder "link" (asking "read" "collection") >>= assertDenied
             submit limited "link" (asking "read" (identifierOf target)) >>= assertStatus 200
         , testCase "a link that can do nothing issues none, so it can’t use up the places for links" . withOwner $ \owner -> do
@@ -234,10 +237,10 @@ rejectedTests =
                     response <- ask person
                     assertStatus 409 response
                     response `contains` ["This collection has no place for another link, so none was created. It accepts links again once enough others have been revoked. Expired links count too."]
-            addLinks (collectionOf owner) 898
+            _ <- addLinks owner (replicate 898 (permitting []))
             refused holder
             ask owner >>= assertStatus 200
-            addLinks (collectionOf owner) 99
+            _ <- addLinks owner (replicate 99 (permitting []))
             refused owner
         ]
   where
@@ -284,3 +287,9 @@ newLink presented response = case [(address, content link) | link <- elements ["
     links -> assertFailure ("unexpected links: " <> show links)
   where
     page = pageOf response
+
+-- | The names of the permissions of each link, in an order that doesn’t depend on the identifiers.
+storedPermissions :: Holder -> IO [[Text]]
+storedPermissions holder = withDatabase holder $ \connection -> do
+    links <- SQL.query_ connection "SELECT id FROM capability"
+    sort <$> forM links (\link -> map fromOnly <$> SQL.query connection "SELECT permission FROM capability_permission WHERE capability_id = ? ORDER BY permission" (link :: Only ByteString))

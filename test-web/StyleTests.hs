@@ -23,6 +23,7 @@ import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Eselsohr.Web.FixedPage (renderFixedPage)
 import Eselsohr.Web.Server (securityHeaders)
 import Eselsohr.Web.Style
+import Holders
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 import WebFixtures
@@ -53,13 +54,12 @@ styleTests =
             lookup "select" rules @?= Just [("contain", "paint")]
         , testCase "it names no other resource" $
             [text | text <- ["url(", "@import", "src(", "image-set("], text `Text.isInfixOf` Text.toLower stylesheet] @?= []
-        , testCase "every page is laid out for the width of the screen" . withCollections $ \_ host -> do
-            bearerPage <- newCollection host >>= ownerPage host
+        , testCase "every page is laid out for the width of the screen" . withOwner $ \owner -> do
+            bearerPage <- exchangeBody <$> open owner
             forM_ (bearerPage : fixedPages) (`assertContains` "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
-        , testCase "the policy allows the style element of every page and nothing else" . withCollections $ \_ host -> do
-            owner <- newCollection host
-            _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Listed" "https://example.com/" (day 0)
-            bearerPage <- ownerPage host owner
+        , testCase "the policy allows the style element of every page and nothing else" . withOwner $ \owner -> do
+            store owner [numberedArticle 1]
+            bearerPage <- exchangeBody <$> open owner
 
             forM_ (bearerPage : fixedPages) $ \html -> do
                 style <- onlyStyle html

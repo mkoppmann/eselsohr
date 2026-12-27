@@ -370,6 +370,7 @@ test-suite eselsohr-web-test
         DeletionPageTests
         EditFormTests
         ExecutableTests
+        Faults
         FlowTests
         Holders
         LinkPageTests
@@ -379,6 +380,7 @@ test-suite eselsohr-web-test
         OpeningPageTests
         PageTests
         RawHttp
+        RenderedPages
         RouteTests
         ServerTests
         SharePageTests

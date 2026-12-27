@@ -7,6 +7,7 @@ For every set of permissions and both scopes, they compare the checks for its fo
 -}
 module PageTests (pageTests) where
 
+import Assertions (valid)
 import Control.Monad (forM_)
 import Data.ByteString.Char8 qualified as Char8
 import Data.Either (isRight)
@@ -32,6 +33,7 @@ import Eselsohr.Web.Offer (mayAddArticles, mayChangeReadState, mayChangeTags, ma
 import Eselsohr.Web.View (Notice (..))
 import Eselsohr.WebUrl (parseWebUrl)
 import Numeric.Natural (Natural)
+import RenderedPages
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
 import WebFixtures

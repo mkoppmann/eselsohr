@@ -9,6 +9,7 @@ The rules for references, labels, titles, and tags are checked on every page of 
 -}
 module StructureTests (structureTests) where
 
+import Assertions (valid)
 import Control.Monad (forM_)
 import Data.ByteString.Lazy qualified as LazyByteString
 import Data.List (subsequences, (\\))
@@ -29,6 +30,7 @@ import Eselsohr.Web.View (Notice (..))
 import Eselsohr.WebUrl (parseWebUrl, renderWebUrl)
 import ListingModel (listingOf)
 import Markup
+import RenderedPages
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, assertEqual, testCase, (@?=))
 import WebFixtures
@@ -216,6 +218,7 @@ grantTable =
     , ([minBound .. maxBound], whole, [second'], [folded "Add an article" "add", visible "link", searching, visible "state", folded "Edit" "edit", folded "Edit" "delete"])
     , ([minBound .. maxBound], whole, [], [visible "add", visible "link"])
     , ([minBound .. maxBound], one, [first'], [visible "link", visible "state", folded "Edit" "edit", folded "Edit" "delete"])
+    , ([minBound .. maxBound], one, [setReadState Read first'], [visible "link", visible "state", folded "Edit" "edit", folded "Edit" "delete"])
     , (filter (/= ReadArticles) [minBound .. maxBound], whole, [], [visible "add", visible "link"])
     , (filter (/= ReadArticles) [minBound .. maxBound], one, [], [visible "link", visible "delete"])
     , ([ReadArticles, Delegate], whole, [first'], [visible "link", searching])

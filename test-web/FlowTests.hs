@@ -418,7 +418,7 @@ submitExpecting status holder button typed page = do
             Box chosen | chosen == any (`fills` field) typed -> Nothing
             _ -> Just (maybe (fieldValue field) snd (find (`fills` field) typed))
     request <- case formMethod form of
-        "post" -> requestFor (formAction form) <$> formRequest "" "" (renderSimpleQuery False fields)
+        "post" -> requestFor (formAction form) <$> formRequest (renderSimpleQuery False fields)
         "get" -> pure (requestFor (formAction form <> decodeUtf8 (renderSimpleQuery True fields)) defaultRequest)
         method -> assertFailure ("a form with the method " <> show method)
     response <- respond holder request

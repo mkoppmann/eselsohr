@@ -8,6 +8,7 @@ No page may contain a bearer except the presented one, or anything about the pre
 -}
 module LinksPageTests (linksPageTests) where
 
+import Assertions (valid)
 import Control.Monad (forM, forM_, zipWithM_, (>=>))
 import Data.ByteString.Lazy qualified as LazyByteString
 import Data.Foldable (toList)
@@ -23,8 +24,10 @@ import Eselsohr.Id (CapabilityId, parseCapabilityId, renderCapabilityId)
 import Eselsohr.Link (mkLinkName)
 import Eselsohr.Store (LinkList (..), LinkTarget (..), ListedLink (..))
 import Eselsohr.Web.LinksPage (renderLinksPage)
+import Faults
 import Holders
 import Markup
+import RenderedPages
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, testCase, (@?=))
 import WebFixtures
@@ -236,7 +239,7 @@ holderTests =
             list <- listed . pageOf <$> openAt owner "/links"
             map (listedOne . childrenOf) list @?= reverse shown
         , testCase "the address selects a page of the list, and a number outside the list the nearest one" . withOwner $ \owner -> do
-            addLinks (collectionOf owner) 60
+            _ <- addLinks owner (replicate 60 (permitting []))
             let page number = do
                     response <- openAt owner ("/links?page=" <> number)
                     assertStatus 200 response
@@ -307,7 +310,7 @@ revocationTests =
                 forM_ [(owner, owner), (tablet, owner), (tablet, tablet), (tablet, neighbor), (blind, owner), (blind, guest), (blind, below)] $ \(holder, target) ->
                     revoke holder target >>= assertDenied
                 submit blind "links" [("link", missingLink)] >>= assertDenied
-                holdWriteLock (collectionOf owner) (submit blind "links" [("link", missingLink)]) >>= assertDenied
+                holdWriteLock owner (submit blind "links" [("link", missingLink)]) >>= assertDenied
             revoke tablet blind >>= assertStatus 303
             listedNames owner >>= (@?= ["Neighbor", "Tablet", "Guest"])
         , testCase "a malformed form revokes nothing" . withOwner $ \owner -> do
@@ -320,10 +323,10 @@ revocationTests =
                 submit holder "links?all&page=3&goto=https://evil.example" [("link", missingLink), ("page", "7")] >>= assertRedirect ("/b/" <> bearerOf holder <> "/links?page=3")
         , testCase "a busy collection keeps the link" . withOwner $ \owner -> do
             identifier <- addLink owner (permitting []) >>= linkOf
-            unchanged owner (holdWriteLock (collectionOf owner) (submit owner "links" [("link", identifier)]) >>= assertBusy)
+            unchanged owner (holdWriteLock owner (submit owner "links" [("link", identifier)]) >>= assertBusy)
         , testCase "the owner makes room for another link" . withOwner $ \owner -> do
             oldest <- addLink owner (permitting []) >>= linkOf
-            addLinks (collectionOf owner) 998
+            _ <- addLinks owner (replicate 998 (permitting []))
             let another = submit owner "link" [("scope", "collection"), ("days", "7")]
             another >>= assertStatus 409
             submit owner "links" [("link", oldest)] >>= assertStatus 303

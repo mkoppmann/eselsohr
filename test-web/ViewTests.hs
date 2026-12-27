@@ -16,6 +16,7 @@ import Eselsohr.Listing
 import Eselsohr.Web.View
 import ListingModel (listingOf)
 import Network.HTTP.Types (Query, parseQuery)
+import RenderedPages
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
 import Test.Tasty.QuickCheck (Gen, arbitrary, choose, conjoin, elements, forAll, forAllShow, listOf, oneof, shuffle, suchThatMap, testProperty, (===))

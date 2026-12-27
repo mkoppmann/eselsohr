@@ -8,6 +8,7 @@ In 'titleTests', an action of the test takes the place of the website, and an ad
 module AdditionTests (additionTests) where
 
 import ArticleForms (edit, mark)
+import Assertions (valid)
 import Control.Concurrent (forkIO, newEmptyMVar, putMVar, takeMVar)
 import Control.Monad (forM, forM_, zipWithM_)
 import Data.ByteString qualified as ByteString
@@ -22,6 +23,7 @@ import Eselsohr.Capability (Permission (..))
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Web.Server (serverSettings)
 import Eselsohr.WebUrl (renderWebUrl)
+import Faults
 import Holders
 import Markup (attribute, elements)
 import Network.Wai (RequestBodyLength (..), requestBodyLength)
@@ -104,11 +106,11 @@ rejectedTests =
             let fourBytes count = Text.replicate count "\x1F434"
             submit owner "add" [("url", fourBytes 8192), ("title", fourBytes 4096)] >>= assertStatus 422
         , testCase "a permitted addition beside a writer stores nothing" . withOwner $ \owner -> unchanged owner $ do
-            busy <- holdWriteLock (collectionOf owner) (submit owner "add" validAddition)
+            busy <- holdWriteLock owner (submit owner "add" validAddition)
             assertBusy busy
             busy `contains` ["The collection is busy. Please try again in a moment."]
         , testCase "the server is busy if it can’t show the page with an invalid addition" . withOwner $ \owner ->
-            holdAfterFirstTransaction (collectionOf owner) (hostOf owner) (\held -> submit owner{hostOf = held} "add" invalidAddition) >>= assertBusy
+            heldAfterFirstTransaction owner (\held -> submit held "add" invalidAddition) >>= assertBusy
         ]
   where
     script = "\"><script>alert(1)</script>"
@@ -128,8 +130,8 @@ bodyTests =
                 exchange (fromIntegral port) (form (ByteString.length body)) >>= (@?= 303) . rawStatus
         , testCase "a body without a declared length or with a different one stores nothing" . withOwner $ \owner ->
             unchanged owner . forM_ [(ChunkedBody, 411), (KnownLength (size + 1), 400), (KnownLength (size - 1), 400)] $ \(declared, status) -> do
-                form <- formRequest (bearerOf owner) "add" body
-                response <- answerOf (hostOf owner) form{requestBodyLength = declared}
+                form <- formTo owner "/add" body
+                response <- respond owner form{requestBodyLength = declared}
                 (show declared, exchangeStatus response) @?= (show declared, status)
         ]
   where
@@ -163,7 +165,7 @@ limitTests =
             store owner [stored]
             contributor <- addLink owner (permitting (allBut [ReadArticles]))
             let submitAll urls = do
-                    limitGrant (collectionOf owner) (bearerOf contributor) 2
+                    damage owner "UPDATE capability SET additions_left = 2 WHERE depth = 1"
                     concat <$> forM urls (\url -> map (replaced url storedUrl) <$> sequence [submit contributor "add" [("url", url), ("title", "Title")], openAt contributor "?added"])
 
             repeated <- submitAll (replicate 3 storedUrl)
@@ -175,8 +177,8 @@ limitTests =
             forM_ [([AddArticles], validAddition, 1), ([AddArticles], invalidAddition, 1), ([ReadArticles, AddArticles], [("url", storedUrl)], 2)] $ \(chosen, addition, transactions) -> withOwner $ \owner -> do
                 store owner [stored]
                 holder <- addLink owner (permitting chosen){additionsLeft = Just 1}
-                (_, (rejected, _)) <- overtakenAt transactions (collectionOf owner) (hostOf holder) (submit holder "add" [("url", "https://example.com/faster"), ("title", "Faster")]) $ \overtaken ->
-                    submitFinding (Just "Found") holder{hostOf = overtaken} addition
+                (_, (rejected, _)) <- overtakenAt transactions holder (submit holder "add" [("url", "https://example.com/faster"), ("title", "Faster")]) $ \overtaken ->
+                    submitFinding (Just "Found") overtaken addition
                 assertStatus 409 rejected
                 rejected `contains` ["so nothing was added now."]
                 rejected `lacks` [urlField, "already contains"]
@@ -196,8 +198,8 @@ deniedTests =
                     requests @?= []
 
             unchanged owner denied
-            holdWriteLock (collectionOf owner) denied
-            corruptArticle (collectionOf owner) "123e4567-e89b-42d3-a456-426614174002" (day 1)
+            holdWriteLock owner denied
+            storeCorrupt owner (numberedArticle 9)
             denied
         , testCase "a link that expires during its addition is denied" . withOwner $ \owner -> do
             store owner [stored]
@@ -219,8 +221,7 @@ deniedTests =
         expired <- addLink owner (permitting [AddArticles]){until = day 1}
         revoked <- addLink owner (permitting [AddArticles])
         removeLink revoked
-        unknown <- stranger owner
-        pure [single, reader, expired, revoked, unknown, owner{bearerOf = "v2.malformed"}]
+        pure [single, reader, expired, revoked, stranger owner, owner{bearerOf = "v2.malformed"}]
 
 titleTests :: TestTree
 titleTests =
