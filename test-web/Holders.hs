@@ -19,15 +19,20 @@ module Holders
     , withClock
     , withTitles
     , logging
+    , messageAbout
 
       -- * Links
     , Link (..)
     , permitting
+    , called
     , unopened
     , everything
     , allBut
     , addLink
     , removeLink
+    , openLink
+    , linkOf
+    , secretOf
 
       -- * Articles
     , article
@@ -56,6 +61,7 @@ module Holders
 import Assertions (requireRight)
 import Control.Monad (forM)
 import Crypto.Random.Entropy (getEntropy)
+import Data.Bifunctor (bimap)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.List ((\\))
@@ -69,7 +75,7 @@ import Database.SQLite.Simple (Only (..), Query (..), SQLData)
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Article (Article (..), Title, mkTitle)
 import Eselsohr.Capability (GrantSnapshot (..), OneTime (..), Permission, Scope (..))
-import Eselsohr.Id (parseCapabilityId, renderArticleId)
+import Eselsohr.Id (parseCapabilityId, renderArticleId, renderCapabilityId, renderCollectionId)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.SQLite.Bearer (bearerHash, newBearer, parseBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromCapabilityBytes, toGrantRows)
@@ -127,12 +133,17 @@ logging holder = do
     (logMessage, logged) <- capturingMessages
     pure (holder{serverOf = application logMessage}, logged)
 
+-- | A message for the operator about the collection, such as @messageAbout owner "is unavailable"@.
+messageAbout :: Holder -> Text -> Text
+messageAbout holder problem = "Collection " <> renderCollectionId (collectionIdentifier (collectionOf holder)) <> " " <> problem <> "."
+
 ------------------------------------------------------------------------
 -- Links
 ------------------------------------------------------------------------
 
 data Link = Link
-    { permissions :: [Permission]
+    { name :: Maybe Text
+    , permissions :: [Permission]
     , onlyFor :: Maybe Article
     , until :: UTCTime
     , oneTime :: Maybe OneTime
@@ -141,7 +152,10 @@ data Link = Link
 
 -- | A usual link to the whole collection that doesn’t expire during a test.
 permitting :: [Permission] -> Link
-permitting chosen = Link chosen Nothing later Nothing Nothing
+permitting chosen = Link Nothing chosen Nothing later Nothing Nothing
+
+called :: Text -> Link -> Link
+called chosen link = link{name = Just chosen}
 
 -- | The same as a one-time link that nobody has opened.
 unopened :: Link -> Link
@@ -164,7 +178,7 @@ addLink holder link = do
         parentIdentifier <- requireRight (fromCapabilityBytes bytes)
         let scope = maybe WholeCollection (OneArticle . articleId) (onlyFor link)
             grant = GrantSnapshot identifier (Just parentIdentifier) scope (Set.fromList (permissions link)) (Just (until link)) (depth + 1) (oneTime link) (additionsLeft link)
-        (row, rows) <- requireRight (toGrantRows (StoredGrant grant (bearerHash bearer) Nothing))
+        (row, rows) <- requireRight (toGrantRows (StoredGrant grant (bearerHash bearer) (name link)))
         SQL.execute connection "INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time, additions_left) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)" row
         SQL.executeMany connection "INSERT INTO capability_permission (capability_id, permission) VALUES (?, ?)" rows
     pure holder{bearerOf = renderBearer bearer}
@@ -173,6 +187,20 @@ addLink holder link = do
 
 removeLink :: Holder -> IO ()
 removeLink holder = removeGrant (collectionOf holder) (bearerOf holder)
+
+-- | The same person after opening a one-time link.
+openLink :: Holder -> IO Holder
+openLink holder = (\bearer -> holder{bearerOf = bearer}) <$> openGrant (collectionOf holder) (bearerOf holder)
+
+-- | The identifier of the holder’s link, by which the holders of the links above it name it.
+linkOf :: Holder -> IO Text
+linkOf holder = do
+    bearer <- requireRight (parseBearer (bearerOf holder))
+    [Only bytes] <- withDatabase (collectionOf holder) $ \connection -> SQL.query connection "SELECT id FROM capability WHERE token_hash = ?" (Only (bearerHash bearer))
+    renderCapabilityId <$> requireRight (fromCapabilityBytes bytes)
+
+secretOf :: Holder -> Text
+secretOf = Text.takeWhileEnd (/= '.') . bearerOf
 
 ------------------------------------------------------------------------
 -- Articles
@@ -207,7 +235,7 @@ openAt holder rest = respondAt holder (requestTo holder rest)
 > submit holder "add" [("url", "https://example.com/")]
 -}
 submit :: (HasCallStack) => Holder -> Text -> [(Text, Text)] -> IO Exchange
-submit holder action fields = submitBody holder action (renderSimpleQuery False [(encodeUtf8 name, encodeUtf8 value) | (name, value) <- fields])
+submit holder action fields = submitBody holder action (renderSimpleQuery False (map (bimap encodeUtf8 encodeUtf8) fields))
 
 submitBody :: (HasCallStack) => Holder -> Text -> ByteString -> IO Exchange
 submitBody holder action body = do
