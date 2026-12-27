@@ -4,7 +4,7 @@ Description : Tests of the page with the forms for links
 
 The tests of the pure page compare the choices that each grant gets with a table, and check the structure of the page on every combination of permissions.
 The other tests send requests to the application, where an address with the identifier of no existing article never leads to a form for the collection.
-"FlowTests" submits the forms, and "LinkPageTests" checks that the operation policy accepts every choice.
+"FlowTests" submits the forms, and "NewLinkPageTests" checks that the operation policy accepts every choice.
 -}
 module SharePageTests (sharePageTests) where
 

@@ -2,7 +2,7 @@
 Module      : WordingTests
 Description : Unit tests of the words for the time and the additions left
 
-"SharePageTests" and "LinkPageTests" compare the words for permissions.
+"SharePageTests" and "NewLinkPageTests" compare the words for permissions.
 -}
 module WordingTests (wordingTests) where
 

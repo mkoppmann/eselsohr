@@ -1,12 +1,12 @@
 {- |
-Module      : LinkPageTests
+Module      : NewLinkPageTests
 Description : Tests of requests for links through the whole application
 
 The tests open the new links that the responses show.
 A request beyond the presenting link, or below one that can do nothing, must receive the same response as an unknown bearer and store no grant, also while another connection writes.
 A request without exactly one valid scope and lifetime must be rejected, instead of being completed with a default.
 -}
-module LinkPageTests (linkPageTests) where
+module NewLinkPageTests (newLinkPageTests) where
 
 import Control.Monad (foldM, forM, forM_)
 import Data.ByteString (ByteString)
@@ -28,8 +28,8 @@ import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
 import WebFixtures
 import Prelude hiding (until)
 
-linkPageTests :: TestTree
-linkPageTests = testGroup "Requests for links" [newLinkTests, deniedTests, rejectedTests]
+newLinkPageTests :: TestTree
+newLinkPageTests = testGroup "Requests for links" [newLinkTests, deniedTests, rejectedTests]
 
 newLinkTests :: TestTree
 newLinkTests =
@@ -237,10 +237,10 @@ rejectedTests =
                     response <- ask person
                     assertStatus 409 response
                     response `contains` ["This collection has no place for another link, so none was created. It accepts links again once enough others have been revoked. Expired links count too."]
-            _ <- addLinks owner (replicate 898 (permitting []))
+            _ <- addLinks owner (replicate 898 (permitting []){until = day 0})
             refused holder
             ask owner >>= assertStatus 200
-            _ <- addLinks owner (replicate 99 (permitting []))
+            _ <- addLinks owner (replicate 99 (permitting []){until = day 0})
             refused owner
         ]
   where
