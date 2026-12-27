@@ -29,6 +29,7 @@ module Holders
     , everything
     , allBut
     , addLink
+    , addLinks
     , removeLink
     , openLink
     , linkOf
@@ -39,12 +40,14 @@ module Holders
     , tagged
     , identifierOf
     , store
+    , withDatabase
 
       -- * Requests
     , open
     , openAt
     , submit
     , submitBody
+    , formTo
     , requestTo
     , respond
     , pageOf
@@ -59,8 +62,8 @@ module Holders
     , unchanged
     ) where
 
-import Assertions (requireRight)
-import Control.Monad (forM)
+import Assertions (requireRight, valid)
+import Control.Monad (forM, forM_)
 import Data.Bifunctor (bimap)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
@@ -70,15 +73,20 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
-import Data.Time (UTCTime)
-import Database.SQLite.Simple (Only (..), Query (..), SQLData)
+import Data.Time (UTCTime, getCurrentTime)
+import Database.SQLite.Simple (Connection, Only (..), Query (..), SQLData)
 import Database.SQLite.Simple qualified as SQL
-import Eselsohr.Article (Article (..), Title, mkTitle, parseTags, retag)
+import Eselsohr.Article (Article (..), Title, mkTitle, parseTags, renderTag, retag, tagList)
 import Eselsohr.Capability (GrantSnapshot (..), OneTime (..), Permission, Scope (..))
-import Eselsohr.Id (parseCapabilityId, renderArticleId, renderCapabilityId, renderCollectionId)
+import Eselsohr.Id (CollectionId, parseCapabilityId, renderArticleId, renderCapabilityId, renderCollectionId)
+import Eselsohr.Link (OpeningValue (..))
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
-import Eselsohr.Store.SQLite.Bearer (bearerHash, newBearer, parseBearer, renderBearer)
-import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromCapabilityBytes, toGrantRows)
+import Eselsohr.Store.SQLite.Bearer (bearerCollection, bearerHash, newBearer, parseBearer, renderBearer)
+import Eselsohr.Store.SQLite.Codec (ArticleRow (..), StoredArticle (..), StoredGrant (..), fromCapabilityBytes, toArticleRow, toGrantRows)
+import Eselsohr.Store.SQLite.Create (createCollection)
+import Eselsohr.Store.SQLite.Holder qualified as SQLite
+import Eselsohr.Store.SQLite.Links qualified as Links
+import Eselsohr.Store.SQLite.Open (withExistingCollection)
 import Eselsohr.Web.Route (route)
 import Eselsohr.WebUrl (WebUrl)
 import GHC.Stack (HasCallStack)
@@ -93,7 +101,7 @@ import Prelude hiding (until)
 
 data Holder = Holder
     { bearerOf :: Text
-    , collectionOf :: Collection
+    , collectionOf :: CollectionId
     , hostOf :: CollectionHost
     , serverOf :: CollectionHost -> Application
     }
@@ -105,16 +113,16 @@ withOwner use = withCollections $ \_ host -> newOwner host >>= use
 -- | The owner of a new collection, on a server that logs nothing and finds no titles.
 newOwner :: CollectionHost -> IO Holder
 newOwner host = do
-    collection <- newCollection host
-    pure (Holder (ownerToken collection) collection host (application ignoreMessages))
+    bearer <- createCollection (hostRandomBytes host) (hostDirectory host) >>= requireRight
+    pure (Holder (renderBearer bearer) (bearerCollection bearer) host (application ignoreMessages))
 
 -- | The owner of another collection on the same server.
 anotherOwner :: Holder -> IO Holder
 anotherOwner holder = (\owner -> owner{serverOf = serverOf holder}) <$> newOwner (hostOf holder)
 
 -- | Someone who knows the identifier of the collection, but guesses the secret.
-stranger :: Holder -> IO Holder
-stranger holder = (\bearer -> holder{bearerOf = bearer}) <$> unknownBearer (collectionOf holder)
+stranger :: Holder -> Holder
+stranger holder = holder{bearerOf = renderBearer (valid (newBearer (collectionOf holder) (ByteString.replicate 32 0xee)))}
 
 -- | The same person at another time.
 at :: Holder -> UTCTime -> Holder
@@ -135,7 +143,7 @@ logging holder = do
 
 -- | A message for the operator about the collection, such as @messageAbout owner "is unavailable"@.
 messageAbout :: Holder -> Text -> Text
-messageAbout holder problem = "Collection " <> renderCollectionId (collectionIdentifier (collectionOf holder)) <> " " <> problem <> "."
+messageAbout holder problem = "Collection " <> renderCollectionId (collectionOf holder) <> " " <> problem <> "."
 
 ------------------------------------------------------------------------
 -- Links
@@ -170,35 +178,44 @@ allBut = (everything \\)
 -- | Store a link below that of the holder, even one that the holder couldn’t issue.
 addLink :: Holder -> Link -> IO Holder
 addLink holder link = do
-    parent <- requireRight (parseBearer (bearerOf holder))
-    bearer <- random 32 >>= requireRight . newBearer collection
-    identifier <- random 6 >>= requireRight . parseCapabilityId . ("123e4567-e89b-42d3-a456-" <>) . Text.pack . concatMap (printf "%02x") . ByteString.unpack
-    withDatabase (collectionOf holder) $ \connection -> do
-        [(bytes, depth)] <- SQL.query connection "SELECT id, depth FROM capability WHERE token_hash = ?" (Only (bearerHash parent))
-        parentIdentifier <- requireRight (fromCapabilityBytes bytes)
+    [added] <- addLinks holder [link]
+    pure added
+
+addLinks :: Holder -> [Link] -> IO [Holder]
+addLinks holder links = withDatabase holder $ \connection -> do
+    [(bytes, depth)] <- SQL.query connection "SELECT id, depth FROM capability WHERE token_hash = ?" (Only (hashOf holder))
+    parent <- requireRight (fromCapabilityBytes bytes)
+    SQL.withTransaction connection . forM links $ \link -> do
+        bearer <- random 32 >>= requireRight . newBearer collection
+        identifier <- random 6 >>= requireRight . parseCapabilityId . ("123e4567-e89b-42d3-a456-" <>) . Text.pack . concatMap (printf "%02x") . ByteString.unpack
         let scope = maybe WholeCollection (OneArticle . articleId) (onlyFor link)
-            grant = GrantSnapshot identifier (Just parentIdentifier) scope (Set.fromList (permissions link)) (Just (until link)) (depth + 1) (oneTime link) (additionsLeft link)
+            grant = GrantSnapshot identifier (Just parent) scope (Set.fromList (permissions link)) (Just (until link)) (depth + 1) (oneTime link) (additionsLeft link)
         (row, rows) <- requireRight (toGrantRows (StoredGrant grant (bearerHash bearer) (name link)))
         SQL.execute connection "INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time, additions_left) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)" row
         SQL.executeMany connection "INSERT INTO capability_permission (capability_id, permission) VALUES (?, ?)" rows
-    pure holder{bearerOf = renderBearer bearer}
+        pure holder{bearerOf = renderBearer bearer}
   where
-    collection = collectionIdentifier (collectionOf holder)
+    collection = collectionOf holder
     random = hostRandomBytes (hostOf holder)
 
+-- | Delete a link and those below it, as a revocation does.
 removeLink :: Holder -> IO ()
-removeLink holder = removeGrant (collectionOf holder) (bearerOf holder)
+removeLink holder = withDatabase holder $ \connection -> SQL.execute connection "DELETE FROM capability WHERE token_hash = ?" (Only (hashOf holder))
 
 -- | The same person after opening a one-time link.
 openLink :: Holder -> IO Holder
-openLink holder = (\bearer -> holder{bearerOf = bearer}) <$> openGrant (collectionOf holder) (bearerOf holder)
+openLink holder = do
+    opened <- withDatabase holder $ \connection -> Links.openLink (SQLite.Holder connection (valid (parseBearer (bearerOf holder))) getCurrentTime) (OpeningValue (ByteString.replicate 32 1))
+    (\bearer -> holder{bearerOf = bearer}) <$> requireRight opened
 
 -- | The identifier of the holder’s link, by which the holders of the links above it name it.
 linkOf :: Holder -> IO Text
 linkOf holder = do
-    bearer <- requireRight (parseBearer (bearerOf holder))
-    [Only bytes] <- withDatabase (collectionOf holder) $ \connection -> SQL.query connection "SELECT id FROM capability WHERE token_hash = ?" (Only (bearerHash bearer))
+    [Only bytes] <- withDatabase holder $ \connection -> SQL.query connection "SELECT id FROM capability WHERE token_hash = ?" (Only (hashOf holder))
     renderCapabilityId <$> requireRight (fromCapabilityBytes bytes)
+
+hashOf :: Holder -> ByteString
+hashOf = bearerHash . valid . parseBearer . bearerOf
 
 secretOf :: Holder -> Text
 secretOf = Text.takeWhileEnd (/= '.') . bearerOf
@@ -218,8 +235,16 @@ tagged = retag . valid . parseTags
 identifierOf :: Article -> Text
 identifierOf = renderArticleId . articleId
 
+-- | Store the articles as new ones.
 store :: Holder -> [Article] -> IO ()
-store = addArticles . collectionOf
+store holder articles = withDatabase holder $ \connection ->
+    SQL.withTransaction connection . forM_ articles $ \added -> do
+        row <- requireRight (toArticleRow (StoredArticle added 0))
+        SQL.execute connection "INSERT INTO article (id, title, title_folded, url, state, created_at, revision) VALUES (?, ?, ?, ?, ?, ?, ?)" row
+        SQL.executeMany connection "INSERT INTO article_tag (article_id, tag) VALUES (?, ?)" [(rowArticleId row, renderTag tag) | tag <- tagList (articleTags added)]
+
+withDatabase :: Holder -> (Connection -> IO a) -> IO a
+withDatabase holder use = withExistingCollection (hostDirectory (hostOf holder)) (collectionOf holder) use >>= requireRight
 
 ------------------------------------------------------------------------
 -- Requests
@@ -243,11 +268,7 @@ submit :: (HasCallStack) => Holder -> Text -> [(Text, Text)] -> IO Exchange
 submit holder action fields = submitBody holder action (renderSimpleQuery False (map (bimap encodeUtf8 encodeUtf8) fields))
 
 submitBody :: (HasCallStack) => Holder -> Text -> ByteString -> IO Exchange
-submitBody holder action body = do
-    form <- formRequest "" "" body
-    respondAt holder form{pathInfo = pathInfo address, queryString = queryString address}
-  where
-    address = requestTo holder ("/" <> action)
+submitBody holder action body = formTo holder ("/" <> action) body >>= respondAt holder
 
 -- | A mistake in an address would otherwise look like a denied link.
 respondAt :: (HasCallStack) => Holder -> Request -> IO Exchange
@@ -255,7 +276,13 @@ respondAt holder request = do
     assertBool "nothing has this address" (isJust (route (requestMethod request) (pathInfo request)))
     respond holder request
 
--- | A GET request for a page, for tests that send a different one.
+-- | A request with this body, for tests that change it.
+formTo :: Holder -> Text -> ByteString -> IO Request
+formTo holder rest body = (\form -> form{pathInfo = pathInfo address, queryString = queryString address}) <$> formRequest body
+  where
+    address = requestTo holder rest
+
+-- | A GET request for a page, for tests that change it.
 requestTo :: Holder -> Text -> Request
 requestTo holder rest = defaultRequest{pathInfo = segments, queryString = query}
   where
@@ -281,7 +308,7 @@ assertRedirect address response = (exchangeStatus response, lookup "Location" (e
 -- | The response is the same as the one to a link that never existed.
 assertDenied :: (HasCallStack) => Exchange -> Assertion
 assertDenied response = do
-    reference <- answerOf (error "a malformed link belongs to no collection") (pageRequest "v2.malformed")
+    reference <- runApplication (application ignoreMessages (error "a malformed link belongs to no collection")) defaultRequest{pathInfo = ["b", "v2.malformed"]}
     assertSameResponse reference response
 
 assertBusy :: (HasCallStack) => Exchange -> Assertion
@@ -301,6 +328,6 @@ unchanged holder action = do
     stored >>= (@?= before)
     pure result
   where
-    stored = withDatabase (collectionOf holder) $ \connection -> do
+    stored = withDatabase holder $ \connection -> do
         tables <- SQL.query_ connection "SELECT name FROM sqlite_schema WHERE type = 'table'"
         forM tables $ \(Only table) -> (table,) <$> (SQL.query_ connection (Query ("SELECT * FROM " <> table)) :: IO [[SQLData]])

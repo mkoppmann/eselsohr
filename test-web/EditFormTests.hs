@@ -14,6 +14,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Eselsohr.Article (Article (..))
 import Eselsohr.Capability (Permission (..))
+import Faults
 import Holders
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, testCase, (@?=))
@@ -102,7 +103,7 @@ titleTests =
             forM_ [1, 2] $ \samples -> do
                 clock <- clockWithSamples samples (day 2) (day 3)
                 submit (holder `withClock` clock) "edit" (edit target "0" "") >>= assertDenied
-            holdAfterFirstTransaction (collectionOf owner) (hostOf owner) (\held -> submit owner{hostOf = held} "edit" (edit target "0" "")) >>= assertBusy
+            heldAfterFirstTransaction owner (\held -> submit held "edit" (edit target "0" "")) >>= assertBusy
         ]
 
 tagsTests :: TestTree
@@ -323,13 +324,13 @@ sharedTests form =
         , testCase "a busy collection asks to try again, and a corrupt one causes messages that only name the collection" . withOwner $ \unaware -> do
             (owner, logged) <- logging unaware
             store owner [target, other]
-            exhaustRevision (collectionOf owner) (articleId other)
-            unchanged owner . forM_ [holdExclusive, holdWriteLock] $ \hold -> hold (collectionOf owner) (send owner (formEdit form target "0")) >>= assertBusy
+            exhaustRevision owner other
+            unchanged owner . forM_ [holdExclusive, holdWriteLock] $ \hold -> hold owner (send owner (formEdit form target "0")) >>= assertBusy
             logged >>= (@?= [])
 
             send owner (formEdit form other "9223372036854775807") >>= assertStatus 500
             -- No stored title has spaces around it.
-            damage (collectionOf owner) "UPDATE article SET title = ' Target '"
+            damage owner "UPDATE article SET title = ' Target '"
             forM_ (editsOf target) $ send owner >=> assertStatus 500
             logged >>= (@?= replicate (1 + length (editsOf target)) (messageAbout owner "has corrupt data"))
         , testCase "a denied edit gets the same response beside a writer or a corrupt article" . withOwner $ \owner -> do
@@ -341,12 +342,11 @@ sharedTests form =
             expired <- addLink owner editing{until = day 1}
             revoked <- addLink owner editing
             removeLink revoked
-            unknown <- stranger owner
 
-            let denied = forM_ [(holder, fields) | holder <- [blind, reader, outside, expired, revoked, unknown], fields <- editsOf target] $ \(holder, fields) -> send holder fields >>= assertDenied
+            let denied = forM_ [(holder, fields) | holder <- [blind, reader, outside, expired, revoked, stranger owner], fields <- editsOf target] $ \(holder, fields) -> send holder fields >>= assertDenied
             unchanged owner denied
-            holdWriteLock (collectionOf owner) denied
-            corruptArticle (collectionOf owner) (identifierOf missing) (day 3)
+            holdWriteLock owner denied
+            storeCorrupt owner missing
             denied
         , testCase "a link that expires during its edit is denied" . withOwner $ \owner -> do
             store owner [target]

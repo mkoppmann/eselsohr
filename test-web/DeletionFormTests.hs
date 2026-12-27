@@ -10,6 +10,7 @@ import ArticleForms
 import Control.Monad (forM_, (>=>))
 import Eselsohr.Article (Article)
 import Eselsohr.Capability (Permission (..))
+import Faults
 import Holders
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
@@ -75,13 +76,12 @@ deletionFormTests =
             expired <- addLink owner (permitting everything){until = day 1}
             revoked <- addLink owner (permitting everything)
             removeLink revoked
-            unknown <- stranger owner
 
             open keeper >>= (`lacks` [bearerOf keeper <> "/delete"])
-            let denied = forM_ [keeper, outside, expired, revoked, unknown] $ \holder -> forM_ [target, missing] $ delete holder >=> assertDenied
+            let denied = forM_ [keeper, outside, expired, revoked, stranger owner] $ \holder -> forM_ [target, missing] $ delete holder >=> assertDenied
             unchanged owner denied
-            holdWriteLock (collectionOf owner) denied
-            corruptArticle (collectionOf owner) (identifierOf missing) (day 3)
+            holdWriteLock owner denied
+            storeCorrupt owner missing
             denied
         , testCase "a malformed article is rejected" . withOwner $ \owner -> do
             store owner [target]
@@ -89,14 +89,14 @@ deletionFormTests =
         , testCase "a busy collection asks to try again, and a corrupt one causes a message that only names the collection" . withOwner $ \unaware -> do
             (owner, logged) <- logging unaware
             store owner [target]
-            unchanged owner . forM_ [holdExclusive, holdWriteLock] $ \hold -> hold (collectionOf owner) (delete owner target) >>= assertBusy
+            unchanged owner . forM_ [holdExclusive, holdWriteLock] $ \hold -> hold owner (delete owner target) >>= assertBusy
             logged >>= (@?= [])
-            damage (collectionOf owner) "DELETE FROM collection_meta"
+            damage owner "DELETE FROM collection_meta"
             delete owner target >>= assertStatus 500
             logged >>= (@?= [messageAbout owner "has corrupt data"])
         , testCase "a deletion that can’t be written fails, but one of a missing article has nothing to write" . withOwner $ \owner -> do
             store owner [target]
-            damage (collectionOf owner) "CREATE TRIGGER reject_deletion BEFORE DELETE ON article BEGIN SELECT RAISE(ABORT, 'rejected'); END"
+            damage owner "CREATE TRIGGER reject_deletion BEFORE DELETE ON article BEGIN SELECT RAISE(ABORT, 'rejected'); END"
             unchanged owner $ do
                 delete owner target >>= assertStatus 500
                 delete owner missing >>= assertStatus 303

@@ -7,6 +7,7 @@ Description : Tests of the page that a link leads to, through the whole applicat
 module BearerPageTests (bearerPageTests) where
 
 import ArticleForms
+import Assertions (valid)
 import Control.Monad (forM, forM_, zipWithM_, (>=>))
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
@@ -14,6 +15,7 @@ import Eselsohr.Article (Article (..))
 import Eselsohr.Capability (Permission (..))
 import Eselsohr.Web.Server (securityHeaders, serverSettings)
 import Eselsohr.WebUrl (parseWebUrl)
+import Faults
 import Holders
 import Markup (contents, elements)
 import Network.Wai.Handler.Warp (defaultSettings, testWithApplicationSettings)
@@ -113,21 +115,19 @@ deniedTests =
             expired <- addLink owner (permitting [ReadArticles]){until = day 1}
             revoked <- addLink owner (permitting [ReadArticles])
             removeLink revoked
-            unknown <- stranger owner
             let elsewhere = owner{bearerOf = "v2.Ej5FZ-ibQtOkVkJmFBdAAA.AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"}
             files <- listDirectory directory
-            forM_ [owner{bearerOf = Text.replicate 1000 "A"}, elsewhere, unknown, expired, revoked] $ open >=> assertDenied
+            forM_ [owner{bearerOf = Text.replicate 1000 "A"}, elsewhere, stranger owner, expired, revoked] $ open >=> assertDenied
             listDirectory directory >>= (@?= files)
         , testCase "a busy collection answers a valid and an unknown secret alike, without a message for the operator" . withOwner $ \unaware -> do
             (owner, logged) <- logging unaware
-            unknown <- stranger owner
-            [known, guessed] <- forM [owner, unknown] (holdExclusive (collectionOf owner) . open)
+            [known, guessed] <- forM [owner, stranger owner] (holdExclusive owner . open)
             assertBusy known
             assertSameResponse known guessed
             logged >>= (@?= [])
         , testCase "a corrupt collection causes a message for the operator that only names the collection" . withOwner $ \unaware -> do
             (owner, logged) <- logging unaware
-            corruptArticle (collectionOf owner) (identifierOf (numberedArticle 1)) (day 1)
+            storeCorrupt owner (numberedArticle 1)
             open owner >>= assertStatus 500
             logged >>= (@?= [messageAbout owner "has corrupt data"])
         ]

@@ -20,6 +20,7 @@ import Eselsohr.Link (OpeningValue (..))
 import Eselsohr.Store (DescribedUnopened (..))
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Web.OpeningPage (renderOpeningPage)
+import Faults
 import Holders
 import Markup
 import Network.Wai (Request, requestMethod)
@@ -101,7 +102,7 @@ submissionTests =
             response <- openWith 1 previous
             holder <- opened previous response
             openWith 1 previous >>= assertSameResponse response
-            holdWriteLock (collectionOf owner) (openWith 1 previous) >>= assertSameResponse response
+            holdWriteLock owner (openWith 1 previous) >>= assertSameResponse response
             openWith 2 previous >>= assertDenied
             openWith 1 holder >>= assertDenied
 
@@ -111,12 +112,12 @@ submissionTests =
             -- The description samples the clock first, and the opening follows, which can’t write to a file that was replaced.
             forM_ [1, 2] $ \transaction -> withUnopened $ \_ unaware -> do
                 (holder, logged) <- logging unaware
-                (expected, overtaken) <- overtakenAt transaction (collectionOf holder) (hostOf holder) (openWith 1 holder) $ \behind -> openWith 1 holder{hostOf = behind}
+                (expected, overtaken) <- overtakenAt transaction holder (openWith 1 holder) (openWith 1)
                 assertStatus 303 expected
                 assertSameResponse expected overtaken
                 logged >>= (@?= [])
         , testCase "a submission from another page that is overtaken is denied" . withUnopened $ \_ holder -> do
-            (_, overtaken) <- overtakenAt 1 (collectionOf holder) (hostOf holder) (openWith 1 holder) $ \behind -> openWith 2 holder{hostOf = behind}
+            (_, overtaken) <- overtakenAt 1 holder (openWith 1 holder) (openWith 2)
             assertDenied overtaken
         , testCase "a missing, repeated, or malformed value opens nothing" . withUnopened $ \_ holder -> do
             let value = encodeUtf8 (opening 1)
@@ -141,10 +142,9 @@ submissionTests =
         , testCase "a link that can’t be opened is denied, also while another connection writes" . withOwner $ \owner -> do
             usual <- addLink owner (permitting everything)
             expired <- addLink owner (unopened (permitting everything)){until = day 1}
-            unknown <- stranger owner
-            let denied = forM_ [owner{bearerOf = "v2.malformed"}, owner, usual, expired, unknown] $ openWith 1 >=> assertDenied
+            let denied = forM_ [owner{bearerOf = "v2.malformed"}, owner, usual, expired, stranger owner] $ openWith 1 >=> assertDenied
             denied
-            holdWriteLock (collectionOf owner) denied
+            holdWriteLock owner denied
             forM_ [owner, usual] $ open >=> assertStatus 200
         ]
 
@@ -154,25 +154,25 @@ failureTests =
         "Failures"
         [ testCase "a busy collection advises to send the form again, which then opens the link" . forM_ [holdExclusive, holdWriteLock] $ \hold -> withUnopened $ \owner unaware -> do
             (holder, logged) <- logging unaware
-            busy <- hold (collectionOf owner) (openWith 1 holder)
+            busy <- hold owner (openWith 1 holder)
             assertBusy busy
             busy `contains` ["The collection is busy.", "let the browser send the form again"]
             logged >>= (@?= [])
             openWith 1 holder >>= assertStatus 303
         , testCase "an opening that can’t be written has the same advice and one message for the operator, and leaves the link unopened" . withUnopened $ \owner unaware -> do
             (holder, logged) <- logging unaware
-            damage (collectionOf owner) "CREATE TRIGGER reject_opening BEFORE UPDATE ON capability BEGIN SELECT RAISE(ABORT, 'rejected'); END"
+            damage owner "CREATE TRIGGER reject_opening BEFORE UPDATE ON capability BEGIN SELECT RAISE(ABORT, 'rejected'); END"
             failed <- openWith 1 holder
             assertStatus 500 failed
             failed `contains` ["let the browser send the form again"]
             logged >>= (@?= [messageAbout owner "is unavailable"])
 
-            damage (collectionOf owner) "DROP TRIGGER reject_opening"
+            damage owner "DROP TRIGGER reject_opening"
             open holder >>= valueOf >>= (@?= 64) . Text.length
             openWith 1 holder >>= assertStatus 303
         , testCase "a repeated submission also gets the advice if the opened link can’t be read" . withUnopened $ \owner holder -> do
             openWith 1 holder >>= assertStatus 303
-            damage (collectionOf owner) "UPDATE capability SET expires_at = NULL WHERE one_time = 'opened'"
+            damage owner "UPDATE capability SET expires_at = NULL WHERE one_time = 'opened'"
             failed <- openWith 1 holder
             assertStatus 500 failed
             failed `contains` ["let the browser send the form again"]

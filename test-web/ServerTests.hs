@@ -32,6 +32,7 @@ import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Web.Answer (bodyLimit, readDeclaredBody)
 import Eselsohr.Web.Route (Route (..), route)
 import Eselsohr.Web.Server hiding (application)
+import Faults
 import GHC.Conc (BlockReason (..), ThreadStatus (..), threadStatus)
 import Holders
 import Network.Socket (Family (..), PortNumber, SocketType (..), close, defaultProtocol, socketPair, socketToHandle)
@@ -218,7 +219,7 @@ parallelTests =
             map (map rawBody) together @?= map (replicate (length rounds)) alone
         , testCase "operator messages of requests that fail at once stay whole" . withCollections $ \_ host -> do
             owners <- mapM (const (newOwner host)) numbers
-            forM_ owners $ \owner -> damage (collectionOf owner) "DELETE FROM collection_meta"
+            forM_ owners (`storeCorrupt` numberedArticle 1)
             meet <- newBarrier (length owners)
 
             written <- withPackets $ \handle receive -> do
@@ -289,9 +290,8 @@ secrecyTests =
     testGroup
         "Secrecy of links"
         [ testCase "a denied link" . withStored $ \owner _ -> do
-            unknown <- stranger owner
             expired <- addLink owner (permitting everything){until = day 0}
-            forM_ [owner{bearerOf = bearerOf owner <> "."}, owner{bearerOf = wellFormed}, unknown, expired] $ \holder -> allFail holder 404 ""
+            forM_ [owner{bearerOf = bearerOf owner <> "."}, owner{bearerOf = wellFormed}, stranger owner, expired] $ \holder -> allFail holder 404 ""
         , testCase "a path or method outside the route table" . withStored $ \owner _ ->
             forM_ [("GET", "/"), ("GET", "/unknown"), ("PUT", "/add"), ("POST", ""), ("DELETE", ""), ("POST", "/unknown")] $ \(method, path) ->
                 assertSecret owner (requestAt "evil.example" method (pathTo owner <> path) ("Content-Length: 0" : foreignOrigin) "") (Just 404) ""
@@ -308,31 +308,31 @@ secrecyTests =
                 rejected ["Content-Length: 21"] "title=%FF&confirm=%FF" (Just 400) ""
                 rejected ["Content-Length: 9"] "title=" Nothing ""
         , testCase "a busy collection" . withStored $ \owner _ ->
-            holdExclusive (collectionOf owner) $ allFail owner 503 ""
+            holdExclusive owner $ allFail owner 503 ""
         , testCase "a corrupt collection" . withStored $ \owner _ -> do
-            damage (collectionOf owner) "DELETE FROM collection_meta"
+            damage owner "DELETE FROM collection_meta"
             allFail owner 500 (lineAbout "has corrupt data" owner)
         , testCase "an unavailable collection" . withStored $ \owner _ -> do
-            damage (collectionOf owner) "PRAGMA user_version = 99"
+            damage owner "PRAGMA user_version = 99"
             allFail owner 500 (lineAbout "is unavailable" owner)
         , testCase "a corrupt article, for each request that reads it" . withStored $ \owner _ -> do
-            damage (collectionOf owner) "UPDATE article SET title = ' Stored '"
+            damage owner "UPDATE article SET title = ' Stored '"
             forM_ [served | served <- servedRequests, (servedPath served, servedStatus served) `notElem` [("/add", 303), ("/link", 200), ("/links", 200), ("/links", 303), ("/open", 404), ("/delete", 303), ("/delete-collection", 303)]] $ \served ->
                 fails owner served 500 (lineAbout "has corrupt data" owner)
         , testCase "a collection that can be read but not written" . withStored $ \owner _ -> do
             forM_ ((,) <$> ["article", "capability"] <*> ["INSERT", "UPDATE", "DELETE"]) $ \(table, event) ->
-                damage (collectionOf owner) ("CREATE TRIGGER reject_" <> table <> event <> " BEFORE " <> event <> " ON " <> table <> " BEGIN SELECT RAISE(ABORT, 'rejected'); END")
+                damage owner ("CREATE TRIGGER reject_" <> table <> event <> " BEFORE " <> event <> " ON " <> table <> " BEGIN SELECT RAISE(ABORT, 'rejected'); END")
             forM_ [served | served <- servedRequests, servedMethod served == "POST", servedStatus served < 400] $ \served ->
                 fails owner served 500 (lineAbout "is unavailable" owner)
         , testCase "an opening that fails" . withStored $ \owner _ -> do
             recipient <- addLink owner (unopened (permitting [ReadArticles]))
             let failing holder = fails holder (Served "POST" "/open" ("opening=" <> openingValue) 303)
-            holdExclusive (collectionOf owner) $ failing recipient 503 ""
-            holdWriteLock (collectionOf owner) $ failing recipient 503 ""
+            holdExclusive owner $ failing recipient 503 ""
+            holdWriteLock owner $ failing recipient 503 ""
             failing (recipient `withClock` throwIO (ErrorCall (Char8.unpack (pathTo recipient <> openingValue)))) 500 "A request failed with an exception of type ErrorCall.\n"
-            damage (collectionOf owner) "CREATE TRIGGER reject_opening BEFORE UPDATE ON capability BEGIN SELECT RAISE(ABORT, 'rejected'); END"
+            damage owner "CREATE TRIGGER reject_opening BEFORE UPDATE ON capability BEGIN SELECT RAISE(ABORT, 'rejected'); END"
             failing recipient 500 (lineAbout "is unavailable" owner)
-            damage (collectionOf owner) "DELETE FROM collection_meta"
+            damage owner "DELETE FROM collection_meta"
             failing recipient 500 (lineAbout "has corrupt data" owner)
         , testCase "an unexpected exception whose text contains the link" . withStored $ \owner _ ->
             allFail (owner `withClock` throwIO (ErrorCall ("failed for " <> Char8.unpack (pathTo owner)))) 500 "A request failed with an exception of type ErrorCall.\n"
@@ -371,7 +371,7 @@ headerTests =
   where
     -- The reply to the owner or to someone who guesses, and the page of a reader afterward.
     outcome host headers known served = withStored $ \owner reader -> do
-        holder <- if known then pure owner else stranger owner
+        let holder = if known then owner else stranger owner
 
         before <- exchangeBody <$> open reader
         (reply, written) <- serveLogged (hostOf owner) (servedRequest host (headers (encodeUtf8 (bearerOf owner))) holder served)
@@ -409,7 +409,7 @@ serveTests =
                 takeMVar reached
                 stop
 
-            holdExclusive (collectionOf owner) (pure ())
+            holdExclusive owner (pure ())
             takeMVar reply >>= either throwIO (@?= Nothing)
             length (Char8.lines written) @?= 1
         ]

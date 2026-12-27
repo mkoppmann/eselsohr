@@ -8,6 +8,7 @@ The other tests send requests to the application, where an address with the iden
 -}
 module SharePageTests (sharePageTests) where
 
+import Assertions (valid)
 import Control.Monad (forM_, (>=>))
 import Data.ByteString.Lazy qualified as LazyByteString
 import Data.List (nub, subsequences)
@@ -24,6 +25,7 @@ import Eselsohr.Web.Offer (mayShare)
 import Eselsohr.Web.SharePage (Shared (..), renderSharePage)
 import Holders
 import Markup
+import RenderedPages
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertEqual, testCase, (@?=))
 import WebFixtures
