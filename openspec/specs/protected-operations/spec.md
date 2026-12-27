@@ -1,4 +1,4 @@
-# protected-article-operations Specification
+# protected-operations Specification
 
 ## Purpose
 How an operation checks the authority of a presented bearer and then does exactly what was checked, both in one SQLite transaction.

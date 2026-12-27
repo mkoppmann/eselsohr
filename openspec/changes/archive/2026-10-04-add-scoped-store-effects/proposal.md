@@ -37,7 +37,7 @@ This change covers milestone M5: application functions read and change articles 
 
 ## Dependencies and approval gates
 
-Depends on the protected article operations of `add-protected-sqlite-storage` (M4), specified in [protected-article-operations](../../../specs/protected-article-operations/spec.md), [bearer-credentials](../../../specs/bearer-credentials/spec.md), and [collection-storage](../../../specs/collection-storage/spec.md), not on the whole web application.
+Depends on the protected article operations of `add-protected-sqlite-storage` (M4), specified in [protected-article-operations](../../../specs/protected-operations/spec.md), [bearer-credentials](../../../specs/bearer-credentials/spec.md), and [collection-storage](../../../specs/collection-storage/spec.md), not on the whole web application.
 Consumes D3 by calling its existing private sealed requests from the handler, and the agreed use of `effectful`.
 The effect interfaces, binding, and result types are settled in [design.md](design.md).
 D5 is not consumed.
