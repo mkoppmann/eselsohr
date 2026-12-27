@@ -154,7 +154,7 @@ refusalTests =
         "Refusals"
         [ refused "a missing collection" (NotOpened Missing) (removeFile . pathIn)
         , refused "a collection with another identity" (NotOpened InvalidMetadata) $ \root -> do
-            identity <- requireRight (toCollectionBytes otherCollection)
+            let identity = toCollectionBytes otherCollection
             SQL.withConnection (pathIn root) $ \connection -> SQL.execute connection "UPDATE collection_meta SET collection_id = ?" (Only identity)
         , refused "a newer schema version" (NotOpened UnsupportedSchema) (changing "PRAGMA user_version = 2")
         , refused "a write-ahead log" (Refused UnsupportedJournal) (changing "PRAGMA journal_mode = WAL")

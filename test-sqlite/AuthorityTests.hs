@@ -51,7 +51,7 @@ authorityTests =
                 assertAutocommit connection
         , testCase "a sixth link is not loaded" . withChain $ \connection -> do
             insertGrant connection (link 1 6)
-            SQL.execute connection "UPDATE capability SET parent_id = ? WHERE id = ?" (valid (toCapabilityBytes (identifierOf 6)), valid (toCapabilityBytes (identifierOf 2)))
+            SQL.execute connection "UPDATE capability SET parent_id = ? WHERE id = ?" (toCapabilityBytes (identifierOf 6), toCapabilityBytes (identifierOf 2))
             -- Loading the link of the owner, which is the sixth one now, would be corruption.
             SQL.execute_ connection "UPDATE capability SET petname = CAST(x'ff' AS TEXT) WHERE parent_id IS NULL"
             use (holderOf connection 5) >>= (@?= Left StoreDenied)
@@ -89,7 +89,7 @@ authorityTests =
         , testCase "the version and the collection of the file are checked again" . withChain $ \connection -> do
             SQL.execute_ connection "PRAGMA user_version = 2"
             use (holderOf connection 1) >>= (@?= Left StoreFault)
-            SQL.execute connection "UPDATE collection_meta SET collection_id = ?" (Only (valid (toCollectionBytes otherCollection)))
+            SQL.execute connection "UPDATE collection_meta SET collection_id = ?" (Only (toCollectionBytes otherCollection))
             use (holderOf connection 1) >>= (@?= Left StoreCorrupt)
         , testGroup
             "each read and each write checks the version of the file and all links above its own"

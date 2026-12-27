@@ -30,7 +30,6 @@ import Data.Bifunctor (first)
 import Data.Either (isRight)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
-import Data.Text qualified as Text
 import Database.SQLite.Simple (Only (..), (:.) (..))
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Authorization (Operation (..), decide, inspectBelow)
@@ -40,6 +39,7 @@ import Eselsohr.Store (GrantSummary (..), LinkList (..), LinkTarget (..), Listed
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Holder (Holder)
 import Eselsohr.Store.SQLite.Internal.Authority (authorizeChain, authorizeRevocation)
+import Eselsohr.Store.SQLite.Internal.GrantRows (grantColumns)
 import Eselsohr.Store.SQLite.Internal.Transaction
 
 ------------------------------------------------------------------------
@@ -51,8 +51,8 @@ type role InspectionRequest nominal
 -- | The checked chain of the presented grant, and whether it may read the articles that the links below it reach.
 data InspectionRequest tx = InspectionRequest ValidChain Bool
 
--- | A grant with its permissions, separated by single spaces, and the title of its article if this may be read.
-type LinkRow = GrantRow :. (Maybe Text, Maybe Text)
+-- | A grant, and the title of its article if this may be read.
+type LinkRow = GrantRow :. Only (Maybe Text)
 
 listLinks :: Holder -> IO (Either StoreError LinkList)
 listLinks holder =
@@ -67,9 +67,14 @@ checkInspection = do
 -- | SQLite never reorders a CROSS JOIN, while it would otherwise walk through all grants of the collection, whose number a holder could then estimate from the time.
 selectLinks :: InspectionRequest tx -> ReadTx tx (ValidChain, [LinkRow])
 selectLinks (InspectionRequest chain mayRead) = do
-    identifier <- decoded (toCapabilityBytes (grantId (NonEmpty.head (chainGrants chain))))
-    rows <- reading $ \connection -> SQL.query connection "WITH RECURSIVE below (id) AS (SELECT id FROM capability WHERE parent_id = ? UNION SELECT child.id FROM below JOIN capability AS child ON child.parent_id = below.id) SELECT link.id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time, additions_left, (SELECT group_concat(permission, ' ') FROM capability_permission WHERE capability_id = link.id), CASE WHEN ? THEN (SELECT title FROM article WHERE article.id = scope_article_id) END FROM below CROSS JOIN capability AS link ON link.id = below.id ORDER BY link.rowid DESC" (identifier, mayRead)
+    let presented = toCapabilityBytes (grantId (NonEmpty.head (chainGrants chain)))
+    rows <- reading $ \connection -> SQL.query connection statement (presented, mayRead)
     pure (chain, rows)
+  where
+    statement =
+        "WITH RECURSIVE below (link) AS (SELECT id FROM capability WHERE parent_id = ? UNION SELECT id FROM below JOIN capability ON parent_id = link) SELECT "
+            <> grantColumns
+            <> ", CASE WHEN ? THEN (SELECT title FROM article WHERE article.id = scope_article_id) END FROM below CROSS JOIN capability ON id = link ORDER BY capability.rowid DESC"
 
 describeLinks :: ValidChain -> [LinkRow] -> Either StoreError LinkList
 describeLinks chain rows = do
@@ -80,14 +85,25 @@ describeLinks chain rows = do
     corrupt = first (const StoreCorrupt)
 
 describeLink :: LinkRow -> Either CodecError (GrantSnapshot, ListedLink)
-describeLink (row :. (permissions, title)) = do
-    StoredGrant grant _ petname <- fromGrantRows row [PermissionRow (rowGrantId row) permission | permission <- foldMap (Text.splitOn " ") permissions]
+describeLink (row :. Only title) = do
+    StoredGrant grant _ petname <- fromGrantRow row
     name <- traverse fromLinkNameText petname
     target <- case grantScope grant of
         WholeCollection -> pure EveryArticle
         OneArticle _ -> SingleArticle <$> traverse fromTitleText title
     deadline <- maybe (Left InvalidValue) Right (grantExpiresAt grant)
-    pure (grant, ListedLink (grantId grant) name (summaryPermissions (summarize grant)) target deadline (grantOneTime grant) (grantAdditionsLeft grant))
+    pure
+        ( grant
+        , ListedLink
+            { linkId = grantId grant
+            , linkName = name
+            , linkPermissions = summaryPermissions (summarize grant)
+            , linkTarget = target
+            , linkExpiresAt = deadline
+            , linkOneTime = grantOneTime grant
+            , linkAdditionsLeft = grantAdditionsLeft grant
+            }
+        )
 
 ------------------------------------------------------------------------
 -- Revoking links
@@ -105,6 +121,5 @@ checkRevocation target = (RevocationRequest target <$) <$> authorizeRevocation t
 
 -- | The schema deletes everything below the link.
 removeLink :: RevocationRequest tx -> WriteTx tx ()
-removeLink (RevocationRequest target) = do
-    identifier <- decoded (toCapabilityBytes target)
-    writing $ \connection -> SQL.execute connection "DELETE FROM capability WHERE id = ?" (Only identifier)
+removeLink (RevocationRequest target) =
+    writing $ \connection -> SQL.execute connection "DELETE FROM capability WHERE id = ?" (Only (toCapabilityBytes target))

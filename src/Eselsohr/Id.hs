@@ -16,6 +16,9 @@ module Eselsohr.Id
     , renderCollectionId
     , renderArticleId
     , renderCapabilityId
+    , collectionUuid
+    , articleUuid
+    , capabilityUuid
     ) where
 
 import Data.Text (Text)
@@ -52,6 +55,15 @@ renderArticleId (ArticleId uuid) = UUID.toText uuid
 
 renderCapabilityId :: CapabilityId -> Text
 renderCapabilityId (CapabilityId uuid) = UUID.toText uuid
+
+collectionUuid :: CollectionId -> UUID
+collectionUuid (CollectionId uuid) = uuid
+
+articleUuid :: ArticleId -> UUID
+articleUuid (ArticleId uuid) = uuid
+
+capabilityUuid :: CapabilityId -> UUID
+capabilityUuid (CapabilityId uuid) = uuid
 
 parseUuid :: Text -> Either IdError UUID
 parseUuid input

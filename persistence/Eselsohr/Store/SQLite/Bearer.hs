@@ -55,12 +55,11 @@ parseBearer input
 
 -- | The secret must have exactly 32 bytes.
 newBearer :: CollectionId -> ByteString -> Either BearerError Bearer
-newBearer collection secret = do
-    unless (ByteString.length secret == 32) (Left InvalidBearer)
-    collectionBytes <- first (const InvalidBearer) (toCollectionBytes collection)
-    let token = "v2." <> encode collectionBytes <> "." <> encode secret
-    pure (Bearer token collection secret (tokenHash collectionBytes secret))
+newBearer collection secret
+    | ByteString.length secret == 32 = Right (Bearer ("v2." <> encode collectionBytes <> "." <> encode secret) collection secret (tokenHash collectionBytes secret))
+    | otherwise = Left InvalidBearer
   where
+    collectionBytes = toCollectionBytes collection
     encode = decodeUtf8 . Base64.encodeUnpadded
 
 {- | The bearer that replaces this one when its link is opened with this value.
@@ -69,8 +68,7 @@ The same value leads to the same bearer again.
 openedBearer :: Bearer -> OpeningValue -> Either BearerError Bearer
 openedBearer (Bearer _ collection secret _) (OpeningValue value) = do
     unless (ByteString.length value == 32) (Left InvalidBearer)
-    collectionBytes <- first (const InvalidBearer) (toCollectionBytes collection)
-    newBearer collection (SHA256.hmac secret ("eselsohr:opening:v2\0" <> collectionBytes <> value))
+    newBearer collection (SHA256.hmac secret ("eselsohr:opening:v2\0" <> toCollectionBytes collection <> value))
 
 renderBearer :: Bearer -> Text
 renderBearer (Bearer original _ _ _) = original

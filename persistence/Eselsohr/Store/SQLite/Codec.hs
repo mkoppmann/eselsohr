@@ -5,7 +5,7 @@ Module      : Eselsohr.Store.SQLite.Codec
 Description : SQLite rows and checked conversions for articles and grants
 
 The rows describe SQL columns, and separate conversions validate their contents.
-A read returns the tags of an article in one text, while a write leaves them out, because they have a table of their own, and adds the folded title.
+A read also returns the tags of an article and the permissions of a grant, while a write leaves them out, because they have tables of their own, and adds the folded title.
 
 Encoding rejects values that storage can’t represent, such as a time with a fraction of a microsecond.
 -}
@@ -13,15 +13,14 @@ module Eselsohr.Store.SQLite.Codec
     ( -- * Stored values and SQL rows
       ArticleRow (..)
     , GrantRow (..)
-    , PermissionRow (..)
     , StoredArticle (..)
     , StoredGrant (..)
 
       -- * Row conversions
     , toArticleRow
     , fromArticleRow
-    , toGrantRows
-    , fromGrantRows
+    , toGrantRow
+    , fromGrantRow
     , fromTitleText
     , fromTagText
     , fromLinkNameText
@@ -45,7 +44,7 @@ module Eselsohr.Store.SQLite.Codec
     , catchConversionErrors
     ) where
 
-import Control.Exception (Handler (..), SomeException, catches, fromException, throwIO)
+import Control.Exception (Handler (..), catches)
 import Control.Monad (unless)
 import Data.Bifunctor (first)
 import Data.Bits (toIntegralSized)
@@ -53,16 +52,15 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Int (Int64)
-import Data.Maybe (isJust)
+import Data.List (find)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding.Error (UnicodeException)
 import Data.Time (Day (..), UTCTime (..), diffTimeToPicoseconds, picosecondsToDiffTime)
-import Data.Traversable (for)
+import Data.UUID.Types (UUID)
 import Data.UUID.Types qualified as UUID
 import Database.SQLite.Simple (FromRow (..), ResultError, ToRow (..), field)
-import Database.SQLite.Simple.Ok (ManyErrors (..))
 import Eselsohr.Article
 import Eselsohr.Capability (GrantSnapshot (..), OneTime (..), Permission (..), Scope (..), hasValidShape, maxDelegationDepth)
 import Eselsohr.Id
@@ -100,26 +98,16 @@ data GrantRow = GrantRow
     , rowPetname :: Maybe Text
     , rowOneTime :: Maybe Text
     , rowAdditionsLeft :: Maybe Int64
+    , rowPermissions :: [Text]
     }
     deriving stock (Eq)
 
+-- | The last column contains the permissions, separated by single spaces, or nothing if there are none.
 instance FromRow GrantRow where
-    fromRow = GrantRow <$> field <*> field <*> field <*> field <*> field <*> field <*> field <*> field <*> field
+    fromRow = GrantRow <$> field <*> field <*> field <*> field <*> field <*> field <*> field <*> field <*> field <*> (maybe [] (Text.splitOn " ") <$> field)
 
 instance ToRow GrantRow where
     toRow GrantRow{..} = toRow (rowGrantId, rowTokenHash, rowParentId, rowScopeArticleId, rowExpiresAt, rowDepth, rowPetname, rowOneTime, rowAdditionsLeft)
-
-data PermissionRow = PermissionRow
-    { rowPermissionGrantId :: ByteString
-    , rowPermission :: Text
-    }
-    deriving stock (Eq)
-
-instance FromRow PermissionRow where
-    fromRow = PermissionRow <$> field <*> field
-
-instance ToRow PermissionRow where
-    toRow PermissionRow{..} = toRow (rowPermissionGrantId, rowPermission)
 
 data StoredArticle = StoredArticle
     { storedArticle :: Article
@@ -140,26 +128,43 @@ data StoredGrant = StoredGrant
 
 toArticleRow :: StoredArticle -> Either CodecError ArticleRow
 toArticleRow StoredArticle{storedArticle = Article{..}, ..} = do
-    identifier <- toUuidBytes (renderArticleId articleId)
     created <- toTimestamp articleCreatedAt
     unless (storedRevision >= 0) (Left UnrepresentableValue)
     revision <- toInt64 storedRevision
 
-    pure (ArticleRow identifier (renderTitle articleTitle) (renderWebUrl articleUrl) (renderTags articleTags) (stateText articleState) created revision)
+    pure
+        ArticleRow
+            { rowArticleId = toArticleBytes articleId
+            , rowTitle = renderTitle articleTitle
+            , rowUrl = renderWebUrl articleUrl
+            , rowTags = renderTags articleTags
+            , rowState = stateText articleState
+            , rowCreatedAt = created
+            , rowRevision = revision
+            }
 
 fromArticleRow :: ArticleRow -> Either CodecError StoredArticle
 fromArticleRow ArticleRow{..} = do
-    identifier <- fromUuidBytes parseArticleId rowArticleId
+    identifier <- fromArticleBytes rowArticleId
     title <- fromTitleText rowTitle
     url <- first (const InvalidValue) $ parseWebUrl rowUrl
     unless (renderWebUrl url == rowUrl && rowRevision >= 0) (Left InvalidValue)
     tags <- normalized parseTags renderTags rowTags
-    state <- case rowState of
-        "unread" -> Right Unread
-        "read" -> Right Read
-        _ -> Left InvalidValue
+    state <- named stateText rowState
 
-    pure (StoredArticle (Article identifier title url tags state (fromTimestamp rowCreatedAt)) (toInteger rowRevision))
+    pure
+        StoredArticle
+            { storedArticle =
+                Article
+                    { articleId = identifier
+                    , articleTitle = title
+                    , articleUrl = url
+                    , articleTags = tags
+                    , articleState = state
+                    , articleCreatedAt = fromTimestamp rowCreatedAt
+                    }
+            , storedRevision = toInteger rowRevision
+            }
 
 fromTitleText :: Text -> Either CodecError Title
 fromTitleText = normalized mkTitle renderTitle
@@ -180,33 +185,35 @@ normalized make render stored = case make stored of
 foldText :: Text -> Text
 foldText = Text.toCaseFold
 
-toGrantRows :: StoredGrant -> Either CodecError (GrantRow, [PermissionRow])
-toGrantRows StoredGrant{storedGrant = grant@GrantSnapshot{..}, ..} = do
+toGrantRow :: StoredGrant -> Either CodecError GrantRow
+toGrantRow StoredGrant{storedGrant = grant@GrantSnapshot{..}, ..} = do
     unless (hasValidShape grant && ByteString.length storedTokenHash == 32) (Left InvalidValue)
-
-    identifier <- toUuidBytes (renderCapabilityId grantId)
-    parent <- traverse (toUuidBytes . renderCapabilityId) grantParentId
-    article <- case grantScope of
-        WholeCollection -> Right Nothing
-        OneArticle scoped -> Just <$> toArticleBytes scoped
     expires <- traverse toTimestamp grantExpiresAt
-    let permissions = [PermissionRow identifier (permissionText permission) | permission <- Set.toAscList grantPermissions]
-    pure (GrantRow identifier storedTokenHash parent article expires (fromIntegral grantDepth) storedPetname (oneTimeText <$> grantOneTime) (fromIntegral <$> grantAdditionsLeft), permissions)
 
-fromGrantRows :: GrantRow -> [PermissionRow] -> Either CodecError StoredGrant
-fromGrantRows GrantRow{..} rows = do
+    pure
+        GrantRow
+            { rowGrantId = toCapabilityBytes grantId
+            , rowTokenHash = storedTokenHash
+            , rowParentId = toCapabilityBytes <$> grantParentId
+            , rowScopeArticleId = case grantScope of
+                WholeCollection -> Nothing
+                OneArticle article -> Just (toArticleBytes article)
+            , rowExpiresAt = expires
+            , rowDepth = fromIntegral grantDepth
+            , rowPetname = storedPetname
+            , rowOneTime = oneTimeText <$> grantOneTime
+            , rowAdditionsLeft = fromIntegral <$> grantAdditionsLeft
+            , rowPermissions = map permissionText (Set.toAscList grantPermissions)
+            }
+
+fromGrantRow :: GrantRow -> Either CodecError StoredGrant
+fromGrantRow GrantRow{..} = do
     unless (ByteString.length rowTokenHash == 32 && rowDepth >= 0 && rowDepth <= fromIntegral maxDelegationDepth) (Left InvalidValue)
-    identifier <- fromUuidBytes parseCapabilityId rowGrantId
-    parent <- traverse (fromUuidBytes parseCapabilityId) rowParentId
+    identifier <- fromCapabilityBytes rowGrantId
+    parent <- traverse fromCapabilityBytes rowParentId
     scope <- maybe (Right WholeCollection) (fmap OneArticle . fromArticleBytes) rowScopeArticleId
-
-    let boundedRows = take 10 rows
-    unless (length boundedRows <= 9) (Left InvalidValue)
-    permissions <- traverse readPermission boundedRows
-    oneTime <- for rowOneTime $ \case
-        "unopened" -> Right Unopened
-        "opened" -> Right Opened
-        _ -> Left InvalidValue
+    permissions <- traverse (named permissionText) rowPermissions
+    oneTime <- traverse (named oneTimeText) rowOneTime
     additions <- traverse (maybe (Left InvalidValue) Right . toIntegralSized) rowAdditionsLeft
 
     let permissionSet = Set.fromList permissions
@@ -222,11 +229,11 @@ fromGrantRows GrantRow{..} rows = do
                 , grantAdditionsLeft = additions
                 }
     unless (Set.size permissionSet == length permissions && hasValidShape grant) (Left InvalidValue)
-    pure (StoredGrant grant rowTokenHash rowPetname)
-  where
-    readPermission PermissionRow{..} = do
-        unless (rowPermissionGrantId == rowGrantId) (Left InvalidValue)
-        maybe (Left InvalidValue) Right (lookup rowPermission [(permissionText p, p) | p <- [minBound .. maxBound]])
+    pure StoredGrant{storedGrant = grant, storedTokenHash = rowTokenHash, storedPetname = rowPetname}
+
+-- | The value that has this name in storage.
+named :: (Bounded a, Enum a) => (a -> Text) -> Text -> Either CodecError a
+named nameOf name = maybe (Left InvalidValue) Right (find ((== name) . nameOf) [minBound .. maxBound])
 
 stateText :: ArticleState -> Text
 stateText Unread = "unread"
@@ -252,14 +259,14 @@ permissionText = \case
 -- Identifier encoding
 ------------------------------------------------------------------------
 
-toCollectionBytes :: CollectionId -> Either CodecError ByteString
-toCollectionBytes = toUuidBytes . renderCollectionId
+toCollectionBytes :: CollectionId -> ByteString
+toCollectionBytes = toUuidBytes . collectionUuid
 
-toArticleBytes :: ArticleId -> Either CodecError ByteString
-toArticleBytes = toUuidBytes . renderArticleId
+toArticleBytes :: ArticleId -> ByteString
+toArticleBytes = toUuidBytes . articleUuid
 
-toCapabilityBytes :: CapabilityId -> Either CodecError ByteString
-toCapabilityBytes = toUuidBytes . renderCapabilityId
+toCapabilityBytes :: CapabilityId -> ByteString
+toCapabilityBytes = toUuidBytes . capabilityUuid
 
 fromCollectionBytes :: ByteString -> Either CodecError CollectionId
 fromCollectionBytes = fromUuidBytes parseCollectionId
@@ -270,8 +277,8 @@ fromCapabilityBytes = fromUuidBytes parseCapabilityId
 fromArticleBytes :: ByteString -> Either CodecError ArticleId
 fromArticleBytes = fromUuidBytes parseArticleId
 
-toUuidBytes :: Text -> Either CodecError ByteString
-toUuidBytes = maybe (Left InvalidValue) (Right . Lazy.toStrict . UUID.toByteString) . UUID.fromText
+toUuidBytes :: UUID -> ByteString
+toUuidBytes = Lazy.toStrict . UUID.toByteString
 
 fromUuidBytes :: (Text -> Either IdError a) -> ByteString -> Either CodecError a
 fromUuidBytes parse bytes = do
@@ -317,14 +324,4 @@ catchConversionErrors action =
     (Right <$> action)
         `catches` [ Handler $ \(_ :: ResultError) -> pure (Left InvalidValue)
                   , Handler $ \(_ :: UnicodeException) -> pure (Left InvalidValue)
-                  , Handler $ \err@(ManyErrors errors) ->
-                        if not (null errors) && all isConversionError errors then pure (Left InvalidValue) else throwIO err
                   ]
-  where
-    isConversionError :: SomeException -> Bool
-    isConversionError exception =
-        isJust (fromException @ResultError exception)
-            || isJust (fromException @UnicodeException exception)
-            || case fromException exception of
-                Just (ManyErrors errors) -> not (null errors) && all isConversionError errors
-                Nothing -> False

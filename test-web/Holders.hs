@@ -82,7 +82,7 @@ import Eselsohr.Id (CollectionId, parseCapabilityId, renderArticleId, renderCapa
 import Eselsohr.Link (OpeningValue (..))
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.SQLite.Bearer (bearerCollection, bearerHash, newBearer, parseBearer, renderBearer)
-import Eselsohr.Store.SQLite.Codec (ArticleRow (..), StoredArticle (..), StoredGrant (..), fromCapabilityBytes, toArticleRow, toGrantRows)
+import Eselsohr.Store.SQLite.Codec (ArticleRow (..), GrantRow (..), StoredArticle (..), StoredGrant (..), fromCapabilityBytes, toArticleRow, toGrantRow)
 import Eselsohr.Store.SQLite.Create (createCollection)
 import Eselsohr.Store.SQLite.Holder qualified as SQLite
 import Eselsohr.Store.SQLite.Links qualified as Links
@@ -192,9 +192,9 @@ addLinks holder links = withDatabase holder $ \connection -> do
         identifier <- random 6 >>= requireRight . parseCapabilityId . ("123e4567-e89b-42d3-a456-" <>) . Text.pack . concatMap (printf "%02x") . ByteString.unpack
         let scope = maybe WholeCollection (OneArticle . articleId) (onlyFor link)
             grant = GrantSnapshot identifier (Just parent) scope (Set.fromList (permissions link)) (Just (until link)) (depth + 1) (oneTime link) (additionsLeft link)
-        (row, rows) <- requireRight (toGrantRows (StoredGrant grant (bearerHash bearer) (name link)))
+        row <- requireRight (toGrantRow (StoredGrant grant (bearerHash bearer) (name link)))
         SQL.execute connection "INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time, additions_left) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)" row
-        SQL.executeMany connection "INSERT INTO capability_permission (capability_id, permission) VALUES (?, ?)" rows
+        SQL.executeMany connection "INSERT INTO capability_permission (capability_id, permission) VALUES (?, ?)" [(rowGrantId row, permission) | permission <- rowPermissions row]
         pure holder{bearerOf = renderBearer bearer}
   where
     collection = collectionOf holder

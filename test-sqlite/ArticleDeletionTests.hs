@@ -23,7 +23,7 @@ articleDeletionTests =
         "Deletion of an article"
         [ testCase "an article is deleted whatever its revision and contents are" $
             forM_ ["revision = 0", "revision = 9223372036854775807, state = 'read'", "title = ' malformed '"] $ \assignment -> withBoth $ \connection owner -> do
-                SQL.execute connection ("UPDATE article SET " <> assignment <> " WHERE id = ?") (Only (valid (toArticleBytes articleIdentifier)))
+                SQL.execute connection ("UPDATE article SET " <> assignment <> " WHERE id = ?") (Only (toArticleBytes articleIdentifier))
                 deleteArticle owner articleIdentifier >>= (@?= Right ())
                 storedArticles connection >>= assertSame [otherArticle]
         , testCase "DeleteArticles alone permits a deletion, and no other permission does" $

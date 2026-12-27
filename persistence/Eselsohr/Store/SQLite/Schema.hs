@@ -23,8 +23,6 @@ module Eselsohr.Store.SQLite.Schema
 
 import Control.Exception (catch)
 import Control.Monad (join, unless)
-import Data.Bifunctor (first)
-import Data.ByteString (ByteString)
 import Data.Int (Int64)
 import Data.Text (Text)
 import Database.SQLite.Simple (Connection (..), Only (..), SQLData, SQLError (..))
@@ -50,19 +48,14 @@ installSchema connection collection = do
         else do
             version <- SQL.query_ connection "PRAGMA main.user_version" :: IO [Only Int64]
             objects <- SQL.query_ connection "SELECT name FROM main.sqlite_schema WHERE name NOT GLOB 'sqlite_*' LIMIT 1" :: IO [Only Text]
-            case prepareInitialization collection version objects of
-                Left err -> pure (Left err)
-                Right identifier -> do
+            if version == [Only 0] && null objects
+                then do
                     mapM_ (SQL.execute_ connection) schema
-                    SQL.execute connection "INSERT INTO collection_meta (singleton, collection_id) VALUES (1, ?)" (Only identifier)
+                    SQL.execute connection "INSERT INTO collection_meta (singleton, collection_id) VALUES (1, ?)" (Only (toCollectionBytes collection))
                     SQL.execute_ connection "PRAGMA main.user_version = 1"
 
                     checkSchemaVersion connection
-
-prepareInitialization :: CollectionId -> [Only Int64] -> [Only Text] -> Either SchemaError ByteString
-prepareInitialization collection versions objects = do
-    unless (versions == [Only 0] && null objects) (Left NonEmptyDatabase)
-    first (const SchemaFault) (toCollectionBytes collection)
+                else pure (Left NonEmptyDatabase)
 
 ------------------------------------------------------------------------
 -- Schema checks

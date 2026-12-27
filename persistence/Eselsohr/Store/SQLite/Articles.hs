@@ -98,7 +98,7 @@ checkRead :: ArticleId -> ReadTx tx (ReadRequest tx)
 checkRead identifier = ReadRequest identifier <$ authorize (ReadArticlesIn (OneArticle identifier))
 
 selectArticle :: ReadRequest tx -> ReadTx tx (Maybe ArticleRow)
-selectArticle (ReadRequest identifier) = decoded (toArticleBytes identifier) >>= selectRow
+selectArticle (ReadRequest identifier) = selectRow (toArticleBytes identifier)
 
 -- | This authorizes nothing, so only the functions that execute a checked request call it.
 selectRow :: ByteString -> Tx mode tx (Maybe ArticleRow)
@@ -129,7 +129,7 @@ selectListing (ListRequest requested focus) = do
     (view, found) <- case focus of
         Nothing -> pure (requested, Nothing)
         Just (ShowArticle identifier) -> do
-            position <- decoded (toArticleBytes identifier) >>= locateArticle (viewLimits requested)
+            position <- locateArticle (viewLimits requested) (toArticleBytes identifier)
             pure (maybe requested (viewAt requested) position, Nothing)
         Just (FindUrl url) -> (,) requested <$> findArticle url
 
@@ -283,9 +283,9 @@ writeArticle generate (AddRequest url title instant acting) = do
         else Accepted <$ countAddition acting
 
 countAddition :: GrantSnapshot -> WriteTx tx ()
-countAddition acting = when (isJust (grantAdditionsLeft acting)) $ do
-    identifier <- decoded (toCapabilityBytes (grantId acting))
-    updateRow "UPDATE capability SET additions_left = additions_left - 1 WHERE id = ?" (Only identifier)
+countAddition acting =
+    when (isJust (grantAdditionsLeft acting)) $
+        updateRow "UPDATE capability SET additions_left = additions_left - 1 WHERE id = ?" (Only (toCapabilityBytes (grantId acting)))
 
 randomArticleId :: (Int -> IO ByteString) -> IO ArticleId
 randomArticleId randomBytes = do
@@ -313,7 +313,6 @@ checkEdit identifier changes revision = EditRequest identifier changes revision 
 
 writeEdit :: EditRequest tx -> WriteTx tx EditResult
 writeEdit (EditRequest identifier changes expected) = do
-    bytes <- decoded (toArticleBytes identifier)
     row <- selectRow bytes
     stored <- decoded (traverse fromArticleRow row)
     case stored of
@@ -330,6 +329,8 @@ writeEdit (EditRequest identifier changes expected) = do
                 SQL.executeMany connection "INSERT INTO article_tag (article_id, tag) VALUES (?, ?)" [(bytes, renderTag tag) | tag <- tagList (articleTags edited)]
             pure Edited
         _ -> pure EditConflict
+  where
+    bytes = toArticleBytes identifier
 
 -- | Update one row that the transaction has read before, so any other number of changed rows is corruption.
 updateRow :: (SQL.ToRow parameters) => SQL.Query -> parameters -> WriteTx tx ()
@@ -352,6 +353,5 @@ checkDeletion :: ArticleId -> WriteTx tx (DeletionRequest tx)
 checkDeletion identifier = DeletionRequest identifier <$ authorize (DeleteArticle identifier)
 
 removeArticle :: DeletionRequest tx -> WriteTx tx ()
-removeArticle (DeletionRequest identifier) = do
-    bytes <- decoded (toArticleBytes identifier)
-    writing $ \connection -> SQL.execute connection "DELETE FROM article WHERE id = ?" (Only bytes)
+removeArticle (DeletionRequest identifier) =
+    writing $ \connection -> SQL.execute connection "DELETE FROM article WHERE id = ?" (Only (toArticleBytes identifier))

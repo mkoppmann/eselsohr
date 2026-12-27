@@ -224,8 +224,8 @@ indexTests =
         ]
   where
     insertion table columns = "WITH RECURSIVE numbered(n, last, key) AS (VALUES (?, ?, ?) UNION ALL SELECT n + 1, last, key FROM numbered WHERE n < last) INSERT INTO " <> table <> " SELECT " <> columns <> " FROM numbered"
-    grantBytes = valid . toCapabilityBytes . identifierOf
-    articleBytes digits = valid (toArticleBytes (valid (parseArticleId ("123e4567-e89b-42d3-a456-426614174" <> digits))))
+    grantBytes = toCapabilityBytes . identifierOf
+    articleBytes digits = toArticleBytes (valid (parseArticleId ("123e4567-e89b-42d3-a456-426614174" <> digits)))
 
 {- | Refuse an index in which an entry stands behind greater ones.
 The statement stores rows with the same key, numbered from its first parameter to its second.

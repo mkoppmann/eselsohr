@@ -521,9 +521,7 @@ addDelegatedReader path =
 
 -- | Add links without permissions below the owner link, in one transaction.
 addLinks :: FilePath -> Int -> IO ()
-addLinks path count = do
-    parent <- requireRight (toCapabilityBytes (identifierOf 1))
-    requireRight =<< withFileAt path (\connection -> SQL.execute connection statement (count, parent))
+addLinks path count = requireRight =<< withFileAt path (\connection -> SQL.execute connection statement (count, toCapabilityBytes (identifierOf 1)))
   where
     statement = "WITH RECURSIVE number(value) AS (SELECT 1 UNION ALL SELECT value + 1 FROM number WHERE value < ?) INSERT INTO capability (id, token_hash, parent_id, expires_at, depth) SELECT randomblob(16), randomblob(32), ?, 0, 1 FROM number"
 
