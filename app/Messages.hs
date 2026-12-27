@@ -62,7 +62,7 @@ resetFailure = \case
     Unopened err -> unchanged (openFailure err)
     NoOwnerGrant -> unchanged ownerless
     NotStored -> unchanged "The new owner link could not be stored, because the command lacks space or write access, or because the collection is damaged."
-    Unconfirmed -> "Storing the new owner link ended with an error, and all previous links to the collection may have ended. Run the command again to get a new owner URL."
+    Unconfirmed -> "Storing the new owner link ended with an error, and all previous links to the collection may have ended. Run the command again to get a new one."
   where
     unchanged reason = "The links were not changed. " <> reason
 

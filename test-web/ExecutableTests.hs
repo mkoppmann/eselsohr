@@ -163,7 +163,7 @@ creationTests =
             files <- listDirectory (directory </> "collections")
             case delete "lock" files of
                 [file] | Just identifier <- Text.stripSuffix ".sqlite" (Text.pack file) -> do
-                    let message = "The owner URL could not be printed. Reset the owner of collection " <> identifier <> " to get another URL.\n"
+                    let message = "The owner link could not be printed. Reset the owner of collection " <> identifier <> " to get another link.\n"
                     (name, finished) @?= (name, Finished (ExitFailure 1) "" (encodeUtf8 message))
                 _ -> assertFailure (name <> " left " <> show files)
         ]
@@ -834,7 +834,7 @@ resetTests =
                 owner <- createOwner directory
                 port <- freePort
                 finished <- withOutput $ \output -> runAs (\command -> command{std_out = UseHandle output}) [dataDirectory directory, publicOrigin] ["reset-owner", identifierOf owner]
-                let message = "The new owner URL could not be printed, and all previous links to collection " <> Char8.pack (identifierOf owner) <> " have ended. Run the command again to get another URL.\n"
+                let message = "The new owner link could not be printed, and all previous links to collection " <> Char8.pack (identifierOf owner) <> " have ended. Run the command again to get another link.\n"
                 (name, finished) @?= (name, Finished (ExitFailure 1) "" message)
                 renewed <- resetOwner directory owner
                 (statuses, _) <- serving [] directory port (mapM (fmap rawStatus . visit port) [owner, renewed])
@@ -855,7 +855,7 @@ resetTests =
                     SQL.execute_ connection "ROLLBACK"
                     status <- waitForProcess process
                     Finished status <$> maybe (pure "") ByteString.hGetContents output <*> maybe (pure "") ByteString.hGetContents errors
-            finished @?= Finished (ExitFailure 1) "" "Storing the new owner link ended with an error, and all previous links to the collection may have ended. Run the command again to get a new owner URL.\n"
+            finished @?= Finished (ExitFailure 1) "" "Storing the new owner link ended with an error, and all previous links to the collection may have ended. Run the command again to get a new one.\n"
             void (resetOwner directory owner)
         , testCase "a collection that can’t be reset gives a message and stays as it is" . withData $ \directory -> do
             let refuses identifier message = run [dataDirectory directory, publicOrigin] ["reset-owner", identifier] >>= (@?= Finished (ExitFailure 1) "" ("The links were not changed. " <> message <> "\n"))
@@ -881,7 +881,7 @@ resetOwner directory owner = do
     finished <- run [dataDirectory directory, publicOrigin] ["reset-owner", identifierOf owner]
     (finishedStatus finished, finishedErrors finished) @?= (ExitSuccess, "")
     (introduction, bearer) <- printedOwner finished
-    introduction @?= "All previous links to collection " <> Char8.pack (identifierOf owner) <> " have ended. Its new owner URL grants full access to it and cannot be shown again:"
+    introduction @?= "All previous links to collection " <> Char8.pack (identifierOf owner) <> " have ended. Its new owner link grants full access to it and cannot be shown again:"
     identifierOf bearer @?= identifierOf owner
     pure bearer
 
@@ -1233,7 +1233,7 @@ createOwner directory = do
     finished <- run [dataDirectory directory, publicOrigin] ["create-collection"]
     (finishedStatus finished, finishedErrors finished) @?= (ExitSuccess, "")
     (introduction, owner) <- printedOwner finished
-    introduction @?= "Created collection " <> Char8.pack (identifierOf owner) <> ". Its owner URL grants full access to it and cannot be shown again:"
+    introduction @?= "Created collection " <> Char8.pack (identifierOf owner) <> ". Its owner link grants full access to it and cannot be shown again:"
     pure owner
 
 printedOwner :: Finished -> IO (ByteString, Bearer)

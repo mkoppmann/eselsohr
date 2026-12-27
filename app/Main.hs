@@ -228,8 +228,8 @@ createOwnerUrl config directory = do
             showOwnerUrl
                 (configPublicOrigin config)
                 bearer
-                ("Created collection " <> collection <> ". Its owner URL grants full access to it and cannot be shown again:")
-                ("The owner URL could not be printed. Reset the owner of collection " <> collection <> " to get another URL.")
+                ("Created collection " <> collection <> ". Its owner link grants full access to it and cannot be shown again:")
+                ("The owner link could not be printed. Reset the owner of collection " <> collection <> " to get another link.")
 
 resetOwnerUrl :: CollectionId -> Config -> CollectionDirectory -> IO ()
 resetOwnerUrl collection config directory = do
@@ -240,8 +240,8 @@ resetOwnerUrl collection config directory = do
             showOwnerUrl
                 (configPublicOrigin config)
                 bearer
-                ("All previous links to collection " <> renderCollectionId collection <> " have ended. Its new owner URL grants full access to it and cannot be shown again:")
-                ("The new owner URL could not be printed, and all previous links to collection " <> renderCollectionId collection <> " have ended. Run the command again to get another URL.")
+                ("All previous links to collection " <> renderCollectionId collection <> " have ended. Its new owner link grants full access to it and cannot be shown again:")
+                ("The new owner link could not be printed, and all previous links to collection " <> renderCollectionId collection <> " have ended. Run the command again to get another link.")
 
 -- | Print the owner URL after the introduction, or stop with the last message. The flush is explicit, because GHC ignores its failure at the end of the process.
 showOwnerUrl :: PublicOrigin -> Bearer -> Text -> Text -> IO ()
