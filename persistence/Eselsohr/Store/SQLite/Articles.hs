@@ -365,12 +365,6 @@ writeEdit (EditRequest identifier changes expected) = do
   where
     bytes = toArticleBytes identifier
 
--- | Update one row that the transaction has read before, so any other number of changed rows is corruption.
-updateRow :: (SQL.ToRow parameters) => SQL.Query -> parameters -> WriteTx tx ()
-updateRow statement parameters = do
-    count <- writing $ \connection -> SQL.execute connection statement parameters >> SQL.changes connection
-    checked $ unless (count == 1) (Left StoreCorrupt)
-
 ------------------------------------------------------------------------
 -- Deleting articles
 ------------------------------------------------------------------------

@@ -31,6 +31,7 @@ module Eselsohr.Store.SQLite.Internal.Transaction
     , sampleClock
     , reading
     , writing
+    , updateRow
     , liftTxIO
     , checked
     , decoded
@@ -209,6 +210,12 @@ reading query = Tx (fmap Right . query . holderConnection)
 
 writing :: (Connection -> IO a) -> WriteTx tx a
 writing = reading
+
+-- | Update one row that the transaction has read before, so any other number of changed rows is corruption.
+updateRow :: (SQL.ToRow parameters) => SQL.Query -> parameters -> WriteTx tx ()
+updateRow statement parameters = do
+    count <- writing $ \connection -> SQL.execute connection statement parameters >> SQL.changes connection
+    checked $ unless (count == 1) (Left StoreCorrupt)
 
 -- | Run an action that has nothing to do with the database, such as a generator.
 liftTxIO :: IO a -> Tx mode tx a
