@@ -20,14 +20,10 @@ module Eselsohr.Store.SQLite.Links
       issueLink
     , LinkLimits (..)
     , linkLimits
-    , checkIssuance
-    , writeLink
 
       -- * Opening one-time links
     , openLink
     , openedLink
-    , checkOpening
-    , writeOpening
     ) where
 
 import Data.ByteString (ByteString)
