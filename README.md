@@ -67,5 +67,4 @@ Without Nix, install the tools for building the [executable](docs/installing.md#
 * [Specs](openspec/specs/): the behavior of Eselsohr in detail.
 * [AGENTS.md](AGENTS.md): the commands and rules for working on the code, for people and agents.
 
-This page describes Eselsohr 2, a rewrite that can’t open the collections of version 1.
-[Version 1](https://github.com/mkoppmann/eselsohr/tree/0ea57063ffea77251e83331b81a1fe87cf4294f0) shows the code base before LLMs touched it.
+[Version 1](https://github.com/mkoppmann/eselsohr/tree/0ea57063ffea77251e83331b81a1fe87cf4294f0) shows the code base before LLMs touched it, and Eselsohr can’t open its collections.

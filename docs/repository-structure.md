@@ -14,8 +14,6 @@
 | `.github/workflows/` | what GitHub runs |
 | `.agents/`, `.claude/` | instructions for coding agents, which OpenSpec generates |
 
-The [README](../README.md) is for everybody who wants to try Eselsohr, the guides for [installing](installing.md) and [operating](operating.md) are for those who run it, and [AGENTS.md](../AGENTS.md) for those who change the code, whether people or agents.
-
 ## Reading the code
 
 Each module begins with a comment on its purpose and on what a caller has to know.

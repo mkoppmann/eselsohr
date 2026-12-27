@@ -4,7 +4,7 @@
 
 The [flake](../../../flake.nix) builds Eselsohr with the versions and flags of the freeze file, but takes GHC from nixpkgs, whose GHC 9.12.5 is still a release candidate.
 The freeze file names the version of `ghc-internal`, which differs in this release candidate, so Cabal rejects its compiler.
-In a prototype of the shell without the pins of `ghc-internal` and `ghc-boot-th`, Cabal used the libraries of the shell and only built Eselsohr.
+Without the pins of `ghc-internal` and `ghc-boot-th`, Cabal uses the libraries of the shell and only builds Eselsohr.
 
 ## Goals / Non-Goals
 

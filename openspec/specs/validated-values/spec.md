@@ -1,7 +1,7 @@
 # validated-values Specification
 
 ## Purpose
-Validated identifiers, titles, tags, searched texts, and web URLs that the rest of Eselsohr 2 can rely on without checking them again.
+Validated identifiers, titles, tags, searched texts, and web URLs that the rest of Eselsohr can rely on without checking them again.
 
 ## Requirements
 

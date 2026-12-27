@@ -118,7 +118,7 @@ Let it run every day:
 Every installation needs its own directory.
 If it is on another disk or a network drive, use one below the mount point, so that the command fails while it isn’t mounted, and a file system with permissions, so that other users can’t read the backups.
 
-Each backup is an SQLite database with a name like `COLLECTION.2026-12-25T20-14-01Z.sqlite`, which ends with its time in UTC.
+Each backup is an SQLite database named `COLLECTION.TIME.sqlite`, with its time in UTC.
 It is deleted once a newer one is older than 30 days, so you can go back this far, and an existing collection always keeps its newest backup.
 The directory therefore needs about 30 times the space of the collections.
 The option `services.eselsohr.backup.days`, or `--days` in front of the directory, changes this number, but a lower one takes effect over several runs, because each deletes at most two backups of a collection.
@@ -199,7 +199,7 @@ An update also brings fixes of the libraries that Eselsohr contains, and new cer
 3. Open a collection, and repeat the backup, with which the new version checks the format of all collections.
    If one of them fails, look for the reason in the output of the command or in the messages of Eselsohr, which `journalctl --unit 'eselsohr*'` or `docker logs eselsohr` shows, or go back to the previous version.
 
-As long as Eselsohr 2 is in development, an update can change the format of the collections without converting them.
+An update can change the format of the collections without converting them.
 The second backup then says that their tables differ, and only the previous version can use them, so go back to it, for example to [export](#exporting-the-articles) the articles.
 
 After going back, the previous version opens the present collections with all their changes.

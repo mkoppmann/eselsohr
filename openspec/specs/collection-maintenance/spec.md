@@ -9,7 +9,7 @@ How an operator backs up, restores, exports, and cleans up collections and repla
 Every command that opens collection files, including the server, SHALL first lock the collections directory and hold this lock until its process ends, whatever the reason.
 A command that replaces or removes stored collections MUST hold it alone, and all others share it.
 A command that doesn’t get the lock MUST fail with a message, without waiting, listening, or changing a collection.
-Other programs, other machines, and versions of Eselsohr without this lock don’t notice it.
+Other programs and other machines don’t notice it.
 
 #### Scenario: Restore while the application runs
 - **WHEN** the operator starts a restore or a cleanup while the server runs on the same collections directory

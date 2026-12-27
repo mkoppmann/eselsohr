@@ -1,7 +1,7 @@
 # Installing Eselsohr
 
 Eselsohr runs on [NixOS](#nixos), in a [container](#container-image), or as an [executable](#executable), and needs a [reverse proxy](operating.md#reverse-proxy) for HTTPS.
-Eselsohr 2 is still in an early stage of development, not ready for production, and can’t open the collections of version 1.
+It’s still in an early stage of development and not ready for production.
 
 Replace `https://bookmarks.example.org` below by the origin under which browsers will reach it.
 
@@ -89,16 +89,15 @@ To use the directory `/srv/eselsohr` instead, prepare it with `install -d -m 700
 
 ## Executable
 
-Download the archive of a [release](https://github.com/mkoppmann/eselsohr/releases) into an empty directory.
+If there is a [release](https://github.com/mkoppmann/eselsohr/releases), download its archive into an empty directory.
 It contains the executable for x86-64 Linux with the glibc of Ubuntu 24.04, Debian 13, or later.
-As long as Eselsohr 2 has no release, build the executable as described below.
 
 ```shell
 tar -xzf eselsohr-*-linux.tar.gz
 cd eselsohr-*-linux/
 ```
 
-For other systems, build the executable in a clone of this repository with [GHC](https://www.haskell.org/ghc/) 9.12.5, [Cabal](https://www.haskell.org/cabal/), and the headers of GMP and zlib:
+Without a release or for another system, build the executable in a clone of this repository with [GHC](https://www.haskell.org/ghc/) 9.12.5, [Cabal](https://www.haskell.org/cabal/), and the headers of GMP and zlib:
 
 ```shell
 cabal update

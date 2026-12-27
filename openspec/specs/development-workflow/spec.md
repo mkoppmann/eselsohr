@@ -1,7 +1,7 @@
 # development-workflow Specification
 
 ## Purpose
-How contributors build and test Eselsohr 2 natively on Linux and macOS, without Nix or a container, how they check it, and what CI verifies.
+How contributors build and test Eselsohr natively on Linux and macOS, without Nix or a container, how they check it, and what CI verifies.
 
 ## Requirements
 
@@ -120,7 +120,7 @@ It MUST fail if the suite misses one, and if the comparison means nothing, becau
 - **THEN** the script shows what this command changed and fails
 
 ### Requirement: Native Linux continuous integration
-Pull requests and pushes to the default branch SHALL build and test Eselsohr 2 natively on x86-64 Linux with the pinned GHC and Cabal, and in a parallel job check the formatting, the lints, and the specs.
+Pull requests and pushes to the default branch SHALL build and test Eselsohr natively on x86-64 Linux with the pinned GHC and Cabal, and in a parallel job check the formatting, the lints, and the specs.
 A run MUST NOT succeed if one of these checks fails, or if a test suite selects no tests.
 HLS is not part of these runs.
 
@@ -155,7 +155,7 @@ A newer push to the same branch or pull request SHALL cancel the run of the work
 The workflows SHALL use the committed pins unchanged.
 Except for releases, those with Cabal SHALL key their cache of GHC, Cabal, and GHCup’s list of versions by operating system, architecture, and both versions, and that of the dependencies also by the project and freeze file.
 The one for Nix SHALL key its cache by the platform, `flake.lock`, and the Nix files for the dependencies.
-No key covers the C compiler and libraries of the runner, and no run is known to have met their update.
+No key covers the C compiler and libraries of the runner, so a cache may not fit after their update.
 
 #### Scenario: Dependency pins change
 - **WHEN** a commit changes the freeze file or the project file
@@ -166,7 +166,7 @@ No key covers the C compiler and libraries of the runner, and no run is known to
 - **THEN** it restores GHC, Cabal, and the dependencies and still builds and tests the current source
 
 ### Requirement: Native macOS continuous verification
-Every night, a workflow SHALL build and test Eselsohr 2 and run its version command on an Apple Silicon runner with one version of macOS, with native GHCup tools and without Nix, and fail if one of these steps fails.
+Every night, a workflow SHALL build and test Eselsohr and run its version command on an Apple Silicon runner with one version of macOS, with native GHCup tools and without Nix, and fail if one of these steps fails.
 It MUST also run when a push to the default branch changes the pins, the tool versions, or the workflow, because other branches only find their own caches and those of this one.
 Without Nix, no other check is verified on macOS, and no platform besides this one and x86-64 Linux.
 
@@ -187,4 +187,4 @@ The README SHALL link to the last commit of version 1, `0ea57063ffea77251e83331b
 
 #### Scenario: Look at version 1
 - **WHEN** a reader follows the link in the README
-- **THEN** GitHub shows the files of version 1, which the default branch no longer contains
+- **THEN** GitHub shows the files of version 1

@@ -11,4 +11,4 @@ The address in the chat already stops working with the opening, and a sender who
 
 Changing it later costs a line in the operation that opens a link, three requirements, and the words on three pages.
 
-Relied on by: [add-one-time-and-limited-links](../changes/archive/2026-12-27-add-one-time-and-limited-links/design.md#one-deadline), from task 1.2.
+Relied on by: the opening of one-time links, and [link-sharing](../specs/link-sharing/spec.md).

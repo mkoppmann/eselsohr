@@ -24,6 +24,6 @@ cabal.project.local~
 !.vscode/extensions.json
 !.vscode/settings.json
 
-# An old checkout can still contain the data of version 1.
+# The data of version 1, which must not be committed
 data/
 .env

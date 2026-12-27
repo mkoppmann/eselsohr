@@ -45,7 +45,7 @@ A new link never has more permissions, a wider scope, or a later deadline than i
 Revoking a link also ends those below it, so without the link of the book club, the one of Alice doesn’t work either.
 
 [`Capability`](../src/Eselsohr/Capability.hs) contains the rules between a link and its parent, and [`Authorization`](../src/Eselsohr/Authorization.hs) decides what a link may do.
-Both are pure functions, so the tests can try them with any grant at any time.
+Both are pure, so the tests can try any grant at any time.
 
 ## Checking a link
 
