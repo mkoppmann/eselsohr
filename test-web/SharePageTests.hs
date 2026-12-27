@@ -8,79 +8,91 @@ The other tests send requests to the application, where an address with the iden
 -}
 module SharePageTests (sharePageTests) where
 
-import Control.Monad (forM_)
+import Control.Monad (forM_, (>=>))
 import Data.ByteString.Lazy qualified as LazyByteString
 import Data.List (nub, subsequences)
 import Data.Maybe (isJust, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (encodeUtf8)
 import Eselsohr.Article (Title, mkTitle)
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId, parseArticleId, renderArticleId)
 import Eselsohr.Listing (Filter (..), unlimited)
 import Eselsohr.Store (DescribedGrant (..), GrantSummary (..))
-import Eselsohr.Store.Runtime (CollectionHost)
 import Eselsohr.Web.Offer (mayShare)
 import Eselsohr.Web.SharePage (Shared (..), renderSharePage)
+import Holders
 import Markup
-import Network.HTTP.Types (Query)
-import Network.Wai (pathInfo, queryString)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertEqual, testCase, (@?=))
 import WebFixtures
 
 sharePageTests :: TestTree
-sharePageTests =
+sharePageTests = testGroup "Page with the forms for links" [renderedTests, requestTests]
+
+renderedTests :: TestTree
+renderedTests =
     testGroup
-        "Page with the forms for links"
+        "Page"
         [ testCase "the form offers what a link of its scope can use, and only reading is chosen at first" $
-            forM_ choiceTable $ \(depth, permissions, scope, shared, expected) -> do
-                let page = render (summaryAt depth (Set.fromList permissions) scope (Just (day 9))) shared
-                assertEqual (show (depth, permissions, scope)) [(value, value == "read", text) | (value, text) <- expected] (choices page)
-                map content (elements ["legend"] page) @?= ["Whoever has the link can"]
+            forM_ choiceTable $ \(depth, chosen, scope, shared, expected) -> do
+                let page = render (childAt depth chosen){summaryScope = scope} shared
+                assertEqual (show (depth, chosen, scope)) [(value, value == "read", text) | (value, text) <- expected] (choices page)
+                contents ["legend"] page @?= ["Whoever has the link can"]
         , testCase "the page tells each holder what the link is about, for whom it works, and what follows from the own link" $ do
-            let everything = Set.fromList [minBound .. maxBound]
-                everyone = "Everyone who has the link can use it until it expires, unless you make it a one-time link."
+            let everyone = "Everyone who has the link can use it until it expires, unless you make it a one-time link."
                 once = ["Make it a one-time link, which only works for whoever opens it first", "A preview in a chat doesn’t use it up. Whoever opens it gets a new address with the same deadline, which works for everyone who has it."]
                 sharing' = ["Create link", "Back to your page"]
                 days = "Days until the link expires"
-                named example = "Name, such as “" <> example <> "” (optional)"
+                nameLike example = "Name, such as “" <> example <> "” (optional)"
                 noChoice = "Without a choice, the link allows nothing."
                 told view = [Text.strip (content element) | (element, around) <- elementsIn ["h1", "h2", "p", "label", "button", "a"] view, null [() | Element "fieldset" _ _ <- around] || Text.strip (content element) == noChoice]
-                holderOf permissions scope = summaryAt 1 permissions scope (Just (day 9))
-                own = ["Your own link expires within 9 days, on 2026-01-10 at 00:00 UTC, and the new one no later."] <> once <> [named "Book club", "Whoever opens the link doesn’t see its name, but those who gave you your own link may."]
-            told (render (summaryAt 0 everything whole Nothing) SharedCollection)
+                own = ["Your own link expires within 9 days, on 2026-01-10 at 00:00 UTC, and the new one no later."] <> once <> [nameLike "Book club", "Whoever opens the link doesn’t see its name, but those who gave you your own link may."]
+            told (render ownerGrant SharedCollection)
                 @?= ["Share this collection", "With someone else", everyone, days]
                     <> once
-                    <> [named "Book club", "Whoever opens the link doesn’t see its name.", "Create link"]
+                    <> [nameLike "Book club", "Whoever opens the link doesn’t see its name.", "Create link"]
                     <> ["With one of your own devices", "Use the new link on your phone or computer instead of the owner link, with which you opened this page. Keep the owner link in a safe place, because it allows everything and never expires."]
                     <> ["The new link allows reading all articles with their tags, and adding, changing, and deleting articles, until it expires.", "Let the device create further links, which can’t do more than its own", days]
                     <> once
-                    <> [named "Phone", "Create link for a device", "Back to your page"]
-            told (render (holderOf everything whole) SharedCollection) @?= ["Share this collection", everyone, days] <> own <> sharing'
-            told (render (holderOf everything whole) (SharedArticle article (Just title))) @?= ["Share this article", "<b>First</b> &amp; \x2069\x202e", everyone, days] <> own <> sharing'
-            told (render (holderOf (Set.fromList [AddArticles, Delegate]) whole) SharedCollection) @?= ["Share this collection", everyone, noChoice, days] <> own <> sharing'
+                    <> [nameLike "Phone", "Create link for a device", "Back to your page"]
+            told (render (childAt 1 everything) SharedCollection) @?= ["Share this collection", everyone, days] <> own <> sharing'
+            told (render (childAt 1 everything) (SharedArticle target (Just title))) @?= ["Share this article", "<b>First</b> &amp; \x2069\x202e", everyone, days] <> own <> sharing'
+            told (render (childAt 1 [AddArticles, Delegate]) SharedCollection) @?= ["Share this collection", everyone, noChoice, days] <> own <> sharing'
         , testCase "a browser accepts only the limits, lifetimes, and names that the server does" $
-            [map (`attribute` field) ["name", "min", "max", "required", "maxlength"] | field <- elements ["input"] (render (summaryAt 1 (Set.fromList [AddArticles, Delegate]) whole (Just (day 9))) SharedCollection), attribute "type" field `elem` [Just "number", Just "text"]]
+            [map (`attribute` field) ["name", "min", "max", "required", "maxlength"] | field <- elements ["input"] (render (childAt 1 [AddArticles, Delegate]) SharedCollection), attribute "type" field `elem` [Just "number", Just "text"]]
                 @?= [[Just "additions", Just "1", Just "1000", Nothing, Nothing], [Just "days", Just "1", Just "36500", Just "", Nothing], [Just "name", Nothing, Nothing, Nothing, Just "100"]]
         , testCase "the choice of reading is described by what the others do without it" $ do
             let deletion = "Without reading, deleting only works for articles that someone knows from another link."
-            forM_ [(SharedCollection, [ChangeTitles, DeleteArticles], ["To change titles, the link also has to allow reading. " <> deletion]), (SharedCollection, [ChangeTitles, ChangeReadState], ["To mark articles as read or change titles, the link also has to allow reading."]), (SharedCollection, [ChangeTags, ChangeTitles, ChangeReadState], ["To mark articles as read, change titles, or change tags, the link also has to allow reading."]), (SharedCollection, [AddArticles, DeleteArticles], [deletion]), (SharedCollection, [AddArticles], []), (SharedArticle article Nothing, [ChangeTitles, DeleteArticles], ["To change its title, the link also has to allow reading."]), (SharedArticle article Nothing, [ChangeTags], ["To change its tags, the link also has to allow reading."]), (SharedArticle article Nothing, [DeleteArticles], [])] $ \(shared, others, expected) -> do
-                let page = render (summaryAt 1 (Set.fromList (ReadArticles : Delegate : others)) whole (Just (day 9))) shared
-                [map content (described page box) | box <- elements ["input"] page, attribute "value" box == Just "read"] @?= [expected]
-        , testCase "a grant whose links could do nothing gets no forms" $
-            forM_ [(1, [ReadArticles, AddArticles], WholeCollection), (4, [minBound .. maxBound], WholeCollection), (1, [Delegate, InspectLinks, RevokeLinks], WholeCollection), (1, [ChangeTitles, ChangeTags, ChangeReadState, DeleteArticles, Delegate], WholeCollection), (1, [AddArticles, ChangeTitles, ChangeTags, Delegate], OneArticle article)] $ \(depth, permissions, scope) ->
-                (depth, permissions, mayShare (summaryAt depth (Set.fromList permissions) whole Nothing) scope) @?= (depth, permissions, False)
+            forM_
+                [ (SharedCollection, [ChangeTitles, DeleteArticles], ["To change titles, the link also has to allow reading. " <> deletion])
+                , (SharedCollection, [ChangeTitles, ChangeReadState], ["To mark articles as read or change titles, the link also has to allow reading."])
+                , (SharedCollection, [ChangeTags, ChangeTitles, ChangeReadState], ["To mark articles as read, change titles, or change tags, the link also has to allow reading."])
+                , (SharedCollection, [AddArticles, DeleteArticles], [deletion])
+                , (SharedCollection, [AddArticles], [])
+                , (SharedArticle target Nothing, [ChangeTitles, DeleteArticles], ["To change its title, the link also has to allow reading."])
+                , (SharedArticle target Nothing, [ChangeTags], ["To change its tags, the link also has to allow reading."])
+                , (SharedArticle target Nothing, [DeleteArticles], [])
+                ]
+                $ \(shared, others, expected) -> do
+                    let page = render (childAt 1 (ReadArticles : Delegate : others)) shared
+                    [map content (described page box) | box <- elements ["input"] page, attribute "value" box == Just "read"] @?= [expected]
+        , testCase "a grant whose links could do nothing gets no forms"
+            $ forM_
+                [ (1, [ReadArticles, AddArticles], WholeCollection)
+                , (4, everything, WholeCollection)
+                , (1, [Delegate, InspectLinks, RevokeLinks], WholeCollection)
+                , (1, [ChangeTitles, ChangeTags, ChangeReadState, DeleteArticles, Delegate], WholeCollection)
+                , (1, [AddArticles, ChangeTitles, ChangeTags, Delegate], OneArticle target)
+                ]
+            $ \(depth, chosen, scope) -> (depth, chosen, mayShare (childAt depth chosen) scope) @?= (depth, chosen, False)
         , testCase "only the owner gets a form for a device, and only for the collection" $ do
-            let owner = summaryAt 0 (Set.fromList [minBound .. maxBound]) whole Nothing
-                holder = summaryAt 1 (Set.fromList [minBound .. maxBound]) whole (Just (day 9))
-                shown page = (map content (elements ["h2"] page), map content (elements ["button"] page))
-            shown (render owner SharedCollection) @?= (["With someone else", "With one of your own devices"], ["Create link", "Create link for a device"])
-            shown (render owner (SharedArticle article (Just title))) @?= ([], ["Create link"])
-            shown (render holder SharedCollection) @?= ([], ["Create link"])
-            [(attribute "value" field, attribute "type" field, isJust (attribute "checked" field)) | form <- drop 1 (elements ["form"] (render owner SharedCollection)), field <- elements ["input"] [form], attribute "name" field == Just "permission"]
+            let shown page = (contents ["h2"] page, contents ["button"] page)
+            shown (render ownerGrant SharedCollection) @?= (["With someone else", "With one of your own devices"], ["Create link", "Create link for a device"])
+            shown (render ownerGrant (SharedArticle target (Just title))) @?= ([], ["Create link"])
+            shown (render (childAt 1 everything) SharedCollection) @?= ([], ["Create link"])
+            [(attribute "value" field, attribute "type" field, isJust (attribute "checked" field)) | form <- drop 1 (elements ["form"] (render ownerGrant SharedCollection)), field <- elements ["input"] [form], attribute "name" field == Just "permission"]
                 @?= [(Just "read add title tags state delete", Just "hidden", False), (Just "delegate inspect revoke", Just "checkbox", False)]
         , testCase "every form states its scope and lifetime once, and offers a one-time link without choosing it" . overEveryPage $ \shared page ->
             forM_ (elements ["form"] page) $ \form -> do
@@ -100,63 +112,62 @@ sharePageTests =
                 [(attribute "class" note, content note) | field <- elements ["input"] [choices'], attribute "value" field == Just "add", note <- described page field]
                     @?= [(Just "with-reading", "The link also shows all articles, unless you uncheck reading.") | all (`elem` offers) ["read", "add"]]
         , testCase "the way back and the target of the forms keep the list, its page, and the article" $ do
-            let reader = summaryAt 1 (Set.fromList [ReadArticles, Delegate]) whole Nothing
+            let reader = childAt 1 [ReadArticles, Delegate]
                 addresses shared grant = (mapMaybe (attribute "action") (elements ["form"] page), mapMaybe (attribute "href") (elements ["a"] page))
                   where
                     page = parsePage (LazyByteString.toStrict (renderSharePage "token" (unlimited Everything 2) (DescribedGrant (day 0) grant) shared))
-                place = renderArticleId article
-            addresses SharedCollection reader{summaryExpiresAt = Just (day 9)} @?= (["/b/token/link?all&page=2"], ["/b/token?all&page=2"])
-            addresses (SharedArticle article (Just title)) reader @?= (["/b/token/link?all&page=2&article=" <> place], ["/b/token?all&page=2#" <> anchorOf article])
-            addresses (SharedArticle article (Just title)) reader{summaryScope = one} @?= (["/b/token/link?all&page=2&article=" <> place], ["/b/token?all&page=2"])
-            addresses (SharedArticle article Nothing) reader{summaryPermissions = Set.fromList [DeleteArticles, Delegate], summaryIssuable = Set.singleton DeleteArticles} @?= (["/b/token/link?all&page=2&article=" <> place], ["/b/token?all&page=2"])
+                place = renderArticleId target
+            addresses SharedCollection reader @?= (["/b/token/link?all&page=2"], ["/b/token?all&page=2"])
+            addresses (SharedArticle target (Just title)) reader @?= (["/b/token/link?all&page=2&article=" <> place], ["/b/token?all&page=2#" <> anchorOf target])
+            addresses (SharedArticle target (Just title)) reader{summaryScope = one} @?= (["/b/token/link?all&page=2&article=" <> place], ["/b/token?all&page=2"])
+            addresses (SharedArticle target Nothing) reader{summaryPermissions = Set.fromList [DeleteArticles, Delegate], summaryIssuable = Set.singleton DeleteArticles} @?= (["/b/token/link?all&page=2&article=" <> place], ["/b/token?all&page=2"])
             addresses SharedNothing reader @?= ([], ["/b/token?all&page=2"])
         , testCase "every identifier is unique, every reference has a target, and every field has a label" . overEveryPage $ \_ page -> disconnected page @?= []
         , testCase "the title of the article stays text, of unknown language and direction, and in a block of its own" $ do
-            let page = render (summaryAt 1 (Set.fromList [ReadArticles, Delegate]) whole Nothing) (SharedArticle article (Just title))
+            let page = render (childAt 1 [ReadArticles, Delegate]) (SharedArticle target (Just title))
             [(attribute "lang" block, attribute "dir" block, content block) | (Element "strong" _ _, block@(Element "p" _ _) : _) <- withAncestors page] @?= [(Just "", Just "auto", "<b>First</b> &amp; \x2069\x202e")]
-        , testCase "a holder who can’t create links gets its own page without a button, also if only links to one article would do nothing" . withCollections $ \_ host -> do
-            owner <- newCollection host
-            stored <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Stored" "https://example.com/stored" (day 0)
-            let allBut permission = Set.delete permission (Set.fromList [minBound .. maxBound])
-            forM_ [(1, allBut Delegate, WholeCollection), (2, allBut Delegate, OneArticle stored)] $ \(number, permissions, scope) -> do
-                holder <- addGrant owner number permissions scope later
-                own <- answerOf host (pageRequest holder)
-                assertMissing (exchangeBody own) "/link"
-                forM_ [[], [("article", Just (encodeUtf8 (renderArticleId stored)))], [("article", Nothing)]] $ \query -> do
-                    answer <- sharing host holder query
-                    assertSameResponse own answer
-
-            contributor <- addGrant owner 3 (Set.fromList [AddArticles, Delegate]) WholeCollection later
-            own <- answerOf host (pageRequest contributor)
-            sharing host contributor [("article", Just (encodeUtf8 (renderArticleId stored)))] >>= assertSameResponse own
-        , testCase "an article that is gone, or a malformed identifier, has no form" . withCollections $ \_ host -> do
-            owner <- newCollection host
-            _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Stored" "https://example.com/stored" (day 0)
-            forM_ [Just "123e4567-e89b-42d3-a456-426614174009", Just "123E4567-e89b-42d3-a456-426614174002", Just "collection", Just "", Just "\xff", Nothing] $ \named -> do
-                response <- sharing host (ownerToken owner) [("article", named)]
-                let page = parsePage (exchangeBody response)
-                (named, exchangeStatus response, elements ["form"] page) @?= (named, 200, [])
-                [content message | message <- elements ["p"] page, attribute "class" message == Just "error"] @?= ["This article no longer exists, so it can’t be shared."]
-        , testCase "a holder who can’t read gets a form without a title, whether the article exists or not" . withCollections $ \_ host -> do
-            owner <- newCollection host
-            _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Stored" "https://example.com/stored" (day 0)
-            holder <- addGrant owner 1 (Set.fromList [DeleteArticles, Delegate]) WholeCollection later
-            [stored, missing] <- mapM (\identifier -> exchangeBody <$> sharing host holder [("article", Just identifier)]) ["123e4567-e89b-42d3-a456-426614174002", "123e4567-e89b-42d3-a456-426614174009"]
-            assertMissing stored "Stored"
-            choices (parsePage stored) @?= [("delete", False, "delete the article permanently"), ("delegate", False, "create further links to the article, which can’t do more than this one")]
-            map content (elements ["main"] (parsePage missing)) @?= map content (elements ["main"] (parsePage stored))
-        , testCase "a link limited to one article shares this article, whatever the address says" . withCollections $ \_ host -> do
-            owner <- newCollection host
-            target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Target" "https://example.com/target" (day 0)
-            _ <- addArticle owner "123e4567-e89b-42d3-a456-426614174003" "Other" "https://example.com/other" (day 0)
-            holder <- addGrant owner 1 (Set.fromList [ReadArticles, Delegate]) (OneArticle target) later
-            pages <- mapM (fmap exchangeBody . sharing host holder) [[], [("article", Just "123e4567-e89b-42d3-a456-426614174003")], [("article", Nothing)]]
-            nub pages @?= take 1 pages
-            mapM_ (`assertContains` "value=\"123e4567-e89b-42d3-a456-426614174002\"") pages
         ]
 
-sharing :: CollectionHost -> Text -> Query -> IO Exchange
-sharing host bearer query = answerOf host (pageRequest bearer){pathInfo = ["b", bearer, "link"], queryString = query}
+requestTests :: TestTree
+requestTests =
+    testGroup
+        "Requests"
+        [ testCase "a holder who can’t create links gets its own page without a button, also if only links to one article would do nothing" . withOwner $ \owner -> do
+            store owner [stored]
+            forM_ [permitting (allBut [Delegate]), (permitting (allBut [Delegate])){onlyFor = Just stored}] $ \link -> do
+                holder <- addLink owner link
+                own <- open holder
+                own `lacks` ["/link"]
+                forM_ ["/link", "/link?article=" <> identifierOf stored, "/link?article"] $ openAt holder >=> assertSameResponse own
+
+            contributor <- addLink owner (permitting [AddArticles, Delegate])
+            own <- open contributor
+            openAt contributor ("/link?article=" <> identifierOf stored) >>= assertSameResponse own
+        , testCase "an article that is gone, or a malformed identifier, has no form" . withOwner $ \owner -> do
+            store owner [stored]
+            forM_ ["=" <> identifierOf missing, "=" <> Text.toUpper (identifierOf stored), "=collection", "=", "=%FF", ""] $ \value -> do
+                response <- openAt owner ("/link?article" <> value)
+                let page = pageOf response
+                (value, exchangeStatus response, elements ["form"] page) @?= (value, 200, [])
+                [content message | message <- elements ["p"] page, attribute "class" message == Just "error"] @?= ["This article no longer exists, so it can’t be shared."]
+        , testCase "a holder who can’t read gets a form without a title, whether the article exists or not" . withOwner $ \owner -> do
+            store owner [stored]
+            holder <- addLink owner (permitting [DeleteArticles, Delegate])
+            [existing, gone] <- mapM (openAt holder . ("/link?article=" <>) . identifierOf) [stored, missing]
+            existing `lacks` ["Stored"]
+            choices (pageOf existing) @?= [("delete", False, "delete the article permanently"), ("delegate", False, "create further links to the article, which can’t do more than this one")]
+            contents ["main"] (pageOf gone) @?= contents ["main"] (pageOf existing)
+        , testCase "a link limited to one article shares this article, whatever the address says" . withOwner $ \owner -> do
+            store owner [stored, other]
+            holder <- addLink owner (permitting [ReadArticles, Delegate]){onlyFor = Just stored}
+            pages <- mapM (openAt holder) ["/link", "/link?article=" <> identifierOf other, "/link?article"]
+            nub (map exchangeBody pages) @?= take 1 (map exchangeBody pages)
+            forM_ pages (`contains` ["value=\"" <> identifierOf stored <> "\""])
+        ]
+  where
+    stored = numberedArticle 1
+    other = numberedArticle 2
+    missing = numberedArticle 3
 
 ------------------------------------------------------------------------
 -- Pages
@@ -165,17 +176,17 @@ sharing host bearer query = answerOf host (pageRequest bearer){pathInfo = ["b", 
 -- | The depth, permissions, and scope of a grant, and what its page is about, with the value and the text of each choice.
 choiceTable :: [(Int, [Permission], Scope, Shared, [(Text, Text)])]
 choiceTable =
-    [ (1, [minBound .. maxBound], whole, SharedCollection, collectionChoices <> [("delegate inspect revoke", furtherLinks)])
-    , (3, [minBound .. maxBound], whole, SharedCollection, collectionChoices)
-    , (1, [minBound .. maxBound], whole, oneShared, articleChoices <> [("delegate inspect revoke", furtherLinksTo)])
-    , (3, [minBound .. maxBound], one, oneShared, articleChoices)
+    [ (1, everything, whole, SharedCollection, collectionChoices <> [("delegate inspect revoke", furtherLinks)])
+    , (3, everything, whole, SharedCollection, collectionChoices)
+    , (1, everything, whole, oneShared, articleChoices <> [("delegate inspect revoke", furtherLinksTo)])
+    , (3, everything, one, oneShared, articleChoices)
     , (2, [ReadArticles, Delegate, RevokeLinks], whole, SharedCollection, take 1 collectionChoices <> [("delegate revoke", furtherLinks)])
-    , (3, filter (/= ReadArticles) [minBound .. maxBound], whole, SharedCollection, [("add", "add articles")])
-    , (3, filter (/= ReadArticles) [minBound .. maxBound], one, SharedArticle article Nothing, [("delete", "delete the article permanently")])
+    , (3, allBut [ReadArticles], whole, SharedCollection, [("add", "add articles")])
+    , (3, allBut [ReadArticles], one, SharedArticle target Nothing, [("delete", "delete the article permanently")])
     , (1, [AddArticles, Delegate], whole, SharedCollection, [("add", "add articles"), ("delegate", furtherLinks)])
     ]
   where
-    oneShared = SharedArticle article (Just title)
+    oneShared = SharedArticle target (Just title)
     collectionChoices = [("read", "read all articles with their tags, also those added later"), ("add", "add articles"), ("state", "mark articles as read or unread, for everyone"), ("title", "change titles"), ("tags", "change tags"), ("delete", "delete articles permanently")]
     articleChoices = [("read", "read the article and its tags"), ("state", "mark the article as read or unread, for everyone"), ("title", "change the title of the article"), ("tags", "change the tags of the article"), ("delete", "delete the article permanently")]
     furtherLinks = "create further links, which can’t do more than this one"
@@ -198,17 +209,24 @@ overEveryPage check =
     forM_ [(grant, shared) | permissions <- subsequences [minBound .. maxBound], (scope, shared) <- pages, deadline <- [Nothing, Just (day 9)], let { grant = summaryAt 1 (Set.fromList permissions) scope deadline }, mayShare grant (summaryScope grant)] $ \(grant, shared) ->
         check shared (render grant shared)
   where
-    pages = [(whole, SharedCollection), (whole, SharedArticle article (Just title)), (one, SharedArticle article Nothing), (whole, SharedNothing)]
+    pages = [(whole, SharedCollection), (whole, SharedArticle target (Just title)), (one, SharedArticle target Nothing), (whole, SharedNothing)]
+
+ownerGrant :: GrantSummary
+ownerGrant = summaryAt 0 (Set.fromList everything) whole Nothing
+
+-- | A grant for the collection at this depth, with these permissions.
+childAt :: Int -> [Permission] -> GrantSummary
+childAt depth chosen = summaryAt depth (Set.fromList chosen) whole (Just (day 9))
 
 render :: GrantSummary -> Shared -> [Node]
 render grant = parsePage . LazyByteString.toStrict . renderSharePage "token" (unlimited OnlyUnread 1) (DescribedGrant (day 0) grant)
 
 whole, one :: Scope
 whole = WholeCollection
-one = OneArticle article
+one = OneArticle target
 
-article :: ArticleId
-article = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174002")
+target :: ArticleId
+target = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174002")
 
 title :: Title
 title = valid (mkTitle "<b>First</b> &amp; \x2069\x202e")
