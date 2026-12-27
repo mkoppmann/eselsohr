@@ -3,7 +3,7 @@ Module      : Eselsohr.WebUrl
 Description : Validated HTTP and HTTPS bookmark URLs
 
 A t'WebUrl' is an absolute HTTP or HTTPS URL with a nonempty host, no user information, and an omitted or default port.
-'parseWebUrl' normalizes the scheme and host, removes explicit default ports, and encodes Unicode text.
+'parseWebUrl' normalizes the scheme and host, removes explicit default ports, and encodes Unicode text and the other characters that browsers show in an address.
 It accepts local and private hosts, so a fetch still needs the checks of "Eselsohr.Fetch.Address".
 -}
 module Eselsohr.WebUrl
@@ -59,9 +59,23 @@ parseWith :: (String -> Maybe URI) -> Text -> Either WebUrlError URI
 parseWith parser input = do
     when (isTooLong input) (Left UrlTooLong)
     when (Text.any forbidden input) (Left InvalidUrlSyntax)
-    maybe (Left InvalidUrlSyntax) Right . parser . URI.escapeURIString isAscii $ Text.unpack input
+    let (start, target) = splitAfterHost input
+    maybe (Left InvalidUrlSyntax) Right . parser $ escape isAscii start <> escape (\c -> isAscii c && c `notElem` shown) target
   where
     forbidden c = isControl c || isSpace c || c `elem` ['\\', '\x2028', '\x2029']
+    escape kept = URI.escapeURIString kept . Text.unpack
+    -- Browsers show them in an address, although the syntax of URLs only allows them as escapes.
+    shown = "[]^`{|}" :: String
+
+-- | Split a URL or a reference. If it has no host, the first part is empty.
+splitAfterHost :: Text -> (Text, Text)
+splitAfterHost input
+    | not (Text.null slashes) && (Text.null start || isScheme start) = first ((start <> "//") <>) (Text.break endsHost (Text.drop 2 slashes))
+    | otherwise = ("", input)
+  where
+    (start, slashes) = Text.breakOn "//" input
+    isScheme = (== ":") . Text.dropWhile (\c -> c /= ':' && not (endsHost c))
+    endsHost c = c `elem` ['/', '?', '#']
 
 isTooLong :: Text -> Bool
 isTooLong text = Text.compareLength text 8192 == GT

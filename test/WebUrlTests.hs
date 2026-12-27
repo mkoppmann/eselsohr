@@ -26,7 +26,7 @@ parserTests :: TestTree
 parserTests =
     testGroup
         "Whole URLs"
-        [ testCase "the scheme and the host are normalized, and other Unicode text is encoded" $
+        [ testCase "the scheme and the host are normalized, and Unicode text and brackets after them are encoded" $
             normalized `gives` map (fmap Right) validUrls
         , testCase "malformed URLs are rejected" $
             (isLeft . parseWebUrl) `gives` map (,True) invalidUrls
@@ -70,6 +70,9 @@ validUrls =
     , ("https://example.com/a//b/../c?x=1&x=2&q=a+b#part", "https://example.com/a//b/../c?x=1&x=2&q=a+b#part")
     , ("https://example.com/%2f/%FF?x=%26%3d&empty=#%23", "https://example.com/%2f/%FF?x=%26%3d&empty=#%23")
     , ("https://example.com/?#", "https://example.com/?#")
+    , ("https://example.com/[a]{b}?c[]=1|2&d=^`#{e}", "https://example.com/%5Ba%5D%7Bb%7D?c%5B%5D=1%7C2&d=%5E%60#%7Be%7D")
+    , ("http://[::1]/[a]", "http://[::1]/%5Ba%5D")
+    , ("https://example.com?a[]", "https://example.com?a%5B%5D")
     ]
 
 invalidUrls :: [Text]
@@ -116,6 +119,12 @@ invalidUrls =
     , "https://[not-ipv6]/"
     , "https://[v1.a]/"
     , "https://[::1%25lo]/"
+    , "https://[::1][]/"
+    , "https://example.com[]/"
+    , "https://{a}.example/"
+    , "https://a|b.example/"
+    , "https://example.com|@example.org/"
+    , "https://[a]@example.com/"
     , "https://" <> Text.replicate 64 "a" <> ".example/"
     , "https://" <> Text.intercalate "." (replicate 4 (Text.replicate 63 "a")) <> "/"
     ]
@@ -219,6 +228,8 @@ references =
     [ ("", "https://example.com/a/b?q=1")
     , ("c", "https://example.com/a/c")
     , ("c/", "https://example.com/a/c/")
+    , ("c//[d]", "https://example.com/a/c//%5Bd%5D")
+    , ("[c]/http://[d]", "https://example.com/a/%5Bc%5D/http://%5Bd%5D")
     , ("/c", "https://example.com/c")
     , ("./c/../d", "https://example.com/a/d")
     , ("../../../c", "https://example.com/c")
@@ -229,6 +240,9 @@ references =
     , ("/%2e%2e/c", "https://example.com/%2e%2e/c")
     , ("/c:d", "https://example.com/c:d")
     , ("/é", "https://example.com/%C3%A9")
+    , ("[c]", "https://example.com/a/%5Bc%5D")
+    , ("?c[]=d//e|", "https://example.com/a/b?c%5B%5D=d//e%7C")
+    , ("//[::1]/[c]", "https://[::1]/%5Bc%5D")
     , ("//example.org", "https://example.org")
     , ("//EXAMPLE.org:443/c", "https://example.org/c")
     , ("//bücher.example/", "https://xn--bcher-kva.example/")
