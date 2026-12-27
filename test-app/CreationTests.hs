@@ -10,7 +10,8 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Eselsohr.Store.SQLite.Bearer (renderBearer)
 import Executable
-import System.Directory (createDirectoryIfMissing, listDirectory)
+import Paths (createLongDirectory)
+import System.Directory (createDirectory, createDirectoryIfMissing, listDirectory)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import System.Info (os)
@@ -42,9 +43,9 @@ creationTests =
                 collectionFiles other >>= (@?= sort ["lock", collectionFile owner])
                 listDirectory backups >>= (@?= 1) . length
         , testCase "a failed creation is an error and leaves no file" . withData $ \directory -> do
-            -- SQLite opens no file with a path this long, although the file system does.
-            let long = foldl (</>) directory (replicate 3 (replicate 200 'x'))
-            createDirectoryIfMissing True (long </> "collections")
+            -- The path is too long for a collection, but not for the lock.
+            long <- createLongDirectory 998 directory
+            createDirectory (long </> "collections")
 
             runIn long ["create-collection"] >>= (@?= failed "The collections directory cannot hold a new collection file.")
             collectionFiles long >>= (@?= ["lock"])

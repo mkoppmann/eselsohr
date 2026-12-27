@@ -12,11 +12,12 @@ import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (addUTCTime)
-import Database.SQLite.Simple (Connection, Only (..))
-import Database.SQLite.Simple qualified as SQL
+import Database (withTrace)
 import Eselsohr.Article (Article (..), ArticleState (..), Title, mkTitle, noTags)
 import Eselsohr.Capability
 import Eselsohr.Id (ArticleId, parseArticleId)
+import Eselsohr.SQLite (Connection, Only (..))
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store (AddResult (..), GrantSummary (..))
 import Eselsohr.Store.SQLite.Articles
 import Eselsohr.Store.SQLite.Bearer (bearerHash)
@@ -252,7 +253,7 @@ add :: Holder -> WebUrl -> IO (Either StoreError AddResult)
 add holder url = addArticle holder quota (pure newIdentifier) url newTitle
 
 limitedTo :: Connection -> Natural -> Holder -> IO Holder
-limitedTo connection count holder = holder <$ SQL.execute connection "UPDATE capability SET additions_left = ? WHERE token_hash = ?" (toInteger count, bearerHash (holderBearer holder))
+limitedTo connection count holder = holder <$ SQL.execute connection "UPDATE capability SET additions_left = ? WHERE token_hash = ?" (fromIntegral count :: Int, bearerHash (holderBearer holder))
 
 additionsLeft :: Holder -> IO (Maybe Natural)
 additionsLeft holder = summaryAdditionsLeft <$> (describeGrant holder >>= requireRight >>= requireUsable)
@@ -270,9 +271,7 @@ assertUnchanged connection = do
 statementsOf :: (Show e) => Connection -> IO (Either e a) -> IO [Text]
 statementsOf connection operation = do
     recorded <- newIORef []
-    SQL.setTrace connection (Just (\statement -> modifyIORef' recorded (statement :)))
-    _ <- operation >>= requireRight
-    SQL.setTrace connection Nothing
+    _ <- withTrace connection (\statement -> modifyIORef' recorded (statement :)) operation >>= requireRight
     reverse <$> readIORef recorded
 
 -- | Hold an addition inside its transaction until one with another URL waits for it on a second connection, and return both results.

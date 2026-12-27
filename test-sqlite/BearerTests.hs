@@ -14,11 +14,11 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8)
-import Database.SQLite.Simple (Connection, Only (..))
-import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Scope (..))
 import Eselsohr.Id (CollectionId, parseCapabilityId)
 import Eselsohr.Link (OpeningValue (..))
+import Eselsohr.SQLite (Connection, Only (..))
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store (GrantSummary (..))
 import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer

@@ -15,7 +15,8 @@ import Data.Char (toUpper)
 import Data.List (nub, sort)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
-import Database.SQLite.Simple qualified as SQL
+import Database (withConnection)
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerHash, renderBearer)
 import Executable
 import RawHttp (Exchange (..))
@@ -56,7 +57,7 @@ backupTests =
             serving directory port . waiting directory owner $ \output errors process -> do
                 add port owner "new" >>= (@?= 303)
                 statusesOf port [owner] >>= (@?= [200])
-                identifier <- SQL.withConnection (storedPath directory owner) (`SQL.query_` "SELECT lower(hex(id)) FROM article WHERE title = 'new'")
+                identifier <- withConnection (storedPath directory owner) (`SQL.query_` "SELECT lower(hex(id)) FROM article WHERE title = 'new'")
                 deleted <- case identifier of
                     [SQL.Only digits] -> post port (ownerPage owner <> "/delete") ("article=" <> encodeUtf8 (hyphenated digits))
                     _ -> assertFailure "the article is missing"
@@ -126,7 +127,7 @@ With 17 pages, the command waits when it closes its output, because its last par
 waiting :: FilePath -> Bearer -> (Fd -> Handle -> ProcessHandle -> IO a) -> IO a
 waiting directory owner use = do
     -- This URL doesn’t fit into the page of its index.
-    SQL.withConnection (storedPath directory owner) $ \connection ->
+    withConnection (storedPath directory owner) $ \connection ->
         SQL.execute_ connection "INSERT INTO article (id, title, title_folded, url, state, created_at) VALUES (x'123e4567e89b42d3a456426614174002', 'long', 'long', printf('https://example.com/%01500d', 0), 'unread', 0)"
     command <- executable [dataDirectory directory, publicOrigin] ["backup", identifierOf owner]
     (readEnd, writeEnd) <- Posix.createPipe

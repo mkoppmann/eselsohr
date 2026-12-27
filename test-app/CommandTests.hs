@@ -12,14 +12,14 @@ import System.Directory (createDirectory, doesDirectoryExist, listDirectory)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
-import System.Process (CreateProcess (..), StdStream (..))
+import System.Info (os)
+import System.Process (CreateProcess (..), StdStream (..), callProcess)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
 
 commandTests :: TestTree
 commandTests =
-    testGroup
-        "Commands and configuration"
+    testGroup "Commands and configuration" $
         [ testCase "--version prints the name and the version" $ do
             run [] ["--version"] >>= (@?= Finished ExitSuccess "eselsohr 2.0.0\n" "")
         , testCase "other arguments print the usage" $ do
@@ -68,6 +68,7 @@ commandTests =
                     without >=> (@?= Finished (ExitFailure 1) "" "")
             collectionFiles directory >>= (@?= [])
         ]
+            <> [oldLibraryTest | os == "linux"]
   where
     otherArguments =
         [[], ["--help"], ["--version", "extra"], ["serve", "extra"], ["create-collection", "extra"]]
@@ -80,3 +81,14 @@ commandTests =
         if isDirectory
             then listDirectory path >>= fmap (((path, Nothing) :) . concat) . mapM (contents . (path </>)) . sort
             else (\content -> [(path, Just content)]) <$> ByteString.readFile path
+
+-- | macOS doesn’t let another library replace a single function in this way.
+oldLibraryTest :: TestTree
+oldLibraryTest = testCase "an old library of SQLite stops every command" . withData $ \directory -> do
+    let library = directory </> "old.so"
+    writeFile (directory </> "old.c") "int sqlite3_libversion_number(void) { return 3043002; }"
+    callProcess "cc" ["-shared", "-fPIC", "-o", library, directory </> "old.c"]
+    forM_ collectionCommands $
+        run [dataDirectory directory, publicOrigin, ("LD_PRELOAD", library)]
+            >=> (@?= failed "The SQLite library of the system is too old. Eselsohr needs version 3.44 or later.")
+    collectionFiles directory >>= (@?= [])

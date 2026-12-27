@@ -10,5 +10,5 @@ Any other authority that a dependency offers is only found by review.
 - **THEN** the lint check passes, and the review of the change has to notice it
 
 #### Scenario: A foreign import outside of the bindings
-- **WHEN** a module of any other component imports a C function
+- **WHEN** a module of any other component of the application imports a C function
 - **THEN** GHC rejects it

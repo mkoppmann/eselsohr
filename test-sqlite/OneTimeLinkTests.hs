@@ -6,7 +6,7 @@ Most tests open the fifth link of 'grantTree', which has every permission on the
 -}
 module OneTimeLinkTests (oneTimeLinkTests) where
 
-import Control.Monad (forM, forM_, void, (>=>))
+import Control.Monad (forM, forM_, void, when, (>=>))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Base64.URL qualified as Base64
@@ -15,11 +15,11 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
-import Database.SQLite.Simple (Connection (..), SQLData)
-import Database.SQLite.Simple qualified as SQL
-import Database.SQLite.Simple.Function (createFunction)
+import Database (withTrace)
 import Eselsohr.Capability
 import Eselsohr.Link (LinkRequest (..), OpeningValue (..), mkAdditionLimit, renderOpeningValue)
+import Eselsohr.SQLite (Connection, Value)
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store (DescribedGrant (..), DescribedUnopened (..), GrantDescription (..), GrantSummary (..), IssuedLink (..), LinkList (..), ListedLink (..))
 import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerHash, openedBearer, parseBearer, renderBearer)
@@ -202,9 +202,8 @@ failureTests =
         [ testCase "an opening that was stored although its commit reported an error is found again" . withUnopened $ \connection -> do
             -- Removing the journal is the last step of a commit.
             path <- databasePath connection
-            createFunction connection "remove_journal" (0 <$ removeFile (path <> "-journal") :: IO Int) >>= requireRight
-            afterOpening connection "SELECT remove_journal()"
-            openLink (holderOf connection 5) value >>= (@?= Left StoreUnconfirmed)
+            let removeJournal statement = when (statement == "COMMIT") (removeFile (path <> "-journal"))
+            withTrace connection removeJournal (openLink (holderOf connection 5) value) >>= (@?= Left StoreUnconfirmed)
 
             opened <- openedLink (holderOf connection 5) value >>= requireBearer
             void (describeGrant (newHolder connection opened (pure instant)) >>= requireRight >>= requireUsable)
@@ -222,8 +221,6 @@ failureTests =
                 operation (holderOf connection 5) (OpeningValue (ByteString.replicate count 7)) >>= (@?= Left StoreFault)
             storedGrants connection >>= assertSame stored
         ]
-  where
-    afterOpening connection action = SQL.execute_ connection ("CREATE TEMP TRIGGER after_opening AFTER UPDATE ON main.capability BEGIN " <> action <> "; END")
 
 ------------------------------------------------------------------------
 -- Fixtures
@@ -242,5 +239,5 @@ requireBearer result = requireRight result >>= requireJust . parseBearer
 secretOf :: Bearer -> ByteString
 secretOf = valid . Base64.decodeUnpadded . encodeUtf8 . Text.takeWhileEnd (/= '.') . renderBearer
 
-articleRows :: Connection -> IO [[[SQLData]]]
+articleRows :: Connection -> IO [[[Value]]]
 articleRows connection = mapM (SQL.query_ connection) ["SELECT rowid, * FROM article", "SELECT * FROM article_tag"]

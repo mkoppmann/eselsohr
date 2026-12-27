@@ -6,10 +6,10 @@ module ReadTests (readTests) where
 
 import Control.Monad (forM_, void, (>=>))
 import Data.Foldable (for_)
-import Database.SQLite.Simple (Only (..))
-import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Capability
 import Eselsohr.Listing (Filter (..), unlimited)
+import Eselsohr.SQLite (Only (..))
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.SQLite.Articles
 import Eselsohr.Store.SQLite.Holder (Holder (..))
 import LinkTree

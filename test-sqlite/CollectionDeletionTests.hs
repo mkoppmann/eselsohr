@@ -15,10 +15,10 @@ import Data.Foldable (toList)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text.Encoding (encodeUtf8)
-import Database.SQLite.Simple (Connection, Only (..))
-import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Article (Article (..), renderTag, renderTitle, tagList)
 import Eselsohr.Capability (GrantSnapshot (..))
+import Eselsohr.SQLite (Connection, Only (..))
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.SQLite.Articles (StoreError (..), deleteArticle)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Delete (deleteCollection)

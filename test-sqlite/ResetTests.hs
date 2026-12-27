@@ -14,9 +14,9 @@ import Data.Foldable (toList)
 import Data.IORef (atomicModifyIORef', newIORef)
 import Data.Text (Text)
 import Data.Text.Encoding (encodeUtf8)
-import Database.SQLite.Simple (Connection, SQLData)
-import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Scope (..))
+import Eselsohr.SQLite (Connection, Value)
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store (GrantSummary (..))
 import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, renderBearer)
@@ -195,8 +195,8 @@ assertReplaced stored bearer = do
         _ -> assertFailure ("there are " <> show (length grants) <> " grants")
     SQL.query_ stored "SELECT count(*) FROM capability_permission" >>= (@?= [SQL.Only (length [minBound .. maxBound :: Permission])])
     SQL.query_ stored "PRAGMA integrity_check" >>= (@?= [SQL.Only ("ok" :: Text)])
-    SQL.query_ stored "PRAGMA foreign_key_check" >>= (@?= ([] :: [[SQLData]]))
+    SQL.query_ stored "PRAGMA foreign_key_check" >>= (@?= ([] :: [[Value]]))
     assertAutocommit stored
 
-articleRows :: Connection -> IO [[[SQLData]]]
+articleRows :: Connection -> IO [[[Value]]]
 articleRows stored = mapM (SQL.query_ stored) ["SELECT rowid, * FROM article ORDER BY rowid", "SELECT * FROM article_tag"]

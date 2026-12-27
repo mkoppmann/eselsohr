@@ -16,10 +16,10 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Data.Time (addUTCTime)
-import Database.SQLite.Simple (Only (..))
-import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Article (Article)
 import Eselsohr.Capability (Permission (..))
+import Eselsohr.SQLite (Only (..))
+import Eselsohr.SQLite qualified as SQL
 import Faults
 import Holders
 import Markup

@@ -13,8 +13,9 @@ import Data.ByteString qualified as ByteString
 import Data.ByteString.Builder (byteString, toLazyByteString, word32BE)
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Time (UTCTime (..), fromGregorian)
-import Database.SQLite.Simple (SQLData)
-import Database.SQLite.Simple qualified as SQL
+import Database (withConnection)
+import Eselsohr.SQLite (Value)
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.SQLite.BackupDirectory (BackupFile (..), Completeness (..), backupFileName)
 import Eselsohr.Store.SQLite.Check (CopyError (..))
 import Eselsohr.Store.SQLite.Cleanup
@@ -116,8 +117,8 @@ refusalTests =
         , refused "a directory" (NotOpened Unavailable) $ \path -> removeFile path >> createDirectory path
         , refused "a deleted collection with a file that can’t be removed" NotRemoved $ \path -> createDirectory (path <> "-shm")
         , testCase "a deleted collection that another connection reads" . withDeleted $ \root _ ->
-            SQL.withConnection (pathIn root) $ \connection -> do
-                forM_ ["BEGIN", "SELECT count(*) FROM article"] $ \statement -> SQL.query_ connection statement :: IO [[SQLData]]
+            withConnection (pathIn root) $ \connection -> do
+                forM_ ["BEGIN", "SELECT count(*) FROM article"] $ \statement -> SQL.query_ connection statement :: IO [[Value]]
                 staysWith (NotOpened Busy) root
         , testCase "everything if a directory can’t be read or a leftover can’t be removed" . withDeleted $ \root target -> do
             lock <- alone root

@@ -11,7 +11,7 @@ context: |
 
   Approved decisions:
   Protected operations seal their exact inputs in private, operation-specific requests that execute only in the transaction that checked them, which begins with this check; no generic authorized-action framework or dispatcher.
-  Use the SQLite engine bundled with `direct-sqlite`, with `systemlib` disabled.
+  Use the SQLite library of the system through bindings of our own.
   Deleting a collection removes all its articles and grants in one transaction; an intact collection without both is deleted, and an offline cleanup removes its file.
   Do not reopen these without new evidence: single-set permissions, add-only access, bounded recursive delegation, hash-only bearer storage, operator collection creation, descendant management, owner deletion, offline migrations, the use of Bluefin, and object-capability rules for modules.
 

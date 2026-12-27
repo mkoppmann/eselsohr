@@ -15,11 +15,12 @@ import Data.List ((\\))
 import Data.Maybe (fromMaybe, isJust)
 import Data.Set qualified as Set
 import Data.Tree (Tree (..))
-import Database.SQLite.Simple (Connection (..), Only (..))
-import Database.SQLite.Simple qualified as SQL
+import Database (withTransaction)
 import Eselsohr.Article (Article (..))
 import Eselsohr.Capability
 import Eselsohr.Id (CapabilityId)
+import Eselsohr.SQLite (Connection, Only (..))
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store (IssueResult (..), LinkList (..), LinkTarget (..), ListedLink (..))
 import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer (bearerHash)
@@ -86,7 +87,7 @@ listTests =
             map (linkPermissions . rootLabel) (listedLinks undelegated) @?= reverse [if permission `elem` [Delegate, InspectLinks, RevokeLinks] then Set.empty else Set.singleton permission | permission <- [minBound .. maxBound]]
         , testCase "a collection with 999 links below the owner is listed completely" . withCollection $ \connection -> do
             insertGrant connection (grantBelow 1 2 everyPermission WholeCollection 90 Nothing)
-            SQL.withTransaction connection $ do
+            withTransaction connection $ do
                 SQL.execute connection "WITH RECURSIVE number (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM number WHERE n < 998) INSERT INTO capability (id, token_hash, parent_id, expires_at, depth) SELECT unhex(printf('123e4567e89b42d3a4574266%08x', n)), randomblob(32), parent.id, parent.expires_at, 2 FROM number, capability AS parent WHERE parent.token_hash = ?" (Only (bearerHash (bearerOf 2)))
                 SQL.execute_ connection "INSERT INTO capability_permission SELECT id, permission FROM capability, (SELECT DISTINCT permission FROM capability_permission) WHERE depth = 2"
             links <- listLinks (holderOf connection 1) >>= requireRight

@@ -29,9 +29,9 @@ import Data.ByteString qualified as ByteString
 import Data.Char (isAlphaNum, isAscii)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Database.SQLite.Simple (Connection, Only (..))
-import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Id (CollectionId)
+import Eselsohr.SQLite (Connection, Only (..))
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.SQLite.Check (CopyError (..), checkCopyOf)
 import Eselsohr.Store.SQLite.Internal.Files (createTemporary, fileName, nameText, openRegular, pathStatus)
 import Eselsohr.Store.SQLite.Internal.Steps (attempt, inOrder)
@@ -171,4 +171,4 @@ check :: Handle -> CollectionId -> Connection -> IO (Either BackupError ())
 check file collection copy = first Refused <$> checkCopyOf collection file copy
 
 databaseStep :: IO (Either BackupError ()) -> IO (Either BackupError ())
-databaseStep = handle (\(_ :: SQL.SQLError) -> pure (Left NotCopied))
+databaseStep = handle (\(_ :: SQL.DatabaseError) -> pure (Left NotCopied))

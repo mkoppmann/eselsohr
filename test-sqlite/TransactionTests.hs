@@ -15,12 +15,12 @@ import Data.Int (Int64)
 import Data.List (isInfixOf)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
-import Database.SQLite.Simple (Connection (..), Only (..), SQLData)
-import Database.SQLite.Simple qualified as SQL
-import Database.SQLite3.Direct qualified as Direct
+import Database (withImmediateTransaction)
 import Eselsohr.Article (Change (..), mkTitle, noTags)
 import Eselsohr.Capability (OneTime (..))
 import Eselsohr.Link (OpeningValue (..))
+import Eselsohr.SQLite (Connection, Only (..), Value)
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.SQLite.Articles
 import Eselsohr.Store.SQLite.Codec (StoredArticle (..), StoredGrant)
 import Eselsohr.Store.SQLite.Delete (deleteCollection)
@@ -78,12 +78,12 @@ settingTests =
                 bracket_ (SQL.execute_ connection "BEGIN IMMEDIATE") (SQL.execute_ connection "ROLLBACK") $ do
                     SQL.execute_ connection "UPDATE article SET revision = 21"
                     operation (holderOf connection 2) >>= (@?= Left StoreTransactionActive)
-                    Direct.getAutoCommit (connectionHandle connection) >>= (@?= False)
+                    SQL.inTransaction connection >>= (@?= True)
                     SQL.query_ connection "SELECT DISTINCT revision FROM article" >>= (@?= [Only (21 :: Int64)])
                 writeSettings connection >>= (@?= [2, 0])
         , testCase "a write to a file with another journal mode is refused and leaves the mode" $
             forM_ ["OFF", "TRUNCATE", "PERSIST", "MEMORY", "WAL"] $ \mode -> withStored $ \connection -> do
-                void (SQL.query_ connection ("PRAGMA journal_mode = " <> mode) :: IO [[SQLData]])
+                void (SQL.query_ connection ("PRAGMA journal_mode = " <> mode) :: IO [[Value]])
                 before <- journalMode connection
                 write (holderOf connection 2) >>= (@?= Left StoreFault)
                 journalMode connection >>= (@?= before)
@@ -226,4 +226,4 @@ assertUnchangedAndReleased connection = do
     assertReleased connection
 
 assertReleased :: Connection -> Assertion
-assertReleased connection = withAnother connection $ \other -> SQL.withImmediateTransaction other (assertStored other)
+assertReleased connection = withAnother connection $ \other -> withImmediateTransaction other (assertStored other)

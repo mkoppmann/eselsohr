@@ -11,10 +11,10 @@ import Control.Monad (forM_, void)
 import Data.ByteString qualified as ByteString
 import Data.Set qualified as Set
 import Data.Time (addUTCTime)
-import Database.SQLite.Simple (Only (..))
-import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Capability
 import Eselsohr.Listing (Filter (..), unlimited)
+import Eselsohr.SQLite (Only (..))
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.SQLite.Articles
 import Eselsohr.Store.SQLite.Bearer (bearerHash)
 import Eselsohr.Store.SQLite.Codec

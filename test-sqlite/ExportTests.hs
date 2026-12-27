@@ -10,8 +10,9 @@ import CollectionFiles
 import Control.Monad (forM_)
 import Data.List (sortOn)
 import Data.Ord (Down (..))
-import Database.SQLite.Simple qualified as SQL
+import Database (withConnection, withExclusiveTransaction)
 import Eselsohr.Article (Article (..), ArticleState (..))
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.SQLite.Backup (BackupError (..))
 import Eselsohr.Store.SQLite.Check (CopyError (..))
 import Eselsohr.Store.SQLite.Codec (StoredArticle (..), fromArticleRow)
@@ -37,7 +38,7 @@ exportTests =
             [length (filter ((== state) . articleState) exported) | state <- [Unread, Read]] @?= [31, 31]
         , testCase "nothing locks the collection while the articles are used" . withStored $ \root stored -> do
             exported <- allArticles (waitFor 0) root collection
-            SQL.withExclusiveTransaction stored (pure ())
+            withExclusiveTransaction stored (pure ())
             length <$> exported @?= Right 2
         , testCase "it waits longer than a request" . withStored $ \root stored -> do
             exported <- withLongLock stored "BEGIN EXCLUSIVE" (allArticles (waitFor 5) root collection)
@@ -50,7 +51,7 @@ exportTests =
             mapM_ (SQL.execute_ stored) ["DELETE FROM capability_permission", "DELETE FROM capability"]
             allArticles (waitFor 0) root collection >>= refusal (CopyFailed (Refused NoOwner))
         , testCase "a collection with another text encoding is refused" . withDirectory $ \_ root -> do
-            SQL.withConnection (pathIn root) $ \connection -> do
+            withConnection (pathIn root) $ \connection -> do
                 SQL.execute_ connection "PRAGMA encoding = 'UTF-16le'"
                 createSchema connection collection
             allArticles (waitFor 0) root collection >>= refusal (CopyFailed (Refused ForeignSchema))

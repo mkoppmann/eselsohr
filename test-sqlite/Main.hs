@@ -17,11 +17,10 @@ import CodecTests (codecTests)
 import CollectionDeletionTests (collectionDeletionTests)
 import CreateTests (createTests)
 import Data.Text (Text)
-import Data.Text qualified as Text
-import Database.SQLite.Simple (Only (..))
-import Database.SQLite.Simple qualified as SQL
 import DescendantTests (descendantTests)
 import EditTests (editTests)
+import Eselsohr.SQLite (Only (..))
+import Eselsohr.SQLite qualified as SQL
 import ExportTests (exportTests)
 import FetchedAdditionTests (fetchedAdditionTests)
 import LinkTests (linkTests)
@@ -49,9 +48,7 @@ main = do
 
         putStrLn ("SQLite version and source: " <> show version)
         putStrLn ("SQLite compile options: " <> show options)
-        map fst version @?= ["3.45.0"]
-        -- A build that ignores the flags of cabal.project contains full-text search and other unused parts.
-        [option | Only option <- options, any (`Text.isPrefixOf` option) ["ENABLE_", "USE_URI"]] @?= []
+    SQL.isLibrarySupported @?= True
 
     -- Shorter than 'commandWait', so a command fails its test if it ignores the shorter wait that the test gives it.
     suiteMain . localOption (mkTimeout 9000000) $

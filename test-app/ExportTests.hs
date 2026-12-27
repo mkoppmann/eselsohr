@@ -7,7 +7,8 @@ module ExportTests (exportTests) where
 import Control.Monad (forM_, (>=>))
 import Data.ByteString.Char8 qualified as Char8
 import Data.Text.Encoding (encodeUtf8)
-import Database.SQLite.Simple qualified as SQL
+import Database (withConnection)
+import Eselsohr.SQLite qualified as SQL
 import Executable
 import RunningServer
 import System.Exit (ExitCode (..))
@@ -26,13 +27,13 @@ exportTests =
                 forM_ ["first", "%C3%BCber"] $ add port owner >=> (@?= 303)
                 exportOf directory owner
 
-            times <- SQL.withConnection (storedPath directory owner) (`SQL.query_` "SELECT created_at / 1000000 FROM article ORDER BY created_at DESC") :: IO [SQL.Only Int]
+            times <- withConnection (storedPath directory owner) (`SQL.query_` "SELECT created_at / 1000000 FROM article ORDER BY created_at DESC") :: IO [SQL.Only Int]
             let bookmark (name, title) (SQL.Only seconds) = "<DT><A HREF=\"https://example.com/" <> name <> "\" ADD_DATE=\"" <> Char8.pack (show seconds) <> "\" TOREAD=\"1\">" <> title <> "</A>"
                 bookmarks = zipWith bookmark [("%C3%BCber", encodeUtf8 "\252ber"), ("first", "first")] times
             exported @?= Finished ExitSuccess (document (["<DT><H3>Unread</H3>", "<DL><p>"] <> bookmarks <> ["</DL><p>"])) ""
         , testCase "an export waits longer than a request for a blocked collection" . withData $ \directory -> do
             owner <- createOwner directory
-            SQL.withConnection (storedPath directory owner) $ \connection -> do
+            withConnection (storedPath directory owner) $ \connection -> do
                 SQL.execute_ connection "BEGIN EXCLUSIVE"
                 exported <- releasedLate (SQL.execute_ connection "ROLLBACK") (exportOf directory owner)
                 exported @?= Finished ExitSuccess (document []) ""

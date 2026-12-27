@@ -45,11 +45,9 @@ import Control.Monad (ap, join, unless, void, when)
 import Data.Bifunctor (first)
 import Data.Int (Int64)
 import Data.Text (Text)
-import Database.SQLite.Simple (Connection (..), Only (..))
-import Database.SQLite.Simple qualified as SQL
-import Database.SQLite3 qualified as SQLite
-import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Id (CollectionId)
+import Eselsohr.SQLite (Connection, Only (..))
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.SQLite.Codec (CodecError, catchConversionErrors)
 import Eselsohr.Store.SQLite.Internal.Steps (inOrder)
 import Eselsohr.Store.SQLite.Open (OpenError (..), checkCollection)
@@ -125,8 +123,8 @@ beginTransaction mode wait connection = inOrder $ case mode of
 
 checkInactive :: Connection -> IO (Either StoreError ())
 checkInactive connection = do
-    autocommit <- Direct.getAutoCommit (connectionHandle connection)
-    pure (unless autocommit (Left StoreTransactionActive))
+    active <- SQL.inTransaction connection
+    pure (when active (Left StoreTransactionActive))
 
 runBody :: TxMode -> Connection -> IO (Either StoreError a) -> IO (Either StoreError a)
 runBody mode connection action = do
@@ -159,7 +157,7 @@ commitOnSuccess connection (Right value) = do
 finishTransaction :: Connection -> Either SomeException (Either StoreError a) -> IO (Either StoreError a)
 finishTransaction _ (Right (Right value)) = pure (Right value)
 finishTransaction connection outcome = do
-    active <- not <$> Direct.getAutoCommit (connectionHandle connection)
+    active <- SQL.inTransaction connection
     when active . void $ storeCheck (SQL.execute_ connection "ROLLBACK")
     either throwIO pure outcome
 
@@ -183,10 +181,7 @@ waitCheck wait = whileBlocked wait (either (== StoreBusy) (const False)) . store
 storeCheck :: IO a -> IO (Either StoreError a)
 storeCheck action =
     fmap (first (const StoreCorrupt)) (catchConversionErrors action) `catch` \err ->
-        pure . Left $ case SQL.sqlError err of
-            SQLite.ErrorBusy -> StoreBusy
-            SQLite.ErrorLocked -> StoreBusy
-            _ -> StoreFault
+        pure . Left $ if SQL.errorKind err == SQL.Blocked then StoreBusy else StoreFault
 
 ------------------------------------------------------------------------
 -- Transaction actions
@@ -201,23 +196,23 @@ recheckCollection collection = Tx (\connection -> first openingError <$> checkCo
         Busy -> StoreBusy
         _ -> StoreFault
 
-query :: (SQL.ToRow parameters, SQL.FromRow row) => SQL.Query -> parameters -> Tx mode tx [row]
+query :: (SQL.ToRow parameters, SQL.FromRow row) => SQL.Statement -> parameters -> Tx mode tx [row]
 query statement parameters = Tx $ \connection -> Right <$> SQL.query connection statement parameters
 
-queryNamed :: (SQL.FromRow row) => SQL.Query -> [SQL.NamedParam] -> Tx mode tx [row]
+queryNamed :: (SQL.FromRow row) => SQL.Statement -> [SQL.Named] -> Tx mode tx [row]
 queryNamed statement parameters = Tx $ \connection -> Right <$> SQL.queryNamed connection statement parameters
 
-execute :: (SQL.ToRow parameters) => SQL.Query -> parameters -> WriteTx tx ()
+execute :: (SQL.ToRow parameters) => SQL.Statement -> parameters -> WriteTx tx ()
 execute statement parameters = Tx $ \connection -> Right <$> SQL.execute connection statement parameters
 
-executeMany :: (SQL.ToRow parameters) => SQL.Query -> [parameters] -> WriteTx tx ()
+executeMany :: (SQL.ToRow parameters) => SQL.Statement -> [parameters] -> WriteTx tx ()
 executeMany statement parameters = Tx $ \connection -> Right <$> SQL.executeMany connection statement parameters
 
-executeReturning :: (SQL.ToRow parameters, SQL.FromRow row) => SQL.Query -> parameters -> WriteTx tx [row]
+executeReturning :: (SQL.ToRow parameters, SQL.FromRow row) => SQL.Statement -> parameters -> WriteTx tx [row]
 executeReturning = query
 
 -- | Update one row that the transaction has read before, so any other number of changed rows is corruption.
-updateRow :: (SQL.ToRow parameters) => SQL.Query -> parameters -> WriteTx tx ()
+updateRow :: (SQL.ToRow parameters) => SQL.Statement -> parameters -> WriteTx tx ()
 updateRow statement parameters = do
     execute statement parameters
     count <- Tx (fmap Right . SQL.changes)

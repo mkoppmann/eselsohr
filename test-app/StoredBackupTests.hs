@@ -13,8 +13,9 @@ import Data.List (nub, sort)
 import Data.String (IsString (..))
 import Data.Text qualified as Text
 import Data.Time (addUTCTime, getCurrentTime, nominalDay)
-import Database.SQLite.Simple qualified as SQL
+import Database (withConnection, writeEarly)
 import Eselsohr.Id (parseCollectionId)
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.SQLite.Backup (lockShared)
 import Eselsohr.Store.SQLite.BackupDirectory (BackupFile (..), Completeness (..), backupFileName, parseBackupFileName)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection)
@@ -108,7 +109,7 @@ storedBackupTests =
                 listDirectory (backups directory) >>= (@?= [old])
         , testCase "a backup waits for the end of a write, and leaves it out" . withBackups $ \directory -> do
             owner <- createOwner directory
-            SQL.withConnection (storedPath directory owner) $ \connection -> do
+            withConnection (storedPath directory owner) $ \connection -> do
                 changing connection
                 finished <- releasedLate (SQL.execute_ connection "ROLLBACK") (backUpAll directory [])
                 finished @?= silent
@@ -117,7 +118,7 @@ storedBackupTests =
         , testCase "while a collection is locked for a backup, nobody reads an interrupted write" . withData $ \directory -> do
             owner <- createOwner directory
             let path = storedPath directory owner
-            SQL.withConnection path $ \connection -> do
+            withConnection path $ \connection -> do
                 changing connection
                 forM_ ["", "-journal"] $ \suffix -> copyFile (path <> suffix) (directory </> "interrupted" <> suffix)
             forM_ ["", "-journal"] $ \suffix -> renameFile (directory </> "interrupted" <> suffix) (path <> suffix)
@@ -154,12 +155,11 @@ storedBackupTests =
     name = identifierOf :: Bearer -> ByteString
     nameOf = filePath . backupFileName
 
-    -- With so little memory, SQLite writes changed pages to the file before the commit.
-    changing connection =
+    changing connection = do
         mapM_
             (SQL.execute_ connection)
             [ "WITH RECURSIVE numbered(n) AS (VALUES (1) UNION ALL SELECT n + 1 FROM numbered WHERE n < 200) INSERT INTO article (id, title, title_folded, url, state, created_at) SELECT randomblob(16), 'stored', 'stored', printf('https://example.com/%0*d', 300, n), 'unread', n FROM numbered"
-            , "PRAGMA cache_size = 1"
             , "BEGIN IMMEDIATE"
             , "UPDATE article SET title = 'changed'"
             ]
+        writeEarly connection

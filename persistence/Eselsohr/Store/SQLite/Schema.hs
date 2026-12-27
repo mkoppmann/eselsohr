@@ -24,10 +24,10 @@ module Eselsohr.Store.SQLite.Schema
 
 import Control.Monad (when)
 import Data.Int (Int64)
-import Data.Text qualified as Text
-import Database.SQLite.Simple (Connection, Only (..), SQLData)
-import Database.SQLite.Simple qualified as SQL
+import Data.String (fromString)
 import Eselsohr.Id (CollectionId)
+import Eselsohr.SQLite (Connection, Only (..), Value)
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.SQLite.Codec (catchConversionErrors, toCollectionBytes)
 
 ------------------------------------------------------------------------
@@ -40,7 +40,7 @@ SQL exceptions propagate, so the caller’s transaction decides how they end it.
 installSchema :: Connection -> CollectionId -> IO Bool
 installSchema connection collection = do
     version <- SQL.query_ connection "PRAGMA main.user_version" :: IO [Only Int64]
-    objects <- SQL.query_ connection "SELECT name FROM main.sqlite_schema WHERE name NOT GLOB 'sqlite_*' LIMIT 1" :: IO [[SQLData]]
+    objects <- SQL.query_ connection "SELECT name FROM main.sqlite_schema WHERE name NOT GLOB 'sqlite_*' LIMIT 1" :: IO [[Value]]
     let empty = version == [Only 0] && null objects
     when empty $ do
         mapM_ (SQL.execute_ connection) schema
@@ -61,12 +61,12 @@ This parses the stored SQL but reads no table and runs no view, trigger, or virt
 -}
 hasKnownObjects :: Connection -> IO Bool
 hasKnownObjects connection = do
-    expected <- SQL.withConnection ":memory:" $ \new -> mapM_ (SQL.execute_ new) schema >> readObjects new
+    expected <- SQL.withMemory $ \new -> mapM_ (SQL.execute_ new) schema >> readObjects new
     stored <- catchConversionErrors (readObjects connection)
     pure (stored == Right expected)
 
 -- | The text encoding, in which SQLite also sorts, and the objects in an order that doesn’t depend on when they were created.
-readObjects :: Connection -> IO ([[SQLData]], [[SQLData]])
+readObjects :: Connection -> IO ([[Value]], [[Value]])
 readObjects connection = do
     encoding <- SQL.query_ connection "PRAGMA main.encoding"
     objects <- SQL.query_ connection "SELECT type, name, tbl_name, sql FROM main.sqlite_schema ORDER BY type, name, tbl_name, sql"
@@ -77,10 +77,10 @@ readObjects connection = do
 ------------------------------------------------------------------------
 
 -- | SQLite stores the text of each statement, and 'hasKnownObjects' compares it, so the lines here are joined to the single one that every collection has.
-schema :: [SQL.Query]
+schema :: [SQL.Statement]
 schema =
     map
-        (SQL.Query . Text.unwords . map Text.strip . Text.lines)
+        (fromString . unwords . words)
         [ "CREATE TABLE collection_meta (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), collection_id BLOB NOT NULL UNIQUE CHECK (length(collection_id) = 16)) STRICT"
         , """
           CREATE TABLE article (id BLOB PRIMARY KEY CHECK (length(id) = 16),

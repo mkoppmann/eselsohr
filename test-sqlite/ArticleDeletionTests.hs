@@ -7,9 +7,9 @@ module ArticleDeletionTests (articleDeletionTests) where
 import Control.Monad (forM_, (>=>))
 import Data.Foldable (toList)
 import Data.Int (Int64)
-import Database.SQLite.Simple (Only (..))
-import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Capability
+import Eselsohr.SQLite (Only (..))
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.SQLite.Articles
 import Eselsohr.Store.SQLite.Codec
 import LinkTree

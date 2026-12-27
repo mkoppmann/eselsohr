@@ -189,6 +189,7 @@ A restore refuses the backups of a version whose collections have [another forma
 ## Updating Eselsohr
 
 An update also brings fixes of the libraries that Eselsohr contains, and new certificates for the container, which nothing else updates.
+An [executable](installing.md#executable) without Nix uses libraries of the system, such as SQLite, so after an update of them, run `systemctl restart eselsohr`.
 
 1. Back up all collections with `systemctl start eselsohr-backup`.
    On NixOS, this service only exists with `backup.enable`.

@@ -10,7 +10,8 @@ import Control.Monad (forM_, forever, guard, replicateM)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
 import Data.List (nub)
-import Database.SQLite.Simple qualified as SQL
+import Database (withConnection)
+import Eselsohr.SQLite qualified as SQL
 import Executable
 import Network.Socket (close)
 import RawHttp (Exchange (..), exchange, exchangeLate, request)
@@ -54,7 +55,7 @@ stopTests =
                     added <- exchangeLate port (ownerPage owner <> "/add") (ByteString.length addition) (addition <$ signal sigTERM process)
                     fmap exchangeStatus added @?= Just 503
                     waitForProcess process >>= (@?= ExitSuccess)
-            SQL.withConnection (storedPath directory owner) $ \connection -> do
+            withConnection (storedPath directory owner) $ \connection -> do
                 SQL.execute_ connection "BEGIN EXCLUSIVE"
                 endingWith end directory port
         , testCase "an idle connection doesn’t delay the end by more than two seconds" . withData $ \directory -> do
@@ -91,7 +92,7 @@ stopTests =
                 limited command = command{cmdspec = ShellCommand "ulimit -n 64 && exec eselsohr serve"}
             (_, (output, errors)) <- servingAs directory (serverOn (loopbackAddress port)){serverVariables = [("PATH", search)], serverCommand = limited, serverEnd = end} (pure ())
             (output, nub (Char8.lines errors)) @?= ("", ["A request failed with an exception of type IOException."])
-            stored <- SQL.withConnection (storedPath directory owner) (`SQL.query_` "SELECT count(*) FROM article")
+            stored <- withConnection (storedPath directory owner) (`SQL.query_` "SELECT count(*) FROM article")
             stored @?= [SQL.Only (0 :: Int)]
         , testCase "a server that waits for a reader of its messages ends too" . withData $ \directory -> do
             port <- freePort

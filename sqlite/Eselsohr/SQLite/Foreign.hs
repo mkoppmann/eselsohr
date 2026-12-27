@@ -16,6 +16,10 @@ module Eselsohr.SQLite.Foreign
     , Connection (..)
     , openDatabase
     , closeDatabase
+    , setOption
+    , optionDefensive
+    , controlFile
+    , controlPersistentLog
     , isAutocommit
     , changedRows
     , errorCode
@@ -93,6 +97,17 @@ newtype Connection = Connection (MVar (Maybe (Ptr Database)))
 
 foreign import capi safe "sqlite3.h sqlite3_open_v2" openDatabase :: CString -> Ptr (Ptr Database) -> CInt -> CString -> IO CInt
 foreign import capi safe "sqlite3.h sqlite3_close" closeDatabase :: Ptr Database -> IO CInt
+
+-- | The option decides which arguments follow. 'optionDefensive' takes a number and where to write the new value, which can be null.
+foreign import capi unsafe "sqlite3.h sqlite3_db_config" setOption :: Ptr Database -> CInt -> CInt -> Ptr CInt -> IO CInt
+
+foreign import capi "sqlite3.h value SQLITE_DBCONFIG_DEFENSIVE" optionDefensive :: CInt
+
+-- | The operation decides what the pointer means. 'controlPersistentLog' reads a number from it, and replaces a negative one.
+foreign import capi unsafe "sqlite3.h sqlite3_file_control" controlFile :: Ptr Database -> CString -> CInt -> Ptr CInt -> IO CInt
+
+foreign import capi "sqlite3.h value SQLITE_FCNTL_PERSIST_WAL" controlPersistentLog :: CInt
+
 foreign import capi unsafe "sqlite3.h sqlite3_get_autocommit" isAutocommit :: Ptr Database -> IO CInt
 foreign import capi unsafe "sqlite3.h sqlite3_changes" changedRows :: Ptr Database -> IO CInt
 foreign import capi unsafe "sqlite3.h sqlite3_errcode" errorCode :: Ptr Database -> IO CInt

@@ -13,8 +13,8 @@ module Eselsohr.Store.SQLite.Reset
 
 import Data.ByteString (ByteString)
 import Data.Int (Int64)
-import Database.SQLite.Simple (Only (..))
 import Eselsohr.Id (CollectionId)
+import Eselsohr.SQLite (Only (..))
 import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Create (newOwner)
 import Eselsohr.Store.SQLite.Internal.GrantRows (deleteGrantRows, insertGrant)

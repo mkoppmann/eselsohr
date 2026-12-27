@@ -16,11 +16,11 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time (UTCTime, addUTCTime, nominalDay)
-import Database.SQLite.Simple (Only (..))
-import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Capability
 import Eselsohr.Id (parseCapabilityId)
 import Eselsohr.Link
+import Eselsohr.SQLite (Only (..))
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store (DescribedGrant (..), GrantDescription (..), GrantSummary (..), IssueResult (..), IssuedLink (..))
 import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer (bearerHash, parseBearer)

@@ -14,9 +14,9 @@ module Eselsohr.Store.SQLite.Export
 
 import Control.Exception (handle)
 import Data.Bifunctor (bimap)
-import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Article (Article)
 import Eselsohr.Id (CollectionId)
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.SQLite.Articles (articleColumns)
 import Eselsohr.Store.SQLite.Backup (BackupError (..), withCheckedCopy)
 import Eselsohr.Store.SQLite.Codec (ArticleRow, CodecError, StoredArticle (..), catchConversionErrors, fromArticleRow)
@@ -39,5 +39,5 @@ allArticles wait directory collection = do
 -- | A text that isn’t UTF-8 belongs to a malformed article, and is no error of the copy.
 selectRows :: Connection -> IO (Either BackupError (Either CodecError [ArticleRow]))
 selectRows copy =
-    handle (\(_ :: SQL.SQLError) -> pure (Left NotCopied)) $
+    handle (\(_ :: SQL.DatabaseError) -> pure (Left NotCopied)) $
         Right <$> catchConversionErrors (SQL.query_ copy (articleColumns <> " ORDER BY created_at DESC, id"))

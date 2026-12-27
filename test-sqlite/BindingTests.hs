@@ -17,7 +17,7 @@ import Data.Text.Encoding (encodeUtf8)
 import Eselsohr.SQLite
 import Eselsohr.SQLite.Foreign (Connection (..))
 import GHC.Conc (BlockReason (..), ThreadStatus (..), threadStatus)
-import SqliteFixtures (CallbackFailure (..), assertLeft)
+import SqliteFixtures (CallbackFailure (..), assertLeft, constraintViolated)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import System.Posix.Files (createSymbolicLink)
@@ -103,7 +103,7 @@ statementTests =
             execute_ connection "CREATE TABLE number (value)"
             execute_ connection "INSERT INTO number VALUES (1), (2), (3) RETURNING value"
             query_ connection "SELECT count(*) FROM number" >>= (@?= [Only (3 :: Int)])
-            fails tooBig (execute_ connection secondFails)
+            fails Rejected (execute_ connection secondFails)
         , testCase "the name of a parameter finds its value" . withMemory $ \connection -> do
             queryNamed connection "SELECT :b, :a, :b" [":a" := (1 :: Int), ":b" := ("b" :: Text)] >>= (@?= [[Text "b", Integer 1, Text "b"]])
             queryNamed connection "SELECT 1" [] >>= (@?= [Only (1 :: Int)])
@@ -120,20 +120,30 @@ statementTests =
             execute_ connection "INSERT INTO number VALUES (1)"
             fails Rejected (execute_ connection "SELECT * FROM missing")
             fails Rejected (execute_ connection "no statement")
-            fails (Failed 19) (execute_ connection "INSERT INTO number VALUES (1)")
+            fails constraintViolated (execute_ connection "INSERT INTO number VALUES (1)")
             -- The error of one statement doesn’t reach the next one.
             query_ connection "SELECT value FROM number" >>= (@?= [Only (1 :: Int)])
         , testCase "an error in a later row discards the earlier ones" . withMemory $ \connection -> do
-            fails tooBig (query_ connection secondFails :: IO [[Value]])
+            fails Rejected (query_ connection secondFails :: IO [[Value]])
+            query_ connection (secondFails <> " LIMIT 1") >>= (@?= [Only (1 :: Int)])
             unconverted (query_ connection "SELECT 1 UNION ALL SELECT 'a'" :: IO [Only Int])
         , testCase "no statement reads a virtual table" . withMemory $ \connection -> do
             forM_ ["json_each('[1]')", "pragma_function_list"] $ \table ->
                 fails Rejected (query_ connection ("SELECT * FROM " <> table) :: IO [[Value]])
+            mapM_
+                (execute_ connection)
+                [ "CREATE VIRTUAL TABLE document USING fts5(body)"
+                , "CREATE TABLE number (value)"
+                , "CREATE VIEW indirect AS SELECT * FROM document"
+                , "CREATE TRIGGER copy AFTER INSERT ON number BEGIN INSERT INTO document VALUES (new.value); END"
+                , "CREATE TRIGGER look AFTER DELETE ON number BEGIN SELECT * FROM document; END"
+                ]
+            forM_ ["SELECT * FROM document", "SELECT (SELECT count(*) FROM document)", "INSERT INTO document VALUES ('text')", "SELECT * FROM indirect", "INSERT INTO number VALUES (1)", "DELETE FROM number"] $
+                fails Rejected . execute_ connection
         ]
   where
-    -- The second row is too big for SQLite.
-    secondFails = "SELECT zeroblob(value) FROM (SELECT 1 AS value UNION ALL SELECT 2000000000)"
-    tooBig = Failed 18
+    -- The value in the second row has no absolute one with 64 bits.
+    secondFails = "WITH RECURSIVE counted(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM counted WHERE n < 2) SELECT abs(iif(n = 1, 1, -9223372036854775808)) FROM counted"
 
 ------------------------------------------------------------------------
 -- Connections

@@ -27,13 +27,14 @@ module Eselsohr.Store.SQLite.Links
     ) where
 
 import Data.ByteString (ByteString)
+import Data.Int (Int64)
 import Data.Text (Text)
 import Data.Time (UTCTime)
-import Database.SQLite.Simple (Only (..))
 import Eselsohr.Authorization (Operation (..))
 import Eselsohr.Capability (GrantSnapshot (..), Scope (..))
 import Eselsohr.Id (CapabilityId, CollectionId)
 import Eselsohr.Link (LinkRequest (..), OpeningValue, proposeChild, renderLinkName)
+import Eselsohr.SQLite (Only (..))
 import Eselsohr.Store (IssueResult (..), IssuedLink (..), summarize)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, openedBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromCapabilityBytes, toArticleBytes, toCapabilityBytes, wholeMicroseconds)
@@ -80,7 +81,7 @@ isFull :: LinkLimits -> IssuanceRequest tx -> WriteTx tx Bool
 isFull limits (IssuanceRequest child _ _) = do
     counts <- query "SELECT count(*) FROM capability" ()
     checked $ case counts of
-        [Only count] -> Right (count >= toInteger limit)
+        [Only count] -> Right (toInteger (count :: Int64) >= toInteger limit)
         _ -> Left StoreCorrupt
   where
     -- Only the owner link is at depth zero, so only its children are at depth one.

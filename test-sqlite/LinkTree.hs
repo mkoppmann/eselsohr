@@ -54,13 +54,14 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime, addUTCTime)
 import Data.Tree (Tree (..))
-import Database.SQLite.Simple (Connection, Only (..))
-import Database.SQLite.Simple qualified as SQL
+import Database (withTransaction)
 import Eselsohr.Article (Article (..), ArticleState (..), Change (..), mkTitle, newArticle, noTags, parseTags, retag, setReadState)
 import Eselsohr.Capability
 import Eselsohr.Id (ArticleId, CapabilityId, CollectionId, parseArticleId, parseCapabilityId)
 import Eselsohr.Link (LinkName, LinkRequest (..), mkLinkName)
 import Eselsohr.Listing (Filter (..), unlimited)
+import Eselsohr.SQLite (Connection, Only (..))
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.SQLite.Articles
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerHash, newBearer)
 import Eselsohr.Store.SQLite.Codec
@@ -176,7 +177,7 @@ withGrants = withStored bothArticles
 
 withStored :: [StoredArticle] -> [StoredGrant] -> (Connection -> IO a) -> IO a
 withStored articles grants = withDatabaseOf $ \connection -> do
-    SQL.withTransaction connection $ mapM_ (insertArticle connection) articles
+    withTransaction connection $ mapM_ (insertArticle connection) articles
     insertGrants connection grants
 
 -- | Every stored grant with its permissions, in the order of insertion.

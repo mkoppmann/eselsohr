@@ -15,12 +15,13 @@ flowchart TD
     app --> web & fetch & runtime & persistence & src
     web --> runtime & src
     runtime --> persistence & src
-    persistence --> src
+    persistence --> sqlite & src
     fetch --> src
 ```
 
 - `src/`, the main library, contains the domain, such as articles, URLs, and the rules for links, as pure functions.
   It also defines the interfaces to storage and websites, [`Eselsohr.Store`](../src/Eselsohr/Store.hs) and [`Eselsohr.Fetch`](../src/Eselsohr/Fetch.hs).
+- `sqlite/` contains bindings to the SQLite library of the system, which are the only calls to C in the application’s own code.
 - `persistence/` reads and writes the SQLite files, and makes and restores backups.
 - `runtime/` implements the interface to storage for the link of a request.
 - `fetch/` implements the interface to websites, which finds the title of a page.
@@ -65,6 +66,10 @@ So no transaction is open during the fetch, and a link that is revoked meanwhile
 The link names the file of its collection, so there is no index of all collections.
 Besides articles and tags, a file contains the grants, which say what each link permits.
 [`Schema`](../persistence/Eselsohr/Store/SQLite/Schema.hs) defines the tables, and [`Codec`](../persistence/Eselsohr/Store/SQLite/Codec.hs) converts their rows to values of the domain and rejects malformed ones instead of repairing them.
+
+Instead of using dependencies with unknown maintenance guarantees, we write our own minimal [bindings](../sqlite/Eselsohr/SQLite.hs) to SQLite that only provide what we need.
+In return, we have to maintain them ourselves, and a mistake in one of these calls to C could corrupt memory, for which tests and reviews look in particular.
+SQLite itself comes from the system, which also updates it.
 
 Each article has a revision, which every change increases.
 The forms that change an article contain the revision that their page showed, so one from an outdated page leads to a conflict and overwrites nothing.

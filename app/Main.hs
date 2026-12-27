@@ -4,7 +4,7 @@ Description : Command entry point
 
 Every command except @--version@ loads the configuration from the environment and locks the collections directory with "Eselsohr.Store.SQLite.Lock".
 @restore@ and @cleanup@ hold this lock alone, while the others share it and can run at the same time.
-A problem with the configuration, the directory, or the listener ends a command with a failing exit status, before it changes a collection, writes a backup or an export, or serves a request.
+An old SQLite, or a problem with the configuration, the directory, or the listener, ends a command with a failing exit status, before it changes a collection, writes a backup or an export, or serves a request.
 
 @serve@ ends with a successful status at most nine seconds after SIGTERM or SIGINT, of which running requests have six to end.
 For fetching titles, it trusts the authorities whose certificates the system has at the start, or the variables @SSL_CERT_FILE@ and @SSL_CERT_DIR@ name.
@@ -43,7 +43,7 @@ import Eselsohr.Store.SQLite.Cleanup (cleanUp)
 import Eselsohr.Store.SQLite.Create (createCollection)
 import Eselsohr.Store.SQLite.Export (allArticles)
 import Eselsohr.Store.SQLite.Lock (ExclusiveLock, holdExclusiveLock, holdSharedLock)
-import Eselsohr.Store.SQLite.Open (CollectionDirectory, mkCollectionDirectory)
+import Eselsohr.Store.SQLite.Open (CollectionDirectory, isLibrarySupported, mkCollectionDirectory)
 import Eselsohr.Store.SQLite.Reset (resetOwner)
 import Eselsohr.Store.SQLite.Restore (restoreCollection)
 import Eselsohr.Store.SQLite.Wait (commandWait)
@@ -149,6 +149,7 @@ takeCollections = do
 
 openCollections :: IO (Config, CollectionDirectory)
 openCollections = do
+    unless isLibrarySupported (failWith "The SQLite library of the system is too old. Eselsohr needs version 3.44 or later.")
     variables <- ownVariables . map OsString <$> getEnvironmentPrim
     config <- loadConfig variables doesDirectoryExist >>= orStop renderConfigError
     directory <- mkCollectionDirectory (collectionsDirectory config) >>= orStop (const "The collections directory cannot be opened.")

@@ -23,9 +23,9 @@ import Control.Monad (unless, void)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.Int (Int64)
-import Database.SQLite.Simple (Connection, SQLData (..))
-import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Id (CollectionId)
+import Eselsohr.SQLite (Connection, Value (..))
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.SQLite.Internal.Steps (inOrder)
 import Eselsohr.Store.SQLite.Open (OpenError (..), storedIdentity)
 import Eselsohr.Store.SQLite.Schema (hasKnownObjects, hasKnownVersion)
@@ -115,8 +115,8 @@ checkSchema connection = databaseCheck ((`unless` Left ForeignSchema) <$> hasKno
 checkIntegrity :: Connection -> IO (Either CopyError ())
 checkIntegrity connection = databaseCheck $ do
     integrity <- SQL.query_ connection "PRAGMA main.integrity_check(1)"
-    references <- SQL.query_ connection "PRAGMA main.foreign_key_check" :: IO [[SQLData]]
-    pure (unless (integrity == [[SQLText "ok"]] && null references) (Left Damaged))
+    references <- SQL.query_ connection "PRAGMA main.foreign_key_check" :: IO [[Value]]
+    pure (unless (integrity == [[Text "ok"]] && null references) (Left Damaged))
 
 {- | Check that the entries of each index with repeated keys are in ascending order.
 SQLite’s integrity check does this only for unique indexes and tables, and so accepts a forged file in which an entry stands where no query finds it.
@@ -137,8 +137,8 @@ checkOwner connection = databaseCheck $ do
     roots <- SQL.query_ connection "SELECT count(*) FROM main.capability WHERE parent_id IS NULL"
     contents <- SQL.query_ connection "SELECT (SELECT count(*) FROM main.capability) + (SELECT count(*) FROM main.article)"
     pure $ case (roots, contents) of
-        ([[SQLInteger 1]], _) -> Right ()
-        (_, [[SQLInteger 0]]) -> Left Deleted
+        ([[Integer 1]], _) -> Right ()
+        (_, [[Integer 0]]) -> Left Deleted
         _ -> Left NoOwner
 
 {- | Check that each grant is one level below its parent.
@@ -147,7 +147,7 @@ The schema limits the depth, so this also excludes grants below each other and l
 checkDepths :: Connection -> IO (Either CopyError ())
 checkDepths connection = databaseCheck $ do
     misplaced <- SQL.query_ connection statement
-    pure (unless (misplaced == [[SQLInteger 0]]) (Left MisplacedGrant))
+    pure (unless (misplaced == [[Integer 0]]) (Left MisplacedGrant))
   where
     statement =
         """
@@ -156,4 +156,4 @@ checkDepths connection = databaseCheck $ do
         """
 
 databaseCheck :: IO (Either CopyError ()) -> IO (Either CopyError ())
-databaseCheck = handle (\(_ :: SQL.SQLError) -> pure (Left Damaged))
+databaseCheck = handle (\(_ :: SQL.DatabaseError) -> pure (Left Damaged))

@@ -97,14 +97,14 @@ tar -xzf eselsohr-*-linux.tar.gz
 cd eselsohr-*-linux/
 ```
 
-Without a release or for another system, build the executable in a clone of this repository with [GHC](https://www.haskell.org/ghc/) 9.12.5, [Cabal](https://www.haskell.org/cabal/), and the headers of GMP and zlib:
+Without a release or for another system, build the executable in a clone of this repository with [GHC](https://www.haskell.org/ghc/) 9.12.5, [Cabal](https://www.haskell.org/cabal/), and the headers of GMP, SQLite, and zlib:
 
 ```shell
 cabal update
 cabal install --install-method=copy --overwrite-policy=always --installdir=. exe:eselsohr
 ```
 
-Both executables need GMP and zlib, and on Linux a glibc at least as new as the one they were built with.
+Both executables need GMP, zlib, and SQLite 3.44 or later, which is the package `libsqlite3-0` on Debian and Ubuntu, and on Linux a glibc at least as new as the one they were built with.
 
 On a server with systemd, root then installs the service with these commands:
 
