@@ -1,7 +1,7 @@
 # development-workflow Specification
 
 ## Purpose
-How contributors build, test, and check Eselsohr 2 natively on Linux and macOS, without Nix or a container, and what CI verifies.
+How contributors build and test Eselsohr 2 natively on Linux and macOS, without Nix or a container, how they check it, and what CI verifies.
 
 ## Requirements
 
@@ -86,17 +86,6 @@ Its behavior inside an editor is not verified.
 - **WHEN** a contributor runs `rg --files -g '*.hs' -0 | xargs -0 haskell-language-server-wrapper -j 2`
 - **THEN** HLS reports every file worked and zero failures
 
-### Requirement: Native macOS verification
-The build, the tests, the version command, the offline build, Fourmolu, HLint, and HLS SHALL pass on Apple Silicon macOS with the Xcode Command Line Tools, GHCup, and no Nix.
-The workflow for macOS runs only the build, the tests, and the version command.
-The other checks last passed there before the move to GHC 9.12.5.
-HLS then failed for three test sources, and the fix is only verified on Linux.
-No platform besides this one and x86-64 Linux is verified.
-
-#### Scenario: Fresh macOS checkout
-- **WHEN** a contributor on Apple Silicon macOS installs the native tools, runs `cabal update`, and runs the checks with empty Cabal caches
-- **THEN** every command succeeds and the solved plan matches the freeze file
-
 ### Requirement: Specifications and changes in OpenSpec
 Implemented and verified behavior SHALL be specified in `openspec/specs/`, and planned or unfinished work by one change per milestone in `openspec/changes/`.
 All of them pass `openspec validate --all --strict`, and OpenSpec can archive the delta specs of each change.
@@ -179,6 +168,7 @@ No key covers the C compiler and libraries of the runner, and no run is known to
 ### Requirement: Native macOS continuous verification
 Every night, a workflow SHALL build and test Eselsohr 2 and run its version command on an Apple Silicon runner with one version of macOS, with native GHCup tools and without Nix, and fail if one of these steps fails.
 It MUST also run when a push to the default branch changes the pins, the tool versions, or the workflow, because other branches only find their own caches and those of this one.
+Without Nix, no other check is verified on macOS, and no platform besides this one and x86-64 Linux.
 
 #### Scenario: Dependency pins change on the default branch
 - **WHEN** a push to the default branch changes `cabal.project`, its freeze file, or `scripts/versions.env`
