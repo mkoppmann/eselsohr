@@ -5,7 +5,7 @@ Description : The page that lists the links below the presented one
 'renderLinksPage' lists the links of all trees in one sequence, each before those created with it, and a deeper link names the one it was created with.
 The title of an article appears only if the Store returned it, which it does for a holder who may read this article.
 Names and titles can come from another person, so a title looks different from the sentences of the page, and the heading of a link without a name different from a name that says the same.
-Every name has a block of its own, like a title in "Eselsohr.Web.Page".
+Every name has a block of its own, like a title in "Eselsohr.Web.ArticleItems".
 What to do about a one-time link that was opened stands at this link, where a sender looks for it once the recipient has reported a link that doesn’t work.
 
 The checkbox of a revocation says how many links end, and only the browser asks for this confirmation.
@@ -29,7 +29,7 @@ import Eselsohr.Link (renderLinkName)
 import Eselsohr.Store (GrantSummary, LinkList (..), LinkTarget (..), ListedLink (..))
 import Eselsohr.Web.Address (linksAddress)
 import Eselsohr.Web.Html (backLink, describedBy, document, hiddenField, pageLinks, pageTitle, unknownLanguage)
-import Eselsohr.Web.LinkPage (permitted)
+import Eselsohr.Web.NewLinkPage (permitted)
 import Eselsohr.Web.Offer (Subject (..), mayRevokeLinks)
 import Eselsohr.Web.Route (bearerPath)
 import Eselsohr.Web.Wording (expiration)

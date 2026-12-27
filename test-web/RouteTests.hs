@@ -13,7 +13,7 @@ import Data.ByteString.Char8 qualified as Char8
 import Data.ByteString.Lazy qualified as LazyByteString
 import Data.Maybe (isJust)
 import Data.Text (Text)
-import Eselsohr.Web.Html (Page (..), renderPage)
+import Eselsohr.Web.FixedPage (FixedPage (..), renderFixedPage)
 import Eselsohr.Web.Route
 import Network.HTTP.Types (Method)
 import Test.Tasty (TestTree, testGroup)
@@ -97,13 +97,13 @@ pageTests =
     testCase "fixed pages are complete documents without scripts" $
         mapM_
             ( \page -> do
-                let html = LazyByteString.toStrict (renderPage page)
+                let html = LazyByteString.toStrict (renderFixedPage page)
                 assertBool (show page <> " has a doctype") (Char8.pack "<!DOCTYPE HTML>" `ByteString.isPrefixOf` html)
                 assertBool (show page <> " declares its language") (contains "<html lang=\"en\">" html)
                 assertBool (show page <> " names the application") (contains "<header>Eselsohr</header>" html)
                 assertBool (show page <> " declares UTF-8") (contains "<meta charset=\"utf-8\">" html)
                 assertBool (show page <> " has no script") (not (contains "<script" html))
             )
-            [minBound .. maxBound :: Page]
+            [minBound .. maxBound :: FixedPage]
   where
     contains needle = ByteString.isInfixOf (Char8.pack needle)

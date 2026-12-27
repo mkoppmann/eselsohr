@@ -98,8 +98,8 @@ import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Create (createCollection)
 import Eselsohr.Store.SQLite.Links (openLink)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, collectionPath, mkCollectionDirectory, withExistingCollection)
+import Eselsohr.Web.BearerPage (Occasion (..), Readable (..), renderBearerPage)
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), TitleRule (..), rejectedArticle)
-import Eselsohr.Web.Page (Occasion (..), Readable (..), renderBearerPage)
 import Eselsohr.Web.Server qualified as Server
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)
 import GHC.IO.Handle (hDuplicate, hDuplicateTo)

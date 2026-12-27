@@ -24,7 +24,7 @@ This order leads from the rules to the pages:
 1. [`Capability`](../src/Eselsohr/Capability.hs) and [`Authorization`](../src/Eselsohr/Authorization.hs) decide what a link permits.
 2. [`Store`](../src/Eselsohr/Store.hs) lists everything that a link can do.
 3. [`Authority`](../persistence/Eselsohr/Store/SQLite/Internal/Authority.hs) and [`Articles`](../persistence/Eselsohr/Store/SQLite/Articles.hs) check and execute it in a transaction.
-4. [`Answer`](../web/Eselsohr/Web/Answer.hs), [`Handler`](../web/Eselsohr/Web/Handler.hs), and [`Page`](../web/Eselsohr/Web/Page.hs) lead from a request to a page.
+4. [`Answer`](../web/Eselsohr/Web/Answer.hs), [`Handler`](../web/Eselsohr/Web/Handler.hs), and [`BearerPage`](../web/Eselsohr/Web/BearerPage.hs) lead from a request to a page.
 5. [`Main`](../app/Main.hs) puts everything together.
 
 ## Tests and checks

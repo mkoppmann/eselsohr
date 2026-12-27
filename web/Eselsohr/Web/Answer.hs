@@ -51,14 +51,14 @@ import Eselsohr.Listing (View (..))
 import Eselsohr.Store (DescribedGrant, Failure (..), GrantSummary (..), IssuedLink (..), StoreFault (..))
 import Eselsohr.Store.Runtime (Collections, Presented (..), present)
 import Eselsohr.Web.Address (linksAddress, listAddress, returnAddress)
+import Eselsohr.Web.BearerPage (Occasion (..), renderBearerPage)
 import Eselsohr.Web.DeletionPage (renderDeletionPage)
+import Eselsohr.Web.FixedPage (FixedPage (..), renderFixedPage)
 import Eselsohr.Web.Form (AddProblem (..), EditProblem (..), RejectedEdit (..), TitleRule (..), decodeAddForm, decodeConfirmation, decodeDeleteForm, decodeEditForm, decodeLinkForm, decodeOpeningForm, decodeRevokeForm, decodeStateForm)
 import Eselsohr.Web.Handler (CreatedLink (..), DeletionOutcome (..), Outcome (..), PageContent (..), Reserved (..), Shown (..), showDeletion, showLinks, showPage, showShared, showUsable, submitAddition, submitCollectionDeletion, submitDeletion, submitEdit, submitLink, submitOpening, submitRevocation, submitState)
-import Eselsohr.Web.Html (Page (..), renderPage)
-import Eselsohr.Web.LinkPage (renderLinkPage)
 import Eselsohr.Web.LinksPage (renderLinksPage)
+import Eselsohr.Web.NewLinkPage (renderNewLinkPage)
 import Eselsohr.Web.OpeningPage (renderOpeningPage)
-import Eselsohr.Web.Page (Occasion (..), renderBearerPage)
 import Eselsohr.Web.Route (Action (..), Route (..), bearerPath, route)
 import Eselsohr.Web.SharePage (renderSharePage)
 import Eselsohr.Web.View (parseNotices, parseShared, parseView, renderAdded, renderOpened)
@@ -189,7 +189,7 @@ readDeclaredBody declared nextChunk = go 0 []
 ------------------------------------------------------------------------
 
 -- | The pages for a busy collection and for corrupt or unavailable storage.
-data FaultPages = FaultPages Page Page
+data FaultPages = FaultPages FixedPage FixedPage
 
 usualFaults, openingFaults :: FaultPages
 usualFaults = FaultPages BusyPage ServerErrorPage
@@ -222,7 +222,7 @@ outcomeResponse own applied = \case
 -- | The page with the new link, from which the holder returns to the article if the link is limited to one.
 createdResponse :: PublicOrigin -> Text -> View -> CreatedLink -> Response
 createdResponse origin bearer view (CreatedLink grant request link) =
-    htmlResponse status200 (renderLinkPage back (bearerUrl origin (issuedBearer link)) request link)
+    htmlResponse status200 (renderNewLinkPage back (bearerUrl origin (issuedBearer link)) request link)
   where
     back = returnAddress bearer view grant $ case summaryScope (issuedGrant link) of
         WholeCollection _ -> Nothing
@@ -239,8 +239,8 @@ badRequest :: Response
 badRequest = pageResponse status400 BadRequestPage
 
 -- | A fixed page without the security headers.
-pageResponse :: Status -> Page -> Response
-pageResponse status = htmlResponse status . renderPage
+pageResponse :: Status -> FixedPage -> Response
+pageResponse status = htmlResponse status . renderFixedPage
 
 contentResponse :: Text -> TitleRule -> Occasion -> PageContent -> Response
 contentResponse bearer titleRule occasion (PageContent own readable) =

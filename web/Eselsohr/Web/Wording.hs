@@ -26,12 +26,12 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime, defaultTimeLocale, diffUTCTime, formatTime)
 import Eselsohr.Capability (Permission (..), Permissions)
-import Eselsohr.Web.Offer (Subject (..), aboutLinks, effective)
+import Eselsohr.Web.Offer (Subject (..), aboutLinks, useful)
 import Numeric.Natural (Natural)
 
--- | The texts for the effective ones of these permissions, each with those that it stands for, in a link that has them all and maybe a limit of additions.
+-- | The texts for the useful ones of these permissions, each with those that it stands for, in a link that has them all and maybe a limit of additions.
 permissionTexts :: Subject -> Maybe Natural -> Permissions -> [(Permissions, Text)]
-permissionTexts subject additions permissions = [(named, text) | (group, text) <- texts, let named = Set.intersection group (effective subject additions permissions), not (Set.null named)]
+permissionTexts subject additions permissions = [(named, text) | (group, text) <- texts, let named = Set.intersection group (useful subject additions permissions), not (Set.null named)]
   where
     only = Set.singleton
     texts = case subject of
