@@ -10,29 +10,27 @@ Every URL is a t'WebUrl', which excludes other schemes, user information, and ot
 A redirect may lead to another host and from HTTPS to HTTP.
 
 No visit goes to the host of Eselsohr itself, because such a URL usually contains a bearer.
-This compares names, in the form of 'urlHost' and without the dot at the end of a complete domain name; another name, address, or notation of the same host isn’t recognized.
-"Eselsohr.Fetch.Address" decides about the addresses of the host, and needs those of 'visitOwnHost' too, because it refuses them.
+This compares names, in the form of 'hostName'; another name, address, or notation of the same host isn’t recognized.
+"Eselsohr.Fetch.Address" decides about the addresses of the host, and needs those of the t'OwnHost' too, because it refuses them.
 
 > startVisit own page >>= (`followRedirect` "/article")
 -}
 module Eselsohr.Fetch.Visit
     ( OwnHost
     , parseOwnHost
+    , renderOwnHost
     , Visit
     , VisitRefusal (..)
     , startVisit
     , followRedirect
     , visitUrl
-    , visitOwnHost
     ) where
 
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
-import Data.Maybe (fromMaybe)
 import Data.Text (Text)
-import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8')
-import Eselsohr.WebUrl (WebUrl, WebUrlError, parseWebUrl, resolveReference, urlHost)
+import Eselsohr.WebUrl (WebUrl, WebUrlError, hostName, parseWebUrl, resolveReference)
 
 newtype OwnHost = OwnHost Text
     deriving stock (Eq, Show)
@@ -42,12 +40,10 @@ newtype OwnHost = OwnHost Text
 A complete origin with one of them would match no URL, so it is an error here.
 -}
 parseOwnHost :: Text -> Either WebUrlError OwnHost
-parseOwnHost host = hostOf <$> parseWebUrl ("https://" <> host)
+parseOwnHost host = OwnHost . hostName <$> parseWebUrl ("https://" <> host)
 
-hostOf :: WebUrl -> OwnHost
-hostOf url = OwnHost (fromMaybe host (Text.stripSuffix "." host))
-  where
-    host = urlHost url
+renderOwnHost :: OwnHost -> Text
+renderOwnHost (OwnHost host) = host
 
 data Visit = Visit
     { ownHost :: OwnHost
@@ -77,11 +73,9 @@ followRedirect previous location
 
 visit :: OwnHost -> Int -> WebUrl -> Either VisitRefusal Visit
 visit own redirects url
-    | hostOf url == own = Left LeadsToOwnHost
+    | OwnHost (hostName url) == own = Left LeadsToOwnHost
     | otherwise = Right (Visit own redirects url)
 
+-- | The field itself isn’t exported, because it could then be changed without the check.
 visitUrl :: Visit -> WebUrl
 visitUrl = requested
-
-visitOwnHost :: Visit -> Text
-visitOwnHost visited = let OwnHost host = ownHost visited in host

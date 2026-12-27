@@ -7,6 +7,7 @@ module NetworkTests (networkTests) where
 import Control.Exception (IOException, bracket, bracket_, try)
 import Data.Either (isLeft)
 import Data.Foldable (for_, traverse_)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (isNothing)
 import Eselsohr.Fetch.Address (Address (..))
 import Eselsohr.Fetch.Network
@@ -24,7 +25,7 @@ networkTests =
         [ testCase "a literal address is resolved in every notation" $
             for_ literals $ \(host, address) -> do
                 addresses <- resolveHost systemNetwork host
-                (host, addresses) @?= (host, [address])
+                (host, addresses) @?= (host, address :| [])
         , testCase "an address of an interface belongs to the server" $ do
             addresses <- serverAddressesFor systemNetwork loopback
             -- The server would connect from the first one, and the second one is the destination.

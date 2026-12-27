@@ -18,6 +18,7 @@ module Eselsohr.Fetch.Network
 
 import Control.Exception (bracket, bracketOnError, handleJust)
 import Control.Monad (guard)
+import Data.List.NonEmpty (NonEmpty)
 import Data.Maybe (fromMaybe, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -27,7 +28,7 @@ import GHC.IO.Exception (ioe_errno)
 import Network.Socket
 
 data Network = Network
-    { resolveHost :: Text -> IO [Address]
+    { resolveHost :: Text -> IO (NonEmpty Address)
     {- ^ All addresses of the host of a URL, which can be a name or an address in any notation, and an IPv6 address in brackets.
     The action can take half a minute and doesn’t need to be interruptible.
     -}
@@ -51,11 +52,11 @@ systemNetwork =
         }
 
 -- | Ask the resolver of the system also about a literal address, because it accepts more notations than the usual one.
-resolveName :: Text -> IO [Address]
+resolveName :: Text -> IO (NonEmpty Address)
 resolveName host = do
     answers <- getAddrInfo (Just defaultHints{addrSocketType = Stream}) (Just (Text.unpack name)) Nothing
-    -- An address of an unknown kind makes the answer empty, so that nothing overlooks it.
-    pure (fromMaybe [] (traverse (fromSockAddr . addrAddress) answers))
+    -- An address of an unknown kind makes the whole answer useless, so that nothing overlooks it.
+    maybe (ioError (userError "The answer contains an address of an unknown kind.")) pure (traverse (fromSockAddr . addrAddress) answers)
   where
     name = fromMaybe host (Text.stripPrefix "[" host >>= Text.stripSuffix "]")
 

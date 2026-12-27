@@ -178,6 +178,7 @@ library fetch
     build-depends:
         bluefin,
         bytestring,
+        containers,
         crypton-x509-store ^>=1.10.2,
         crypton-x509-validation ^>=1.11.0,
         eselsohr,

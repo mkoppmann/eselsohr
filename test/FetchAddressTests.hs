@@ -8,9 +8,9 @@ module FetchAddressTests (fetchAddressTests) where
 
 import Assertions (gives)
 import Data.Bits (complement, shiftL, shiftR)
-import Data.Either (isRight)
-import Data.Foldable (for_, toList)
-import Data.List.NonEmpty qualified as NonEmpty
+import Data.Foldable (for_)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.Maybe (isJust)
 import Data.Word (Word16)
 import Eselsohr.Fetch.Address
 import Test.Tasty (TestTree, localOption, testGroup)
@@ -53,7 +53,7 @@ accepts :: Address -> Bool
 accepts = acceptsAt [IPv4 10 0 0 1]
 
 acceptsAt :: [Address] -> Address -> Bool
-acceptsAt interfaces address = isRight (checkAnswer (ServerAddresses interfaces []) [address])
+acceptsAt interfaces address = isJust (checkAnswer (ServerAddresses interfaces []) (pure address))
 
 ------------------------------------------------------------------------
 -- Addresses of the server
@@ -75,12 +75,12 @@ serverTests =
                         ]
         , testCase "an address of the server in its mapped form is refused as the IPv4 address" $
             for_ [ServerAddresses [mapped] [], ServerAddresses [] [mapped]] $ \own ->
-                map (isRight . checkAnswer own . pure) [IPv4 9 9 9 8, IPv4 9 9 9 9, IPv4 9 9 9 10] @?= [True, False, True]
+                map (isJust . checkAnswer own . pure) [IPv4 9 9 9 8, IPv4 9 9 9 9, IPv4 9 9 9 10] @?= [True, False, True]
         , testCase "one of them beside a public address refuses the whole answer" $
-            checkAnswer (ServerAddresses server []) [IPv4 1 1 1 1, IPv4 9 9 9 9] @?= Left NotPublic
+            checkAnswer (ServerAddresses server []) (IPv4 1 1 1 1 :| [IPv4 9 9 9 9]) @?= Nothing
         , testCase "an address of the public origin is refused, but not its neighbors" $
             for_ [IPv4 9 9 9 9, IPv6 0x2a00 1 2 3 0 0 0 9] $ \address ->
-                [isRight (checkAnswer (ServerAddresses [] [IPv4 1 1 1 1, address]) [other]) | other <- address : neighbors address] @?= [False, True, True]
+                [isJust (checkAnswer (ServerAddresses [] [IPv4 1 1 1 1, address]) (pure other)) | other <- address : neighbors address] @?= [False, True, True]
         ]
   where
     server = [IPv4 192 168 1 2, IPv4 9 9 9 9, IPv6 0x2a00 1 2 3 0 0 0 9]
@@ -94,14 +94,13 @@ answerTests :: TestTree
 answerTests =
     testGroup
         "Answers"
-        [ testCase "no address" $ checkAnswer (ServerAddresses [] []) [] @?= Left NoAddress
-        , testProperty "an answer is accepted unchanged, or refused if one of its addresses is" . checkCoverage . forAll genAnswer $ \answer ->
+        [ testProperty "an answer is accepted unchanged, or refused if one of its addresses is" . checkCoverage . forAll genAnswer $ \answer ->
             cover 10 (length answer > 1 && not (any isRefused answer)) "several accepted" . cover 10 (any isRefused answer && not (all isRefused answer)) "mixed" $
-                fmap (map publicAddress . toList) (checkAnswer (ServerAddresses [] []) (NonEmpty.toList answer))
-                    === if any isRefused answer then Left NotPublic else Right (NonEmpty.toList answer)
+                fmap (fmap publicAddress) (checkAnswer (ServerAddresses [] []) answer)
+                    === if any isRefused answer then Nothing else Just answer
         ]
   where
-    genAnswer = (NonEmpty.:|) <$> member <*> listOf member
+    genAnswer = (:|) <$> member <*> listOf member
     member = oneof [genAddress, elements publicAddresses, elements publicAddresses, elements publicAddresses]
 
 ------------------------------------------------------------------------

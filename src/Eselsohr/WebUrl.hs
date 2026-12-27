@@ -13,6 +13,7 @@ module Eselsohr.WebUrl
     , resolveReference
     , renderWebUrl
     , urlHost
+    , hostName
     , urlTarget
     , isHttps
     ) where
@@ -20,6 +21,7 @@ module Eselsohr.WebUrl
 import Control.Monad (unless, when)
 import Data.Bifunctor (first)
 import Data.Char (isAscii, isControl, isSpace, toLower)
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Network.URI (URI (..), URIAuth (..))
@@ -134,6 +136,10 @@ renderWebUrl url = scheme url <> "//" <> host url <> path url <> query url <> fr
 -- | The host without user information or a port; an IPv6 address keeps its brackets.
 urlHost :: WebUrl -> Text
 urlHost = host
+
+-- | Like 'urlHost', but without the dot that can end a complete domain name.
+hostName :: WebUrl -> Text
+hostName url = fromMaybe (host url) (Text.stripSuffix "." (host url))
 
 -- | The path and the query, as a request contains them.
 urlTarget :: WebUrl -> Text
