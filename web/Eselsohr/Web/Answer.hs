@@ -50,15 +50,16 @@ import Eselsohr.Id (CollectionId, renderCollectionId)
 import Eselsohr.Listing (Filter, View (..))
 import Eselsohr.Store (DescribedGrant, Failure (..), GrantSummary (..), IssuedLink (..), StoreFault (..))
 import Eselsohr.Store.Runtime (Collections, Presented (..), present)
+import Eselsohr.Web.Address (linksAddress, listAddress, returnAddress)
 import Eselsohr.Web.DeletionPage (renderDeletionPage)
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditProblem (..), RejectedEdit (..), decodeAddForm, decodeConfirmation, decodeDeleteForm, decodeEditForm, decodeLinkForm, decodeOpeningForm, decodeRevokeForm, decodeStateForm)
 import Eselsohr.Web.Handler (ChangeOutcome (..), DeletionOutcome (..), LinkOutcome (..), PageContent (..), Reserved (..), Shown (..), SubmitOutcome (..), showDeletion, showLinks, showPage, showShared, showUsable, submitArticle, submitCollectionDeletion, submitDeletion, submitEdit, submitLink, submitOpening, submitRevocation, submitState)
 import Eselsohr.Web.Html (Page (..), renderPage)
 import Eselsohr.Web.LinkPage (renderLinkPage)
-import Eselsohr.Web.LinksPage (linksAddress, renderLinksPage)
+import Eselsohr.Web.LinksPage (renderLinksPage)
 import Eselsohr.Web.OpeningPage (renderOpeningPage)
-import Eselsohr.Web.Page (PageExtras (..), listAddress, plainPage, renderBearerPage, returnAddress)
-import Eselsohr.Web.Route (Action (..), Route (..), route)
+import Eselsohr.Web.Page (PageExtras (..), plainPage, renderBearerPage)
+import Eselsohr.Web.Route (Action (..), Route (..), bearerPath, route)
 import Eselsohr.Web.SharePage (renderSharePage)
 import Eselsohr.Web.View (parseShared, parseView, renderAdded)
 import Network.HTTP.Types
@@ -91,7 +92,7 @@ answer origin collections messages available nextChunk request
                 IssueLink -> submission decodeLinkForm (submitLink grants reader issuer view) (linkResult origin bearer page view)
                 RevokeLink -> submission decodeRevokeForm (submitRevocation grants revoker) (\() -> redirect (linksAddress bearer (viewPage view)))
                 DeleteCollection -> submission decodeConfirmation (submitCollectionDeletion grants reader deleter view) (collectionDeletionResult bearer page)
-                OpenLink -> submission decodeOpeningForm (submitOpening grants opener) (\opened -> redirect ("/b/" <> opened <> "?opened"))
+                OpenLink -> submission decodeOpeningForm (submitOpening grants opener) (\opened -> redirect (bearerPath opened <> "?opened"))
         Nothing -> pure invalidLink
   where
     size = requestBodyLength request
@@ -170,7 +171,7 @@ failureResult (FaultPages busy failed) collection = \case
 
 submitResult :: Text -> PageExtras -> Filter -> SubmitOutcome -> Response
 submitResult bearer page list = \case
-    Submitted -> redirect ("/b/" <> bearer <> renderAdded list)
+    Submitted -> redirect (bearerPath bearer <> renderAdded list)
     SubmitRejected input content -> contentResponse (inputStatus input) bearer page{extrasInput = input} content
   where
     inputStatus input

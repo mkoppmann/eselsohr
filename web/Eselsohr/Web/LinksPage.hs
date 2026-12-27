@@ -12,10 +12,7 @@ The checkbox of a revocation says how many links end, and only the browser asks 
 The controls refer to the name, because their own text is the same at each link, and at a link without a name to the deadline too.
 The fragment of the action is the link at which the holder continues, the next one that remains, or the previous one if there is none, and the browser adds it to the target of the redirect.
 -}
-module Eselsohr.Web.LinksPage
-    ( renderLinksPage
-    , linksAddress
-    ) where
+module Eselsohr.Web.LinksPage (renderLinksPage) where
 
 import Control.Monad (when)
 import Data.ByteString.Lazy (LazyByteString)
@@ -30,9 +27,11 @@ import Eselsohr.Capability (OneTime (..))
 import Eselsohr.Id (renderCapabilityId)
 import Eselsohr.Link (renderLinkName)
 import Eselsohr.Store (GrantSummary, LinkList (..), LinkTarget (..), ListedLink (..))
+import Eselsohr.Web.Address (linksAddress)
 import Eselsohr.Web.Html (backLink, describedBy, document, hiddenField, pageLinks, pageTitle, unknownLanguage)
 import Eselsohr.Web.LinkPage (permitted)
 import Eselsohr.Web.Offer (Subject (..), mayRevokeLinks)
+import Eselsohr.Web.Route (bearerPath)
 import Eselsohr.Web.Wording (expiration)
 import Lucid
 
@@ -53,9 +52,6 @@ entries trees = concatMap (below Nothing) placed
 pageSize :: Int
 pageSize = 50
 
-linksAddress :: Text -> Int -> Text
-linksAddress bearer page = "/b/" <> bearer <> "/links" <> (if page > 1 then "?page=" <> Text.show page else "")
-
 -- | A number after the last page selects the last one.
 renderLinksPage :: Text -> Int -> GrantSummary -> LinkList -> LazyByteString
 renderLinksPage bearer requested grant (LinkList now trees) = renderBS . document (pageTitle heading page pages) heading $ do
@@ -66,7 +62,7 @@ renderLinksPage bearer requested grant (LinkList now trees) = renderBS . documen
             when mayRevoke (p_ "A revoked link stops working at once, and so do all links that depend on it. Nothing can take back what someone has already read or copied.")
             ul_ (mapM_ item (take pageSize (drop first listed)))
     pageLinks "Previous" "Next" (linksAddress bearer) page pages
-    backLink ("/b/" <> bearer)
+    backLink (bearerPath bearer)
   where
     listed = entries trees
     pages = max 1 (pageAt (length listed - 1))

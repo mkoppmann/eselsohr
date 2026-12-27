@@ -23,8 +23,6 @@ module Eselsohr.Web.Page
     , PageExtras (..)
     , plainPage
     , renderBearerPage
-    , listAddress
-    , returnAddress
     ) where
 
 import Control.Monad (forM_, unless, when, zipWithM_)
@@ -38,14 +36,16 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (defaultTimeLocale, formatTime)
 import Eselsohr.Article (Article (..), ArticleState (..), Tag, renderTag, renderTags, renderTitle, tagList)
-import Eselsohr.Capability (Permission (..), Scope (..))
+import Eselsohr.Capability (Permission (ReadArticles), Scope (..))
 import Eselsohr.Id (ArticleId, renderArticleId)
 import Eselsohr.Link (LinkScope (..))
 import Eselsohr.Listing (Filter (..), Limits (..), Listing (..), Sizes (..), View (..), listingPages, noLimits, renderSearchText, withNeighbors)
 import Eselsohr.Store (DescribedGrant (..), GrantSummary (..), Revised (..))
+import Eselsohr.Web.Address (articleAddress, articleAnchor, articlePlace, linksAddress, listAddress)
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditField (..), EditInput (..), EditProblem (..), LinkProblem (..), RejectedEdit (..), emptyAddInput, rejectedArticle, renderEdition, submittedText)
 import Eselsohr.Web.Html (ariaLabel, describedBy, document, hiddenField, invalidValue, pageLinks, pageTitle, unknownLanguage)
 import Eselsohr.Web.Offer
+import Eselsohr.Web.Route (Action (..), actionPath, bearerPath)
 import Eselsohr.Web.View (renderView, viewFields)
 import Eselsohr.Web.Wording (additionsLeft, expiration)
 import Eselsohr.WebUrl (renderWebUrl, urlHost)
@@ -91,11 +91,11 @@ renderBearerPage bearer extras (DescribedGrant instant grant) readable = renderB
     when (mayShare grant (ownScope grant)) . div_ [class_ "actions"] $ do
         shareButton bearer grant (listingView <$> listing)
         -- A grant without the button needs no list, because it can create no links, or only for articles that this page doesn’t show.
-        when (mayInspectLinks grant) (a_ [href_ ("/b/" <> bearer <> "/links")] "Created links")
+        when (mayInspectLinks grant) (a_ [href_ (linksAddress bearer 1)] "Created links")
     case readable of
         ReadableCollection list -> do
             collectionList bearer (extrasRejected extras) grant list
-            when (mayDeleteCollection grant) (div_ [class_ "actions"] (a_ [href_ ("/b/" <> bearer <> "/delete-collection")] "Delete this collection"))
+            when (mayDeleteCollection grant) (div_ [class_ "actions"] (a_ [href_ (actionPath bearer DeleteCollection)] "Delete this collection"))
         ReadableArticle _ -> articleList (extrasRejected extras) grant (map (formsOn bearer,) articles)
         NothingReadable -> case summaryScope grant of
             OneArticle _ identifier | mayDeleteArticle grant identifier -> unseenArticle bearer identifier
@@ -125,7 +125,7 @@ linkProblemText = \case
 
 -- | The form for all buttons that open the page with the forms for links, because a link at each article would repeat the bearer.
 shareButton :: Text -> GrantSummary -> Maybe View -> Html ()
-shareButton bearer grant view = form_ [id_ "share", method_ "get", action_ ("/b/" <> bearer <> "/link")] $ do
+shareButton bearer grant view = form_ [id_ "share", method_ "get", action_ (actionPath bearer IssueLink)] $ do
     mapM_ hiddenView view
     button_ (if coversCollection grant then "Share this collection" else "Share this article")
 
@@ -146,7 +146,7 @@ addForm bearer titleOptional remaining input listing
         summary_ "Add an article"
         form
   where
-    form = form_ [method_ "post", action_ ("/b/" <> bearer <> "/add" <> foldMap (renderView . listingView) listing)] $ do
+    form = form_ [method_ "post", action_ (actionPath bearer AddArticle <> foldMap (renderView . listingView) listing)] $ do
         when (FullCollection `elem` inputProblems input) $ p_ [class_ "error"] (problemText FullCollection)
         mapM_ (p_ [id_ "additions-left"] . toHtml . additionsLeft) remaining
         field "url-problem" [InvalidUrl, StoredUrl] ["additions-left" | isJust remaining] "URL" [type_ "url", name_ "url", required_ "", maxlength_ "8192", value_ (inputUrl input)]
@@ -210,9 +210,9 @@ collectionList bearer rejected grant listing = do
     forms article neighbor =
         Forms
             { isTarget
-            , editAction = articleAction bearer "edit" same
-            , stateAction = articleAction bearer "state" (if chosen == OnlyUnread then next else same)
-            , deleteAction = articleAction bearer "delete" next
+            , editAction = actionPath bearer EditArticle <> same
+            , stateAction = actionPath bearer ChangeReadState <> (if chosen == OnlyUnread then next else same)
+            , deleteAction = actionPath bearer DeleteArticle <> next
             }
       where
         same = placeOf article
@@ -228,7 +228,7 @@ The form offers the current tag even if it isn’t among the given ones, because
 -}
 searchForm :: Text -> View -> Set Tag -> Html ()
 searchForm bearer view@(View _ limits@(Limits tag text) _) tags = do
-    form_ [class_ "search", role_ "search", method_ "get", action_ ("/b/" <> bearer), autocomplete_ "off"] $ do
+    form_ [class_ "search", role_ "search", method_ "get", action_ (bearerPath bearer), autocomplete_ "off"] $ do
         hiddenView unsearched
         label_ $ do
             "Search titles and URLs "
@@ -263,24 +263,8 @@ listTitle listing = pageTitle name page (listingPages listing) <> foldMap ((", s
         OnlyUnread -> "Unread articles"
         Everything -> "All articles"
 
-listAddress :: Text -> View -> Text
-listAddress bearer view = "/b/" <> bearer <> renderView view
-
--- | The way back to a view and, if it is a list, to the place of this article.
-returnAddress :: Text -> View -> GrantSummary -> Maybe ArticleId -> Text
-returnAddress bearer view grant = \case
-    Just identifier | ReadArticles `Set.member` summaryPermissions grant && coversCollection grant -> "/b/" <> bearer <> articlePlace view identifier
-    _ -> listAddress bearer view
-
-articlePlace :: View -> ArticleId -> Text
-articlePlace view identifier = renderView view <> "#" <> articleAnchor identifier
-
--- | The last digits of the identifier, which tell the articles of a page apart and are short, because each article repeats them.
-articleAnchor :: ArticleId -> Text
-articleAnchor = Text.takeEnd 12 . renderArticleId
-
 articleLink :: Text -> View -> Article -> Html ()
-articleLink bearer view article = p_ $ a_ (unknownLanguage <> [href_ ("/b/" <> bearer <> articlePlace view (articleId article))]) (toHtml (renderTitle (articleTitle article)))
+articleLink bearer view article = p_ $ a_ (unknownLanguage <> [href_ (articleAddress bearer view (articleId article))]) (toHtml (renderTitle (articleTitle article)))
 
 staleState :: Text -> Maybe View -> Article -> Html ()
 staleState bearer view article = div_ [class_ "error"] $ do
@@ -297,11 +281,7 @@ data Forms = Forms
 
 -- | The forms on a page without a list, whose actions have neither a view nor a fragment.
 formsOn :: Text -> Forms
-formsOn bearer = Forms False (articleAction bearer "edit" "") (articleAction bearer "state" "") (articleAction bearer "delete" "")
-
--- | The address to which a form of an article posts, with the query and the fragment at which the holder continues.
-articleAction :: Text -> Text -> Text -> Text
-articleAction bearer verb place = "/b/" <> bearer <> "/" <> verb <> place
+formsOn bearer = Forms False (actionPath bearer EditArticle) (actionPath bearer ChangeReadState) (actionPath bearer DeleteArticle)
 
 articleList :: Maybe RejectedEdit -> GrantSummary -> [(Forms, Revised Article)] -> Html ()
 articleList rejected grant = \case

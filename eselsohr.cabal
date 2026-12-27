@@ -138,6 +138,7 @@ library web
         Eselsohr.Web.View
         Eselsohr.Web.Wording
     other-modules:
+        Eselsohr.Web.Address
         Eselsohr.Web.Handler
         Eselsohr.Web.LinkPage
     hs-source-dirs:   web

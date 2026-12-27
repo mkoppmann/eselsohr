@@ -32,10 +32,11 @@ import Eselsohr.Id (ArticleId)
 import Eselsohr.Link (LinkScope (..))
 import Eselsohr.Listing (View)
 import Eselsohr.Store (DescribedGrant (..), GrantSummary (..))
+import Eselsohr.Web.Address (returnAddress)
 import Eselsohr.Web.Form (permissionName, scopeName)
 import Eselsohr.Web.Html (backLink, checkbox, describedBy, document, hiddenField, unknownLanguage)
 import Eselsohr.Web.Offer (aboutLinks, isOwner, shareable, subjectOf)
-import Eselsohr.Web.Page (returnAddress)
+import Eselsohr.Web.Route (Action (..), actionPath)
 import Eselsohr.Web.View (renderShared)
 import Eselsohr.Web.Wording (expiration, permissionTexts, withoutReading)
 import Lucid
@@ -64,7 +65,7 @@ renderSharePage bearer view described@(DescribedGrant _ grant) = \case
             p_ [class_ "error"] "This article no longer exists, so it can’t be shared."
   where
     owner = isOwner grant
-    action article = "/b/" <> bearer <> "/link" <> renderShared view article
+    action article = actionPath bearer IssueLink <> renderShared view article
     back = returnAddress bearer view grant
 
 page :: Text -> Text -> Html () -> LazyByteString

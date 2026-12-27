@@ -12,6 +12,7 @@ import Data.Text (Text)
 import Eselsohr.Link (OpeningValue, renderOpeningValue)
 import Eselsohr.Store (DescribedUnopened (..))
 import Eselsohr.Web.Html (document, hiddenField)
+import Eselsohr.Web.Route (Action (..), actionPath)
 import Eselsohr.Web.Wording (expiration)
 import Lucid
 
@@ -21,7 +22,7 @@ renderOpeningPage bearer (DescribedUnopened instant deadline) value = renderBS .
     p_ "This link works only once, and only the button below uses it up. The button leads to a new address, which you have to save, for example as a bookmark."
     p_ "If you are in a chat app, first open this page in the browser in which you want to use the new address."
     p_ [class_ "quiet"] ("This link " <> toHtml (expiration instant deadline) <> ", and so does the new address.")
-    form_ [method_ "post", action_ ("/b/" <> bearer <> "/open")] $ do
+    form_ [method_ "post", action_ (actionPath bearer OpenLink)] $ do
         hiddenField "opening" (renderOpeningValue value)
         button_ [class_ "main"] "Open the link"
   where
