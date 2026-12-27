@@ -61,7 +61,7 @@ jobs:
 
       - name: Pack the archive
         run: |
-          archive=$(dist-check/build/scripts/pack-release.sh)
+          archive=$(scripts/pack-release.sh)
           echo "ARCHIVE=$archive" >> "$GITHUB_ENV"
 
       - name: Install the archive

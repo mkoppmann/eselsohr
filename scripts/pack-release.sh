@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Pack the executable of `scripts/check.sh build` with the files for systemd and the reverse proxies, and the licenses, and print the path of the archive.
-# This executable is in the copy that check.sh builds, so call dist-check/build/scripts/pack-release.sh right after it.
+# It packs the copy that check.sh built last, so call it right after a build.
 # The archive has the layout of the repository, so that the same documented commands install from both.
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../dist-check/build"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
