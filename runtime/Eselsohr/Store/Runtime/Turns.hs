@@ -60,12 +60,15 @@ inTurn turns step bearer operation =
         withLockOf (places turns) (bearerHash bearer) $ \own place ->
             if tooMany own others
                 then pure Nothing
-                else bracket (timeout (longestWait turns) (takeMVar place)) (mapM_ (putMVar place)) . traverse $ \() ->
-                    withMVar order (const operation)
+                else holding (longestWait turns) place (withMVar order (const operation))
   where
     tooMany own others = case step of
         First -> own >= 4 && own + others >= mostOthers turns
         Further -> False
+
+-- | Run an action with the lock, or return 'Nothing' if the lock isn’t free within these microseconds.
+holding :: Int -> MVar () -> IO a -> IO (Maybe a)
+holding microseconds place action = bracket (timeout microseconds (takeMVar place)) (mapM_ (putMVar place)) (traverse (const action))
 
 -- | Whether nobody holds or waits for a place or a turn.
 idle :: Turns -> IO Bool

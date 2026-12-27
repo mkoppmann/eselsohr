@@ -174,15 +174,14 @@ withForm size nextChunk decode use = case size of
 
 -- | Read a whole body, or 'Nothing' if it is shorter than declared or as soon as it is longer.
 readDeclaredBody :: Word64 -> Eff es ByteString -> Eff es (Maybe ByteString)
-readDeclaredBody declared nextChunk = go 0 []
+readDeclaredBody declared nextChunk = go declared []
   where
-    go size chunks = nextChunk >>= next size chunks
-    next size chunks chunk
-        | ByteString.null chunk = pure (if size == declared then Just (ByteString.concat (reverse chunks)) else Nothing)
-        | size' > declared = pure Nothing
-        | otherwise = go size' (chunk : chunks)
-      where
-        size' = size + fromIntegral (ByteString.length chunk)
+    go missing chunks = do
+        chunk <- nextChunk
+        case fromIntegral (ByteString.length chunk) of
+            0 -> pure (if missing == 0 then Just (ByteString.concat (reverse chunks)) else Nothing)
+            size | size <= missing -> go (missing - size) (chunk : chunks)
+            _ -> pure Nothing
 
 ------------------------------------------------------------------------
 -- Responses

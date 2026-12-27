@@ -91,8 +91,7 @@ withSecurityHeaders :: Middleware
 withSecurityHeaders app request respond = app request (respond . addSecurityHeaders)
 
 addSecurityHeaders :: Response -> Response
-addSecurityHeaders = mapResponseHeaders $ \headers ->
-    securityHeaders <> filter ((`notElem` map fst securityHeaders) . fst) headers
+addSecurityHeaders = mapResponseHeaders (securityHeaders <>)
 
 ------------------------------------------------------------------------
 -- Running the server
