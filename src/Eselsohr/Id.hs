@@ -9,7 +9,6 @@ module Eselsohr.Id
     ( CollectionId
     , ArticleId
     , CapabilityId
-    , IdError (..)
     , parseCollectionId
     , parseArticleId
     , parseCapabilityId
@@ -21,6 +20,7 @@ module Eselsohr.Id
     , capabilityUuid
     ) where
 
+import Control.Monad (guard)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.UUID.Types (UUID)
@@ -35,16 +35,13 @@ newtype ArticleId = ArticleId UUID
 newtype CapabilityId = CapabilityId UUID
     deriving stock (Eq, Ord, Show)
 
-data IdError = InvalidId
-    deriving stock (Eq, Show)
-
-parseCollectionId :: Text -> Either IdError CollectionId
+parseCollectionId :: Text -> Maybe CollectionId
 parseCollectionId = fmap CollectionId . parseUuid
 
-parseArticleId :: Text -> Either IdError ArticleId
+parseArticleId :: Text -> Maybe ArticleId
 parseArticleId = fmap ArticleId . parseUuid
 
-parseCapabilityId :: Text -> Either IdError CapabilityId
+parseCapabilityId :: Text -> Maybe CapabilityId
 parseCapabilityId = fmap CapabilityId . parseUuid
 
 renderCollectionId :: CollectionId -> Text
@@ -65,11 +62,11 @@ articleUuid (ArticleId uuid) = uuid
 capabilityUuid :: CapabilityId -> UUID
 capabilityUuid (CapabilityId uuid) = uuid
 
-parseUuid :: Text -> Either IdError UUID
-parseUuid input
-    | Text.compareLength input 36 /= EQ = Left InvalidId
-    | Text.take 1 (Text.drop 14 input) /= "4" = Left InvalidId
-    | Text.take 1 (Text.drop 19 input) `notElem` ["8", "9", "a", "b"] = Left InvalidId
-    | otherwise = case UUID.fromText input of
-        Just uuid | UUID.toText uuid == input -> Right uuid
-        _ -> Left InvalidId
+parseUuid :: Text -> Maybe UUID
+parseUuid input = do
+    guard (Text.compareLength input 36 == EQ && version == "4" && variant `elem` ["8", "9", "a", "b"])
+    uuid <- UUID.fromText input
+    uuid <$ guard (UUID.toText uuid == input)
+  where
+    version = Text.take 1 (Text.drop 14 input)
+    variant = Text.take 1 (Text.drop 19 input)

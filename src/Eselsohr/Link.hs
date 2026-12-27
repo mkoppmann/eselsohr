@@ -9,7 +9,7 @@ A t'LinkName' is a note for whoever manages the link later; it is no part of the
 'proposeChild' completes the request to the t'GrantSnapshot' of a child, whose lifetime ends at the deadline of the acting grant at the latest.
 It checks nothing, so the operation policy has to decide about the proposed child before anyone stores it.
 
-> Right lifetime = mkLifetime 7
+> Just lifetime = mkLifetime 7
 > request = LinkRequest (Set.singleton ReadArticles) (OneArticle article) lifetime Nothing False Nothing
 > decide chain (IssueChild (proposeChild instant acting identifier request))
 
@@ -19,14 +19,12 @@ module Eselsohr.Link
     ( -- * Requests
       LinkRequest (..)
     , Lifetime
-    , LifetimeError (..)
     , mkLifetime
     , LinkName
     , LinkNameError (..)
     , mkLinkName
     , renderLinkName
     , AdditionLimit
-    , AdditionLimitError (..)
     , mkAdditionLimit
 
       -- * Proposed grants
@@ -34,7 +32,6 @@ module Eselsohr.Link
 
       -- * Values that open one-time links
     , OpeningValue (..)
-    , OpeningValueError (..)
     , parseOpeningValue
     , renderOpeningValue
     ) where
@@ -71,14 +68,11 @@ data LinkRequest = LinkRequest
 newtype Lifetime = Lifetime Integer
     deriving stock (Eq, Show)
 
-data LifetimeError = InvalidLifetime
-    deriving stock (Eq, Show)
-
 -- | A lifetime of 1 to 36,500 days, so that the year of a deadline keeps four digits.
-mkLifetime :: Integer -> Either LifetimeError Lifetime
+mkLifetime :: Integer -> Maybe Lifetime
 mkLifetime days
-    | days >= 1 && days <= 36500 = Right (Lifetime days)
-    | otherwise = Left InvalidLifetime
+    | days >= 1 && days <= 36500 = Just (Lifetime days)
+    | otherwise = Nothing
 
 newtype LinkName = LinkName Text
     deriving stock (Eq, Show)
@@ -99,14 +93,11 @@ renderLinkName (LinkName name) = name
 newtype AdditionLimit = AdditionLimit Natural
     deriving stock (Eq, Show)
 
-data AdditionLimitError = InvalidAdditionLimit
-    deriving stock (Eq, Show)
-
 -- | A limit of 1 to 'maxAdditions' articles.
-mkAdditionLimit :: Integer -> Either AdditionLimitError AdditionLimit
+mkAdditionLimit :: Integer -> Maybe AdditionLimit
 mkAdditionLimit count
-    | count >= 1 && count <= toInteger maxAdditions = Right (AdditionLimit (fromInteger count))
-    | otherwise = Left InvalidAdditionLimit
+    | count >= 1 && count <= toInteger maxAdditions = Just (AdditionLimit (fromInteger count))
+    | otherwise = Nothing
 
 ------------------------------------------------------------------------
 -- Proposed grants
@@ -138,15 +129,12 @@ They are all that someone who has the sent link lacks, so no instance shows them
 -}
 newtype OpeningValue = OpeningValue {openingBytes :: ByteString}
 
-data OpeningValueError = InvalidOpeningValue
-    deriving stock (Eq, Show)
-
 -- | It only accepts what 'renderOpeningValue' writes, lowercase hexadecimal digits.
-parseOpeningValue :: Text -> Either OpeningValueError OpeningValue
+parseOpeningValue :: Text -> Maybe OpeningValue
 parseOpeningValue input
     | Text.compareLength input 64 == EQ && Text.all (`elem` ['0' .. '9'] <> ['a' .. 'f']) input =
-        Right . OpeningValue . ByteString.pack . map byte $ Text.chunksOf 2 input
-    | otherwise = Left InvalidOpeningValue
+        Just . OpeningValue . ByteString.pack . map byte $ Text.chunksOf 2 input
+    | otherwise = Nothing
   where
     byte = Text.foldl' (\value digit -> value * 16 + fromIntegral (digitToInt digit)) 0
 

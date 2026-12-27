@@ -25,9 +25,10 @@ import Eselsohr.Store.SQLite.Bearer
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Grants (describeGrant)
 import Eselsohr.Store.SQLite.Holder (Holder (..))
+import GHC.Stack (HasCallStack)
 import SqliteFixtures
 import Test.Tasty (TestTree, localOption, testGroup)
-import Test.Tasty.HUnit (testCase, (@?=))
+import Test.Tasty.HUnit (Assertion, assertFailure, testCase, (@?=))
 import Test.Tasty.QuickCheck (Gen, QuickCheckTests (..), arbitrary, forAll, testProperty, vectorOf)
 
 bearerTests :: TestTree
@@ -49,7 +50,7 @@ parserTests =
         , testCase "zero bytes and every byte value are representable secrets" $
             forM_ [0 .. 255] $ \byte -> do
                 let token = encodeToken collectionBytes (ByteString.replicate 32 byte)
-                bearer <- requireRight (parseBearer token)
+                bearer <- requireJust (parseBearer token)
                 renderBearer bearer @?= token
         , testCase "malformed structure, versions, lengths, and alphabets are rejected" $ do
             let collectionText = "Ej5FZ-ibQtOkVkJmFBdAAA"
@@ -71,52 +72,56 @@ parserTests =
                   ]
                     <> [replaceCharacter 3 char goldenToken | char <- ['+', '/', '=', '.', ' ', '\t', '\n', '\0', 'é', '\xD800']]
                 )
-                $ assertLeft InvalidBearer . parseBearer
+                $ assertNothing . parseBearer
         , testCase "unused bits must be zero in both fields" $ do
-            forM_ ['B' .. 'P'] $ \char -> assertLeft InvalidBearer (parseBearer (replaceCharacter 24 char goldenToken))
-            forM_ ['9', '-', '_'] $ \char -> assertLeft InvalidBearer (parseBearer (replaceCharacter 68 char goldenToken))
+            forM_ ['B' .. 'P'] $ \char -> assertNothing (parseBearer (replaceCharacter 24 char goldenToken))
+            forM_ ['9', '-', '_'] $ \char -> assertNothing (parseBearer (replaceCharacter 68 char goldenToken))
         , testCase "decoded UUID version and variant use domain validation" $ do
             forM_ [ByteString.replicate 16 0, replaceByte 6 0x12 collectionBytes, replaceByte 8 0xc4 collectionBytes] $ \identifier ->
-                assertLeft InvalidBearer (parseBearer (encodeToken identifier (ByteString.replicate 32 1)))
+                assertNothing (parseBearer (encodeToken identifier (ByteString.replicate 32 1)))
         , testCase "oversized input is rejected before decoding" $
-            await (evaluate (parseBearer (Text.replicate 1000000 "A"))) >>= assertLeft InvalidBearer
+            await (evaluate (parseBearer (Text.replicate 1000000 "A"))) >>= assertNothing
         , testCase "a bearer built from its parts renders the golden token and hash" $ do
-            bearer <- requireRight (newBearer collection (ByteString.pack [0 .. 31]))
+            bearer <- requireJust (newBearer collection (ByteString.pack [0 .. 31]))
             renderBearer bearer @?= goldenToken
             bearerHash bearer @?= goldenDigest
             bearerCollection bearer @?= collection
         , testCase "a built bearer needs a 32-byte secret" $
             forM_ [0, 1, 31, 33, 64] $ \size ->
-                assertLeft InvalidBearer (newBearer collection (ByteString.replicate size 7))
+                assertNothing (newBearer collection (ByteString.replicate size 7))
         , testCase "a bearer and a value always lead to the same opened bearer, which another implementation of HMAC confirms" $
             forM_ [(goldenToken, "JVvxiBpgUFaI0tt6VEHvLiNSl-PpjcXsc8Wt3lCCOPA"), (otherToken, "nA_muSq5gMswoNXOnW1nsz3eUNFeF-lIbwJEQD5QfYk")] $ \(token, secret) -> do
                 bearer <- bearerFor token
-                opened <- requireRight (openedBearer bearer (OpeningValue (ByteString.pack [0x20 .. 0x3f])))
+                opened <- requireJust (openedBearer bearer (OpeningValue (ByteString.pack [0x20 .. 0x3f])))
                 (renderBearer opened, bearerCollection opened) @?= (Text.dropWhileEnd (/= '.') token <> secret, bearerCollection bearer)
         , testCase "another value or bearer leads to another opened bearer" $ do
             bearers <- mapM bearerFor [goldenToken, zeroToken, ffToken, otherToken]
             let values = [OpeningValue (ByteString.replicate 32 byte) | byte <- [0, 1, 0xff]]
-            opened <- requireRight (sequence [openedBearer bearer value | bearer <- bearers, value <- values])
+            opened <- requireJust (sequence [openedBearer bearer value | bearer <- bearers, value <- values])
             Set.size (Set.fromList (map (Text.takeWhileEnd (/= '.') . renderBearer) opened)) @?= 12
         , testCase "an opened bearer needs a value of 32 bytes" $
             forM_ [0, 1, 31, 33, 64] $ \size -> do
                 bearer <- bearerFor goldenToken
-                assertLeft InvalidBearer (openedBearer bearer (OpeningValue (ByteString.replicate size 7)))
+                assertNothing (openedBearer bearer (OpeningValue (ByteString.replicate size 7)))
         , localOption (QuickCheckTests 500) . testProperty "built bearers parse to the same token and hash" . forAll genParts $ \(identifier, secret) ->
             case fromCollectionBytes identifier of
                 Left _ -> False
                 Right owner -> case newBearer owner secret >>= \built -> (built,) <$> parseBearer (renderBearer built) of
-                    Right (built, parsed) ->
+                    Just (built, parsed) ->
                         renderBearer built == encodeToken identifier secret
                             && bearerHash parsed == bearerHash built
                             && bearerCollection parsed == owner
-                    Left _ -> False
+                    Nothing -> False
         , localOption (QuickCheckTests 500) . testProperty "generated UUIDv4 and secret bytes round trip" . forAll genParts $ \(identifier, secret) ->
             let token = encodeToken identifier secret
              in case (fromCollectionBytes identifier, parseBearer token) of
-                    (Right expected, Right bearer) -> bearerCollection bearer == expected && renderBearer bearer == token
+                    (Right expected, Just bearer) -> bearerCollection bearer == expected && renderBearer bearer == token
                     _ -> False
         ]
+
+-- | A bearer can’t be shown.
+assertNothing :: (HasCallStack) => Maybe Bearer -> Assertion
+assertNothing = maybe (pure ()) (const (assertFailure "unexpected success"))
 
 ------------------------------------------------------------------------
 -- Grant lookup
@@ -225,7 +230,7 @@ zeroDigest = ByteString.pack [221, 171, 236, 24, 2, 110, 188, 13, 113, 55, 73, 6
 ffDigest = ByteString.pack [152, 126, 107, 251, 119, 15, 135, 73, 219, 201, 150, 210, 135, 177, 27, 63, 34, 33, 14, 98, 162, 155, 214, 211, 252, 70, 28, 174, 244, 49, 34, 200]
 
 bearerFor :: Text -> IO Bearer
-bearerFor = requireRight . parseBearer
+bearerFor = requireJust . parseBearer
 
 ------------------------------------------------------------------------
 -- Fixtures and database checks

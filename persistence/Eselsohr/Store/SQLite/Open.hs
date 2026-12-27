@@ -77,7 +77,7 @@ collectionPath directory collection = directoryPath directory </> fileName (rend
 storedCollections :: CollectionDirectory -> IO (Either OpenError [CollectionId])
 storedCollections directory = filesystemCheck (Right . mapMaybe collectionOf <$> listDirectory (directoryPath directory))
   where
-    collectionOf name = nameText name >>= Text.stripSuffix ".sqlite" >>= either (const Nothing) Just . parseCollectionId
+    collectionOf name = nameText name >>= Text.stripSuffix ".sqlite" >>= parseCollectionId
 
 withExistingCollection :: CollectionDirectory -> CollectionId -> (Connection -> IO a) -> IO (Either OpenError a)
 withExistingCollection = withPatience requestWait

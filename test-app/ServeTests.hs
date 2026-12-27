@@ -4,7 +4,7 @@ Description : Tests of the listeners, the settings, and the messages of the serv
 -}
 module ServeTests (serveTests) where
 
-import Assertions (requireRight)
+import Assertions (requireJust)
 import Control.Concurrent (forkFinally, newEmptyMVar, putMVar, readMVar, takeMVar)
 import Control.Exception (bracket, throwIO)
 import Control.Monad (forM_, replicateM, replicateM_, (>=>))
@@ -84,8 +84,8 @@ serveTests =
                 assertBool (Char8.unpack (exchangeBody page)) ("Title (optional)" `ByteString.isInfixOf` exchangeBody page)
         , testCase "a collections directory that was removed or replaced is a fault that the operator learns about" . withData $ \directory -> do
             owner <- createOwner directory
-            collection <- requireRight (parseCollectionId (Text.pack someCollection))
-            stranger <- requireRight (newBearer collection (ByteString.replicate 32 1))
+            collection <- requireJust (parseCollectionId (Text.pack someCollection))
+            stranger <- requireJust (newBearer collection (ByteString.replicate 32 1))
             port <- freePort
             let collections = directory </> "collections"
                 elsewhere = directory </> "elsewhere"

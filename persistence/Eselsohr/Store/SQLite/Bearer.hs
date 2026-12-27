@@ -7,7 +7,6 @@ When a one-time link is opened, it gets the one that 'openedBearer' derives, whi
 -}
 module Eselsohr.Store.SQLite.Bearer
     ( Bearer
-    , BearerError (..)
     , parseBearer
     , newBearer
     , openedBearer
@@ -16,9 +15,8 @@ module Eselsohr.Store.SQLite.Bearer
     , bearerHash
     ) where
 
-import Control.Monad (unless)
+import Control.Monad (guard)
 import Crypto.Hash.SHA256 qualified as SHA256
-import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Base64.URL qualified as Base64
@@ -32,32 +30,30 @@ import Eselsohr.Store.SQLite.Codec (fromCollectionBytes, toCollectionBytes)
 -- | The token, its two parts, and the hash.
 data Bearer = Bearer Text CollectionId ByteString !ByteString
 
-data BearerError = InvalidBearer
-    deriving stock (Eq, Show)
-
-parseBearer :: Text -> Either BearerError Bearer
+parseBearer :: Text -> Maybe Bearer
 parseBearer input
-    | Text.compareLength input 69 /= EQ = Left InvalidBearer
+    | Text.compareLength input 69 /= EQ = Nothing
     | otherwise = case Text.splitOn "." input of
         ["v2", collectionText, secretText] -> do
             collectionBytes <- decodeField 22 16 collectionText
-            collection <- first (const InvalidBearer) $ fromCollectionBytes collectionBytes
+            collection <- rightToMaybe (fromCollectionBytes collectionBytes)
             secret <- decodeField 43 32 secretText
             pure (Bearer input collection secret (tokenHash collectionBytes secret))
-        _ -> Left InvalidBearer
+        _ -> Nothing
   where
     decodeField encodedLength decodedLength encoded = do
-        unless (Text.length encoded == encodedLength) (Left InvalidBearer)
+        guard (Text.length encoded == encodedLength)
         let bytes = encodeUtf8 encoded
-        decoded <- first (const InvalidBearer) $ Base64.decodeUnpadded bytes
-        unless (ByteString.length decoded == decodedLength && Base64.encodeUnpadded decoded == bytes) (Left InvalidBearer)
+        decoded <- rightToMaybe (Base64.decodeUnpadded bytes)
+        guard (ByteString.length decoded == decodedLength && Base64.encodeUnpadded decoded == bytes)
         pure decoded
+    rightToMaybe = either (const Nothing) Just
 
 -- | The secret must have exactly 32 bytes.
-newBearer :: CollectionId -> ByteString -> Either BearerError Bearer
+newBearer :: CollectionId -> ByteString -> Maybe Bearer
 newBearer collection secret
-    | ByteString.length secret == 32 = Right (Bearer ("v2." <> encode collectionBytes <> "." <> encode secret) collection secret (tokenHash collectionBytes secret))
-    | otherwise = Left InvalidBearer
+    | ByteString.length secret == 32 = Just (Bearer ("v2." <> encode collectionBytes <> "." <> encode secret) collection secret (tokenHash collectionBytes secret))
+    | otherwise = Nothing
   where
     collectionBytes = toCollectionBytes collection
     encode = decodeUtf8 . Base64.encodeUnpadded
@@ -65,9 +61,9 @@ newBearer collection secret
 {- | The bearer that replaces this one when its link is opened with this value.
 The same value leads to the same bearer again.
 -}
-openedBearer :: Bearer -> OpeningValue -> Either BearerError Bearer
+openedBearer :: Bearer -> OpeningValue -> Maybe Bearer
 openedBearer (Bearer _ collection secret _) (OpeningValue value) = do
-    unless (ByteString.length value == 32) (Left InvalidBearer)
+    guard (ByteString.length value == 32)
     newBearer collection (SHA256.hmac secret ("eselsohr:opening:v2\0" <> toCollectionBytes collection <> value))
 
 renderBearer :: Bearer -> Text

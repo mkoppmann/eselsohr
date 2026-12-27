@@ -30,7 +30,6 @@ module Eselsohr.Store.SQLite.Links
     , writeOpening
     ) where
 
-import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.Text (Text)
 import Data.Time (UTCTime)
@@ -144,4 +143,4 @@ openedLink holder value = case openedBy value (holderBearer holder) of
 
 -- | A value from a form always has the right number of bytes.
 openedBy :: OpeningValue -> Bearer -> Either StoreError Bearer
-openedBy value bearer = first (const StoreFault) (openedBearer bearer value)
+openedBy value bearer = maybe (Left StoreFault) Right (openedBearer bearer value)

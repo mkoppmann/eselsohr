@@ -131,7 +131,7 @@ linkTests =
                         , ("days=7&scope=123e4567-e89b-42d3-a456-426614174002", Just (OneArticle article))
                         ]
             (fmap requestedLifetime . decodeLinkForm . ("scope=collection&days=" <>))
-                `gives` [("1", lifetime 1), ("36500", lifetime 36500), ("0", Nothing), ("36501", Nothing), ("%2B7", Nothing), ("", Nothing)]
+                `gives` [("1", mkLifetime 1), ("36500", mkLifetime 36500), ("0", Nothing), ("36501", Nothing), ("%2B7", Nothing), ("", Nothing)]
             decodeLinkForm `refuses` ["", "scope=collection", "days=7", "scope=collection&scope=collection&days=7", "scope=collection&days=7&days=7", "scope=&days=7", "scope=%FF&days=7"]
         , testCase "a name can be missing or blank, but not malformed or repeated" $
             requested (fmap renderLinkName . requestedName)
@@ -153,7 +153,6 @@ linkTests =
     requested :: (LinkRequest -> a) -> ByteString -> Maybe a
     requested field = fmap field . decodeLinkForm . (required <>)
     names = ["read", "add", "title", "tags", "state", "delete", "delegate", "inspect", "revoke"]
-    lifetime = either (const Nothing) Just . mkLifetime
     limit = Just . valid . mkAdditionLimit
 
 -- | The decoder refuses each of these bodies. A failure shows those that it reads.

@@ -18,7 +18,7 @@ Identifier parsers SHALL accept only lowercase, hyphenated UUIDv4 text with the 
 
 #### Scenario: Reject a noncanonical identifier
 - **WHEN** the parser receives upper-case text, a version 1 UUID, the nil UUID, or text with surrounding whitespace
-- **THEN** it returns an input error
+- **THEN** it rejects the text
 
 ### Requirement: No unvalidated construction
 Identifiers, titles, tags, URLs, and searched texts SHALL only come from their parsers, whose errors don’t contain the submitted text.

@@ -45,8 +45,9 @@ parseView :: Query -> View
 parseView query = View chosen (Limits tag text) (maybe 1 parsePage (join (lookup "page" query)))
   where
     chosen = if any ((== "all") . fst) query then Everything else OnlyUnread
-    tag = join (lookup "tag" query) >>= accepted mkTag
-    text = join (lookup "search" query) >>= accepted mkSearchText
+    tag = parameter "tag" >>= rightToMaybe . mkTag
+    text = parameter "search" >>= rightToMaybe . mkSearchText
+    parameter name = join (lookup name query) >>= decoded
 
 -- The limit is far beyond the last page of any collection and prevents an overflow.
 parsePage :: ByteString -> Int
@@ -74,10 +75,13 @@ renderOpened = render [("opened", Nothing)]
 
 -- | The article that the page with the forms for links is about, with 'Nothing' inside for a malformed identifier.
 parseShared :: Query -> Maybe (Maybe ArticleId)
-parseShared = fmap (>>= accepted parseArticleId) . lookup "article"
+parseShared = fmap (\value -> value >>= decoded >>= parseArticleId) . lookup "article"
 
-accepted :: (Text -> Either problem value) -> ByteString -> Maybe value
-accepted parse bytes = either (const Nothing) Just (decodeUtf8' bytes) >>= either (const Nothing) Just . parse
+decoded :: ByteString -> Maybe Text
+decoded = rightToMaybe . decodeUtf8'
+
+rightToMaybe :: Either problem value -> Maybe value
+rightToMaybe = either (const Nothing) Just
 
 renderShared :: View -> Maybe ArticleId -> Text
 renderShared view article = render (viewFields view <> [("article", Just (renderArticleId identifier)) | Just identifier <- [article]])

@@ -112,7 +112,7 @@ renderEdition article (Revision number) = renderArticleId article <> "." <> Text
 
 parseEdition :: Text -> Maybe (ArticleId, Revision)
 parseEdition text = case Text.splitOn "." text of
-    [article, number] -> (,) <$> either (const Nothing) Just (parseArticleId article) <*> (Revision <$> parseNumber number)
+    [article, number] -> (,) <$> parseArticleId article <*> (Revision <$> parseNumber number)
     _ -> Nothing
 
 data EditField = TitleField | TagsField
@@ -183,7 +183,7 @@ rejectedArticle = \case
 
 -- | The article to delete, without a revision, because a deletion applies to any.
 decodeDeleteForm :: ByteString -> Maybe ArticleId
-decodeDeleteForm body = singleField "article" body >>= either (const Nothing) Just . parseArticleId
+decodeDeleteForm body = singleField "article" body >>= parseArticleId
 
 -- | Whether the holder confirmed the deletion of the collection.
 decodeConfirmation :: ByteString -> Maybe Bool
@@ -230,10 +230,10 @@ scopeName = \case
 parseScope :: Text -> Maybe Scope
 parseScope = \case
     "collection" -> Just WholeCollection
-    identifier -> either (const Nothing) (Just . OneArticle) (parseArticleId identifier)
+    identifier -> OneArticle <$> parseArticleId identifier
 
 parseLifetime :: Text -> Maybe Lifetime
-parseLifetime text = parseNumber text >>= either (const Nothing) Just . mkLifetime
+parseLifetime text = parseNumber text >>= mkLifetime
 
 -- | The name, or 'Nothing' inside if it is missing or blank.
 parseName :: [Text] -> Maybe (Maybe LinkName)
@@ -250,7 +250,7 @@ parseAdditionLimit :: [Text] -> Maybe (Maybe AdditionLimit)
 parseAdditionLimit = \case
     [] -> Just Nothing
     [""] -> Just Nothing
-    [value] -> parseNumber value >>= either (const Nothing) (Just . Just) . mkAdditionLimit
+    [value] -> Just <$> (parseNumber value >>= mkAdditionLimit)
     _ -> Nothing
 
 -- | Why a permitted request created no link: its article is gone, or the collection has as many links as the holder may fill it up to.
@@ -262,10 +262,10 @@ data LinkProblem = LinkArticleGone | NoPlaceForLink
 ------------------------------------------------------------------------
 
 decodeRevokeForm :: ByteString -> Maybe CapabilityId
-decodeRevokeForm body = singleField "link" body >>= either (const Nothing) Just . parseCapabilityId
+decodeRevokeForm body = singleField "link" body >>= parseCapabilityId
 
 decodeOpeningForm :: ByteString -> Maybe OpeningValue
-decodeOpeningForm body = singleField "opening" body >>= either (const Nothing) Just . parseOpeningValue
+decodeOpeningForm body = singleField "opening" body >>= parseOpeningValue
 
 ------------------------------------------------------------------------
 -- Fields
