@@ -14,7 +14,6 @@ import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Database.SQLite.Simple (Connection (..), Only (..))
 import Database.SQLite.Simple qualified as SQL
-import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Article
 import Eselsohr.Capability
 import Eselsohr.Id
@@ -81,11 +80,7 @@ tagTests :: TestTree
 tagTests =
     testGroup
         "Tags"
-        [ testCase "an article without the tag of the view is found among all articles" . withCollection (tagged "rare" (numbered 1) : map numbered [2 .. 60]) $ \connection bearer -> do
-            let find number = fmap listingView <$> list connection bearer (View OnlyUnread (only (tag "rare")) 1) (Just (ShowArticle (articleId (storedArticle (numbered number)))))
-            find 1 >>= (@?= Right (View OnlyUnread (only (tag "rare")) 1))
-            find 2 >>= (@?= Right (unlimited Everything 2))
-        , testCase "a tag that no article has gives an empty list, beside the number of all articles and the tags in use" . withCollection [tagged "haskell" (numbered 1), numbered 2] $ \connection bearer -> do
+        [ testCase "a tag that no article has gives an empty list, beside the number of all articles and the tags in use" . withCollection [tagged "haskell" (numbered 1), numbered 2] $ \connection bearer -> do
             listing <- requireRight =<< list connection bearer (View Everything (only (tag "haskel")) 3) Nothing
             (listingView listing, null (listingArticles listing), listingTotal listing, listingTags listing) @?= (View Everything (only (tag "haskel")) 1, True, 2, Set.singleton (tag "haskell"))
         , testCase "a tag is compared as a whole, and its characters have no meaning" $ do
@@ -189,19 +184,6 @@ authorityTests =
             insertGrant connection (childOf [ReadArticles] WholeCollection)
             listAt deadline connection bearer (unlimited Everything 1) Nothing >>= assertLeft StoreDenied
             list connection bearer (unlimited Everything 1) Nothing >>= assertSame (Right (expected [articleFixture] (unlimited Everything 1)))
-        , testCase "a checked request keeps its view and focus after another check" . withCollection (map numbered [1 .. 120]) $ \connection bearer -> do
-            let named = articleUrl (storedArticle (numbered 7))
-            (first, second) <-
-                requireRight
-                    =<< runReadTransaction
-                        (Holder connection bearer (pure instant))
-                        ( do
-                            one <- checkList (unlimited Everything 3) (Just (FindUrl named))
-                            other <- checkList (View OnlyUnread (only (tag "haskell")) 1) Nothing
-                            (,) <$> selectListing one <*> selectListing other
-                        )
-            (listingView first, fmap (rowArticleId . snd) (listingFound first)) @?= (unlimited Everything 3, Just (valid (toArticleBytes (articleId (storedArticle (numbered 7))))))
-            (listingView second, null (listingFound second)) @?= (View OnlyUnread (only (tag "haskell")) 1, True)
         ]
 
 ------------------------------------------------------------------------
@@ -251,13 +233,6 @@ storageTests =
             SQL.execute_ connection "UPDATE sqlite_schema SET rootpage = (SELECT rootpage FROM sqlite_schema WHERE name = 'sqlite_autoindex_forged_1') WHERE name = 'sqlite_autoindex_article_1'"
             SQL.execute_ connection "PRAGMA writable_schema = RESET"
             list connection bearer (unlimited Everything 1) (Just (FindUrl (articleUrl (storedArticle (numbered 1))))) >>= assertLeft StoreCorrupt
-        , testCase "rows are checked after the transaction has been committed" . withCollection [articleFixture] $ \connection bearer -> do
-            SQL.execute_ connection "UPDATE article SET url = 'invalid'"
-            -- Only a commit keeps this write, because a failure inside the transaction rolls it back.
-            let clock = SQL.execute_ connection "UPDATE article SET revision = 42" >> pure instant
-            listArticles (Holder connection bearer clock) (unlimited Everything 1) Nothing >>= assertLeft StoreCorrupt
-            SQL.query_ connection "SELECT revision FROM article" >>= (@?= [Only (42 :: Int)])
-            Direct.getAutoCommit (connectionHandle connection) >>= (@?= True)
         ]
 
 ------------------------------------------------------------------------

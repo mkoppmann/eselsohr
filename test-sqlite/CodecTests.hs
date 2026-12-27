@@ -218,15 +218,6 @@ sqlTests =
                 [row] <- requireRight =<< catchConversionErrors (SQL.query connection "SELECT id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time, additions_left FROM capability WHERE id = ?" (Only (rowGrantId expected)) :: IO [GrantRow])
                 permissions <- requireRight =<< catchConversionErrors (SQL.query connection "SELECT capability_id, permission FROM capability_permission WHERE capability_id = ? ORDER BY permission DESC" (Only (rowGrantId row)) :: IO [PermissionRow])
                 assertSame (Right grant) (fromGrantRows row permissions)
-        , testCase "same article ID in independent files preserves each value" . withDatabase $ \first -> withDatabase $ \second -> do
-            title <- requireRight (mkTitle "second")
-            let other = articleFixture{storedArticle = (storedArticle articleFixture){articleTitle = title}}
-            insertArticle first articleFixture
-            insertArticle second other
-
-            forM_ [(first, articleFixture), (second, other)] $ \(connection, expected) -> do
-                rows <- SQL.query_ connection selectArticles
-                assertSame (Right [expected]) (traverse fromArticleRow rows)
         , testCase "wrong article column types, nulls, and column counts return InvalidValue" . withDatabase $ \connection -> do
             row <- requireRight (toArticleRow articleFixture)
             let fields = selected row

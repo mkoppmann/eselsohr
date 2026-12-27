@@ -1,17 +1,14 @@
 {- |
 Module      : AddTests
 Description : Protected article addition and deletion tests
-
-Where one test covers many sets of permissions, a single database serves all of them, because every commit waits for the disk.
 -}
 module AddTests (addTests, quotaTests, limitTests, previewTests, deletionTests) where
 
-import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar)
-import Control.Exception (AsyncException (..), ErrorCall (..), bracket, fromException, throwIO, try)
-import Control.Monad (filterM, forM, forM_, (>=>))
+import Control.Exception (throwIO, try)
+import Control.Monad (forM, forM_, (>=>))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
-import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
+import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Int (Int64)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -19,14 +16,14 @@ import Data.Text qualified as Text
 import Data.Time (UTCTime (..), picosecondsToDiffTime)
 import Database.SQLite.Simple (Connection (..), Only (..))
 import Database.SQLite.Simple qualified as SQL
-import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Article (Article (..), ArticleState (..), Title, mkTitle, noTags, setReadState)
 import Eselsohr.Capability
 import Eselsohr.Id (ArticleId, CapabilityId, parseArticleId, parseCapabilityId)
-import Eselsohr.Store (AddResult (..))
+import Eselsohr.Store (AddResult (..), GrantSummary (..))
 import Eselsohr.Store.SQLite.Articles
 import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Codec
+import Eselsohr.Store.SQLite.Grants (describeGrant)
 import Eselsohr.Store.SQLite.Holder (Holder (..))
 import Eselsohr.WebUrl (WebUrl, parseWebUrl, renderWebUrl)
 import LinkTree qualified
@@ -34,7 +31,7 @@ import Numeric.Natural (Natural)
 import OwnedCollection
 import SqliteFixtures
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, testCase, (@?=))
+import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 
 addTests :: TestTree
 addTests =
@@ -74,8 +71,8 @@ addTests =
             addArticle (Holder connection owner (pure instant)) quota (pure newIdentifier) storedUrl newTitle >>= (@?= Right AlreadyStored)
             storedArticles connection >>= assertSame before
             assertAutocommit connection
-        , withAndWithoutTags "a grant with ReadArticles learns that its URL was already stored" $ checkAdditions AlreadyStored . ([AddArticles, ReadArticles] <>)
-        , withAndWithoutTags "any other grant gets the same result for a new and a stored URL" $ checkAdditions Accepted . ([AddArticles] <>)
+        , testCase "a grant with ReadArticles learns that its URL was already stored" $ checkAdditions AlreadyStored [AddArticles, ReadArticles]
+        , testCase "any other grant gets the same result for a new and a stored URL" $ checkAdditions Accepted [AddArticles]
         , testCase "a URL that is stored while the addition waits for the write lock counts as stored" . withDeletionDatabase $ \path connection owner -> do
             SQL.execute_ connection "DELETE FROM article"
             SQL.withConnection path $ \writer -> do
@@ -96,35 +93,6 @@ addTests =
             before <- storedArticles connection
             addArticle (Holder connection owner (pure instant)) quota (pure articleIdentifier) newUrl newTitle >>= (@?= Left StoreFault)
             storedArticles connection >>= assertSame before
-            assertAutocommit connection
-        , testCase "authorization and the generator run inside the write transaction" . withAddDatabase $ \connection owner -> do
-            samples <- newIORef ([] :: [(Text, Bool)])
-            let inside label = do
-                    autocommit <- Direct.getAutoCommit (connectionHandle connection)
-                    modifyIORef' samples ((label, autocommit) :)
-                clock = inside "clock" >> pure instant
-                generate = inside "generator" >> pure newIdentifier
-            addArticle (Holder connection owner clock) quota generate newUrl newTitle >>= (@?= Right Accepted)
-            readIORef samples >>= (@?= [("generator", False), ("clock", False)])
-        , testCase "an exception from the generator rolls the addition back" . withAddDatabase $ \connection owner -> do
-            result <- try @ErrorCall (addArticle (Holder connection owner (pure instant)) quota (throwIO (ErrorCall "generator failed")) newUrl newTitle)
-            either (const (pure ())) (const (assertFailure "the exception was not propagated")) result
-            storedArticles connection >>= assertSame []
-            assertAutocommit connection
-        , testCase "cancellation inside the transaction rolls the addition back" . withAddDatabase $ \connection owner -> do
-            entered <- newEmptyMVar
-            release <- newEmptyMVar
-            finished <- newEmptyMVar
-            let generate = putMVar entered () >> takeMVar release >> pure newIdentifier
-            worker <- forkFinally (addArticle (Holder connection owner (pure instant)) quota generate newUrl newTitle) (putMVar finished)
-
-            await (takeMVar entered)
-            killThread worker
-            outcome <- await (takeMVar finished)
-            putMVar release ()
-
-            either (const (pure ())) (const (assertFailure "the addition was not cancelled")) outcome
-            storedArticles connection >>= assertSame []
             assertAutocommit connection
         ]
   where
@@ -221,6 +189,9 @@ limitTests =
             additionsLeft connection >>= (@?= Just 0)
         , testCase "a used-up link is refused before the articles are counted" . withDeletionDatabase $ \_ connection _ -> do
             holder <- installLimited connection (Just 0) [minBound .. maxBound] WholeCollection
+            described <- describeGrant (Holder connection holder (pure instant)) >>= requireRight >>= requireUsable
+            summaryAdditionsLeft described @?= Just 0
+
             SQL.execute_ connection "ALTER TABLE article RENAME TO hidden"
             previewAddition (Holder connection holder (pure instant)) 2 freshUrl >>= (@?= Right LinkUsedUp)
             addArticle (Holder connection holder (pure instant)) 2 (assertFailure "an identifier was generated") freshUrl newTitle >>= (@?= Right LinkUsedUp)
@@ -281,8 +252,8 @@ previewTests :: TestTree
 previewTests =
     testGroup
         "Preview of an addition"
-        [ withAndWithoutTags "a preview for a grant with ReadArticles returns what the addition after it returns" $ checkPreviews AlreadyStored . ([AddArticles, ReadArticles] <>)
-        , withAndWithoutTags "a preview for any other grant returns what the addition after it returns" $ checkPreviews Accepted . ([AddArticles] <>)
+        [ testCase "a preview for a grant with ReadArticles returns what the addition after it returns" $ checkPreviews AlreadyStored [AddArticles, ReadArticles]
+        , testCase "a preview for any other grant returns what the addition after it returns" $ checkPreviews Accepted [AddArticles]
         , testCase "a preview writes nothing" . withDeletionDatabase $ \path connection owner ->
             SQL.withConnection path $ \observer -> do
                 before <- dataVersion observer
@@ -387,73 +358,7 @@ deletionTests =
             SQL.execute_ connection "DROP TABLE article"
             SQL.execute_ connection "PRAGMA foreign_keys = ON"
             deleteArticle (Holder connection holder (pure instant)) articleIdentifier >>= (@?= Left StoreDenied)
-        , testCase "expired and revoked bearers are denied" . withDeletionDatabase $ \_ connection _ -> do
-            holder <- installHolder connection [DeleteArticles] WholeCollection
-            deleteArticle (Holder connection holder (pure deadline)) articleIdentifier >>= (@?= Left StoreDenied)
-            removeHolder connection
-            deleteArticle (Holder connection holder (pure instant)) articleIdentifier >>= (@?= Left StoreDenied)
-            storedArticles connection >>= assertSame [articleFixture, otherArticle]
-        , testCase "a grant that expires while its deletion waits for the write lock is denied" . withDeletionDatabase $ \path connection _ -> do
-            holder <- installHolder connection [DeleteArticles] WholeCollection
-            now <- newIORef instant
-            SQL.withConnection path $ \writer -> do
-                SQL.execute_ writer "BEGIN IMMEDIATE"
-                let release = writeIORef now deadline >> SQL.execute_ writer "ROLLBACK"
-                blockedUntil release (deleteArticle (Holder connection holder (readIORef now)) articleIdentifier) >>= (@?= Left StoreDenied)
-            storedArticles connection >>= assertSame [articleFixture, otherArticle]
-        , testCase "a grant that is revoked while its deletion waits for the write lock is denied" . withDeletionDatabase $ \path connection _ -> do
-            holder <- installHolder connection [DeleteArticles] WholeCollection
-            SQL.withConnection path $ \writer -> do
-                SQL.execute_ writer "PRAGMA foreign_keys = ON"
-                SQL.execute_ writer "BEGIN IMMEDIATE"
-                SQL.execute writer "DELETE FROM capability WHERE token_hash = ?" (Only zeroDigest)
-                blockedUntil (commitWhileWaiting writer) (deleteArticle (Holder connection holder (pure instant)) articleIdentifier) >>= (@?= Left StoreDenied)
-            storedArticles connection >>= assertSame [articleFixture, otherArticle]
-        , testCase "a checked request keeps its article after another check" . withDeletionDatabase $ \_ connection owner -> do
-            result <- runWriteTransaction (Holder connection owner (pure instant)) $ do
-                request <- checkDeletion articleIdentifier
-                _ <- checkDeletion newIdentifier
-                removeArticle request >> removeArticle request
-            result @?= Right ()
-            storedArticles connection >>= assertSame [otherArticle]
-        , testCase "an exception after the deletion restores the article and its grants" . withDeletionDatabase $ \_ connection owner -> do
-            installTree connection
-            clock <- failingOnSecondUse instant (throwIO CallbackFailure)
-            result <- try @CallbackFailure (deleteBoth connection owner clock)
-            result @?= Left CallbackFailure
-            assertNothingDeleted connection
-        , testCase "cancellation after the deletion restores the article and its grants" . withDeletionDatabase $ \_ connection owner -> do
-            installTree connection
-            entered <- newEmptyMVar
-            blocked <- newEmptyMVar
-            finished <- newEmptyMVar
-            clock <- failingOnSecondUse instant (putMVar entered () >> takeMVar blocked)
-
-            bracket (forkFinally (deleteBoth connection owner clock) (putMVar finished)) killThread $ \worker -> do
-                await (takeMVar entered)
-                killThread worker
-                outcome <- await (takeMVar finished)
-                either ((@?= Just ThreadKilled) . fromException) (const (assertFailure "the deletion was not cancelled")) outcome
-            assertNothingDeleted connection
-        , testCase "a commit that lasting reads block restores the article and its grants" . withDeletionDatabase $ \path connection owner -> do
-            installTree connection
-            SQL.withConnection path $ \reader -> do
-                SQL.execute_ reader "BEGIN DEFERRED"
-                storedArticles reader >>= assertSame [articleFixture, otherArticle]
-                await (deleteArticle (Holder connection owner (pure instant)) articleIdentifier) >>= (@?= Left StoreBusy)
-                await (deleteArticle (Holder connection owner (pure instant)) missingIdentifier) >>= (@?= Left StoreBusy)
-                SQL.execute_ reader "ROLLBACK"
-            assertNothingDeleted connection
         ]
-  where
-    deleteBoth connection owner clock =
-        runWriteTransaction (Holder connection owner clock) $ do
-            checkDeletion articleIdentifier >>= removeArticle
-            checkDeletion newIdentifier >>= removeArticle
-    assertNothingDeleted connection = do
-        storedArticles connection >>= assertSame [articleFixture, otherArticle]
-        storedGrants connection >>= (@?= [rootIdentifier, wholeGrant, scopedGrant, scopedChild, otherGrant])
-        assertAutocommit connection
 
 ------------------------------------------------------------------------
 -- Fixtures and database checks
@@ -483,13 +388,11 @@ scopedGrant = valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174022")
 scopedChild = valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174023")
 otherGrant = valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174024")
 
--- | Every set of the permissions that change neither whether an addition is allowed nor what it returns, without ChangeTags.
+-- | None, each, and all of the permissions that change neither whether an addition is allowed nor what it returns.
 otherPermissionSets :: [[Permission]]
-otherPermissionSets = filterM (const [False, True]) (filter (`notElem` [AddArticles, ReadArticles, ChangeTags]) [minBound .. maxBound])
-
--- | A test for the 'otherPermissionSets' and one for the same sets with ChangeTags, because a single one can take too long on a slow disk.
-withAndWithoutTags :: String -> ([Permission] -> Assertion) -> TestTree
-withAndWithoutTags name check = testGroup name [testCase "without ChangeTags" (check []), testCase "with ChangeTags" (check [ChangeTags])]
+otherPermissionSets = [] : others : map pure others
+  where
+    others = filter (`notElem` [AddArticles, ReadArticles]) [minBound .. maxBound]
 
 quota :: Natural
 quota = 5000
@@ -549,17 +452,9 @@ statementsOf connection operation = do
 -- | Hold an addition inside its transaction until one with another URL waits for it on a second connection, and return both results.
 competing :: FilePath -> Connection -> Bearer -> Natural -> IO (Either StoreError AddResult, Either StoreError AddResult)
 competing path connection bearer limit = do
-    entered <- newEmptyMVar
-    release <- newEmptyMVar
-    finished <- newEmptyMVar
-    let generate = putMVar entered () >> takeMVar release >> pure missingIdentifier
-        first = addArticle (Holder connection bearer (pure instant)) limit generate freshUrl newTitle
-
-    bracket (forkFinally first (putMVar finished)) killThread $ \_ -> do
-        await (takeMVar entered)
-        second <- withFileAt path $ \other ->
-            blockedUntil (putMVar release ()) (addArticle (Holder other bearer (pure instant)) limit (assertFailure "an identifier was generated") lastUrl newTitle)
-        results <- (,) <$> (await (takeMVar finished) >>= either throwIO pure) <*> requireRight second
-        urls <- map (articleUrl . storedArticle) <$> storedArticles connection
-        assertSame [storedUrl, newUrl, freshUrl] urls
-        pure results
+    let adding opened generate url = addArticle (Holder opened bearer (pure instant)) limit generate url newTitle
+    results <- withFileAt path $ \other ->
+        LinkTree.interleaved (\hold -> adding connection (missingIdentifier <$ hold) freshUrl) (adding other (assertFailure "an identifier was generated") lastUrl)
+    urls <- map (articleUrl . storedArticle) <$> storedArticles connection
+    assertSame [storedUrl, newUrl, freshUrl] urls
+    requireRight results

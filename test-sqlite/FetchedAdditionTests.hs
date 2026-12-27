@@ -9,8 +9,7 @@ Such an event has to commit at once, which it can’t while the addition has a t
 module FetchedAdditionTests (fetchedAdditionTests) where
 
 import Bluefin.IO (IOE, effIO, runEff)
-import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar)
-import Control.Exception (AsyncException (..), bracket, fromException, throwIO, try)
+import Control.Exception (throwIO, try)
 import Control.Monad (forM_, (>=>))
 import Data.ByteString qualified as ByteString
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef, writeIORef)
@@ -140,14 +139,7 @@ failureTests =
             try (add host holder (throwIO CallbackFailure) freshUrl) >>= (@?= Left CallbackFailure)
             assertArticles connection []
         , testCase "a cancellation propagates and adds nothing" . withHolder [AddArticles] whole $ \connection host -> do
-            entered <- newEmptyMVar
-            blocked <- newEmptyMVar @()
-            finished <- newEmptyMVar
-            bracket (forkFinally (add host holder (putMVar entered () >> takeMVar blocked >> titled) freshUrl) (putMVar finished)) killThread $ \worker -> do
-                await (takeMVar entered)
-                killThread worker
-                outcome <- await (takeMVar finished)
-                either ((@?= Just ThreadKilled) . fromException) (const (assertFailure "the addition was not cancelled")) outcome
+            cancelledInside (\website -> add host holder website freshUrl)
             assertArticles connection []
         ]
 

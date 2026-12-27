@@ -105,12 +105,12 @@ orderTests =
     testGroup
         "Order with other operations"
         [ testCase "writes that wait for a reset are denied" $
-            forM_ someWrites $ \(name, write) -> withStored $ \_ root stored -> do
+            forM_ everyWrite $ \(name, write) -> withStored $ \_ root stored -> do
                 (reset, written) <- interleaved (\hold -> resetOwner (holding hold) (waitFor 0) root collection) (write (holderOf stored 5))
                 (name, written) @?= (name, Left StoreDenied)
                 requireReset reset >>= assertReplaced stored
         , testCase "writes that began before a reset finish, and it replaces the links that they stored" $
-            forM_ someWrites $ \(name, write) -> withStored $ \_ root stored -> do
+            forM_ everyWrite $ \(name, write) -> withStored $ \_ root stored -> do
                 (written, reset) <- interleaved (write . Holder stored (bearerOf 5)) (resetOwner fixedBytes (waitFor 1) root collection)
                 (name, written) @?= (name, Right ())
                 requireReset reset >>= assertReplaced stored

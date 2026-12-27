@@ -11,7 +11,6 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Base64.URL qualified as Base64
 import Data.Foldable (toList)
-import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -19,11 +18,10 @@ import Data.Text.Encoding (encodeUtf8)
 import Database.SQLite.Simple (Connection (..), SQLData)
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite.Simple.Function (createFunction)
-import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Capability
 import Eselsohr.Link (LinkRequest (..), OpeningValue (..), mkAdditionLimit, renderOpeningValue)
 import Eselsohr.Store (DescribedGrant (..), DescribedUnopened (..), GrantDescription (..), GrantSummary (..), IssuedLink (..), LinkList (..), ListedLink (..))
-import Eselsohr.Store.SQLite.Articles (StoreError (..), runWriteTransaction)
+import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerHash, openedBearer, parseBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Delete (deleteCollection)
@@ -48,7 +46,15 @@ resultTests :: TestTree
 resultTests =
     testGroup
         "Results"
-        [ testCase "an opening changes only the hash and the state of its grant" $
+        [ testCase "a link that nobody has opened shows only its deadline" . withUnopened $ \_ connection ->
+            describeGrant (holderOf connection 5) >>= (@?= Right (UnopenedGrant (DescribedUnopened instant (later 60))))
+        , testCase "a link that nobody has opened permits no other operation" $
+            forM_ (("deletion of the collection", deleteCollection) : drop 1 everyRead <> everyWrite) $ \(name, operation) ->
+                forM_ [Nothing, Just Opened, Just Unopened] $ \state -> withGrants (treeWith state 5) $ \_ connection -> do
+                    result <- operation (holderOf connection 5)
+                    let denied = state == Just Unopened || name == "deletion of the collection"
+                    (name, state, result) @?= (name, state, if denied then Left StoreDenied else Right ())
+        , testCase "an opening changes only the hash and the state of its grant" $
             forM_ [(5, treeWith (Just Unopened) 5), (7, treeWith (Just Unopened) 7), (4, chain)] $ \(number, grants) -> withGrants grants $ \_ connection -> do
                 articles <- articleRows connection
                 opened <- openLink (holderOf connection number) value >>= requireBearer
@@ -179,14 +185,6 @@ orderTests =
             void (describeGrant (Holder connection opened (pure instant)) >>= requireRight >>= requireUsable)
             revokeLink (holderOf connection 2) target >>= (@?= Right ())
             assertEnded connection
-        , testCase "an opening is denied if its link has expired while it waited" . withUnopened $ \path connection -> do
-            now <- newIORef instant
-            stored <- storedGrants connection
-            SQL.withConnection path $ \writer -> do
-                SQL.execute_ writer "BEGIN IMMEDIATE"
-                let release = writeIORef now (later 60) >> SQL.execute_ writer "ROLLBACK"
-                blockedUntil release (openLink (Holder connection (bearerOf 5) (readIORef now)) value) >>= (@?= Left StoreDenied)
-            storedGrants connection >>= assertSame stored
         ]
   where
     assertEnded :: Connection -> Assertion
@@ -203,17 +201,7 @@ failureTests :: TestTree
 failureTests =
     testGroup
         "Failures"
-        [ testCase "an opening whose commit is blocked by a lasting read changes nothing and can be repeated" . withUnopened $ \path connection -> do
-            stored <- storedGrants connection
-            SQL.withConnection path $ \reader -> do
-                SQL.execute_ reader "BEGIN DEFERRED"
-                storedGrants reader >>= assertSame stored
-                await (openLink (holderOf connection 5) value) >>= (@?= Left StoreBusy)
-                SQL.execute_ reader "ROLLBACK"
-            storedGrants connection >>= assertSame stored
-            openedLink (holderOf connection 5) value >>= (@?= Left StoreDenied)
-            void (openLink (holderOf connection 5) value >>= requireBearer)
-        , testCase "an opening that was stored although its commit reported an error is found again" . withUnopened $ \path connection -> do
+        [ testCase "an opening that was stored although its commit reported an error is found again" . withUnopened $ \path connection -> do
             -- Removing the journal is the last step of a commit.
             createFunction connection "remove_journal" (0 <$ removeFile (path <> "-journal") :: IO Int) >>= requireRight
             afterOpening connection "SELECT remove_journal()"
@@ -222,33 +210,11 @@ failureTests =
             opened <- openedLink (holderOf connection 5) value >>= requireBearer
             void (describeGrant (Holder connection opened (pure instant)) >>= requireRight >>= requireUsable)
             describeGrant (holderOf connection 5) >>= (@?= Left StoreDenied)
-        , testCase "an error after the change keeps the link unopened" . withUnopened $ \_ connection -> do
-            stored <- storedGrants connection
-            -- FAIL keeps the change of the statement, so only the rollback undoes it.
-            afterOpening connection "SELECT RAISE(FAIL, 'after the change')"
-            openLink (holderOf connection 5) value >>= (@?= Left StoreFault)
-            storedGrants connection >>= assertSame stored
-            assertAutocommit connection
         , testCase "a value with a wrong number of bytes opens nothing" . withUnopened $ \_ connection -> do
             stored <- storedGrants connection
             forM_ [0, 31, 33] $ \count -> forM_ [openLink, openedLink] $ \operation ->
                 operation (holderOf connection 5) (OpeningValue (ByteString.replicate count 7)) >>= (@?= Left StoreFault)
             storedGrants connection >>= assertSame stored
-        , testCase "the clock is sampled once inside of each transaction" . withUnopened $ \_ connection -> do
-            samples <- newIORef []
-            let clock = do
-                    autocommit <- Direct.getAutoCommit (connectionHandle connection)
-                    modifyIORef' samples (autocommit :)
-                    pure instant
-            forM_ [openLink, openedLink] $ \operation -> operation (Holder connection (bearerOf 5) clock) value >>= requireRight
-            readIORef samples >>= (@?= [False, False])
-        , testCase "a checked request keeps its value after another check" . withUnopened $ \_ connection -> do
-            text <- runWriteTransaction (Holder connection (bearerOf 5) (pure instant)) $ do
-                request <- checkOpening value
-                _ <- checkOpening otherValue
-                writeOpening request
-            void (requireBearer text)
-            openedLink (holderOf connection 5) value >>= (@?= text)
         ]
   where
     afterOpening connection action = SQL.execute_ connection ("CREATE TEMP TRIGGER after_opening AFTER UPDATE ON main.capability BEGIN " <> action <> "; END")

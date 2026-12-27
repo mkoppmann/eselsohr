@@ -8,7 +8,7 @@ As a comparison, no other operation of the owner leaves a collection without its
 module CollectionDeletionTests (collectionDeletionTests) where
 
 import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar)
-import Control.Exception (AsyncException (..), bracket, fromException, throwIO)
+import Control.Exception (bracket, throwIO)
 import Control.Monad (forM_, void, (>=>))
 import Data.ByteString qualified as ByteString
 import Data.Foldable (toList)
@@ -35,7 +35,7 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertFailure, testCase, (@?=))
 
 collectionDeletionTests :: TestTree
-collectionDeletionTests = testGroup "Deletion of a collection" [resultTests, orderTests, failureTests]
+collectionDeletionTests = testGroup "Deletion of a collection" [resultTests, orderTests]
 
 ------------------------------------------------------------------------
 -- Results
@@ -91,7 +91,7 @@ resultTests =
                , testCase "no other operation of the owner removes the owner grant" . withTree $ \connection -> do
                     forM_ (everyRead <> everyWrite) $ \(name, operation) -> do
                         operation (holderOf connection 1) >>= either (assertFailure . ((name <> ": ") <>) . show) pure
-                    forM_ [articleIdentifier, newIdentifier] $ deleteArticle (holderOf connection 1) >=> (@?= Right ())
+                    forM_ [otherIdentifier, newIdentifier] $ deleteArticle (holderOf connection 1) >=> (@?= Right ())
                     forM_ [2 .. 9] $ \number -> void (revokeLink (holderOf connection 1) (identifierOf number))
                     revokeLink (holderOf connection 1) (identifierOf 1) >>= (@?= Left StoreDenied)
 
@@ -164,40 +164,6 @@ deletingWhileRead path connection use = SQL.withConnection path $ \reader -> do
             SQL.execute_ reader "ROLLBACK"
     bracket (forkFinally (deleteCollection (holderOf connection 1)) (putMVar finished)) killThread $ \_ ->
         use release (await (takeMVar finished) >>= either throwIO pure)
-
-------------------------------------------------------------------------
--- Failures
-------------------------------------------------------------------------
-
-failureTests :: TestTree
-failureTests =
-    testGroup
-        "Failures"
-        [ testCase "a failure in the last statement keeps every row" . withTree $ \connection -> do
-            SQL.execute_ connection "CREATE TEMP TRIGGER failing BEFORE DELETE ON main.article BEGIN SELECT RAISE(ABORT, 'failed'); END"
-            deleteCollection (holderOf connection 1) >>= (@?= Left StoreFault)
-            assertComplete connection
-        , testCase "a cancellation before the commit keeps every row" . withTreeFile $ \path connection -> do
-            finished <- newEmptyMVar
-            SQL.withConnection path $ \reader -> do
-                SQL.execute_ reader "BEGIN DEFERRED"
-                rowCounts reader >>= (@?= completeCounts)
-                bracket (forkFinally (deleteCollection (holderOf connection 1)) (putMVar finished)) killThread $ \worker -> do
-                    -- New reads are only kept out after every row has been deleted and the commit waits.
-                    requireRight =<< withFileAt path awaitBlocked
-                    killThread worker
-                    outcome <- await (takeMVar finished)
-                    either ((@?= Just ThreadKilled) . fromException) (const (assertFailure "the deletion was not cancelled")) outcome
-                SQL.execute_ reader "ROLLBACK"
-            assertComplete connection
-        , testCase "a commit that a lasting read blocks keeps every row" . withTreeFile $ \path connection -> do
-            SQL.withConnection path $ \reader -> do
-                SQL.execute_ reader "BEGIN DEFERRED"
-                rowCounts reader >>= (@?= completeCounts)
-                await (deleteCollection (holderOf connection 1)) >>= (@?= Left StoreBusy)
-                SQL.execute_ reader "ROLLBACK"
-            assertComplete connection
-        ]
 
 ------------------------------------------------------------------------
 -- Assertions

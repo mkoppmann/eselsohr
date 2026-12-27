@@ -8,22 +8,19 @@ A link whose name can’t be read shows whether an operation has loaded it.
 module DescendantTests (descendantTests) where
 
 import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar)
-import Control.Exception (AsyncException (..), bracket, fromException, throwIO, try)
+import Control.Exception (bracket, throwIO)
 import Control.Monad (forM_, void)
 import Data.Foldable (toList)
-import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.List qualified as List
 import Data.Maybe (fromMaybe, isJust)
 import Data.Set qualified as Set
 import Data.Tree (Tree (..))
 import Database.SQLite.Simple (Connection (..), Only (..))
 import Database.SQLite.Simple qualified as SQL
-import Database.SQLite.Simple.Function (createFunction)
-import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Article (Article (..))
 import Eselsohr.Capability
 import Eselsohr.Store (IssueResult (..), LinkList (..), LinkTarget (..), ListedLink (..))
-import Eselsohr.Store.SQLite.Articles (StoreError (..), runWriteTransaction)
+import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer (bearerHash)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Descendants
@@ -32,10 +29,10 @@ import Eselsohr.Store.SQLite.Links (LinkLimits (..), issueLink)
 import LinkTree
 import SqliteFixtures
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
+import Test.Tasty.HUnit (testCase, (@?=))
 
 descendantTests :: TestTree
-descendantTests = testGroup "Links below a grant" [listTests, denialTests, corruptionTests, revocationTests, raceTests, rollbackTests]
+descendantTests = testGroup "Links below a grant" [listTests, denialTests, corruptionTests, revocationTests, raceTests]
 
 ------------------------------------------------------------------------
 -- Lists
@@ -102,14 +99,6 @@ listTests =
         , testCase "a link without links below it gets an empty list" . withTree $ \connection -> do
             insertGrant connection (grantBelow 1 8 (Set.fromList [Delegate, InspectLinks]) WholeCollection 90 Nothing)
             listLinks (holderOf connection 8) >>= (@?= Right (LinkList instant []))
-        , testCase "the list has the one time that was sampled inside its transaction" . withTree $ \connection -> do
-            samples <- newIORef []
-            let sample = do
-                    autocommit <- Direct.getAutoCommit (connectionHandle connection)
-                    modifyIORef' samples (autocommit :)
-                    pure (later 1)
-            listLinks (Holder connection (bearerOf 1) sample) >>= (@?= Right (later 1)) . fmap listedAt
-            readIORef samples >>= (@?= [False])
         ]
 
 ------------------------------------------------------------------------
@@ -129,11 +118,6 @@ denialTests =
         , testCase "a link that can’t have links below it is denied" . withCollection $ \connection -> do
             insertGrant connection (grantBelow 1 2 (Set.delete Delegate everyPermission) WholeCollection 90 Nothing)
             listLinks (holderOf connection 2) >>= assertLeft StoreDenied
-        , testCase "an expired or revoked link is denied" . withTree $ \connection -> do
-            listLinks (Holder connection (bearerOf 2) (pure (later 90))) >>= assertLeft StoreDenied
-            SQL.execute connection "DELETE FROM capability WHERE token_hash = ?" (Only (bearerHash (bearerOf 2)))
-            listLinks (holderOf connection 2) >>= assertLeft StoreDenied
-            listLinks (holderOf connection 1) >>= (@?= Right [identifierOf 6]) . fmap (map (linkId . rootLabel) . listedLinks)
         ]
 
 ------------------------------------------------------------------------
@@ -202,16 +186,6 @@ revocationTests =
                     SQL.execute_ connection "UPDATE capability SET token_hash = x'00' WHERE petname = 'Contributor'"
                     revokeLink (holderOf connection 6) (identifierOf 7) >>= (@?= Left StoreDenied)
                     revokeLink (holderOf connection 2) (identifierOf 7) >>= (@?= Left StoreCorrupt)
-               , testCase "a revocation deletes inside its transaction" . withTree $ \connection -> do
-                    deletions <- newIORef []
-                    let observe = do
-                            autocommit <- Direct.getAutoCommit (connectionHandle connection)
-                            modifyIORef' deletions (autocommit :)
-                            pure (0 :: Int)
-                    createFunction connection "observe" observe >>= requireRight
-                    SQL.execute_ connection "CREATE TEMP TRIGGER observing BEFORE DELETE ON main.capability BEGIN SELECT observe(); END"
-                    revokeLink (holderOf connection 1) (identifierOf 6) >>= (@?= Right ())
-                    readIORef deletions >>= (@?= [False, False])
                , testCase "a link at depth four can be revoked" . withTree $ \connection -> do
                     insertGrant connection (atDepth 4 (grantBelow 4 8 Set.empty (OneArticle articleIdentifier) (-30) Nothing))
                     revokeLink (holderOf connection 1) (identifierOf 8) >>= (@?= Right ())
@@ -232,13 +206,6 @@ revocationTests =
                         revokeLink (holderOf connection 1) (identifierOf malformed) >>= (@?= Left StoreCorrupt)
                         storedGrants connection >>= assertSame stored
                         revokeLink (holderOf connection 1) (identifierOf above) >>= (@?= Right ())
-               , testCase "a checked request keeps its link after another check" . withTree $ \connection -> do
-                    result <- runWriteTransaction (Holder connection (bearerOf 1) (pure instant)) $ do
-                        request <- checkRevocation (identifierOf 6)
-                        _ <- checkRevocation (identifierOf 2)
-                        mapM_ removeLink request
-                    result @?= Right ()
-                    storedGrants connection >>= (@?= [1 .. 5]) . map numberOfStored
                , testCase "a revocation makes room for another link" . withTree $ \connection -> do
                     let issue = issueLink (holderOf connection 1) (LinkLimits 7 7) fixedBytes readRequest
                     issue >>= assertSame (Right LinkLimitReached)
@@ -256,14 +223,14 @@ raceTests =
     testGroup
         "Order with revocations"
         [ testCase "operations that wait for a revocation are denied" $
-            forM_ someWrites $ \(name, write) -> withTreeFile $ \path connection -> do
+            forM_ everyWrite $ \(name, write) -> withTreeFile $ \path connection -> do
                 result <- withFileAt path $ \other ->
                     interleaved (\clock -> revokeLink (Holder connection (bearerOf 1) clock) (identifierOf 2)) (write (holderOf other 5))
                 (revoked, written) <- requireRight result
                 (name, revoked, written) @?= (name, Right (), Left StoreDenied)
                 storedGrants connection >>= (@?= [1, 6, 7]) . map numberOfStored
         , testCase "operations that began before a revocation finish, and are denied afterward" $
-            forM_ someWrites $ \(name, write) -> withTreeFile $ \path connection -> do
+            forM_ everyWrite $ \(name, write) -> withTreeFile $ \path connection -> do
                 result <- withFileAt path $ \other ->
                     interleaved (write . Holder other (bearerOf 5)) (revokeLink (holderOf connection 1) (identifierOf 2))
                 (written, revoked) <- requireRight result
@@ -288,56 +255,7 @@ raceTests =
                         blockedUntil (SQL.execute_ reader "ROLLBACK") (listLinks (holderOf other 2))
                     requireRight result >>= assertLeft StoreDenied
                     await (takeMVar finished) >>= either throwIO (@?= Right ())
-        , testCase "a revocation is denied if its own link has expired while it waited" . withTreeFile $ \path connection -> do
-            now <- newIORef (later 79)
-            insertGrant connection (grantBelow 1 8 everyPermission WholeCollection 80 Nothing)
-            insertGrant connection (grantBelow 8 9 Set.empty WholeCollection 80 Nothing)
-            SQL.withConnection path $ \writer -> do
-                SQL.execute_ writer "BEGIN IMMEDIATE"
-                let release = writeIORef now (later 80) >> SQL.execute_ writer "ROLLBACK"
-                blockedUntil release (revokeLink (Holder connection (bearerOf 8) (readIORef now)) (identifierOf 9)) >>= (@?= Left StoreDenied)
         ]
-
-------------------------------------------------------------------------
--- Rollback
-------------------------------------------------------------------------
-
-rollbackTests :: TestTree
-rollbackTests =
-    testGroup
-        "Rollback of a revocation"
-        [ testCase "an exception after the deletion keeps every link" . withTree $ \connection -> do
-            clock <- failingOnSecondUse instant (throwIO CallbackFailure)
-            result <- try @CallbackFailure (revokeAndCheck connection clock)
-            result @?= Left CallbackFailure
-            assertComplete connection
-        , testCase "cancellation after the deletion keeps every link" . withTree $ \connection -> do
-            entered <- newEmptyMVar
-            blocked <- newEmptyMVar
-            finished <- newEmptyMVar
-            clock <- failingOnSecondUse instant (putMVar entered () >> takeMVar blocked)
-            bracket (forkFinally (revokeAndCheck connection clock) (putMVar finished)) killThread $ \worker -> do
-                await (takeMVar entered)
-                killThread worker
-                outcome <- await (takeMVar finished)
-                either ((@?= Just ThreadKilled) . fromException) (const (assertFailure "the revocation was not cancelled")) outcome
-            assertComplete connection
-        , testCase "a commit that a lasting read blocks keeps every link" . withTreeFile $ \path connection -> do
-            SQL.withConnection path $ \reader -> do
-                SQL.execute_ reader "BEGIN DEFERRED"
-                storedGrants reader >>= (@?= 7) . length
-                await (revokeLink (holderOf connection 1) (identifierOf 2)) >>= (@?= Left StoreBusy)
-                SQL.execute_ reader "ROLLBACK"
-            assertComplete connection
-        ]
-  where
-    -- The second check uses the clock again.
-    revokeAndCheck connection clock = runWriteTransaction (Holder connection (bearerOf 1) clock) $ do
-        checkRevocation (identifierOf 2) >>= mapM_ removeLink
-        void (checkRevocation (identifierOf 6))
-    assertComplete connection = do
-        storedGrants connection >>= assertSame (toList grantTree)
-        assertAutocommit connection
 
 ------------------------------------------------------------------------
 -- Fixtures

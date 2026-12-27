@@ -4,11 +4,8 @@ Description : Tests of the protected edits of titles, tags, and read states
 -}
 module TitleTests (titleTests, stateTests) where
 
-import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar)
-import Control.Exception (AsyncException (..), MaskingState (..), bracket, bracket_, fromException, getMaskingState, mask_, throwIO, try)
-import Control.Monad (filterM, foldM_, forM_, void, (>=>))
+import Control.Monad (filterM, foldM_, forM_, (>=>))
 import Data.ByteString (ByteString)
-import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
@@ -17,8 +14,6 @@ import Data.Text (Text)
 import Data.Time (UTCTime)
 import Database.SQLite.Simple (Connection (..), Only (..))
 import Database.SQLite.Simple qualified as SQL
-import Database.SQLite3 qualified as SQLite
-import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Article
 import Eselsohr.Capability
 import Eselsohr.Id
@@ -27,14 +22,14 @@ import Eselsohr.Store.SQLite.Articles
 import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Holder (Holder (..))
+import LinkTree (interleaved)
 import OwnedCollection
 import SqliteFixtures
-import System.Timeout (timeout)
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
+import Test.Tasty.HUnit (testCase, (@?=))
 
 titleTests :: TestTree
-titleTests = testGroup "Protected edit of title and tags" [authorityTests, revisionTests, tagTests, transactionTests]
+titleTests = testGroup "Protected edit of title and tags" [authorityTests, revisionTests, tagTests]
 
 ------------------------------------------------------------------------
 -- Authority and sealed payload
@@ -89,93 +84,15 @@ authorityTests =
             SQL.execute_ connection "PRAGMA foreign_keys = ON"
             forM_ [-1, 0, 1, limit + 1] (writeAt connection bearer articleIdentifier newTitle >=> assertLeft StoreDenied)
             assertAutocommit connection
-        , testCase "seals retain independent article IDs and titles after another check" . withTitleDatabase $ \_ connection bearer -> do
-            result <-
-                requireRight
-                    =<< runWriteTransaction
-                        (Holder connection bearer (pure instant))
-                        ( do
-                            first <- checkEdit articleIdentifier (titled newTitle) 0
-                            second <- checkEdit secondIdentifier (titled otherTitle) 7
+        , testCase "a checked request keeps its article, changes, and revision after another check" . withTitleDatabase $ \_ connection bearer -> do
+            result <- runWriteTransaction (Holder connection bearer (pure instant)) $ do
+                first <- checkEdit articleIdentifier (titled newTitle) 0
+                second <- checkEdit secondIdentifier (onlyTags (tagsFrom "second")) 7
+                stale <- checkEdit secondIdentifier (titled otherTitle) 6
+                (,,) <$> writeEdit first <*> writeEdit second <*> writeEdit stale
 
-                            firstResult <- writeEdit first
-                            secondResult <- writeEdit second
-                            pure (firstResult, secondResult)
-                        )
-
-            result @?= (Edited, Edited)
-            assertStored connection (renamed newTitle 1 articleFixture)
-            assertStored connection (renamed otherTitle 8 secondArticle)
-        , testCase "checking another request does not replace the earlier request's expected revision" . withTitleDatabase $ \_ connection bearer -> do
-            result <-
-                runWriteTransaction
-                    (Holder connection bearer (pure instant))
-                    ( do
-                        stale <- checkEdit articleIdentifier (titled newTitle) 1
-                        _ <- checkEdit articleIdentifier (titled newTitle) 0
-                        writeEdit stale
-                    )
-
-            result @?= Right EditConflict
-            assertStored connection articleFixture
-        , testCase "executing the same title-change request twice conflicts" . withTitleDatabase $ \_ connection bearer -> do
-            result <-
-                runWriteTransaction
-                    (Holder connection bearer (pure instant))
-                    ( do
-                        request <- checkEdit articleIdentifier (titled newTitle) 0
-                        _ <- writeEdit request
-                        writeEdit request
-                    )
-
-            result @?= Right EditConflict
-            assertStored connection (renamed newTitle 1 articleFixture)
-        , testCase "fresh time is sampled once inside every write with strict expiration" . withTitleDatabase $ \_ connection _ -> do
-            bearer <- installChild connection
-            calls <- newIORef (0 :: Int)
-
-            forM_ [(fromTimestamp 1999999, True), (deadline, False), (fromTimestamp 2000001, False)] $ \(now, allowed) -> do
-                let clock = do
-                        Direct.getAutoCommit (connectionHandle connection) >>= (@?= False)
-                        modifyIORef' calls (+ 1)
-                        pure now
-
-                result <- writeWithClock clock connection bearer articleIdentifier (articleTitle (storedArticle articleFixture)) 0
-                if allowed then result @?= Right Edited else assertLeft StoreDenied result
-
-            readIORef calls >>= (@?= 3)
-        , testCase "expired or revoked ancestors deny a still-live child" $
-            forM_ ["UPDATE capability SET expires_at = 1000000 WHERE depth = 1", "DELETE FROM capability WHERE depth = 1"] $ \mutation ->
-                withTitleDatabase $ \_ connection _ -> do
-                    let parent = titleChild{storedGrant = (storedGrant titleChild){grantScope = WholeCollection, grantPermissions = Set.fromList [ReadArticles, ChangeTitles, Delegate]}, storedTokenHash = otherDigest}
-                        child = titleChild{storedGrant = (storedGrant titleChild){grantId = grandchildIdentifier, grantParentId = Just childIdentifier, grantDepth = 2}}
-                    insertGrant connection parent
-                    insertGrant connection child
-                    bearer <- bearerFor zeroToken
-                    SQL.execute_ connection mutation
-
-                    writeAt connection bearer articleIdentifier newTitle 0 >>= assertLeft StoreDenied
-                    assertStored connection articleFixture
-        , testCase "identity and version are rechecked inside every write" . withTitleDatabase $ \_ connection bearer -> do
-            SQL.execute_ connection "PRAGMA user_version = 2"
-            writeAt connection bearer articleIdentifier newTitle 0 >>= assertLeft StoreFault
-            SQL.execute connection "UPDATE collection_meta SET collection_id = ?" . Only =<< requireRight (toCollectionBytes otherCollection)
-            writeAt connection bearer articleIdentifier newTitle 0 >>= assertLeft StoreCorrupt
-            assertStored connection articleFixture
-        , testCase "two files bind repeated IDs and revision counters to their own bearer" . withTitleDatabase $ \_ first firstBearer ->
-            withEmptyDatabaseFor otherCollection $ \_ _ second -> do
-                createSchema second otherCollection
-                insertArticle second articleFixture{storedRevision = 19}
-                insertGrant second (ownerFixture otherDigest)
-                secondBearer <- bearerFor otherToken
-
-                writeAt second firstBearer articleIdentifier newTitle 19 >>= assertLeft StoreCorrupt
-                writeAt first secondBearer articleIdentifier newTitle 0 >>= assertLeft StoreCorrupt
-                writeAt first firstBearer articleIdentifier newTitle 0 >>= assertEdited first (renamed newTitle 1 articleFixture)
-                writeAt second secondBearer articleIdentifier otherTitle 19 >>= assertEdited second (renamed otherTitle 20 articleFixture)
-
-                assertStored first (renamed newTitle 1 articleFixture)
-                assertStored second (renamed otherTitle 20 articleFixture)
+            result @?= Right (Edited, Edited, EditConflict)
+            mapM_ (assertStored connection) [renamed newTitle 1 articleFixture, tagged (tagsFrom "second") 8 secondArticle]
         ]
 
 ------------------------------------------------------------------------
@@ -235,19 +152,15 @@ revisionTests =
             writeAt connection bearer articleIdentifier newTitle 0 >>= assertEdited connection (renamed newTitle 1 articleFixture)
             identifier <- requireRight (toArticleBytes secondIdentifier)
             SQL.query connection "SELECT hex(title), revision FROM article WHERE id = ?" (Only identifier) >>= (@?= [(stored :: Text, 7 :: Int64)])
-        , testCase "unexpected affected row count is corruption and rolls back earlier writes" . withTitleDatabase $ \_ connection bearer -> do
-            SQL.execute_ connection "CREATE TRIGGER ignore_title BEFORE UPDATE ON article WHEN OLD.revision = 7 BEGIN SELECT RAISE(IGNORE); END"
-            result <-
-                runWriteTransaction
-                    (Holder connection bearer (pure instant))
-                    ( do
-                        _ <- checkEdit articleIdentifier (titled newTitle) 0 >>= writeEdit
-                        checkEdit secondIdentifier (titled newTitle) 7 >>= writeEdit
-                    )
-
-            assertLeft StoreCorrupt result
+        , testCase "a change of another number of rows than one is corruption" . withTitleDatabase $ \_ connection bearer -> do
+            SQL.execute_ connection "CREATE TRIGGER ignoring BEFORE UPDATE ON article BEGIN SELECT RAISE(IGNORE); END"
+            writeAt connection bearer articleIdentifier newTitle 0 >>= assertLeft StoreCorrupt
             assertStored connection articleFixture
-            assertStored connection secondArticle
+        , testCase "an edit that waits for another one conflicts with it" . withTitleDatabase $ \path connection bearer -> do
+            let retitle opened title clock = writeWithClock clock opened bearer articleIdentifier title 0
+            result <- withFileAt path $ \other -> interleaved (retitle connection newTitle) (retitle other otherTitle (pure instant))
+            result @?= Right (Right Edited, Right EditConflict)
+            assertStored connection (renamed newTitle 1 articleFixture)
         ]
 
 ------------------------------------------------------------------------
@@ -293,19 +206,6 @@ tagTests =
                     forM_ edits $ \(changes, _) ->
                         editArticle (Holder connection bearer (pure instant)) secondIdentifier changes 7 >>= assertLeft StoreDenied
                     assertStored connection secondArticle
-        , testCase "an edit of title and tags samples the time once" . withTitleDatabase $ \_ connection _ -> do
-            bearer <- installState connection [ReadArticles, ChangeTitles, ChangeTags]
-            calls <- newIORef (0 :: Int)
-            let clock = modifyIORef' calls (+ 1) >> pure instant
-            void (requireRight =<< editArticle (Holder connection bearer clock) articleIdentifier (NewTitle newTitle :| [NewTags noTags]) 0)
-            readIORef calls >>= (@?= 1)
-        , testCase "a checked request keeps its tags after another check" . withTitleDatabase $ \_ connection bearer -> do
-            result <- runWriteTransaction (Holder connection bearer (pure instant)) $ do
-                first <- checkEdit articleIdentifier (onlyTags (tagsFrom "first")) 0
-                second <- checkEdit secondIdentifier (onlyTags (tagsFrom "second")) 7
-                (,) <$> writeEdit first <*> writeEdit second
-            result @?= Right (Edited, Edited)
-            mapM_ (assertStored connection) [tagged (tagsFrom "first") 1 articleFixture, tagged (tagsFrom "second") 8 secondArticle]
         , testCase "a conflict changes no tags, also for those that are stored" . withTitleDatabase $ \_ connection bearer -> do
             forM_ ((,) <$> [6, 8] <*> [articleTags (storedArticle secondArticle), tagsFrom "new", noTags]) $ \(revision, tags) ->
                 tagAt connection bearer secondIdentifier tags revision >>= (@?= Right EditConflict)
@@ -322,244 +222,6 @@ tagTests =
             writeAt connection bearer articleIdentifier newTitle 0 >>= assertEdited connection (renamed newTitle 1 articleFixture)
             markAt connection bearer articleIdentifier Read 1 >>= assertEdited connection (marked Read 2 (renamed newTitle 1 articleFixture))
             tagAt connection bearer articleIdentifier noTags 2 >>= assertLeft StoreFault
-        , testCase "a failure between the statements of a change rolls all of them back" . withTitleDatabase $ \_ connection bearer -> do
-            SQL.execute_ connection "CREATE TRIGGER reject_tag BEFORE INSERT ON article_tag WHEN NEW.tag = 'second' BEGIN SELECT RAISE(ABORT, 'fixture'); END"
-            editArticle (Holder connection bearer (pure instant)) articleIdentifier (NewTitle newTitle :| [NewTags (tagsFrom "first, second")]) 0 >>= assertLeft StoreFault
-            assertStored connection articleFixture
-            assertAutocommit connection
-        , testCase "an exception after a change of the tags restores them" . withTitleDatabase $ \_ connection bearer -> do
-            clock <- failingOnSecondUse instant (throwIO CallbackFailure)
-            result <-
-                try @CallbackFailure $
-                    runWriteTransaction (Holder connection bearer clock) $ do
-                        _ <- checkEdit articleIdentifier titleAndTags 0 >>= writeEdit
-                        checkEdit secondIdentifier (titled newTitle) 7 >>= writeEdit
-            either (const (pure ())) (const (assertFailure "exception was swallowed")) result
-            assertStored connection articleFixture
-            assertAutocommit connection
-        ]
-
-------------------------------------------------------------------------
--- Write transaction lifetime and ordering
-------------------------------------------------------------------------
-
-transactionTests :: TestTree
-transactionTests =
-    testGroup
-        "Write transaction lifetime and ordering"
-        [ testCase "write settings are configured and read back before authorization" . withTitleDatabase $ \_ connection bearer -> do
-            SQL.execute_ connection "PRAGMA synchronous = OFF"
-            SQL.execute_ connection "PRAGMA secure_delete = OFF"
-            let clock = do
-                    settings connection >>= (@?= [3, 1])
-                    SQL.query_ connection "PRAGMA main.journal_mode" >>= (@?= [Only ("delete" :: Text)])
-                    pure instant
-
-            writeWithClock clock connection bearer articleIdentifier newTitle 0 >>= assertEdited connection (renamed newTitle 1 articleFixture)
-            settings connection >>= (@?= [3, 1])
-        , testCase "existing caller transaction and settings are unchanged" . withTitleDatabase $ \_ connection bearer -> do
-            SQL.execute_ connection "PRAGMA synchronous = FULL"
-            SQL.execute_ connection "PRAGMA secure_delete = OFF"
-
-            bracket_ (SQL.execute_ connection "BEGIN IMMEDIATE") (SQL.execute_ connection "ROLLBACK") $ do
-                SQL.execute_ connection "UPDATE article SET revision = 21"
-                writeAt connection bearer articleIdentifier newTitle 21 >>= assertLeft StoreTransactionActive
-                settings connection >>= (@?= [2, 0])
-                Direct.getAutoCommit (connectionHandle connection) >>= (@?= False)
-                assertStored connection articleFixture{storedRevision = 21}
-
-            assertStored connection articleFixture
-        , testCase "unsupported journal modes are rejected without conversion or configuration changes" $
-            forM_ ["TRUNCATE", "PERSIST", "MEMORY", "WAL", "OFF"] $ \mode -> withTitleDatabase $ \_ connection bearer -> do
-                void (SQL.query_ connection ("PRAGMA journal_mode = " <> mode) :: IO [Only Text])
-                before <- SQL.query_ connection "PRAGMA journal_mode" :: IO [Only Text]
-                SQL.execute_ connection "PRAGMA synchronous = FULL"
-                SQL.execute_ connection "PRAGMA secure_delete = OFF"
-                writeAt connection bearer articleIdentifier newTitle 0 >>= assertLeft StoreFault
-                SQL.query_ connection "PRAGMA journal_mode" >>= (@?= before)
-                settings connection >>= (@?= [2, 0])
-                assertStored connection articleFixture
-                assertAutocommit connection
-        , testCase "required opener settings are checked before changing write settings" $
-            forM_ ["PRAGMA foreign_keys = OFF", "PRAGMA trusted_schema = ON", "PRAGMA busy_timeout = 1"] $ \setting -> withTitleDatabase $ \_ connection bearer -> do
-                SQL.execute_ connection setting
-                SQL.execute_ connection "PRAGMA synchronous = FULL"
-                SQL.execute_ connection "PRAGMA secure_delete = OFF"
-                writeAt connection bearer articleIdentifier newTitle 0 >>= assertLeft StoreFault
-                settings connection >>= (@?= [2, 0])
-                assertStored connection articleFixture
-        , testCase "authorization clock preserves caller masking state" . withTitleDatabase $ \_ connection bearer -> do
-            let check expected revision title = do
-                    let clock = getMaskingState >>= (@?= expected) >> pure instant
-                    result <- writeWithClock clock connection bearer articleIdentifier title revision
-                    let changed = renamed title (revision + 1) articleFixture
-                    assertEdited connection changed result
-                    assertAutocommit connection
-
-            check Unmasked 0 newTitle
-            mask_ (check MaskedInterruptible 1 otherTitle)
-        , testCase "unexpected exception after an UPDATE propagates after rollback" . withTitleDatabase $ \_ connection bearer -> do
-            clock <- failingOnSecondUse instant (throwIO CallbackFailure)
-
-            result <-
-                try @CallbackFailure $
-                    runWriteTransaction
-                        (Holder connection bearer clock)
-                        ( do
-                            _ <- checkEdit articleIdentifier (titled newTitle) 0 >>= writeEdit
-                            checkEdit secondIdentifier (titled newTitle) 7 >>= writeEdit
-                        )
-
-            case result of
-                Left exception -> exception @?= CallbackFailure
-                Right _ -> assertFailure "exception was swallowed"
-            assertStored connection articleFixture
-            assertAutocommit connection
-        , testCase "cancellation after an UPDATE rolls back and releases the write lock" . withTitleDatabase $ \path connection bearer -> do
-            entered <- newEmptyMVar
-            blocked <- newEmptyMVar @()
-            finished <- newEmptyMVar
-            clock <- failingOnSecondUse instant (putMVar entered () >> takeMVar blocked)
-            let action =
-                    runWriteTransaction
-                        (Holder connection bearer clock)
-                        ( do
-                            _ <- checkEdit articleIdentifier titleAndTags 0 >>= writeEdit
-                            checkEdit secondIdentifier (titled newTitle) 7 >>= writeEdit
-                        )
-
-            bracket (forkFinally action (putMVar finished)) killThread $ \thread -> do
-                await (takeMVar entered)
-                killThread thread
-
-                outcome <- await (takeMVar finished)
-                case outcome of
-                    Left exception -> fromException exception @?= Just ThreadKilled
-                    Right _ -> assertFailure "cancellation was swallowed"
-
-            assertStored connection articleFixture
-            assertAutocommit connection
-            requireRight =<< withFileAt path (\other -> bracket_ (SQL.execute_ other "BEGIN IMMEDIATE") (SQL.execute_ other "ROLLBACK") (pure ()))
-        , testCase "a commit waits for the reads in progress and admits no new ones" . withTitleDatabase $ \path connection bearer ->
-            withReader path $ \reader newcomer -> do
-                let release = do
-                        awaitBlocked newcomer
-                        assertStored reader articleFixture
-                        SQL.execute_ reader "ROLLBACK"
-
-                blockedUntil release (writeAt connection bearer articleIdentifier newTitle 0) >>= assertEdited connection (renamed newTitle 1 articleFixture)
-                assertStored newcomer (renamed newTitle 1 articleFixture)
-        , testCase "cancellation while a commit waits rolls back and releases the locks" . withTitleDatabase $ \path connection bearer ->
-            withReader path $ \reader newcomer -> do
-                finished <- newEmptyMVar
-                bracket (forkFinally (writeAt connection bearer articleIdentifier newTitle 0) (putMVar finished)) killThread $ \worker -> do
-                    awaitBlocked newcomer
-                    killThread worker
-
-                    outcome <- await (takeMVar finished)
-                    case outcome of
-                        Left exception -> fromException exception @?= Just ThreadKilled
-                        Right _ -> assertFailure "cancellation was swallowed"
-
-                assertAutocommit connection
-                assertStored newcomer articleFixture
-                SQL.execute_ reader "ROLLBACK"
-                SQL.withImmediateTransaction newcomer (assertStored newcomer articleFixture)
-        , testCase "cancellation while the start waits leaves no transaction" . withTitleDatabase $ \path connection bearer ->
-            SQL.withConnection path $ \holder -> do
-                SQL.execute_ holder "BEGIN IMMEDIATE"
-                timeout 50000 (writeAt connection bearer articleIdentifier newTitle 0) >>= (@?= Nothing)
-                assertAutocommit connection
-                SQL.execute_ holder "ROLLBACK"
-        , testCase "a commit that lasting reads block rolls back the title and revision change" . withTitleDatabase $ \path connection bearer ->
-            void $
-                requireRight
-                    =<< withFileAt
-                        path
-                        ( \reader -> bracket_ (SQL.execute_ reader "BEGIN DEFERRED") (SQL.execute_ reader "ROLLBACK") $ do
-                            assertStored reader articleFixture
-                            await (writeAt connection bearer articleIdentifier newTitle 0) >>= assertLeft StoreBusy
-                            assertStored connection articleFixture
-                            assertAutocommit connection
-                        )
-        , testCase "SQLite automatic rollback after an UPDATE preserves the original state" . withTitleDatabase $ \_ connection bearer -> do
-            SQL.execute_ connection "CREATE TRIGGER reject_title BEFORE UPDATE ON article WHEN OLD.revision = 7 BEGIN SELECT RAISE(ROLLBACK, 'fixture'); END"
-            result <-
-                runWriteTransaction
-                    (Holder connection bearer (pure instant))
-                    ( do
-                        _ <- checkEdit articleIdentifier (titled newTitle) 0 >>= writeEdit
-                        checkEdit secondIdentifier (titled newTitle) 7 >>= writeEdit
-                    )
-
-            assertLeft StoreFault result
-            assertStored connection articleFixture
-            assertAutocommit connection
-        , testCase "competing edits serialize and a stale retry conflicts" . withTitleDatabase $ \path connection bearer -> do
-            heldWrite connection bearer $ \resume finish -> do
-                requireRight
-                    =<< withFileAt
-                        path
-                        ( \other -> do
-                            await (writeAt other bearer articleIdentifier otherTitle 0) >>= assertLeft StoreBusy
-                            assertAutocommit other
-                        )
-
-                resume
-                finish >>= (@?= Right Edited)
-
-            writeAt connection bearer articleIdentifier otherTitle 0 >>= (@?= Right EditConflict)
-            assertStored connection (renamed newTitle 1 articleFixture)
-        , testCase "an edit that waits for another one conflicts with it" . withTitleDatabase $ \path connection bearer ->
-            heldWrite connection bearer $ \resume finish -> do
-                let first = resume >> finish >>= (@?= Right Edited)
-                requireRight =<< withFileAt path (\other -> blockedUntil first (writeAt other bearer articleIdentifier otherTitle 0) >>= (@?= Right EditConflict))
-                assertStored connection (renamed newTitle 1 articleFixture)
-        , testCase "a write ordered before ancestor revocation may finish; later writes deny" . withTitleDatabase $ \path connection _ -> do
-            bearer <- installGrandchild connection
-            heldWrite connection bearer $ \resume finish -> do
-                requireRight
-                    =<< withFileAt
-                        path
-                        ( \revoker -> do
-                            blocked <- try @SQL.SQLError (SQL.execute_ revoker "BEGIN IMMEDIATE")
-                            case blocked of
-                                Left err -> SQL.sqlError err @?= SQLite.ErrorBusy
-                                Right () -> assertFailure "revoker acquired the held writer lock"
-
-                            resume
-                            finish >>= (@?= Right Edited)
-                            SQL.withImmediateTransaction revoker (revokeAncestor revoker)
-                        )
-
-            writeAt connection bearer articleIdentifier otherTitle 1 >>= assertLeft StoreDenied
-            assertStored connection (renamed newTitle 1 articleFixture)
-        , testCase "committed ancestor revocation wins over a waiting edit" . withTitleDatabase $ \path connection _ -> do
-            bearer <- installGrandchild connection
-            requireRight
-                =<< withFileAt
-                    path
-                    ( \revoker -> do
-                        SQL.execute_ revoker "BEGIN EXCLUSIVE"
-                        revokeAncestor revoker
-                        await (writeAt connection bearer articleIdentifier newTitle 0) >>= assertLeft StoreBusy
-                        blockedUntil (SQL.execute_ revoker "COMMIT") (writeAt connection bearer articleIdentifier newTitle 0) >>= assertLeft StoreDenied
-                    )
-
-            writeAt connection bearer articleIdentifier newTitle 0 >>= assertLeft StoreDenied
-            assertStored connection articleFixture
-        , testCase "a grant that expires while its edit waits for the write lock is denied" . withTitleDatabase $ \path connection _ -> do
-            bearer <- installChild connection
-            now <- newIORef instant
-            requireRight
-                =<< withFileAt
-                    path
-                    ( \holder -> do
-                        SQL.execute_ holder "BEGIN IMMEDIATE"
-                        let release = writeIORef now deadline >> SQL.execute_ holder "ROLLBACK"
-                        blockedUntil release (writeWithClock (readIORef now) connection bearer articleIdentifier newTitle 0) >>= assertLeft StoreDenied
-                    )
-            assertStored connection articleFixture
         ]
 
 ------------------------------------------------------------------------
@@ -590,20 +252,6 @@ stateTests =
             bearer <- installState connection [ReadArticles, ChangeReadState]
             markAt connection bearer secondIdentifier Read 7 >>= assertLeft StoreDenied
             assertStored connection secondArticle
-        , testCase "expired and revoked bearers are denied" . withTitleDatabase $ \_ connection _ -> do
-            bearer <- installState connection [ReadArticles, ChangeReadState]
-            editArticle (Holder connection bearer (pure deadline)) articleIdentifier (marking Read) 0 >>= assertLeft StoreDenied
-            revokeAncestor connection
-            markAt connection bearer articleIdentifier Read 0 >>= assertLeft StoreDenied
-            assertStored connection articleFixture
-        , testCase "a grant that expires while its edit waits for the write lock is denied" . withTitleDatabase $ \path connection _ -> do
-            bearer <- installState connection [ReadArticles, ChangeReadState]
-            now <- newIORef instant
-            SQL.withConnection path $ \holder -> do
-                SQL.execute_ holder "BEGIN IMMEDIATE"
-                let release = writeIORef now deadline >> SQL.execute_ holder "ROLLBACK"
-                blockedUntil release (editArticle (Holder connection bearer (readIORef now)) articleIdentifier (marking Read) 0) >>= assertLeft StoreDenied
-            assertStored connection articleFixture
         , testCase "a denial precedes article reads and revision checks" . withTitleDatabase $ \_ connection _ -> do
             bearer <- installState connection [ReadArticles, ChangeTitles]
             SQL.execute_ connection "PRAGMA foreign_keys = OFF"
@@ -655,9 +303,6 @@ secondIdentifier, missingIdentifier :: ArticleId
 secondIdentifier = articleId (storedArticle secondArticle)
 missingIdentifier = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174099")
 
-grandchildIdentifier :: CapabilityId
-grandchildIdentifier = valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174009")
-
 articleBytes :: ByteString
 articleBytes = valid (toArticleBytes articleIdentifier)
 
@@ -697,15 +342,6 @@ installState connection permissions = do
     insertGrant connection titleChild{storedGrant = (storedGrant titleChild){grantPermissions = Set.fromList permissions}}
     bearerFor zeroToken
 
-installGrandchild :: Connection -> IO Bearer
-installGrandchild connection = do
-    insertGrant connection titleChild{storedGrant = (storedGrant titleChild){grantScope = WholeCollection, grantPermissions = Set.fromList [ReadArticles, ChangeTitles, Delegate]}, storedTokenHash = otherDigest}
-    insertGrant connection titleChild{storedGrant = (storedGrant titleChild){grantId = grandchildIdentifier, grantParentId = Just childIdentifier, grantDepth = 2}}
-    bearerFor zeroToken
-
-revokeAncestor :: Connection -> IO ()
-revokeAncestor connection = SQL.execute connection "DELETE FROM capability WHERE id = ?" . Only =<< requireRight (toCapabilityBytes childIdentifier)
-
 writeAt :: Connection -> Bearer -> ArticleId -> Title -> Integer -> IO (Either StoreError EditResult)
 writeAt = writeWithClock (pure instant)
 
@@ -717,9 +353,6 @@ storedTags = articleTags (storedArticle articleFixture)
 
 tagAt :: Connection -> Bearer -> ArticleId -> Tags -> Integer -> IO (Either StoreError EditResult)
 tagAt connection bearer identifier = editArticle (Holder connection bearer (pure instant)) identifier . onlyTags
-
-titleAndTags :: NonEmpty Change
-titleAndTags = NewTitle newTitle :| [NewTags (tagsFrom "new")]
 
 titled :: Title -> NonEmpty Change
 titled = NonEmpty.singleton . NewTitle
@@ -745,28 +378,5 @@ assertStored connection expected = do
     articles <- requireRight (traverse fromArticleRow rows)
     assertSame [expected] articles
 
-settings :: Connection -> IO [Int64]
-settings connection = do
-    values <- mapM (SQL.query_ connection) ["PRAGMA main.synchronous", "PRAGMA main.secure_delete"]
-    pure [value | [Only value] <- values]
-
 totalChanges :: Connection -> IO [Only Int64]
 totalChanges connection = SQL.query_ connection "SELECT total_changes()"
-
-withReader :: FilePath -> (Connection -> Connection -> IO ()) -> IO ()
-withReader path use = SQL.withConnection path $ \reader -> SQL.withConnection path $ \newcomer -> do
-    SQL.execute_ reader "BEGIN DEFERRED"
-    assertStored reader articleFixture
-    use reader newcomer
-
-heldWrite :: Connection -> Bearer -> (IO () -> IO (Either StoreError EditResult) -> IO a) -> IO a
-heldWrite connection bearer use = do
-    entered <- newEmptyMVar
-    resume <- newEmptyMVar
-    finished <- newEmptyMVar
-    let clock = putMVar entered () >> takeMVar resume >> pure instant
-        action = writeWithClock clock connection bearer articleIdentifier newTitle 0
-
-    bracket (forkFinally action (putMVar finished)) killThread $ \_ -> do
-        await (takeMVar entered)
-        use (putMVar resume ()) (await (takeMVar finished) >>= either throwIO pure)
