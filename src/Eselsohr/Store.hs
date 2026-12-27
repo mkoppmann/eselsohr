@@ -39,8 +39,8 @@ module Eselsohr.Store
     , GrantDescription (..)
     , DescribedGrant (..)
     , DescribedUnopened (..)
-    , GrantView (..)
-    , grantView
+    , GrantSummary (..)
+    , summarize
     , describeGrant
 
       -- * Reading articles
@@ -154,26 +154,26 @@ data GrantDescription
     deriving stock (Eq, Show)
 
 -- | What a grant permits, or will permit once it is opened, without its identifier, parent, depth, or petname.
-data GrantView = GrantView
-    { viewPermissions :: Permissions
+data GrantSummary = GrantSummary
+    { summaryPermissions :: Permissions
     -- ^ The 'effectivePermissions', so they contain Delegate exactly if the grant can issue a link.
-    , viewScope :: Scope
-    , viewExpiresAt :: Maybe UTCTime
+    , summaryScope :: Scope
+    , summaryExpiresAt :: Maybe UTCTime
     -- ^ Only the owner’s grant has none.
-    , viewIssuable :: Permissions
+    , summaryIssuable :: Permissions
     -- ^ The 'issuablePermissions', of which there are none if the grant can’t issue a link.
-    , viewAdditionsLeft :: Maybe Natural
+    , summaryAdditionsLeft :: Maybe Natural
     -- ^ How many articles the grant can still add, if there is a limit. This can be zero although the grant has AddArticles.
     }
     deriving stock (Eq, Show)
 
-grantView :: GrantSnapshot -> GrantView
-grantView grant = GrantView (effectivePermissions grant) (grantScope grant) (grantExpiresAt grant) (issuablePermissions grant) (grantAdditionsLeft grant)
+summarize :: GrantSnapshot -> GrantSummary
+summarize grant = GrantSummary (effectivePermissions grant) (grantScope grant) (grantExpiresAt grant) (issuablePermissions grant) (grantAdditionsLeft grant)
 
 data DescribedGrant = DescribedGrant
     { describedAt :: UTCTime
     -- ^ The time of the transaction, which was before the expiration.
-    , describedGrant :: GrantView
+    , describedGrant :: GrantSummary
     }
     deriving stock (Eq, Show)
 
@@ -290,7 +290,7 @@ data IssuedLink = IssuedLink
     { issuedBearer :: Text
     , issuedAt :: UTCTime
     -- ^ The time from which the deadline was computed, in whole microseconds like the deadline itself.
-    , issuedGrant :: GrantView
+    , issuedGrant :: GrantSummary
     -- ^ What a one-time link permits once it is opened. The deadline can be earlier than requested.
     }
     deriving stock (Eq)

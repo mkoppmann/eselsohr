@@ -48,7 +48,7 @@ import Eselsohr.Config (PublicOrigin, bearerUrl)
 import Eselsohr.Fetch (PublicWeb)
 import Eselsohr.Id (CollectionId, renderCollectionId)
 import Eselsohr.Listing (Filter, View (..))
-import Eselsohr.Store (DescribedGrant, Failure (..), GrantView (..), IssuedLink (..), StoreFault (..))
+import Eselsohr.Store (DescribedGrant, Failure (..), GrantSummary (..), IssuedLink (..), StoreFault (..))
 import Eselsohr.Store.Runtime (Collections, Presented (..), present)
 import Eselsohr.Web.DeletionPage (renderDeletionPage)
 import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditProblem (..), RejectedEdit (..), decodeAddForm, decodeConfirmation, decodeDeleteForm, decodeEditForm, decodeLinkForm, decodeOpeningForm, decodeRevokeForm, decodeStateForm)
@@ -198,7 +198,7 @@ linkResult origin bearer page view = \case
     LinkIssued grant request link -> htmlResponse status200 (renderLinkPage (returnAddress bearer view grant (shared (issuedGrant link))) (bearerUrl origin (issuedBearer link)) request link)
     LinkRejected problem content -> contentResponse status409 bearer page{extrasLink = Just problem} content
   where
-    shared granted = case viewScope granted of
+    shared granted = case summaryScope granted of
         WholeCollection _ -> Nothing
         OneArticle _ identifier -> Just identifier
 
@@ -222,7 +222,7 @@ pageResponse :: Status -> Page -> Response
 pageResponse status = htmlResponse status . renderPage
 
 contentResponse :: Status -> Text -> PageExtras -> PageContent -> Response
-contentResponse status bearer extras (PageContent view articles) = htmlResponse status (renderBearerPage bearer extras view articles)
+contentResponse status bearer extras (PageContent own readable) = htmlResponse status (renderBearerPage bearer extras own readable)
 
 -- | The given response, or the page of a one-time link that nobody has opened.
 shownResponse :: Text -> (content -> Response) -> Shown content -> Response

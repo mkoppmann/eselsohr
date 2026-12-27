@@ -29,7 +29,7 @@ import Eselsohr.Article (renderTitle)
 import Eselsohr.Capability (OneTime (..))
 import Eselsohr.Id (renderCapabilityId)
 import Eselsohr.Link (renderLinkName)
-import Eselsohr.Store (GrantView, LinkList (..), LinkTarget (..), ListedLink (..))
+import Eselsohr.Store (GrantSummary, LinkList (..), LinkTarget (..), ListedLink (..))
 import Eselsohr.Web.Html (backLink, describedBy, document, pageLinks, pageTitle, unknownLanguage)
 import Eselsohr.Web.LinkPage (permitted)
 import Eselsohr.Web.Offer (Subject (..), mayRevokeLinks)
@@ -50,40 +50,40 @@ pageSize :: Int
 pageSize = 50
 
 linksAddress :: Text -> Int -> Text
-linksAddress presented page = "/b/" <> presented <> "/links" <> (if page > 1 then "?page=" <> Text.show page else "")
+linksAddress bearer page = "/b/" <> bearer <> "/links" <> (if page > 1 then "?page=" <> Text.show page else "")
 
 fragment :: ListedLink -> Text
 fragment link = "#" <> renderCapabilityId (linkId link)
 
 -- | A number after the last page selects the last one.
-renderLinksPage :: Text -> Int -> GrantView -> LinkList -> LazyByteString
-renderLinksPage presented requested view (LinkList now trees) = renderBS . document (pageTitle heading page pages) heading $ do
+renderLinksPage :: Text -> Int -> GrantSummary -> LinkList -> LazyByteString
+renderLinksPage bearer requested grant (LinkList now trees) = renderBS . document (pageTitle heading page pages) heading $ do
     if null listed
         then p_ "No created links."
         else do
             p_ "These links were created with your link, or with one of the links in this list. Each link depends on the one it was created with, and ends no later."
             when mayRevoke (p_ "A revoked link stops working at once, and so do all links that depend on it. Nothing can take back what someone has already read or copied.")
             ul_ (zipWithM_ item [first ..] (take pageSize (drop first listed)))
-    pageLinks "Previous" "Next" (linksAddress presented) page pages
-    backLink ("/b/" <> presented)
+    pageLinks "Previous" "Next" (linksAddress bearer) page pages
+    backLink ("/b/" <> bearer)
   where
     listed = entries trees
     pages = max 1 (pageAt (length listed - 1))
     page = max 1 (min pages requested)
     first = pageSize * (page - 1)
     heading = "Created links"
-    mayRevoke = mayRevokeLinks view
+    mayRevoke = mayRevokeLinks grant
 
     indexes = Map.fromList (zip [linkId link | Entry link _ _ <- listed] [0 ..])
-    place link = foldMap (linksAddress presented . pageAt) (Map.lookup (linkId link) indexes) <> fragment link
+    place link = foldMap (linksAddress bearer . pageAt) (Map.lookup (linkId link) indexes) <> fragment link
 
     item index entry@(Entry _ _ below) = linkItem now place (if mayRevoke then Just (afterRevocation index below) else Nothing) ("link-" <> Text.show (index - first)) entry
     -- The links after the revoked ones move up to the place of the first of these.
     afterRevocation index below = case drop (index + below + 1) listed of
-        Entry next _ _ : _ -> linksAddress presented (pageAt index) <> fragment next
+        Entry next _ _ : _ -> linksAddress bearer (pageAt index) <> fragment next
         [] -> case drop (index - 1) listed of
-            Entry previous _ _ : _ | index > 0 -> linksAddress presented (pageAt (index - 1)) <> fragment previous
-            _ -> linksAddress presented 1
+            Entry previous _ _ : _ | index > 0 -> linksAddress bearer (pageAt (index - 1)) <> fragment previous
+            _ -> linksAddress bearer 1
 
 pageAt :: Int -> Int
 pageAt index = index `div` pageSize + 1

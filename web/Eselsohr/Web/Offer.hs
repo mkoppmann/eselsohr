@@ -42,40 +42,40 @@ import Data.Set qualified as Set
 import Eselsohr.Capability (Permission (..), Permissions, Scope (..))
 import Eselsohr.Id (ArticleId)
 import Eselsohr.Link (LinkScope (..))
-import Eselsohr.Store (GrantView (..))
+import Eselsohr.Store (GrantSummary (..))
 import Numeric.Natural (Natural)
 
 ------------------------------------------------------------------------
 -- Articles
 ------------------------------------------------------------------------
 
-mayAddArticles :: GrantView -> Bool
-mayAddArticles view = AddArticles `Set.member` viewPermissions view && coversCollection view
+mayAddArticles :: GrantSummary -> Bool
+mayAddArticles grant = AddArticles `Set.member` summaryPermissions grant && coversCollection grant
 
 -- | Whether no addition is left, which 'mayAddArticles' ignores, because the holder gets an explanation instead of a denial.
-isUsedUp :: GrantView -> Bool
-isUsedUp view = viewAdditionsLeft view == Just 0
+isUsedUp :: GrantSummary -> Bool
+isUsedUp grant = summaryAdditionsLeft grant == Just 0
 
-mayChangeTitle :: GrantView -> ArticleId -> Bool
+mayChangeTitle :: GrantSummary -> ArticleId -> Bool
 mayChangeTitle = mayEdit ChangeTitles
 
-mayChangeTags :: GrantView -> ArticleId -> Bool
+mayChangeTags :: GrantSummary -> ArticleId -> Bool
 mayChangeTags = mayEdit ChangeTags
 
-mayChangeReadState :: GrantView -> ArticleId -> Bool
+mayChangeReadState :: GrantSummary -> ArticleId -> Bool
 mayChangeReadState = mayEdit ChangeReadState
 
 -- | Doesn’t need ReadArticles.
-mayDeleteArticle :: GrantView -> ArticleId -> Bool
+mayDeleteArticle :: GrantSummary -> ArticleId -> Bool
 mayDeleteArticle = permitsOn [DeleteArticles]
 
-mayEdit :: Permission -> GrantView -> ArticleId -> Bool
+mayEdit :: Permission -> GrantSummary -> ArticleId -> Bool
 mayEdit permission = permitsOn [ReadArticles, permission]
 
-permitsOn :: [Permission] -> GrantView -> ArticleId -> Bool
-permitsOn permissions view article = all (`Set.member` viewPermissions view) permissions && covered
+permitsOn :: [Permission] -> GrantSummary -> ArticleId -> Bool
+permitsOn permissions grant article = all (`Set.member` summaryPermissions grant) permissions && covered
   where
-    covered = case viewScope view of
+    covered = case summaryScope grant of
         WholeCollection _ -> True
         OneArticle _ identifier -> identifier == article
 
@@ -85,34 +85,34 @@ permitsOn permissions view article = all (`Set.member` viewPermissions view) per
 
 {- | Whether a link below the grant could do something.
 Useless links would only use up the places of others.
-'viewIssuable' already leaves AddArticles out if the additions of the grant are limited.
+'summaryIssuable' already leaves AddArticles out if the additions of the grant are limited.
 -}
-mayIssueLinks :: GrantView -> Bool
-mayIssueLinks view = not . Set.null $ effective (subjectOf (ownScope view)) Nothing (viewIssuable view)
+mayIssueLinks :: GrantSummary -> Bool
+mayIssueLinks grant = not . Set.null $ effective (subjectOf (ownScope grant)) Nothing (summaryIssuable grant)
 
 -- | A description leaves InspectLinks out for a grant that can have no links below it.
-mayInspectLinks :: GrantView -> Bool
-mayInspectLinks view = InspectLinks `Set.member` viewPermissions view
+mayInspectLinks :: GrantSummary -> Bool
+mayInspectLinks grant = InspectLinks `Set.member` summaryPermissions grant
 
 -- | A description leaves RevokeLinks out for a grant that can have no links below it.
-mayRevokeLinks :: GrantView -> Bool
-mayRevokeLinks view = RevokeLinks `Set.member` viewPermissions view
+mayRevokeLinks :: GrantSummary -> Bool
+mayRevokeLinks grant = RevokeLinks `Set.member` summaryPermissions grant
 
 {- | The permissions that a link of this scope below the grant can have and that its holder could use on a page.
 A link to the collection without ReadArticles shows no article that could be deleted.
 -}
-shareable :: GrantView -> LinkScope -> Permissions
-shareable view scope = effective subject Nothing (if deletable then issuable else Set.delete DeleteArticles issuable)
+shareable :: GrantSummary -> LinkScope -> Permissions
+shareable grant scope = effective subject Nothing (if deletable then issuable else Set.delete DeleteArticles issuable)
   where
-    issuable = viewIssuable view
+    issuable = summaryIssuable grant
     subject = subjectOf scope
     deletable = subject == TheArticle || ReadArticles `Set.member` issuable
 
-mayShare :: GrantView -> LinkScope -> Bool
-mayShare view = not . Set.null . shareable view
+mayShare :: GrantSummary -> LinkScope -> Bool
+mayShare grant = not . Set.null . shareable grant
 
-ownScope :: GrantView -> LinkScope
-ownScope view = case viewScope view of
+ownScope :: GrantSummary -> LinkScope
+ownScope grant = case summaryScope grant of
     WholeCollection _ -> LinkToCollection
     OneArticle _ identifier -> LinkToArticle identifier
 
@@ -157,14 +157,14 @@ changes = Set.fromList [ChangeTitles, ChangeTags, ChangeReadState]
 -- The collection
 ------------------------------------------------------------------------
 
-coversCollection :: GrantView -> Bool
-coversCollection view = case viewScope view of
+coversCollection :: GrantSummary -> Bool
+coversCollection grant = case summaryScope grant of
     WholeCollection _ -> True
     OneArticle _ _ -> False
 
 -- | Whether the grant is the owner’s, since every other grant expires.
-isOwner :: GrantView -> Bool
-isOwner = isNothing . viewExpiresAt
+isOwner :: GrantSummary -> Bool
+isOwner = isNothing . summaryExpiresAt
 
-mayDeleteCollection :: GrantView -> Bool
+mayDeleteCollection :: GrantSummary -> Bool
 mayDeleteCollection = isOwner

@@ -88,7 +88,7 @@ import Eselsohr.Article
 import Eselsohr.Capability
 import Eselsohr.Id
 import Eselsohr.Link (LinkRequest (..), LinkScope (..), mkLifetime)
-import Eselsohr.Store (DescribedGrant (..), GrantDescription (..), GrantView, IssueResult (..), IssuedLink)
+import Eselsohr.Store (DescribedGrant (..), GrantDescription (..), GrantSummary, IssueResult (..), IssuedLink)
 import Eselsohr.Store.Runtime (Presented, present, withHost)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.Runtime.Turns (newTurns)
@@ -255,7 +255,7 @@ requireIssued result =
         ArticleMissing -> assertFailure "the article is missing"
         LinkLimitReached -> assertFailure "the limit is reached"
 
-requireUsable :: GrantDescription -> IO GrantView
+requireUsable :: GrantDescription -> IO GrantSummary
 requireUsable = \case
     UsableGrant described -> pure (describedGrant described)
     UnopenedGrant _ -> assertFailure "nobody has opened the link"

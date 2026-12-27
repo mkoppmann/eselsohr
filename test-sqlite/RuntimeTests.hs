@@ -69,7 +69,7 @@ translationTests =
             operationResult @AddResult (Right (Left err)) @?= Left expected
             editResult @AddResult (Right (Left err)) @?= Left editExpected
         , testCase "values pass through unchanged" $ do
-            operationResult (Right (Right ownerView)) @?= Right ownerView
+            operationResult (Right (Right ownerSummary)) @?= Right ownerSummary
             editResult (Right (Right AlreadyStored)) @?= Right AlreadyStored
         , testCase "stored articles keep their revisions" $ do
             let stored = articleFixture{storedRevision = 7}
@@ -154,15 +154,15 @@ operationTests =
             addWith limited url title >>= (@?= Right Accepted)
         , testCase "an issued link is presented like any other" . withCollections $ \_ host -> do
             let stored = storedArticle articleFixture
-                view = GrantView (Set.singleton ReadArticles) (OneArticle collection articleIdentifier) (Just (addUTCTime nominalDay instant)) Set.empty Nothing
+                grant = GrantSummary (Set.singleton ReadArticles) (OneArticle collection articleIdentifier) (Just (addUTCTime nominalDay instant)) Set.empty Nothing
             request <- LinkRequest (Set.singleton ReadArticles) (LinkToArticle articleIdentifier) <$> requireRight (mkLifetime 1) <*> pure Nothing <*> pure False <*> pure Nothing
             issued <- issueWith (Holder host goldenToken) request >>= requireRight
             text <- case issued of
-                Issued (IssuedLink text issued' described) -> text <$ ((issued', described) @?= (instant, view))
+                Issued (IssuedLink text issued' described) -> text <$ ((issued', described) @?= (instant, grant))
                 _ -> assertFailure "no link was issued"
 
             let reader = Holder host text
-            withPresented reader (describeGrant . presentedGrant) >>= (@?= Right (UsableGrant (DescribedGrant instant view)))
+            withPresented reader (describeGrant . presentedGrant) >>= (@?= Right (UsableGrant (DescribedGrant instant grant)))
             withPresented reader (pure . presentedCollection) >>= (@?= collection)
             readWith reader articleIdentifier >>= assertSame (Right (Just (revised articleFixture)))
             other <- requireRight (parseArticleId "123e4567-e89b-42d3-a456-426614174099")
@@ -251,7 +251,7 @@ operationTests =
             ByteString.readFile (collectionFile directory otherCollection) >>= assertSame other
         , testCase "the presented grant is described and its collection named" . withCollections $ \_ host -> do
             let owner = Holder host goldenToken
-            withPresented owner (describeGrant . presentedGrant) >>= (@?= Right (UsableGrant (DescribedGrant instant ownerView)))
+            withPresented owner (describeGrant . presentedGrant) >>= (@?= Right (UsableGrant (DescribedGrant instant ownerSummary)))
             withPresented owner (pure . presentedCollection) >>= (@?= collection)
         , testCase "a missing collection is denied, or a fault if its directory isn’t in its place, without creating a file" . withCollections $ \directory host -> do
             let stored = storedArticle articleFixture
@@ -610,8 +610,8 @@ sampleLock probe samples = do
 retitled :: Title -> Integer -> StoredArticle -> StoredArticle
 retitled title number stored = StoredArticle (rename title (storedArticle stored)) number
 
-ownerView :: GrantView
-ownerView = GrantView (Set.fromList [minBound .. maxBound]) (WholeCollection collection) Nothing (Set.fromList [minBound .. maxBound]) Nothing
+ownerSummary :: GrantSummary
+ownerSummary = GrantSummary (Set.fromList [minBound .. maxBound]) (WholeCollection collection) Nothing (Set.fromList [minBound .. maxBound]) Nothing
 
 afterDeadline :: UTCTime
 afterDeadline = fromTimestamp 2000001

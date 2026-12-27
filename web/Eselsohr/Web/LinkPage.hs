@@ -20,7 +20,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Eselsohr.Capability (Permission (..), Permissions, Scope (..))
 import Eselsohr.Link (LinkRequest (..), renderLinkName)
-import Eselsohr.Store (GrantView (..), IssuedLink (..))
+import Eselsohr.Store (GrantSummary (..), IssuedLink (..))
 import Eselsohr.Web.Html (backLink, document, unknownLanguage)
 import Eselsohr.Web.Offer (Subject (..))
 import Eselsohr.Web.Wording (expiration, permissionTexts, withoutReading)
@@ -35,14 +35,14 @@ renderLinkPage back url request (IssuedLink _ instant granted) = renderBS . docu
         when oneTime " Only the first person who opens it gets access, so don’t try it out here."
         -- As the target of a link, the URL can be shared from a phone.
         p_ (a_ [href_ url, rel_ "noreferrer"] (toHtml url))
-    permitted (if oneTime then "Whoever opens the link can" else "Whoever has the link can") subject (viewAdditionsLeft granted) (viewPermissions granted)
-    mapM_ (\deadline -> p_ [class_ "quiet"] ("The link " <> toHtml (expiration instant deadline) <> ".")) (viewExpiresAt granted)
+    permitted (if oneTime then "Whoever opens the link can" else "Whoever has the link can") subject (summaryAdditionsLeft granted) (summaryPermissions granted)
+    mapM_ (\deadline -> p_ [class_ "quiet"] ("The link " <> toHtml (expiration instant deadline) <> ".")) (summaryExpiresAt granted)
     mapM_ (\chosen -> p_ [class_ "quiet"] "Its name:" >> p_ unknownLanguage (toHtml (renderLinkName chosen))) (requestedName request)
     backLink back
   where
     oneTime = requestedOneTime request
     heading = (if oneTime then "New one-time link to " else "New link to ") <> target
-    (subject, target) = case viewScope granted of
+    (subject, target) = case summaryScope granted of
         WholeCollection _ -> (TheCollection, "the collection")
         OneArticle _ _ -> (TheArticle, "one article")
 

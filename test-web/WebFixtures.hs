@@ -49,8 +49,8 @@ module WebFixtures
     , capturingStandardError
 
       -- * Pages
-    , viewOf
-    , viewAt
+    , summaryOf
+    , summaryAt
     , renderedPage
     , ownerPage
     , withUnchangedPage
@@ -89,7 +89,7 @@ import Eselsohr.Fetch (PublicWeb (..))
 import Eselsohr.Id (ArticleId, CapabilityId, CollectionId, parseArticleId, parseCapabilityId, renderArticleId)
 import Eselsohr.Link (OpeningValue (..))
 import Eselsohr.Listing (Focus (..), Limits (..), View, mkSearchText)
-import Eselsohr.Store (DescribedGrant (..), GrantView (..), Revised (..), grantView)
+import Eselsohr.Store (DescribedGrant (..), GrantSummary (..), Revised (..), summarize)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.Runtime.Turns (newTurns)
 import Eselsohr.Store.SQLite.Bearer (bearerCollection, bearerHash, newBearer, parseBearer, renderBearer)
@@ -407,23 +407,23 @@ capturingStandardError action = withSystemTempFile "eselsohr-stderr" $ \_ file -
 ------------------------------------------------------------------------
 
 -- | The description of a grant at depth one, below which are three more.
-viewOf :: Permissions -> Scope -> Maybe UTCTime -> GrantView
-viewOf = viewAt 1
+summaryOf :: Permissions -> Scope -> Maybe UTCTime -> GrantSummary
+summaryOf = summaryAt 1
 
-viewAt :: Int -> Permissions -> Scope -> Maybe UTCTime -> GrantView
-viewAt depth permissions scope deadline = grantView (GrantSnapshot identifier Nothing scope permissions deadline depth Nothing Nothing)
+summaryAt :: Int -> Permissions -> Scope -> Maybe UTCTime -> GrantSummary
+summaryAt depth permissions scope deadline = summarize (GrantSnapshot identifier Nothing scope permissions deadline depth Nothing Nothing)
   where
     identifier = valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174001")
 
 {- | The page of the bearer @token@ with this grant, whose scope contains the articles.
 Like the handler, it lists the page of a rejected edit’s article instead of the view, and names the article of a stored URL.
 -}
-renderedPage :: PageExtras -> View -> GrantView -> [Revised Article] -> ByteString
+renderedPage :: PageExtras -> View -> GrantSummary -> [Revised Article] -> ByteString
 renderedPage extras view grant articles = LazyByteString.toStrict (renderBearerPage "token" extras (DescribedGrant (day 0) grant) readable)
   where
     readable
-        | ReadArticles `Set.notMember` viewPermissions grant = NothingReadable
-        | otherwise = case viewScope grant of
+        | ReadArticles `Set.notMember` summaryPermissions grant = NothingReadable
+        | otherwise = case summaryScope grant of
             WholeCollection _ -> ReadableCollection (listingOf revisedValue articles view focus)
             OneArticle _ identifier -> ReadableArticle (find ((== identifier) . articleId . revisedValue) articles)
     focus

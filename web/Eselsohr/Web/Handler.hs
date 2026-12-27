@@ -77,10 +77,10 @@ data PageContent = PageContent DescribedGrant Readable
 
 showPage :: (e <: es) => ArticleReader e -> View -> Maybe Focus -> DescribedGrant -> Eff es (Either Failure PageContent)
 showPage reader view focus own@(DescribedGrant _ grant) =
-    if ReadArticles `Set.notMember` viewPermissions grant
+    if ReadArticles `Set.notMember` summaryPermissions grant
         then pure (Right (PageContent own NothingReadable))
         else
-            fmap (PageContent own) <$> case viewScope grant of
+            fmap (PageContent own) <$> case summaryScope grant of
                 WholeCollection _ -> fmap ReadableCollection <$> listArticles reader view focus
                 OneArticle _ identifier -> fmap ReadableArticle <$> readArticle reader identifier
 
@@ -106,10 +106,10 @@ showShared reader view chosen own@(DescribedGrant _ grant) = do
         else fmap OwnPage <$> showPage reader view Nothing own
   where
     article identifier
-        | ReadArticles `Set.notMember` viewPermissions grant = pure (Right (SharedArticle identifier Nothing))
+        | ReadArticles `Set.notMember` summaryPermissions grant = pure (Right (SharedArticle identifier Nothing))
         | otherwise = fmap (maybe SharedNothing (SharedArticle identifier . Just . articleTitle . revisedValue)) <$> readArticle reader identifier
 
-showLinks :: (e1 <: es, e2 <: es) => ArticleReader e1 -> LinkInspector e2 -> View -> DescribedGrant -> Eff es (Either Failure (Reserved (GrantView, LinkList)))
+showLinks :: (e1 <: es, e2 <: es) => ArticleReader e1 -> LinkInspector e2 -> View -> DescribedGrant -> Eff es (Either Failure (Reserved (GrantSummary, LinkList)))
 showLinks reader inspector view own@(DescribedGrant _ grant)
     | mayInspectLinks grant = fmap (Reserved . (grant,)) <$> listLinks inspector
     | otherwise = fmap OwnPage <$> showPage reader view Nothing own
@@ -131,7 +131,7 @@ withGrant grants continue = do
         Right (UsableGrant own) -> continue own
 
 -- | Continue if the bound grant permits a submission, with the same denial for a grant that doesn’t and an unusable bearer.
-whenPermitted :: (e <: es) => GrantReader e -> (GrantView -> Bool) -> (GrantView -> Eff es (Either Failure outcome)) -> Eff es (Either Failure outcome)
+whenPermitted :: (e <: es) => GrantReader e -> (GrantSummary -> Bool) -> (GrantSummary -> Eff es (Either Failure outcome)) -> Eff es (Either Failure outcome)
 whenPermitted grants permits continue = withGrant grants $ \(DescribedGrant _ grant) ->
     if permits grant then continue grant else pure (Left Denied)
 
@@ -200,11 +200,11 @@ rejectChange grants reader view rejected = fmap (ChangeRejected rejected) <$> wi
 submitDeletion :: (e1 <: es, e2 <: es) => GrantReader e1 -> ArticleWriter e2 -> ArticleId -> Eff es (Either Failure Scope)
 submitDeletion grants writer identifier =
     whenPermitted grants (`mayDeleteArticle` identifier) $ \grant ->
-        fmap (const (viewScope grant)) <$> deleteArticle writer identifier
+        fmap (const (summaryScope grant)) <$> deleteArticle writer identifier
 
 data LinkOutcome
     = -- | The link with the presenting grant and the request, since the Store returns neither the name nor whether this is a one-time link.
-      LinkIssued GrantView LinkRequest IssuedLink
+      LinkIssued GrantSummary LinkRequest IssuedLink
     | -- | The page belongs to a holder who may issue links.
       LinkRejected LinkProblem PageContent
 

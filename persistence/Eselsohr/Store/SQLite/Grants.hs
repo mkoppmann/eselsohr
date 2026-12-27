@@ -12,7 +12,7 @@ import Data.Time (UTCTime)
 import Database.SQLite.Simple (Connection)
 import Eselsohr.Authorization (Operation (..))
 import Eselsohr.Capability (GrantSnapshot (..), isUnopened)
-import Eselsohr.Store (DescribedGrant (..), DescribedUnopened (..), GrantDescription (..), grantView)
+import Eselsohr.Store (DescribedGrant (..), DescribedUnopened (..), GrantDescription (..), summarize)
 import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Internal.Authority (authorizeAt)
 import Eselsohr.Store.SQLite.Internal.Transaction
@@ -31,4 +31,4 @@ checkDescription = uncurry DescriptionRequest <$> authorizeAt DescribeOwnGrant
 readDescription :: DescriptionRequest tx -> ReadTx tx GrantDescription
 readDescription (DescriptionRequest actor instant)
     | isUnopened actor = UnopenedGrant . DescribedUnopened instant <$> checked (maybe (Left StoreCorrupt) Right (grantExpiresAt actor))
-    | otherwise = pure (UsableGrant (DescribedGrant instant (grantView actor)))
+    | otherwise = pure (UsableGrant (DescribedGrant instant (summarize actor)))

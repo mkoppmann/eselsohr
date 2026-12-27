@@ -37,7 +37,7 @@ import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Authorization (Operation (..), decide, inspectBelow)
 import Eselsohr.Capability
 import Eselsohr.Id (CapabilityId, CollectionId)
-import Eselsohr.Store (GrantView (..), LinkList (..), LinkTarget (..), ListedLink (..), grantView)
+import Eselsohr.Store (GrantSummary (..), LinkList (..), LinkTarget (..), ListedLink (..), summarize)
 import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Internal.Authority (authorizeChain, authorizeRevocation)
@@ -89,7 +89,7 @@ describeLink collection (row :. (permissions, title)) = do
         WholeCollection _ -> pure EveryArticle
         OneArticle _ _ -> SingleArticle <$> traverse fromTitleText title
     deadline <- maybe (Left InvalidValue) Right (grantExpiresAt grant)
-    pure (grant, ListedLink (grantId grant) name (viewPermissions (grantView grant)) target deadline (grantOneTime grant) (grantAdditionsLeft grant))
+    pure (grant, ListedLink (grantId grant) name (summaryPermissions (summarize grant)) target deadline (grantOneTime grant) (grantAdditionsLeft grant))
 
 ------------------------------------------------------------------------
 -- Revoking links
