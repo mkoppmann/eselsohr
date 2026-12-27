@@ -33,13 +33,12 @@ import Database.SQLite.Simple (Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Authorization (Operation (..))
 import Eselsohr.Capability (GrantSnapshot (..), Scope (..))
-import Eselsohr.Id (CapabilityId)
+import Eselsohr.Id (CapabilityId, CollectionId)
 import Eselsohr.Link (LinkRequest (..), OpeningValue, proposeChild, renderLinkName)
 import Eselsohr.Store (IssueResult (..), IssuedLink (..), summarize)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, openedBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromCapabilityBytes, toArticleBytes, toCapabilityBytes, toGrantRow, wholeMicroseconds)
-import Eselsohr.Store.SQLite.Holder (Holder (..))
-import Eselsohr.Store.SQLite.Internal.Authority (authorize, authorizeAt, authorizeChild)
+import Eselsohr.Store.SQLite.Internal.Authority (Authorized, Holder (..), authorize, authorizeAt, authorizeChild, followedBy, runReadTransaction, runWriteTransaction)
 import Eselsohr.Store.SQLite.Internal.GrantRows (insertGrantRows)
 import Eselsohr.Store.SQLite.Internal.Random (randomBearer, randomId)
 import Eselsohr.Store.SQLite.Internal.Transaction
@@ -65,19 +64,18 @@ data IssuanceRequest tx = IssuanceRequest StoredGrant Bearer UTCTime
 
 issueLink :: Holder -> LinkLimits -> (Int -> IO ByteString) -> LinkRequest -> IO (Either StoreError IssueResult)
 issueLink holder limits randomBytes request =
-    runWriteTransaction holder $ do
-        issuance <- checkIssuance randomBytes request
-        full <- isFull limits issuance
-        if full then pure LinkLimitReached else writeLink issuance
+    runWriteTransaction holder $
+        checkIssuance (bearerCollection (holderBearer holder)) randomBytes request `followedBy` \issuance -> do
+            full <- isFull limits issuance
+            if full then pure LinkLimitReached else writeLink issuance
 
-checkIssuance :: (Int -> IO ByteString) -> LinkRequest -> WriteTx tx (IssuanceRequest tx)
-checkIssuance randomBytes request = do
-    bearer <- askBearer
-    identifier <- liftTxIO (randomId fromCapabilityBytes randomBytes)
-    (child, instant) <- authorizeChild $ \sampled acting -> proposeChild (wholeMicroseconds sampled) acting identifier request
-
-    issued <- liftTxIO (randomBearer (bearerCollection bearer) randomBytes)
-    pure (IssuanceRequest (StoredGrant child (bearerHash issued) (renderLinkName <$> requestedName request)) issued (wholeMicroseconds instant))
+checkIssuance :: CollectionId -> (Int -> IO ByteString) -> LinkRequest -> Authorized WriteMode tx (IssuanceRequest tx)
+checkIssuance collection randomBytes request =
+    authorizeChild (randomId fromCapabilityBytes randomBytes) propose `followedBy` \(child, instant) -> do
+        issued <- liftTxIO (randomBearer collection randomBytes)
+        pure (IssuanceRequest (StoredGrant child (bearerHash issued) (renderLinkName <$> requestedName request)) issued (wholeMicroseconds instant))
+  where
+    propose sampled acting identifier = proposeChild (wholeMicroseconds sampled) acting identifier request
 
 isFull :: LinkLimits -> IssuanceRequest tx -> WriteTx tx Bool
 isFull limits (IssuanceRequest child _ _) = do
@@ -118,14 +116,14 @@ type role OpeningRequest nominal
 data OpeningRequest tx = OpeningRequest CapabilityId Bearer
 
 openLink :: Holder -> OpeningValue -> IO (Either StoreError Text)
-openLink holder value =
-    runWriteTransaction holder $ checkOpening value >>= writeOpening
+openLink holder value = case openedBy value (holderBearer holder) of
+    Left err -> pure (Left err)
+    Right opened -> runWriteTransaction holder $ checkOpening opened `followedBy` writeOpening
 
-checkOpening :: OpeningValue -> WriteTx tx (OpeningRequest tx)
-checkOpening value = do
-    bearer <- askBearer
-    (actor, _) <- authorizeAt OpenOwnGrant
-    OpeningRequest (grantId actor) <$> checked (openedBy value bearer)
+checkOpening :: Bearer -> Authorized WriteMode tx (OpeningRequest tx)
+checkOpening opened = request <$> authorizeAt OpenOwnGrant
+  where
+    request (actor, _) = OpeningRequest (grantId actor) opened
 
 writeOpening :: OpeningRequest tx -> WriteTx tx Text
 writeOpening (OpeningRequest target opened) = do

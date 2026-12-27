@@ -35,8 +35,7 @@ import Eselsohr.Capability
 import Eselsohr.Id (CapabilityId)
 import Eselsohr.Store (GrantSummary (..), LinkList (..), LinkTarget (..), ListedLink (..), summarize)
 import Eselsohr.Store.SQLite.Codec
-import Eselsohr.Store.SQLite.Holder (Holder)
-import Eselsohr.Store.SQLite.Internal.Authority (authorizeChain, authorizeRevocation)
+import Eselsohr.Store.SQLite.Internal.Authority (Authorized, Holder, authorizeChain, authorizeRevocation, followedBy, runReadTransaction, runWriteTransaction)
 import Eselsohr.Store.SQLite.Internal.GrantRows (grantColumns)
 import Eselsohr.Store.SQLite.Internal.Transaction
 
@@ -54,13 +53,13 @@ type LinkRow = GrantRow :. Only (Maybe Text)
 
 listLinks :: Holder -> IO (Either StoreError LinkList)
 listLinks holder =
-    (>>= uncurry describeLinks) <$> runReadTransaction holder (checkInspection >>= selectLinks)
+    (>>= uncurry describeLinks) <$> runReadTransaction holder (checkInspection `followedBy` selectLinks)
 
-checkInspection :: ReadTx tx (InspectionRequest tx)
-checkInspection = do
-    chain <- authorizeChain InspectDescendants
-    let readScope = ReadArticlesIn (grantScope (NonEmpty.head (chainGrants chain)))
-    pure (InspectionRequest chain (isRight (decide chain readScope)))
+checkInspection :: Authorized ReadMode tx (InspectionRequest tx)
+checkInspection = request <$> authorizeChain InspectDescendants
+  where
+    request chain = InspectionRequest chain (isRight (decide chain (readScope chain)))
+    readScope = ReadArticlesIn . grantScope . NonEmpty.head . chainGrants
 
 -- | SQLite never reorders a CROSS JOIN, while it would otherwise walk through all grants of the collection, whose number a holder could then estimate from the time.
 selectLinks :: InspectionRequest tx -> ReadTx tx (ValidChain, [LinkRow])
@@ -113,9 +112,9 @@ newtype RevocationRequest tx = RevocationRequest CapabilityId
 
 revokeLink :: Holder -> CapabilityId -> IO (Either StoreError ())
 revokeLink holder target =
-    runWriteTransaction holder $ checkRevocation target >>= mapM_ removeLink
+    runWriteTransaction holder $ checkRevocation target `followedBy` mapM_ removeLink
 
-checkRevocation :: CapabilityId -> WriteTx tx (Maybe (RevocationRequest tx))
+checkRevocation :: CapabilityId -> Authorized WriteMode tx (Maybe (RevocationRequest tx))
 checkRevocation target = (RevocationRequest target <$) <$> authorizeRevocation target
 
 -- | The schema deletes everything below the link.

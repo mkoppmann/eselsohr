@@ -18,7 +18,6 @@ import Eselsohr.Capability
 import Eselsohr.Store (EditResult (..))
 import Eselsohr.Store.SQLite.Articles
 import Eselsohr.Store.SQLite.Codec
-import Eselsohr.Store.SQLite.Holder (Holder (..))
 import LinkTree
 import SqliteFixtures
 import Test.Tasty (TestTree, testGroup)
@@ -93,14 +92,6 @@ permissionTests =
             withoutForeignKeys connection (SQL.execute_ connection "DROP TABLE article")
             forM_ [-1, 0, 1, lastRevision + 1] $ editArticle holder articleIdentifier (NewReadState Read :| []) >=> (@?= Left StoreDenied)
             editArticle holder articleIdentifier (NewTitle newTitle :| []) 0 >>= (@?= Left StoreFault)
-        , testCase "a checked request keeps its article, changes, and revision after another check" . withBoth $ \connection owner -> do
-            result <- runWriteTransaction owner $ do
-                first <- checkEdit articleIdentifier (NewTitle newTitle :| []) 0
-                second <- checkEdit otherIdentifier (NewTags noTags :| []) 7
-                stale <- checkEdit otherIdentifier (NewTitle newTitle :| []) 6
-                (,,) <$> writeEdit first <*> writeEdit second <*> writeEdit stale
-            result @?= Right (Edited, Edited, EditConflict)
-            storedArticles connection >>= assertSame [StoredArticle (rename newTitle (storedArticle articleFixture)) 1, StoredArticle (retag noTags (storedArticle otherArticle)) 8]
         ]
 
 ------------------------------------------------------------------------
@@ -120,7 +111,7 @@ revisionTests =
             editArticle owner newIdentifier (NewTitle newTitle :| []) 0 >>= (@?= Right EditConflict)
         , testCase "an edit that waits for another one conflicts with it" . withBoth $ \connection owner -> do
             let edit title holder = editArticle holder articleIdentifier (NewTitle title :| []) 0
-            result <- withAnother connection $ \other -> interleaved (edit newTitle . pausedBy owner) (edit (titled "Waiting") owner{holderConnection = other})
+            result <- withAnother connection $ \other -> interleaved (edit newTitle . pausedBy owner) (edit (titled "Waiting") (through other owner))
             result @?= (Right Edited, Right EditConflict)
             assertArticle connection (StoredArticle (rename newTitle (storedArticle articleFixture)) 1)
         , testCase "only an edit to the stored values is possible at the last revision" . withBoth $ \connection owner -> do

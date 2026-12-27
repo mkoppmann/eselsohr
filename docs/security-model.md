@@ -58,6 +58,8 @@ Everything that a link can do is an operation, such as adding an article or list
 5. Execute the request.
 
 [`Authority`](../persistence/Eselsohr/Store/SQLite/Internal/Authority.hs) contains the first three steps, and for example [`Articles`](../persistence/Eselsohr/Store/SQLite/Articles.hs) the others.
+An operation without any check doesn’t compile, or the lint check refuses it.
+That it asks for the right permission is the task of its tests.
 All steps see the same state, so nothing changes between the check and the execution.
 The next operation checks the link again, so a revoked one can only finish what it has already begun.
 The web interface also asks in advance what a link permits, for example to leave out forms, but this answer never replaces the check.

@@ -17,18 +17,17 @@ A write holds its locks while its commit waits, which keeps out other writes and
 module Eselsohr.Store.SQLite.Internal.Transaction
     ( -- * Transaction types
       StoreError (..)
+    , TxMode (..)
     , Tx
     , ReadTx
     , WriteTx
 
       -- * Running transactions
-    , runReadTransaction
-    , runWriteTransaction
+    , runReadTx
+    , runWriteTx
     , runOperatorTransaction
 
       -- * Transaction actions
-    , askBearer
-    , sampleClock
     , reading
     , writing
     , updateRow
@@ -42,14 +41,11 @@ import Control.Monad (ap, join, unless, void, when)
 import Data.Bifunctor (first)
 import Data.Int (Int64)
 import Data.Text (Text)
-import Data.Time (UTCTime)
 import Database.SQLite.Simple (Connection (..), Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite3 qualified as SQLite
 import Database.SQLite3.Direct qualified as Direct
-import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Codec (CodecError, catchConversionErrors)
-import Eselsohr.Store.SQLite.Holder (Holder (..))
 import Eselsohr.Store.SQLite.Internal.Steps (inOrder)
 import Eselsohr.Store.SQLite.Wait (Wait, requestWait, whileBlocked)
 
@@ -70,7 +66,7 @@ data StoreError
 data TxMode = ReadMode | WriteMode
 
 type role Tx nominal nominal representational
-newtype Tx (mode :: TxMode) tx a = Tx (Holder -> IO (Either StoreError a))
+newtype Tx (mode :: TxMode) tx a = Tx (Connection -> IO (Either StoreError a))
 
 type ReadTx tx = Tx ReadMode tx
 type WriteTx tx = Tx WriteMode tx
@@ -83,32 +79,28 @@ instance Applicative (Tx mode tx) where
     (<*>) = ap
 
 instance Monad (Tx mode tx) where
-    Tx action >>= next = Tx $ \holder -> do
-        result <- action holder
+    Tx action >>= next = Tx $ \connection -> do
+        result <- action connection
         case result of
             Left err -> pure (Left err)
             Right value -> case next value of
-                Tx following -> following holder
+                Tx following -> following connection
 
 ------------------------------------------------------------------------
 -- Running transactions
 ------------------------------------------------------------------------
 
-runReadTransaction :: Holder -> (forall tx. ReadTx tx a) -> IO (Either StoreError a)
-runReadTransaction = runPresented ReadMode
+runReadTx :: Connection -> (forall tx. ReadTx tx a) -> IO (Either StoreError a)
+runReadTx connection action = case action of Tx perform -> runTransaction ReadMode requestWait connection (perform connection)
 
-runWriteTransaction :: Holder -> (forall tx. WriteTx tx a) -> IO (Either StoreError a)
-runWriteTransaction = runPresented WriteMode
+runWriteTx :: Connection -> (forall tx. WriteTx tx a) -> IO (Either StoreError a)
+runWriteTx connection action = case action of Tx perform -> runTransaction WriteMode requestWait connection (perform connection)
 
 {- | Write for a command of the operator, which nothing authorizes.
 Only the start waits this long, because a waiting commit keeps out new reads.
 -}
 runOperatorTransaction :: Wait -> Connection -> IO (Either StoreError a) -> IO (Either StoreError a)
 runOperatorTransaction = runTransaction WriteMode
-
-runPresented :: TxMode -> Holder -> (forall tx. Tx mode tx a) -> IO (Either StoreError a)
-runPresented mode holder action = case action of
-    Tx perform -> runTransaction mode requestWait (holderConnection holder) (perform holder)
 
 runTransaction :: TxMode -> Wait -> Connection -> IO (Either StoreError a) -> IO (Either StoreError a)
 runTransaction mode wait connection action = mask $ \restore -> do
@@ -198,15 +190,8 @@ storeCheck action =
 -- Transaction actions
 ------------------------------------------------------------------------
 
--- | The bearer for which the transaction runs.
-askBearer :: Tx mode tx Bearer
-askBearer = Tx (pure . Right . holderBearer)
-
-sampleClock :: Tx mode tx UTCTime
-sampleClock = Tx (fmap Right . holderClock)
-
 reading :: (Connection -> IO a) -> Tx mode tx a
-reading query = Tx (fmap Right . query . holderConnection)
+reading query = Tx (fmap Right . query)
 
 writing :: (Connection -> IO a) -> WriteTx tx a
 writing = reading

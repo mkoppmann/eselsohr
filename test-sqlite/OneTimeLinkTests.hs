@@ -27,7 +27,7 @@ import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Delete (deleteCollection)
 import Eselsohr.Store.SQLite.Descendants (listLinks, revokeLink)
 import Eselsohr.Store.SQLite.Grants (describeGrant)
-import Eselsohr.Store.SQLite.Holder (Holder (..))
+import Eselsohr.Store.SQLite.Holder (newHolder)
 import Eselsohr.Store.SQLite.Links
 import LinkTree
 import SqliteFixtures
@@ -62,8 +62,8 @@ resultTests =
                 articleRows connection >>= (@?= articles)
         , testCase "the new bearer has the grant of the link, and the previous one is denied everything" . withUnopened $ \connection -> do
             opened <- openLink (holderOf connection 5) value >>= requireBearer
-            describeGrant (Holder connection opened (pure instant)) >>= (@?= Right (UsableGrant (DescribedGrant instant (GrantSummary everyPermission WholeCollection (Just (later 60)) everyPermission Nothing))))
-            describeGrant (Holder connection opened (pure (later 60))) >>= (@?= Left StoreDenied)
+            describeGrant (newHolder connection opened (pure instant)) >>= (@?= Right (UsableGrant (DescribedGrant instant (GrantSummary everyPermission WholeCollection (Just (later 60)) everyPermission Nothing))))
+            describeGrant (newHolder connection opened (pure (later 60))) >>= (@?= Left StoreDenied)
             forM_ (("deletion", deleteCollection) : everyRead <> everyWrite) $ \(name, operation) -> do
                 result <- operation (holderOf connection 5)
                 (name, result) @?= (name, Left StoreDenied)
@@ -87,10 +87,10 @@ resultTests =
                 IssuedLink text _ grant <- issueLink (holderOf connection issuer) linkLimits generate (request (requestedScope readRequest) (requestedLifetime readRequest) (Just (named "Phone")) True (Just (valid (mkAdditionLimit 3)))) >>= requireIssued
                 sent <- requireJust (parseBearer text)
                 expiry <- maybe (fail "the link never expires") pure (summaryExpiresAt grant)
-                describeGrant (Holder connection sent (pure instant)) >>= (@?= Right (UnopenedGrant (DescribedUnopened instant expiry)))
+                describeGrant (newHolder connection sent (pure instant)) >>= (@?= Right (UnopenedGrant (DescribedUnopened instant expiry)))
 
-                opened <- openLink (Holder connection sent (pure instant)) value >>= requireBearer
-                describeGrant (Holder connection opened (pure instant)) >>= (@?= Right (UsableGrant (DescribedGrant instant grant)))
+                opened <- openLink (newHolder connection sent (pure instant)) value >>= requireBearer
+                describeGrant (newHolder connection opened (pure instant)) >>= (@?= Right (UsableGrant (DescribedGrant instant grant)))
                 summaryAdditionsLeft grant @?= if issuer == 1 then Just 3 else Nothing
         , testCase "the file contains the new hash, but neither the new secret nor the value" . withUnopened $ \connection -> do
             opened <- openLink (holderOf connection 5) value >>= requireBearer
@@ -120,11 +120,11 @@ repetitionTests =
             stored <- storedGrants connection
 
             forM_ [value, otherValue] $ openLink (holderOf connection 5) >=> (@?= Left StoreDenied)
-            openLink (Holder connection opened (pure instant)) value >>= (@?= Left StoreDenied)
-            forM_ [1, 2 :: Int] $ \_ -> openedLink (Holder connection (bearerOf 5) (pure (later 59))) value >>= (@?= Right (renderBearer opened))
+            openLink (newHolder connection opened (pure instant)) value >>= (@?= Left StoreDenied)
+            forM_ [1, 2 :: Int] $ \_ -> openedLink (newHolder connection (bearerOf 5) (pure (later 59))) value >>= (@?= Right (renderBearer opened))
             openedLink (holderOf connection 5) otherValue >>= (@?= Left StoreDenied)
-            openedLink (Holder connection opened (pure instant)) value >>= (@?= Left StoreDenied)
-            openedLink (Holder connection (bearerOf 5) (pure (later 60))) value >>= (@?= Left StoreDenied)
+            openedLink (newHolder connection opened (pure instant)) value >>= (@?= Left StoreDenied)
+            openedLink (newHolder connection (bearerOf 5) (pure (later 60))) value >>= (@?= Left StoreDenied)
             storedGrants connection >>= assertSame stored
 
             revokeLink (holderOf connection 2) (identifierOf 5) >>= (@?= Right ())
@@ -139,7 +139,7 @@ repetitionTests =
                 others <- forM (zip (drop 1 links) chosen) $ \(number, opening) -> openLink (holderOf connection number) opening >>= requireBearer
 
                 forM_ links $ \number -> describeGrant (holderOf connection number) >>= (@?= Left StoreDenied)
-                forM_ (first' : others) $ \opened -> describeGrant (Holder connection opened (pure instant)) >>= requireRight >>= requireUsable
+                forM_ (first' : others) $ \opened -> describeGrant (newHolder connection opened (pure instant)) >>= requireRight >>= requireUsable
                 Set.size (Set.fromList (map renderBearer (first' : others))) @?= length links
         ]
 
@@ -180,7 +180,7 @@ orderTests =
             entries <- concatMap toList . listedLinks <$> (listLinks (holderOf connection 2) >>= requireRight)
             [target] <- pure [linkId entry | entry <- entries, linkOneTime entry == Just Unopened]
             opened <- openLink (holderOf connection 5) value >>= requireBearer
-            void (describeGrant (Holder connection opened (pure instant)) >>= requireRight >>= requireUsable)
+            void (describeGrant (newHolder connection opened (pure instant)) >>= requireRight >>= requireUsable)
             revokeLink (holderOf connection 2) target >>= (@?= Right ())
             assertEnded connection
         ]
@@ -188,7 +188,7 @@ orderTests =
     assertEnded :: Connection -> Assertion
     assertEnded connection = do
         opened <- requireJust (openedBearer (bearerOf 5) value)
-        forM_ [bearerOf 5, opened] $ \bearer -> describeGrant (Holder connection bearer (pure instant)) >>= (@?= Left StoreDenied)
+        forM_ [bearerOf 5, opened] $ \bearer -> describeGrant (newHolder connection bearer (pure instant)) >>= (@?= Left StoreDenied)
         openedLink (holderOf connection 5) value >>= (@?= Left StoreDenied)
 
 ------------------------------------------------------------------------
@@ -207,7 +207,7 @@ failureTests =
             openLink (holderOf connection 5) value >>= (@?= Left StoreUnconfirmed)
 
             opened <- openedLink (holderOf connection 5) value >>= requireBearer
-            void (describeGrant (Holder connection opened (pure instant)) >>= requireRight >>= requireUsable)
+            void (describeGrant (newHolder connection opened (pure instant)) >>= requireRight >>= requireUsable)
             describeGrant (holderOf connection 5) >>= (@?= Left StoreDenied)
         , testCase "an opening that changes no link is corruption" . withUnopened $ \connection -> do
             stored <- storedGrants connection

@@ -47,9 +47,8 @@ import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, parseBearer)
 import Eselsohr.Store.SQLite.Delete qualified as Delete
 import Eselsohr.Store.SQLite.Descendants qualified as Descendants
 import Eselsohr.Store.SQLite.Grants qualified as Grants
-import Eselsohr.Store.SQLite.Holder (Holder (..))
+import Eselsohr.Store.SQLite.Holder (Holder, withHolder)
 import Eselsohr.Store.SQLite.Links qualified as Links
-import Eselsohr.Store.SQLite.Open (Connection, OpenError, withExistingCollection)
 import Eselsohr.Store.SQLite.Open qualified as Open
 
 ------------------------------------------------------------------------
@@ -118,11 +117,8 @@ bound io host bearer =
     operation = operationAs Further
 
     operationAs :: Step -> (Holder -> IO (Either StoreError a)) -> Eff es (Either Failure a)
-    operationAs step use = operationResult <$> opened step (\connection -> use (Holder connection bearer (hostClock host)))
-
-    opened :: Step -> (Connection -> IO a) -> Eff es (Either OpenError a)
-    opened step use = effIO io $ do
-        ended <- inTurn (hostTurns host) step bearer (withExistingCollection (hostDirectory host) (bearerCollection bearer) use)
+    operationAs step use = effIO io . fmap operationResult $ do
+        ended <- inTurn (hostTurns host) step bearer (withHolder (hostDirectory host) (hostClock host) bearer use)
         let result = fromMaybe (Left Open.Busy) ended
         case result of
             -- In a directory that was removed or replaced since the start, every collection would seem to be missing.

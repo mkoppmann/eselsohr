@@ -19,7 +19,7 @@ An 'MVar' wakes its waiting threads in the order in which they arrived.
 Other processes don’t take part in this order.
 
 > turns <- newTurns 100 5000000
-> inTurn turns First bearer (withExistingCollection directory (bearerCollection bearer) use)
+> inTurn turns First bearer (withHolder directory clock bearer use)
 -}
 module Eselsohr.Store.Runtime.Turns
     ( Turns

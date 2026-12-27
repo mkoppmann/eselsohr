@@ -2,15 +2,18 @@
 Module      : Eselsohr.Store.SQLite.Holder
 Description : What a protected operation gets about the holder of a link
 -}
-module Eselsohr.Store.SQLite.Holder (Holder (..)) where
+module Eselsohr.Store.SQLite.Holder
+    ( Holder (holderBearer, holderClock)
+    , withHolder
+    , newHolder
+    ) where
 
 import Data.Time (UTCTime)
-import Database.SQLite.Simple (Connection)
-import Eselsohr.Store.SQLite.Bearer (Bearer)
+import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection)
+import Eselsohr.Store.SQLite.Internal.Authority (Holder (..), newHolder)
+import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError, withExistingCollection)
 
--- | A presented bearer, the opened file of its collection, and the clock that tells whether its grant has expired.
-data Holder = Holder
-    { holderConnection :: Connection
-    , holderBearer :: Bearer
-    , holderClock :: IO UTCTime
-    }
+-- | Open the collection that the bearer names.
+withHolder :: CollectionDirectory -> IO UTCTime -> Bearer -> (Holder -> IO a) -> IO (Either OpenError a)
+withHolder directory clock bearer use =
+    withExistingCollection directory (bearerCollection bearer) $ \connection -> use (newHolder connection bearer clock)

@@ -12,8 +12,7 @@ import Data.Time (UTCTime)
 import Eselsohr.Authorization (Operation (..))
 import Eselsohr.Capability (GrantSnapshot (..), isUnopened)
 import Eselsohr.Store (DescribedGrant (..), DescribedUnopened (..), GrantDescription (..), summarize)
-import Eselsohr.Store.SQLite.Holder (Holder)
-import Eselsohr.Store.SQLite.Internal.Authority (authorizeAt)
+import Eselsohr.Store.SQLite.Internal.Authority (Authorized, Holder, authorizeAt, followedBy, runReadTransaction)
 import Eselsohr.Store.SQLite.Internal.Transaction
 
 type role DescriptionRequest nominal
@@ -22,9 +21,9 @@ data DescriptionRequest tx = DescriptionRequest GrantSnapshot UTCTime
 
 describeGrant :: Holder -> IO (Either StoreError GrantDescription)
 describeGrant holder =
-    runReadTransaction holder $ checkDescription >>= readDescription
+    runReadTransaction holder $ checkDescription `followedBy` readDescription
 
-checkDescription :: ReadTx tx (DescriptionRequest tx)
+checkDescription :: Authorized ReadMode tx (DescriptionRequest tx)
 checkDescription = uncurry DescriptionRequest <$> authorizeAt DescribeOwnGrant
 
 readDescription :: DescriptionRequest tx -> ReadTx tx GrantDescription
