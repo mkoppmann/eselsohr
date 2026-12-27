@@ -15,14 +15,12 @@ module Eselsohr.Web.Address
     , articleAnchor
     ) where
 
-import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Eselsohr.Capability (Permission (..))
 import Eselsohr.Id (ArticleId, renderArticleId)
 import Eselsohr.Listing (View)
-import Eselsohr.Store (GrantSummary (..))
-import Eselsohr.Web.Offer (coversCollection)
+import Eselsohr.Store (GrantSummary)
+import Eselsohr.Web.Offer (coversCollection, mayReadArticles)
 import Eselsohr.Web.Route (Action (..), actionPath, bearerPath)
 import Eselsohr.Web.View (renderView)
 
@@ -35,7 +33,7 @@ articleAddress bearer view identifier = bearerPath bearer <> articlePlace view i
 -- | The way back to a view and, if it is a list, to the place of this article.
 returnAddress :: Text -> View -> GrantSummary -> Maybe ArticleId -> Text
 returnAddress bearer view grant = \case
-    Just identifier | ReadArticles `Set.member` summaryPermissions grant && coversCollection grant -> articleAddress bearer view identifier
+    Just identifier | mayReadArticles grant && coversCollection grant -> articleAddress bearer view identifier
     _ -> listAddress bearer view
 
 -- | A page of the list of links.

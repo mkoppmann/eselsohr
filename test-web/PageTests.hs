@@ -26,9 +26,10 @@ import Eselsohr.Id (ArticleId, CollectionId, parseArticleId, parseCapabilityId, 
 import Eselsohr.Link (LinkRequest (..), LinkScope (..), mkAdditionLimit, mkLifetime, renderLinkName)
 import Eselsohr.Listing (Filter (..), unlimited)
 import Eselsohr.Store (Revised (..), Revision (..), summarize)
-import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditField (..), EditInput (..), EditProblem (..), RejectedEdit (..), StateInput (..), decodeAddForm, decodeDeleteForm, decodeEditForm, decodeLinkForm, decodeStateForm, validateAdd, validateEdit)
+import Eselsohr.Web.Form (AddField (..), AddInput (..), AddProblem (..), EditField (..), EditInput (..), EditProblem (..), RejectedEdit (..), StateInput (..), TitleRule (..), decodeAddForm, decodeDeleteForm, decodeEditForm, decodeLinkForm, decodeStateForm, validateAdd, validateEdit)
 import Eselsohr.Web.Offer (mayAddArticles, mayChangeReadState, mayChangeTags, mayChangeTitle, mayDeleteArticle, mayInspectLinks, mayIssueLinks, mayRevokeLinks)
-import Eselsohr.Web.Page (PageExtras (..), plainPage)
+import Eselsohr.Web.Page (Occasion (..))
+import Eselsohr.Web.View (Notice (..))
 import Eselsohr.WebUrl (parseWebUrl)
 import Numeric.Natural (Natural)
 import Test.Tasty (TestTree, testGroup)
@@ -56,9 +57,9 @@ pageTests =
             assertContains (render (summaryOf Set.empty whole Nothing) []) "This link offers no actions on this page."
         , testCase "the submission notice and a failed submission's values and messages" $ do
             let adder = summaryOf (Set.singleton AddArticles) whole Nothing
-                input = AddInput "\"><script>" "<b>title</b>" [InvalidUrl, InvalidTitle]
-                notice = renderedPage plainPage{extrasSubmitted = True} firstPage adder []
-                rejected = renderedPage plainPage{extrasInput = input} firstPage adder []
+                input = AddInput "\"><script>" "<b>title</b>"
+                notice = renderedPage (TitleRequired, Visited [ArticleSubmitted]) firstPage adder []
+                rejected = renderedPage (TitleRequired, AdditionRejected input (InvalidEntries [UrlEntry, TitleEntry])) firstPage adder []
             assertContains notice "Your article was added, unless the collection already contained its URL."
             assertMissing rejected "Your article was added"
             assertContains rejected "The URL must be"
@@ -67,30 +68,30 @@ pageTests =
             assertContains rejected "value=\"&lt;b&gt;title&lt;/b&gt;\""
             assertMissing rejected "<script"
         , testCase "a URL that the collection already contains has its own message at the add form" $ do
-            let html = renderedPage plainPage{extrasInput = AddInput "https://example.com/" "Submitted" [StoredUrl]} firstPage (summaryOf (Set.fromList [ReadArticles, AddArticles]) whole Nothing) [listed]
+            let html = renderedPage (TitleRequired, AdditionRejected (AddInput "https://example.com/" "Submitted") StoredUrl) firstPage (summaryOf (Set.fromList [ReadArticles, AddArticles]) whole Nothing) [listed]
             mapM_ (assertContains html) ["This collection already contains an article with this URL, so nothing was added. The article keeps its title.", "value=\"https://example.com/\"", "value=\"Submitted\"", ">Listed</a>"]
             mapM_ (assertMissing html) ["Your article was added", "The URL must be", "The title must"]
         , testCase "form decoding ignores other fields and rejects non-UTF-8 text" $ do
-            decodeAddForm "url=https%3A%2F%2Fexample.com%2F&title=A+title&_method=DELETE&goto=https%3A%2F%2Fevil.example" @?= Just ("https://example.com/", "A title")
-            decodeAddForm "title=Only" @?= Just ("", "Only")
+            decodeAddForm "url=https%3A%2F%2Fexample.com%2F&title=A+title&_method=DELETE&goto=https%3A%2F%2Fevil.example" @?= Just (AddInput "https://example.com/" "A title")
+            decodeAddForm "title=Only" @?= Just (AddInput "" "Only")
             decodeAddForm "url=%FF&title=x" @?= Nothing
         , testCase "only ampersands separate form fields" $ do
-            decodeAddForm "url=https://example.com/a;b?c=d&title=One;+two" @?= Just ("https://example.com/a;b?c=d", "One; two")
-            decodeAddForm "url=a%26b&title=c%3Bd" @?= Just ("a&b", "c;d")
+            decodeAddForm "url=https://example.com/a;b?c=d&title=One;+two" @?= Just (AddInput "https://example.com/a;b?c=d" "One; two")
+            decodeAddForm "url=a%26b&title=c%3Bd" @?= Just (AddInput "a&b" "c;d")
         , testCase "validation reports every failing field and trims the URL" $ do
-            let result available url title = fmap (fmap renderTitle . snd) (validateAdd available url title)
+            let result titles url title = fmap (fmap renderTitle . snd) (validateAdd titles (AddInput url title))
                 (noSource, source) = (Nothing, Just "source") :: (Maybe Text, Maybe Text)
                 long = Text.replicate 501 "a"
-            forM_ [noSource, source] $ \available -> do
-                result available " https://example.com/ " " A  title" @?= Right (Right "A title")
-                result available "ftp://example.com/" "A title" @?= Left [InvalidUrl]
-                result available "https://example.com/" long @?= Left [InvalidTitle]
-                result available "" long @?= Left [InvalidUrl, InvalidTitle]
+            forM_ [noSource, source] $ \titles -> do
+                result titles " https://example.com/ " " A  title" @?= Right (Right "A title")
+                result titles "ftp://example.com/" "A title" @?= Left [UrlEntry]
+                result titles "https://example.com/" long @?= Left [TitleEntry]
+                result titles "" long @?= Left [UrlEntry, TitleEntry]
             forM_ ["", " \n", "\x200b\x3164"] $ \empty -> do
-                result noSource "https://example.com/" empty @?= Left [InvalidTitle]
-                result noSource "" empty @?= Left [InvalidUrl, InvalidTitle]
+                result noSource "https://example.com/" empty @?= Left [TitleEntry]
+                result noSource "" empty @?= Left [UrlEntry, TitleEntry]
                 result source "https://example.com/" empty @?= Right (Left "source")
-                result source "" empty @?= Left [InvalidUrl]
+                result source "" empty @?= Left [UrlEntry]
         , testCase "ReadArticles and ChangeTitles show a form with the title of each article" $ do
             let editor = Set.fromList [ReadArticles, ChangeTitles]
                 html = render (summaryOf editor whole Nothing) [listed]
@@ -132,9 +133,9 @@ pageTests =
         , testCase "a listed article has one deletion form for each scope and state, also beside a rejected edit" $ do
             let deleter = summaryOf (Set.fromList [ReadArticles, ChangeTitles, DeleteArticles])
                 rejected = RejectedInput (EditInput article (Revision 1) (NonEmpty.singleton (TitleField, "Submitted"))) StaleInput
-            forM_ ((,,) <$> [whole, oneArticle] <*> [Unread, Read] <*> [Nothing, Just rejected]) $ \(scope, state, rejection) -> do
+            forM_ ((,,) <$> [whole, oneArticle] <*> [Unread, Read] <*> [Visited [], EditRejected rejected]) $ \(scope, state, occasion) -> do
                 let shown = listed{revisedValue = setReadState state (revisedValue listed)}
-                    html = renderedPage plainPage{extrasRejected = rejection} (unlimited Everything 1) (deleter scope (Just (day 1))) [shown]
+                    html = renderedPage (TitleRequired, occasion) (unlimited Everything 1) (deleter scope (Just (day 1))) [shown]
                 Text.count "/b/token/delete" (decodeUtf8 html) @?= 1
         , testCase "DeleteArticles without Read shows a deletion form only for the article of its scope" $ do
             let blind = Set.delete ReadArticles (Set.fromList [minBound .. maxBound])
@@ -152,8 +153,8 @@ pageTests =
             mapM_ (\body -> decodeDeleteForm body @?= Nothing) ["", "edition=123e4567-e89b-42d3-a456-426614174002.0", "article=", "article=x", "article=%FF"]
         , testCase "a rejected edit appears in the form of its article, or as a notice without one" $ do
             let editor = summaryOf (Set.fromList [ReadArticles, ChangeTitles, ChangeTags]) whole Nothing
-                rejected problem = plainPage{extrasRejected = Just (RejectedInput (EditInput article (Revision 1) ((TitleField, "\"><script>") :| [(TagsField, "<b>\"")])) problem)}
-                page problem = renderedPage (rejected problem) firstPage editor
+                input = EditInput article (Revision 1) ((TitleField, "\"><script>") :| [(TagsField, "<b>\"")])
+                page problem = renderedPage (TitleRequired, EditRejected (RejectedInput input problem)) firstPage editor
                 stale = page StaleInput [listed]
                 invalid = page (InvalidFields [TitleField]) [listed]
                 missing = page StaleInput []
@@ -168,7 +169,7 @@ pageTests =
             assertMissing missing "script"
         , testCase "a stale read-state edit appears in a message and leaves the form for the title alone" $ do
             let editor = summaryOf (Set.fromList [ReadArticles, ChangeTitles, ChangeReadState]) whole Nothing
-                page = renderedPage plainPage{extrasRejected = Just (StaleState article)} firstPage editor
+                page = renderedPage (TitleRequired, EditRejected (StaleState article)) firstPage editor
                 stale = page [listed]
             assertContains stale "so your last change was not saved. It is now marked as unread."
             assertMissing stale "your edit was not saved"

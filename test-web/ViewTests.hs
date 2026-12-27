@@ -39,6 +39,8 @@ viewTests =
             map (parseShared . parseQuery) ["?article", "?article=", "?article=collection", "?article=%FF", "?article=123E4567-E89B-42D3-A456-426614174002", "?article=&article=123e4567-e89b-42d3-a456-426614174002"] @?= replicate 6 (Just Nothing)
         , testCase "the query after an addition selects the first page of the list and the notice" $
             map renderAdded [OnlyUnread, Everything] @?= ["?added", "?all&added"]
+        , testCase "the queries after a redirect give a notice, and no others do" $
+            map (parseNotices . parseQuery . encodeUtf8) [renderAdded Everything, renderOpened, "?opened&added", renderView (unlimited Everything 2)] @?= [[ArticleSubmitted], [LinkOpened], [ArticleSubmitted, LinkOpened], []]
         , testProperty "every query gives a page number that a list can have" . forAll generatedQuery $ \query -> do
             let page = viewPage (parseView query)
             page >= 1 && page <= 1000000

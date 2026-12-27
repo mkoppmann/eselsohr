@@ -47,21 +47,21 @@ import Eselsohr.Capability (Scope (..))
 import Eselsohr.Config (PublicOrigin, bearerUrl)
 import Eselsohr.Fetch (PublicWeb)
 import Eselsohr.Id (CollectionId, renderCollectionId)
-import Eselsohr.Listing (Filter, View (..))
+import Eselsohr.Listing (View (..))
 import Eselsohr.Store (DescribedGrant, Failure (..), GrantSummary (..), IssuedLink (..), StoreFault (..))
 import Eselsohr.Store.Runtime (Collections, Presented (..), present)
 import Eselsohr.Web.Address (linksAddress, listAddress, returnAddress)
 import Eselsohr.Web.DeletionPage (renderDeletionPage)
-import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditProblem (..), RejectedEdit (..), decodeAddForm, decodeConfirmation, decodeDeleteForm, decodeEditForm, decodeLinkForm, decodeOpeningForm, decodeRevokeForm, decodeStateForm)
-import Eselsohr.Web.Handler (ChangeOutcome (..), DeletionOutcome (..), LinkOutcome (..), PageContent (..), Reserved (..), Shown (..), SubmitOutcome (..), showDeletion, showLinks, showPage, showShared, showUsable, submitArticle, submitCollectionDeletion, submitDeletion, submitEdit, submitLink, submitOpening, submitRevocation, submitState)
+import Eselsohr.Web.Form (AddProblem (..), EditProblem (..), RejectedEdit (..), TitleRule (..), decodeAddForm, decodeConfirmation, decodeDeleteForm, decodeEditForm, decodeLinkForm, decodeOpeningForm, decodeRevokeForm, decodeStateForm)
+import Eselsohr.Web.Handler (CreatedLink (..), DeletionOutcome (..), Outcome (..), PageContent (..), Reserved (..), Shown (..), showDeletion, showLinks, showPage, showShared, showUsable, submitAddition, submitCollectionDeletion, submitDeletion, submitEdit, submitLink, submitOpening, submitRevocation, submitState)
 import Eselsohr.Web.Html (Page (..), renderPage)
 import Eselsohr.Web.LinkPage (renderLinkPage)
 import Eselsohr.Web.LinksPage (renderLinksPage)
 import Eselsohr.Web.OpeningPage (renderOpeningPage)
-import Eselsohr.Web.Page (PageExtras (..), plainPage, renderBearerPage)
+import Eselsohr.Web.Page (Occasion (..), renderBearerPage)
 import Eselsohr.Web.Route (Action (..), Route (..), bearerPath, route)
 import Eselsohr.Web.SharePage (renderSharePage)
-import Eselsohr.Web.View (parseShared, parseView, renderAdded)
+import Eselsohr.Web.View (parseNotices, parseShared, parseView, renderAdded, renderOpened)
 import Network.HTTP.Types
 import Network.Wai (Request, RequestBodyLength (..), Response, mapResponseHeaders, pathInfo, queryString, requestBodyLength, requestMethod, responseLBS)
 
@@ -71,41 +71,85 @@ import Network.Wai (Request, RequestBodyLength (..), Response, mapResponseHeader
 
 -- | Answer a request, whose body is read only with the given action.
 answer :: forall e1 e2 e3 es. (e1 <: es, e2 <: es, e3 <: es) => PublicOrigin -> Collections e1 -> Yield Text e2 -> Maybe (PublicWeb e3) -> Eff es ByteString -> Request -> Eff es Response
-answer origin collections messages available nextChunk request
+answer origin collections messages web nextChunk request
     | tooLarge size = pure (pageResponse status413 BodyTooLargePage)
     | otherwise = case route (requestMethod request) (pathInfo request) of
+        Nothing -> pure invalidLink
         Just DeletionNotice -> pure (pageResponse status200 DeletionNoticePage)
         Just CollectionDeletionNotice -> pure (pageResponse status200 CollectionDeletionNoticePage)
-        Just (BearerPage bearer) -> showing bearer (\presented -> showPage (presentedReader presented) view Nothing) (contentResponse status200 bearer page{extrasSubmitted = has "added", extrasOpened = has "opened"})
-        Just (SharePage bearer) -> showing bearer (\presented -> showShared (presentedReader presented) view (parseShared (queryString request))) (reservedResponse status200 bearer page (uncurry (renderSharePage bearer view)))
-        Just (LinksPage bearer) -> showing bearer (\presented -> showLinks (presentedReader presented) (presentedInspector presented) view) (reservedResponse status200 bearer page (uncurry (renderLinksPage bearer (viewPage view))))
-        Just (DeletionPage bearer) -> showing bearer (\presented -> showDeletion (presentedReader presented) view) (reservedResponse status200 bearer page (renderDeletionPage bearer False))
-        Just (BearerAction bearer action) -> withPresented bearer $ \(Presented collection grants reader writer issuer _ opener _ revoker deleter) -> do
-            let submission :: (ByteString -> Maybe form) -> (form -> Eff es (Either Failure outcome)) -> (outcome -> Response) -> Eff es Response
-                submission decode submit result = withForm size nextChunk decode (submit >=> respondWith faults messages collection result)
-                faults = if action == OpenLink then openingFaults else usualFaults
-            case action of
-                AddArticle -> submission decodeAddForm (uncurry (submitArticle grants reader writer available firstPage)) (submitResult bearer page (viewFilter view))
-                EditArticle -> submission decodeEditForm (submitEdit grants reader writer view) (changeResult bearer page view)
-                ChangeReadState -> submission decodeStateForm (submitState grants reader writer view) (changeResult bearer page view)
-                DeleteArticle -> submission decodeDeleteForm (submitDeletion grants writer) (deleteResult bearer view)
-                IssueLink -> submission decodeLinkForm (submitLink grants reader issuer view) (linkResult origin bearer page view)
-                RevokeLink -> submission decodeRevokeForm (submitRevocation grants revoker) (\() -> redirect (linksAddress bearer (viewPage view)))
-                DeleteCollection -> submission decodeConfirmation (submitCollectionDeletion grants reader deleter view) (collectionDeletionResult bearer page)
-                OpenLink -> submission decodeOpeningForm (submitOpening grants opener) (\opened -> redirect (bearerPath opened <> "?opened"))
-        Nothing -> pure invalidLink
+        Just (BearerPage bearer) ->
+            showing
+                bearer
+                (\presented -> showPage (presentedReader presented) view Nothing)
+                (ownPage bearer (Visited (parseNotices query)))
+        Just (SharePage bearer) ->
+            showing
+                bearer
+                (\presented -> showShared (presentedReader presented) view (parseShared query))
+                (reservedResponse status200 (ownPage bearer) (uncurry (renderSharePage bearer view)))
+        Just (LinksPage bearer) ->
+            showing
+                bearer
+                (\presented -> showLinks (presentedReader presented) (presentedInspector presented) view)
+                (reservedResponse status200 (ownPage bearer) (uncurry (renderLinksPage bearer (viewPage view))))
+        Just (DeletionPage bearer) ->
+            showing
+                bearer
+                (\presented -> showDeletion (presentedReader presented) view)
+                (reservedResponse status200 (ownPage bearer) (renderDeletionPage bearer False))
+        Just (BearerAction bearer action) -> withPresented bearer (perform bearer action)
   where
     size = requestBodyLength request
-    view = parseView (queryString request)
-    -- A new article is the first of its list.
-    firstPage = view{viewPage = 1}
-    has notice = any ((== notice) . fst) (queryString request)
-    page = plainPage{extrasTitleOptional = isJust available}
+    query = queryString request
+    view = parseView query
+
+    ownPage :: Text -> Occasion -> PageContent -> Response
+    ownPage bearer = contentResponse bearer (if isJust web then TitleOptional else TitleRequired)
+
+    withPresented :: Text -> (Presented e1 -> Eff es Response) -> Eff es Response
     withPresented bearer use = maybe (pure invalidLink) use (present collections bearer)
 
     showing :: Text -> (Presented e1 -> DescribedGrant -> Eff es (Either Failure content)) -> (content -> Response) -> Eff es Response
     showing bearer content result = withPresented bearer $ \presented ->
-        showUsable (presentedGrant presented) (presentedOfferer presented) (content presented) >>= respondWith usualFaults messages (presentedCollection presented) (shownResponse bearer result)
+        showUsable (presentedGrant presented) (presentedOfferer presented) (content presented)
+            >>= respondWith usualFaults messages (presentedCollection presented) (shownResponse bearer result)
+
+    perform :: Text -> Action -> Presented e1 -> Eff es Response
+    perform bearer action presented = case action of
+        -- A new article is the first of its list.
+        AddArticle ->
+            submission decodeAddForm (submitAddition grants reader writer web view{viewPage = 1}) $
+                outcomeResponse own (\() -> redirect (bearerPath bearer <> renderAdded (viewFilter view)))
+        EditArticle -> submission decodeEditForm (submitEdit grants reader writer view) (outcomeResponse own (\() -> backToList))
+        ChangeReadState -> submission decodeStateForm (submitState grants reader writer view) (outcomeResponse own (\() -> backToList))
+        DeleteArticle ->
+            submission decodeDeleteForm (submitDeletion grants writer) $ \case
+                WholeCollection _ -> backToList
+                OneArticle _ _ -> redirect "/deleted"
+        IssueLink ->
+            submission decodeLinkForm (submitLink grants reader (presentedIssuer presented) view) $
+                outcomeResponse own (createdResponse origin bearer view)
+        RevokeLink ->
+            submission decodeRevokeForm (submitRevocation grants (presentedRevoker presented)) $
+                \() -> redirect (linksAddress bearer (viewPage view))
+        DeleteCollection ->
+            submission decodeConfirmation (submitCollectionDeletion grants reader (presentedDeleter presented) view) $ \case
+                CollectionDeleted -> redirect "/deleted/collection"
+                DeletionUnconfirmed content -> reservedResponse status422 own (renderDeletionPage bearer True) content
+        OpenLink ->
+            submission decodeOpeningForm (submitOpening grants (presentedOpener presented)) $
+                \opened -> redirect (bearerPath opened <> renderOpened)
+      where
+        grants = presentedGrant presented
+        reader = presentedReader presented
+        writer = presentedWriter presented
+        own = ownPage bearer
+        backToList = redirect (listAddress bearer view)
+        faults = if action == OpenLink then openingFaults else usualFaults
+
+        submission :: (ByteString -> Maybe form) -> (form -> Eff es (Either Failure outcome)) -> (outcome -> Response) -> Eff es Response
+        submission decode submit result =
+            withForm size nextChunk decode (submit >=> respondWith faults messages (presentedCollection presented) result)
 
     tooLarge = \case
         KnownLength declared -> declared > bodyLimit
@@ -169,43 +213,20 @@ failureResult (FaultPages busy failed) collection = \case
   where
     serverError problem = (Just ("Collection " <> renderCollectionId collection <> " " <> problem <> "."), pageResponse status500 failed)
 
-submitResult :: Text -> PageExtras -> Filter -> SubmitOutcome -> Response
-submitResult bearer page list = \case
-    Submitted -> redirect (bearerPath bearer <> renderAdded list)
-    SubmitRejected input content -> contentResponse (inputStatus input) bearer page{extrasInput = input} content
-  where
-    inputStatus input
-        | any (`elem` inputProblems input) [StoredUrl, FullCollection, UsedUpLink] = status409
-        | otherwise = status422
+-- | The response to an applied submission, or the page of the bearer for one that changed nothing.
+outcomeResponse :: (Occasion -> PageContent -> Response) -> (done -> Response) -> Outcome done -> Response
+outcomeResponse own applied = \case
+    Applied done -> applied done
+    Rejected occasion content -> own occasion content
 
-changeResult :: Text -> PageExtras -> View -> ChangeOutcome -> Response
-changeResult bearer page view = \case
-    Changed -> redirect (listAddress bearer view)
-    ChangeRejected rejected content -> contentResponse (rejectedStatus rejected) bearer page{extrasRejected = Just rejected} content
+-- | The page with the new link, from which the holder returns to the article if the link is limited to one.
+createdResponse :: PublicOrigin -> Text -> View -> CreatedLink -> Response
+createdResponse origin bearer view (CreatedLink grant request link) =
+    htmlResponse status200 (renderLinkPage back (bearerUrl origin (issuedBearer link)) request link)
   where
-    rejectedStatus = \case
-        RejectedInput _ (InvalidFields _) -> status422
-        RejectedInput _ StaleInput -> status409
-        StaleState _ -> status409
-
-deleteResult :: Text -> View -> Scope -> Response
-deleteResult bearer view = \case
-    WholeCollection _ -> redirect (listAddress bearer view)
-    OneArticle _ _ -> redirect "/deleted"
-
-linkResult :: PublicOrigin -> Text -> PageExtras -> View -> LinkOutcome -> Response
-linkResult origin bearer page view = \case
-    LinkIssued grant request link -> htmlResponse status200 (renderLinkPage (returnAddress bearer view grant (shared (issuedGrant link))) (bearerUrl origin (issuedBearer link)) request link)
-    LinkRejected problem content -> contentResponse status409 bearer page{extrasLink = Just problem} content
-  where
-    shared granted = case summaryScope granted of
+    back = returnAddress bearer view grant $ case summaryScope (issuedGrant link) of
         WholeCollection _ -> Nothing
         OneArticle _ identifier -> Just identifier
-
-collectionDeletionResult :: Text -> PageExtras -> DeletionOutcome -> Response
-collectionDeletionResult bearer page = \case
-    CollectionDeleted -> redirect "/deleted/collection"
-    DeletionUnconfirmed content -> reservedResponse status422 bearer page (renderDeletionPage bearer True) content
 
 invalidLink :: Response
 invalidLink = pageResponse status404 InvalidLinkPage
@@ -221,8 +242,17 @@ badRequest = pageResponse status400 BadRequestPage
 pageResponse :: Status -> Page -> Response
 pageResponse status = htmlResponse status . renderPage
 
-contentResponse :: Status -> Text -> PageExtras -> PageContent -> Response
-contentResponse status bearer extras (PageContent own readable) = htmlResponse status (renderBearerPage bearer extras own readable)
+contentResponse :: Text -> TitleRule -> Occasion -> PageContent -> Response
+contentResponse bearer titleRule occasion (PageContent own readable) =
+    htmlResponse status (renderBearerPage bearer titleRule occasion own readable)
+  where
+    status = case occasion of
+        Visited _ -> status200
+        AdditionRejected _ (InvalidEntries _) -> status422
+        AdditionRejected _ _ -> status409
+        EditRejected (RejectedInput _ (InvalidFields _)) -> status422
+        EditRejected _ -> status409
+        NoLinkCreated _ -> status409
 
 -- | The given response, or the page of a one-time link that nobody has opened.
 shownResponse :: Text -> (content -> Response) -> Shown content -> Response
@@ -231,10 +261,10 @@ shownResponse bearer result = \case
     OpeningOffered unopened value -> htmlResponse status200 (renderOpeningPage bearer unopened value)
 
 -- | The page that the given function renders, or the page of the bearer for a holder who doesn’t get it.
-reservedResponse :: Status -> Text -> PageExtras -> (content -> LazyByteString.LazyByteString) -> Reserved content -> Response
-reservedResponse status bearer page render = \case
+reservedResponse :: Status -> (Occasion -> PageContent -> Response) -> (content -> LazyByteString.LazyByteString) -> Reserved content -> Response
+reservedResponse status own render = \case
     Reserved content -> htmlResponse status (render content)
-    OwnPage content -> contentResponse status bearer page content
+    OwnPage content -> own (Visited []) content
 
 htmlResponse :: Status -> LazyByteString.LazyByteString -> Response
 htmlResponse status body = responseLBS status headers body

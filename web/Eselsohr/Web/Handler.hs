@@ -27,13 +27,12 @@ module Eselsohr.Web.Handler
     , showShared
     , showLinks
     , showDeletion
-    , SubmitOutcome (..)
-    , submitArticle
-    , ChangeOutcome (..)
+    , Outcome (..)
+    , submitAddition
     , submitEdit
     , submitState
     , submitDeletion
-    , LinkOutcome (..)
+    , CreatedLink (..)
     , submitLink
     , submitRevocation
     , submitOpening
@@ -44,19 +43,18 @@ module Eselsohr.Web.Handler
 import Bluefin.Eff (Eff, type (<:))
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (fromMaybe)
-import Data.Set qualified as Set
 import Data.Text (Text)
 import Eselsohr.Article (Article (..), Change (NewReadState))
-import Eselsohr.Capability (Permission (..), Scope (..))
+import Eselsohr.Capability (Scope (..))
 import Eselsohr.Fetch (PublicWeb)
 import Eselsohr.Fetch.Addition (addWithFetchedTitle)
 import Eselsohr.Id (ArticleId, CapabilityId)
 import Eselsohr.Link (LinkRequest, LinkScope (..), OpeningValue)
 import Eselsohr.Listing (Focus (..), Listing (..), View)
 import Eselsohr.Store
-import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditField (..), EditInput (..), EditProblem (..), LinkProblem (..), RejectedEdit (..), StateInput (..), rejectedArticle, validateAdd, validateEdit)
+import Eselsohr.Web.Form (AddInput, AddProblem (..), EditField (..), EditInput (..), EditProblem (..), LinkProblem (..), RejectedEdit (..), StateInput (..), rejectedArticle, validateAdd, validateEdit)
 import Eselsohr.Web.Offer
-import Eselsohr.Web.Page (Readable (..))
+import Eselsohr.Web.Page (Occasion (..), Readable (..))
 import Eselsohr.Web.SharePage (Shared (..))
 
 -- | The content of a page, or what the page of a one-time link needs that nobody has opened.
@@ -65,7 +63,7 @@ data Shown content
     | OpeningOffered DescribedUnopened OpeningValue
 
 -- | Continue with the bound grant if it is usable.
-showUsable :: (e1 <: es, e2 <: es) => GrantReader e1 -> OpeningOfferer e2 -> (DescribedGrant -> Eff es (Either Failure content)) -> Eff es (Either Failure (Shown content))
+showUsable :: (e <: es) => GrantReader e -> OpeningOfferer e -> (DescribedGrant -> Eff es (Either Failure content)) -> Eff es (Either Failure (Shown content))
 showUsable grants offerer continue = do
     described <- describeGrant grants
     case described of
@@ -77,13 +75,13 @@ showUsable grants offerer continue = do
 data PageContent = PageContent DescribedGrant Readable
 
 showPage :: (e <: es) => ArticleReader e -> View -> Maybe Focus -> DescribedGrant -> Eff es (Either Failure PageContent)
-showPage reader view focus own@(DescribedGrant _ grant) =
-    if ReadArticles `Set.notMember` summaryPermissions grant
-        then pure (Right (PageContent own NothingReadable))
-        else
-            fmap (PageContent own) <$> case summaryScope grant of
-                WholeCollection _ -> fmap ReadableCollection <$> listArticles reader view focus
-                OneArticle _ identifier -> fmap ReadableArticle <$> readArticle reader identifier
+showPage reader view focus own@(DescribedGrant _ grant)
+    | mayReadArticles grant = fmap (PageContent own) <$> readable
+    | otherwise = pure (Right (PageContent own NothingReadable))
+  where
+    readable = case summaryScope grant of
+        WholeCollection _ -> fmap ReadableCollection <$> listArticles reader view focus
+        OneArticle _ identifier -> fmap ReadableArticle <$> readArticle reader identifier
 
 -- | What a page needs that only some holders get, or the page of the bearer for the others.
 data Reserved content
@@ -107,10 +105,10 @@ showShared reader view chosen own@(DescribedGrant _ grant) = do
         else fmap OwnPage <$> showPage reader view Nothing own
   where
     article identifier
-        | ReadArticles `Set.notMember` summaryPermissions grant = pure (Right (SharedArticle identifier Nothing))
+        | not (mayReadArticles grant) = pure (Right (SharedArticle identifier Nothing))
         | otherwise = fmap (maybe SharedNothing (SharedArticle identifier . Just . articleTitle . revisedValue)) <$> readArticle reader identifier
 
-showLinks :: (e1 <: es, e2 <: es) => ArticleReader e1 -> LinkInspector e2 -> View -> DescribedGrant -> Eff es (Either Failure (Reserved (GrantSummary, LinkList)))
+showLinks :: (e <: es) => ArticleReader e -> LinkInspector e -> View -> DescribedGrant -> Eff es (Either Failure (Reserved (GrantSummary, LinkList)))
 showLinks reader inspector view own@(DescribedGrant _ grant)
     | mayInspectLinks grant = fmap (Reserved . (grant,)) <$> listLinks inspector
     | otherwise = fmap OwnPage <$> showPage reader view Nothing own
@@ -136,92 +134,89 @@ whenPermitted :: (e <: es) => GrantReader e -> (GrantSummary -> Bool) -> (GrantS
 whenPermitted grants permits continue = withGrant grants $ \(DescribedGrant _ grant) ->
     if permits grant then continue grant else pure (Left Denied)
 
-data SubmitOutcome
-    = Submitted
-    | -- | The page belongs to a holder who may add.
-      SubmitRejected AddInput PageContent
+-- | A submission was applied, or it changed nothing and gets the current page, which tells the holder why.
+data Outcome done
+    = Applied done
+    | Rejected Occasion PageContent
+
+reject :: (e <: es) => GrantReader e -> ArticleReader e -> View -> Maybe Focus -> (GrantSummary -> Occasion) -> Eff es (Either Failure (Outcome done))
+reject grants reader view focus occasion = fmap rejected <$> withGrant grants (showPage reader view focus)
+  where
+    rejected page@(PageContent (DescribedGrant _ grant) _) = Rejected (occasion grant) page
 
 -- | Add an article, whose title may only be empty if there is a t'PublicWeb', which then looks for one.
-submitArticle :: (e1 <: es, e2 <: es, e3 <: es, e4 <: es) => GrantReader e1 -> ArticleReader e2 -> ArticleWriter e3 -> Maybe (PublicWeb e4) -> View -> Text -> Text -> Eff es (Either Failure SubmitOutcome)
-submitArticle grants reader writer available view url title =
-    whenPermitted grants mayAddArticles $ \_ -> case validateAdd available url title of
-        Left problems -> reject problems Nothing
-        Right (validUrl, chosen) -> do
-            added <- either (\web -> addWithFetchedTitle web writer validUrl) (addArticle writer validUrl) chosen
+submitAddition :: (e1 <: es, e2 <: es) => GrantReader e1 -> ArticleReader e1 -> ArticleWriter e1 -> Maybe (PublicWeb e2) -> View -> AddInput -> Eff es (Either Failure (Outcome ()))
+submitAddition grants reader writer web view input =
+    whenPermitted grants mayAddArticles $ \_ -> case validateAdd web input of
+        Left entries -> rejectFor Nothing (InvalidEntries entries)
+        Right (url, title) -> do
+            added <- either (\source -> addWithFetchedTitle source writer url) (addArticle writer url) title
             case added of
                 Left failure -> pure (Left failure)
-                Right Accepted -> pure (Right Submitted)
-                Right AlreadyStored -> reject [StoredUrl] (Just (FindUrl validUrl))
-                Right CollectionFull -> reject [FullCollection] Nothing
-                Right LinkUsedUp -> reject [UsedUpLink] Nothing
+                Right Accepted -> pure (Right (Applied ()))
+                Right AlreadyStored -> rejectFor (Just (FindUrl url)) StoredUrl
+                Right CollectionFull -> rejectFor Nothing FullCollection
+                Right LinkUsedUp -> rejectFor Nothing UsedUpLink
   where
-    reject problems focus = fmap (rejected problems) <$> withGrant grants (showPage reader view focus)
     -- Others can use the link up at any moment, and its page then has no form in which the holder could correct something.
-    rejected problems page@(PageContent (DescribedGrant _ grant) _) = SubmitRejected (AddInput url title (if isUsedUp grant then [UsedUpLink] else problems)) page
-
-data ChangeOutcome
-    = Changed
-    | -- | The page shows the current state of the article.
-      ChangeRejected RejectedEdit PageContent
+    rejectFor focus problem = reject grants reader view focus $ \grant ->
+        AdditionRejected input (if isUsedUp grant then UsedUpLink else problem)
 
 -- | Change the title, the tags, or both, if the grant may change everything that the edit names.
-submitEdit :: (e1 <: es, e2 <: es, e3 <: es) => GrantReader e1 -> ArticleReader e2 -> ArticleWriter e3 -> View -> EditInput -> Eff es (Either Failure ChangeOutcome)
+submitEdit :: (e <: es) => GrantReader e -> ArticleReader e -> ArticleWriter e -> View -> EditInput -> Eff es (Either Failure (Outcome ()))
 submitEdit grants reader writer view input@(EditInput identifier expected texts) =
     whenPermitted grants (\grant -> all (mayChange grant . fst) texts) $ \_ -> case validateEdit input of
-        Left fields -> rejectChange grants reader view (RejectedInput input (InvalidFields fields))
-        Right changes -> editArticle writer identifier changes expected >>= changeOutcome grants reader view (RejectedInput input StaleInput)
+        Left fields -> rejectEdit grants reader view (RejectedInput input (InvalidFields fields))
+        Right changes -> editArticle writer identifier changes expected >>= editOutcome grants reader view (RejectedInput input StaleInput)
   where
     mayChange grant = \case
         TitleField -> mayChangeTitle grant identifier
         TagsField -> mayChangeTags grant identifier
 
-submitState :: (e1 <: es, e2 <: es, e3 <: es) => GrantReader e1 -> ArticleReader e2 -> ArticleWriter e3 -> View -> StateInput -> Eff es (Either Failure ChangeOutcome)
+submitState :: (e <: es) => GrantReader e -> ArticleReader e -> ArticleWriter e -> View -> StateInput -> Eff es (Either Failure (Outcome ()))
 submitState grants reader writer view (StateInput identifier expected state) =
     whenPermitted grants (`mayChangeReadState` identifier) $ \_ ->
-        editArticle writer identifier (NewReadState state :| []) expected >>= changeOutcome grants reader view (StaleState identifier)
+        editArticle writer identifier (NewReadState state :| []) expected >>= editOutcome grants reader view (StaleState identifier)
 
 -- | The outcome of a protected edit, which rejects the given stale edit after a conflict.
-changeOutcome :: (e1 <: es, e2 <: es) => GrantReader e1 -> ArticleReader e2 -> View -> RejectedEdit -> Either Failure EditResult -> Eff es (Either Failure ChangeOutcome)
-changeOutcome grants reader view stale = \case
+editOutcome :: (e <: es) => GrantReader e -> ArticleReader e -> View -> RejectedEdit -> Either Failure EditResult -> Eff es (Either Failure (Outcome ()))
+editOutcome grants reader view stale = \case
     Left failure -> pure (Left failure)
-    Right Edited -> pure (Right Changed)
-    Right EditConflict -> rejectChange grants reader view stale
+    Right Edited -> pure (Right (Applied ()))
+    Right EditConflict -> rejectEdit grants reader view stale
 
-rejectChange :: (e1 <: es, e2 <: es) => GrantReader e1 -> ArticleReader e2 -> View -> RejectedEdit -> Eff es (Either Failure ChangeOutcome)
-rejectChange grants reader view rejected = fmap (ChangeRejected rejected) <$> withGrant grants (showPage reader view (Just (ShowArticle (rejectedArticle rejected))))
+rejectEdit :: (e <: es) => GrantReader e -> ArticleReader e -> View -> RejectedEdit -> Eff es (Either Failure (Outcome ()))
+rejectEdit grants reader view edit = reject grants reader view (Just (ShowArticle (rejectedArticle edit))) (const (EditRejected edit))
 
 -- | Delete an article and return the scope of the bound grant, which ended with the article if this is its scope.
-submitDeletion :: (e1 <: es, e2 <: es) => GrantReader e1 -> ArticleWriter e2 -> ArticleId -> Eff es (Either Failure Scope)
+submitDeletion :: (e <: es) => GrantReader e -> ArticleWriter e -> ArticleId -> Eff es (Either Failure Scope)
 submitDeletion grants writer identifier =
     whenPermitted grants (`mayDeleteArticle` identifier) $ \grant ->
         fmap (const (summaryScope grant)) <$> deleteArticle writer identifier
 
-data LinkOutcome
-    = -- | The link with the presenting grant and the request, since the Store returns neither the name nor whether this is a one-time link.
-      LinkIssued GrantSummary LinkRequest IssuedLink
-    | -- | The page belongs to a holder who may issue links.
-      LinkRejected LinkProblem PageContent
+-- | A link with the presenting grant and the request, since the Store returns neither the name nor whether this is a one-time link.
+data CreatedLink = CreatedLink GrantSummary LinkRequest IssuedLink
 
-submitLink :: (e1 <: es, e2 <: es, e3 <: es) => GrantReader e1 -> ArticleReader e2 -> LinkIssuer e3 -> View -> LinkRequest -> Eff es (Either Failure LinkOutcome)
+submitLink :: (e <: es) => GrantReader e -> ArticleReader e -> LinkIssuer e -> View -> LinkRequest -> Eff es (Either Failure (Outcome CreatedLink))
 submitLink grants reader issuer view request =
     whenPermitted grants mayIssueLinks $ \grant -> do
         result <- issueLink issuer request
         case result of
             Left failure -> pure (Left failure)
-            Right (Issued link) -> pure (Right (LinkIssued grant request link))
-            Right ArticleMissing -> reject LinkArticleGone
-            Right LinkLimitReached -> reject NoPlaceForLink
+            Right (Issued link) -> pure (Right (Applied (CreatedLink grant request link)))
+            Right ArticleMissing -> rejectFor LinkArticleGone
+            Right LinkLimitReached -> rejectFor NoPlaceForLink
   where
-    reject problem = fmap (LinkRejected problem) <$> withGrant grants (showPage reader view Nothing)
+    rejectFor problem = reject grants reader view Nothing (const (NoLinkCreated problem))
 
-submitRevocation :: (e1 <: es, e2 <: es) => GrantReader e1 -> LinkRevoker e2 -> CapabilityId -> Eff es (Either Failure ())
+submitRevocation :: (e <: es) => GrantReader e -> LinkRevoker e -> CapabilityId -> Eff es (Either Failure ())
 submitRevocation grants revoker identifier = whenPermitted grants mayRevokeLinks (\_ -> revokeLink revoker identifier)
 
 {- | Open the bound link if nobody has, and return its new bearer, also for a repetition of the submission that opened it.
 The description comes first, so an invalid bearer never waits until it could write.
 If neither returns a bearer, a fault wins over a denial, because the link may still be unopened.
 -}
-submitOpening :: (e1 <: es, e2 <: es) => GrantReader e1 -> LinkOpener e2 -> OpeningValue -> Eff es (Either Failure Text)
+submitOpening :: (e <: es) => GrantReader e -> LinkOpener e -> OpeningValue -> Eff es (Either Failure Text)
 submitOpening grants opener value = do
     described <- describeGrant grants
     case described of
@@ -240,7 +235,7 @@ data DeletionOutcome
     | -- | The owner didn’t confirm the deletion.
       DeletionUnconfirmed (Reserved Int)
 
-submitCollectionDeletion :: (e1 <: es, e2 <: es, e3 <: es) => GrantReader e1 -> ArticleReader e2 -> CollectionDeleter e3 -> View -> Bool -> Eff es (Either Failure DeletionOutcome)
+submitCollectionDeletion :: (e <: es) => GrantReader e -> ArticleReader e -> CollectionDeleter e -> View -> Bool -> Eff es (Either Failure DeletionOutcome)
 submitCollectionDeletion grants reader deleter view confirmed =
     whenPermitted grants mayDeleteCollection $ \_ ->
         if confirmed

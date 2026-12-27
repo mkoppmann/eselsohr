@@ -10,7 +10,8 @@ A page offers links of a scope if 'mayShare' allows it, while a request for a li
 -}
 module Eselsohr.Web.Offer
     ( -- * Articles
-      mayAddArticles
+      mayReadArticles
+    , mayAddArticles
     , isUsedUp
     , mayChangeTitle
     , mayChangeTags
@@ -48,6 +49,9 @@ import Numeric.Natural (Natural)
 ------------------------------------------------------------------------
 -- Articles
 ------------------------------------------------------------------------
+
+mayReadArticles :: GrantSummary -> Bool
+mayReadArticles grant = ReadArticles `Set.member` summaryPermissions grant
 
 mayAddArticles :: GrantSummary -> Bool
 mayAddArticles grant = AddArticles `Set.member` summaryPermissions grant && coversCollection grant

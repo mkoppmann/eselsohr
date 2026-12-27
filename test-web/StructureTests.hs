@@ -23,8 +23,9 @@ import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Id (parseArticleId, parseCollectionId, renderArticleId)
 import Eselsohr.Listing (Filter (..), Limits (..), View (..), mkSearchText, noLimits, unlimited)
 import Eselsohr.Store (DescribedGrant (..), GrantSummary (..), Revised (..), Revision (..))
-import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditField (..), EditInput (..), EditProblem (..), LinkProblem (..), RejectedEdit (..))
-import Eselsohr.Web.Page (PageExtras (..), Readable (..), plainPage, renderBearerPage)
+import Eselsohr.Web.Form (AddField (..), AddInput (..), AddProblem (..), EditField (..), EditInput (..), EditProblem (..), LinkProblem (..), RejectedEdit (..), TitleRule (..))
+import Eselsohr.Web.Page (Occasion (..), Readable (..), renderBearerPage)
+import Eselsohr.Web.View (Notice (..))
 import Eselsohr.WebUrl (parseWebUrl, renderWebUrl)
 import ListingModel (listingOf)
 import Markup
@@ -43,17 +44,17 @@ structureTests =
                 assertEqual (show (permissions, scope, length articles)) expected forms
                 openFolds page @?= []
         , testCase "a rejected submission opens its fold, and its field refers to the message" $
-            forM_ submissions $ \(name, extras, folds, fields) -> do
-                let page = render [minBound .. maxBound] whole extras firstPage [first', second']
+            forM_ submissions $ \(name, occasion, folds, fields) -> do
+                let page = render [minBound .. maxBound] whole occasion firstPage [first', second']
                     messages input = [Text.take 12 (content message) | message <- described page input, attribute "class" message == Just "error"]
                 assertEqual name folds (openFolds page)
                 [message | (message, around) <- elementsIn ["p", "div"] page, attribute "class" message == Just "error", fold@(Element "details" _ _) <- around, isNothing (attribute "open" fold)] @?= []
                 assertEqual name fields [(field, isJust (attribute "aria-invalid" input), message) | input <- elements ["input"] page, Just field <- [attribute "name" input], message <- messages input]
         , testCase "the add form requires a title, or says next to an optional one what happens without it" $
-            forM_ ((,) <$> [plainPage, plainPage{extrasInput = AddInput "" "" [InvalidTitle]}] <*> [False, True]) $ \(extras, optional) -> do
-                let page = render [AddArticles] whole extras{extrasTitleOptional = optional} firstPage []
+            forM_ ((,) <$> [TitleRequired, TitleOptional] <*> [Visited [], AdditionRejected (AddInput "" "") (InvalidEntries [TitleEntry])]) $ \occasion@(rule, _) -> do
+                let page = render [AddArticles] whole occasion firstPage []
                 [(attribute "name" input, isJust (attribute "required" input), hinted page input) | input <- elements ["input"] page]
-                    @?= [(Just "url", True, False), (Just "title", not optional, optional)]
+                    @?= [(Just "url", True, False), (Just "title", rule == TitleRequired, rule == TitleOptional)]
         , testCase "the field for the URL refers to the number of additions left, and the form is gone without any" $
             forM_ ((,) <$> [[AddArticles], [ReadArticles, AddArticles]] <*> [(Nothing, [[]], []), (Just 3, [["This link can add at most 3 more articles."]], ["This link can add at most 3 more articles."]), (Just 0, [], ["This link can’t add any more articles."])]) $ \(permissions, (remaining, descriptions, sentences)) -> do
                 let grant = (summaryOf (Set.fromList permissions) whole Nothing){summaryAdditionsLeft = remaining}
@@ -61,8 +62,8 @@ structureTests =
                 [map content (described page input) | input <- elements ["input"] page, attribute "name" input == Just "url"] @?= descriptions
                 [content text | text <- elements ["p"] page, "This link" `Text.isPrefixOf` content text] @?= sentences
         , testCase "the title of the page starts with a problem, but not after an addition that was applied" $
-            forM_ ((,) <$> submissions <*> [(whole, "Unread articles", "Collection"), (one, "Article", "Article")]) $ \((name, extras, _, _), (scope, title, heading)) -> do
-                let page = render [ReadArticles] scope extras firstPage [first']
+            forM_ ((,) <$> submissions <*> [(whole, "Unread articles", "Collection"), (one, "Article", "Article")]) $ \((name, occasion, _, _), (scope, title, heading)) -> do
+                let page = render [ReadArticles] scope occasion firstPage [first']
                     problem = if name `elem` ["none", "optional title", "applied addition"] then "" else "Not saved: "
                 assertEqual name [problem <> title <> " - Eselsohr"] (map content (elements ["title"] page))
                 map content (elements ["h1"] page) @?= [heading]
@@ -134,10 +135,10 @@ structureTests =
         , testCase "a message about a stored URL names its article and links to its place among all articles" $
             forM_ [(3, "/b/token?all&page=2"), (9, "/b/token?all&page=2"), (60, "/b/token?all")] $ \(number, address) -> do
                 let stored = numberedArticle number
-                    input = AddInput (" " <> renderWebUrl (articleUrl stored)) "Submitted" [StoredUrl]
+                    input = AddInput (" " <> renderWebUrl (articleUrl stored)) "Submitted"
                     -- Among the unread articles, number 9 is on the first page.
                     articles = [setReadState (if number' `elem` [3, 10 .. 59] then Read else Unread) (numberedArticle number') | number' <- [1 .. 60]]
-                    page = render [ReadArticles, AddArticles] whole plainPage{extrasInput = input} firstPage articles
+                    page = render [ReadArticles, AddArticles] whole (TitleRequired, AdditionRejected input StoredUrl) firstPage articles
                 [(attribute "href" link, content link) | (link, around) <- elementsIn ["a"] page, message@(Element "div" _ _) <- around, attribute "class" message == Just "error"]
                     @?= [(Just (address <> "#" <> anchorOf (articleId stored)), titleOf stored)]
         , testCase "a rejected title appears at its article, and a rejected read state at the top with a link to it" $
@@ -145,7 +146,7 @@ structureTests =
                 let edited = articleId (numberedArticle number)
                     articles = [if articleId article == edited then setReadState state article else article | article <- map numberedArticle [1 .. 60]]
                     rejected = if onlyState then StaleState edited else RejectedInput (EditInput edited (Revision 1) (NonEmpty.singleton (TitleField, "Submitted"))) StaleInput
-                    page = render [ReadArticles, ChangeTitles, ChangeReadState] whole plainPage{extrasRejected = Just rejected} firstPage articles
+                    page = render [ReadArticles, ChangeTitles, ChangeReadState] whole (TitleRequired, EditRejected rejected) firstPage articles
                     messages = [(message, [attribute "id" item | item@(Element "li" _ _) <- around]) | (message, around) <- elementsIn ["p", "div"] page, attribute "class" message == Just "error"]
                     targets = [identifier | item <- elements ["li"] page, Just identifier <- [attribute "id" item]]
                 map content (elements ["title"] page) @?= ["Not saved: " <> title <> " - Eselsohr"]
@@ -155,7 +156,7 @@ structureTests =
                 [content message | message <- elements ["p"] page, "no longer exists" `Text.isInfixOf` content message] @?= []
         , testCase "the message about a rejected read state is the first element after the heading, and has a link only on a page with lists" $
             forM_ [(whole, first', "The article bel", ["/b/token#" <> anchorOf (articleId first')]), (one, first', "The article bel", []), (whole, second', "The article you", [])] $ \(scope, edited, start, links) -> do
-                let page = render [ReadArticles, AddArticles, ChangeReadState] scope plainPage{extrasRejected = Just (StaleState (articleId edited))} firstPage [first']
+                let page = render [ReadArticles, AddArticles, ChangeReadState] scope (TitleRequired, EditRejected (StaleState (articleId edited))) firstPage [first']
                     found = take 1 (drop 1 (dropWhile (`notElem` elements ["h1"] page) (allElements page)))
                 [(attribute "class" message, Text.take 15 (content message)) | message <- found] @?= [(Just "error", start)]
                 mapMaybe (attribute "href") (elements ["a"] found) @?= links
@@ -164,7 +165,7 @@ structureTests =
                 articles = [article{articleTitle = valid (mkTitle (Text.replicate 11 "Word " <> "Words")), articleUrl = valid (parseWebUrl url), articleTags = valid (parseTags ("economics, public transport " <> Text.show (number `mod` 50)))} | number <- [1 .. 150], let article = numberedArticle number]
                 listing = listingOf revisedValue (map (`Revised` Revision 3) articles) (View Everything limits 2) Nothing
                 bearer = Text.justifyLeft 69 'x' "v2."
-                size = LazyByteString.length (renderBearerPage bearer plainPage (DescribedGrant (day 0) (summaryOf (Set.fromList [minBound .. maxBound]) whole Nothing)) (ReadableCollection listing))
+                size = LazyByteString.length (uncurry (renderBearerPage bearer) plainPage (DescribedGrant (day 0) (summaryOf (Set.fromList [minBound .. maxBound]) whole Nothing)) (ReadableCollection listing))
             assertBool (show size <> " bytes") (size < most)
         , testCase "a holder who may issue links finds a button at each article of a list, which belongs to the form with the view" $ do
             let page = render [ReadArticles, Delegate] whole plainPage (unlimited Everything 2) (map numberedArticle [1 .. 60])
@@ -292,45 +293,45 @@ returnTable =
 {- | What a submission led to, the folds that it opens, and the fields that refer to a message.
 A fold has the titles that its label refers to, and a field whether it is marked as invalid and the start of the message.
 -}
-submissions :: [(String, PageExtras, [([Text], Text)], [(Text, Bool, Text)])]
+submissions :: [(String, (TitleRule, Occasion), [([Text], Text)], [(Text, Bool, Text)])]
 submissions =
     [ ("none", plainPage, [], [])
-    , ("optional title", plainPage{extrasTitleOptional = True}, [], [])
-    , ("applied addition", plainPage{extrasSubmitted = True}, [], [])
-    , ("invalid URL", addition [InvalidUrl], [add], [("url", True, "The URL must")])
-    , ("invalid addition", addition [InvalidUrl, InvalidTitle], [add], [("url", True, "The URL must"), ("title", True, "The title mu")])
-    , ("invalid optional title", (addition [InvalidTitle]){extrasTitleOptional = True}, [add], [("title", True, "The title ca")])
-    , ("stored URL", plainPage{extrasInput = AddInput "https://second.example/b" "Submitted" [StoredUrl]}, [add], [("url", True, "This collect")])
-    , ("full collection", addition [FullCollection], [add], [])
-    , ("used-up link", addition [UsedUpLink], [], [])
+    , ("optional title", (TitleOptional, Visited []), [], [])
+    , ("applied addition", (TitleRequired, Visited [ArticleSubmitted]), [], [])
+    , ("invalid URL", addition (InvalidEntries [UrlEntry]), [add], [("url", True, "The URL must")])
+    , ("invalid addition", addition (InvalidEntries [UrlEntry, TitleEntry]), [add], [("url", True, "The URL must"), ("title", True, "The title mu")])
+    , ("invalid optional title", (TitleOptional, snd (addition (InvalidEntries [TitleEntry]))), [add], [("title", True, "The title ca")])
+    , ("stored URL", (TitleRequired, AdditionRejected (AddInput "https://second.example/b" "Submitted") StoredUrl), [add], [("url", True, "This collect")])
+    , ("full collection", addition FullCollection, [add], [])
+    , ("used-up link", addition UsedUpLink, [], [])
     , ("invalid title", edit (InvalidFields [TitleField]), [second], [("title", True, "The title mu")])
     , ("invalid tags", edit (InvalidFields [TagsField]), [second], [("tags", True, "Separate the")])
     , ("invalid title and tags", edit (InvalidFields [TitleField, TagsField]), [second], [("title", True, "The title mu"), ("tags", True, "Separate the")])
     , ("stale edit", edit StaleInput, [second], [("title", False, "This article"), ("tags", False, "This article")])
-    , ("stale state", plainPage{extrasRejected = Just (StaleState (articleId second'))}, [], [])
-    , ("missing article", plainPage{extrasRejected = Just (StaleState (valid (parseArticleId "123e4567-e89b-42d3-a456-426614174009")))}, [], [])
-    , ("no link", plainPage{extrasLink = Just NoPlaceForLink}, [], [])
+    , ("stale state", (TitleRequired, EditRejected (StaleState (articleId second'))), [], [])
+    , ("missing article", (TitleRequired, EditRejected (StaleState (valid (parseArticleId "123e4567-e89b-42d3-a456-426614174009")))), [], [])
+    , ("no link", (TitleRequired, NoLinkCreated NoPlaceForLink), [], [])
     ]
   where
-    addition problems = plainPage{extrasInput = AddInput "https://submitted.example/" "Submitted" problems}
-    edit problem = plainPage{extrasRejected = Just (RejectedInput (EditInput (articleId second') (Revision 1) ((TitleField, "Submitted") :| [(TagsField, "tag")])) problem)}
+    addition problem = (TitleRequired, AdditionRejected (AddInput "https://submitted.example/" "Submitted") problem)
+    edit problem = (TitleRequired, EditRejected (RejectedInput (EditInput (articleId second') (Revision 1) ((TitleField, "Submitted") :| [(TagsField, "tag")])) problem))
     add = ([], "Add an article")
     second = ([titleOf second'], "Edit")
 
 overEveryPage :: ([Article] -> [Node] -> Assertion) -> Assertion
 overEveryPage check =
-    forM_ [(permissions, listed, extras) | permissions <- subsequences [ReadArticles, ChangeTitles, ChangeTags, ChangeReadState, DeleteArticles, AddArticles, Delegate], listed <- lists, (_, extras, _, _) <- submissions] $ \(permissions, (scope, view, articles), extras) ->
-        check (if ReadArticles `elem` permissions then articles else []) (render permissions scope extras view articles)
+    forM_ [(permissions, listed, occasion) | permissions <- subsequences [ReadArticles, ChangeTitles, ChangeTags, ChangeReadState, DeleteArticles, AddArticles, Delegate], listed <- lists, (_, occasion, _, _) <- submissions] $ \(permissions, (scope, view, articles), occasion) ->
+        check (if ReadArticles `elem` permissions then articles else []) (render permissions scope occasion view articles)
   where
     -- The title of the first article contains it.
     hostile = valid (mkSearchText "First</b> &amp; \x2069\x202e")
     lists = [(whole, firstPage, [first', second']), (whole, unlimited Everything 1, [first', setReadState Read second']), (whole, View OnlyUnread (Limits (listToMaybe (tagList (articleTags first'))) (Just hostile)) 1, [first']), (whole, firstPage, []), (one, firstPage, [first'])]
 
-render :: [Permission] -> Scope -> PageExtras -> View -> [Article] -> [Node]
-render permissions scope extras view = parsePage . renderedPage extras view grant . map (`Revised` Revision 3)
+render :: [Permission] -> Scope -> (TitleRule, Occasion) -> View -> [Article] -> [Node]
+render permissions scope occasion view = parsePage . renderedPage occasion view grant . map (`Revised` Revision 3)
   where
     -- Only a used-up link has this problem.
-    grant = (summaryOf (Set.fromList permissions) scope Nothing){summaryAdditionsLeft = if UsedUpLink `elem` inputProblems (extrasInput extras) then Just 0 else Nothing}
+    grant = (summaryOf (Set.fromList permissions) scope Nothing){summaryAdditionsLeft = case snd occasion of AdditionRejected _ UsedUpLink -> Just 0; _ -> Nothing}
 
 firstPage :: View
 firstPage = unlimited OnlyUnread 1
