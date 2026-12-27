@@ -72,9 +72,10 @@ selectLinks (InspectionRequest chain mayRead) = do
     pure (chain, rows)
   where
     statement =
-        "WITH RECURSIVE below (link) AS (SELECT id FROM capability WHERE parent_id = ? UNION SELECT id FROM below JOIN capability ON parent_id = link) SELECT "
-            <> grantColumns
-            <> ", CASE WHEN ? THEN (SELECT title FROM article WHERE article.id = scope_article_id) END FROM below CROSS JOIN capability ON id = link ORDER BY capability.rowid DESC"
+        "WITH RECURSIVE below (link) AS (SELECT id FROM capability WHERE parent_id = ? UNION SELECT id FROM below JOIN capability ON parent_id = link)"
+            <> (" SELECT " <> grantColumns <> ", CASE WHEN ? THEN (SELECT title FROM article WHERE article.id = scope_article_id) END")
+            <> " FROM below CROSS JOIN capability ON id = link"
+            <> " ORDER BY capability.rowid DESC"
 
 describeLinks :: ValidChain -> [LinkRow] -> Either StoreError LinkList
 describeLinks chain rows = do

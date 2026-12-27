@@ -1,3 +1,5 @@
+{-# LANGUAGE MultilineStrings #-}
+
 {- |
 Module      : Eselsohr.Store.SQLite.Articles
 Description : Protected article reads, additions, edits, and deletions
@@ -108,7 +110,14 @@ selectRow identifier = do
 
 -- | The tags are joined like those of 'Eselsohr.Article.renderTags', so the decoded article shows whether each of them is valid.
 articleColumns :: SQL.Query
-articleColumns = "SELECT id, title, url, (SELECT coalesce(group_concat(tag, ', ' ORDER BY tag), '') FROM article_tag WHERE article_id = article.id), state, created_at, revision FROM article"
+articleColumns =
+    """
+    SELECT
+      id, title, url,
+      (SELECT coalesce(group_concat(tag, ', ' ORDER BY tag), '') FROM article_tag WHERE article_id = article.id),
+      state, created_at, revision
+    FROM article
+    """
 
 ------------------------------------------------------------------------
 -- Listing articles
@@ -144,17 +153,25 @@ SQLite looks up the articles with the tag once for each place of the condition i
 A canonical URL is ASCII, whose letters are all that @lower@ knows, and the length of the searched part bounds the time.
 -}
 within :: SQL.Query -> SQL.Query
-within table = "((:tag IS NULL OR " <> table <> ".id IN (SELECT article_id FROM article_tag WHERE tag = :tag)) AND (:text IS NULL OR instr(" <> table <> ".title_folded, :text) OR instr(lower(substr(" <> table <> ".url, 1, 500)), :text)))"
+within table = "(" <> tagged <> " AND " <> containing <> ")"
+  where
+    tagged = "(:tag IS NULL OR " <> table <> ".id IN (SELECT article_id FROM article_tag WHERE tag = :tag))"
+    containing = "(:text IS NULL OR instr(" <> table <> ".title_folded, :text) OR instr(lower(substr(" <> table <> ".url, 1, 500)), :text))"
 
 limitParameters :: Limits -> [NamedParam]
 limitParameters (Limits tag text) = [":tag" := fmap renderTag tag, ":text" := fmap (foldText . renderSearchText) text]
 
 countArticles :: Limits -> ReadTx tx (Sizes, Int)
 countArticles limits = do
-    counts <- reading $ \connection -> SQL.queryNamed connection ("SELECT count(*) FILTER (WHERE state = 'unread'), count(*), (SELECT count(*) FROM article) FROM article WHERE " <> within "article") (limitParameters limits)
+    counts <- reading $ \connection -> SQL.queryNamed connection statement (limitParameters limits)
     checked $ case counts of
         [(unread, listed, total)] -> Right (Sizes unread listed, total)
         _ -> Left StoreCorrupt
+  where
+    statement =
+        "SELECT count(*) FILTER (WHERE state = 'unread'), count(*), (SELECT count(*) FROM article)"
+            <> " FROM article WHERE "
+            <> within "article"
 
 {- | The most used tags, without malformed ones, whose places among them stay empty.
 They are read as bytes that may be missing, because a damaged file can contain NULL or a text that isn’t UTF-8, either of which would fail the whole query.
@@ -178,10 +195,15 @@ The operators with @IS@ keep a missing state or folded title in a damaged file f
 -}
 locateArticle :: Limits -> ByteString -> ReadTx tx (Maybe Position)
 locateArticle limits identifier = do
-    let before state = "count(newer.rowid) FILTER (WHERE newer.state " <> state <> " 'unread' AND " <> within "newer" <> ")"
-    rows <- reading $ \connection -> SQL.queryNamed connection ("SELECT focus.state = 'unread', " <> within "focus" <> " IS TRUE, " <> before "IS" <> ", " <> before "IS NOT" <> ", count(newer.rowid) FROM article AS focus LEFT JOIN article AS newer ON newer.created_at > focus.created_at OR (newer.created_at = focus.created_at AND newer.id < focus.id) WHERE focus.id = :id GROUP BY focus.rowid LIMIT 2") ((":id" := identifier) : limitParameters limits)
+    rows <- reading $ \connection -> SQL.queryNamed connection statement ((":id" := identifier) : limitParameters limits)
     checked (fmap position <$> atMostOne rows)
   where
+    statement =
+        ("SELECT focus.state = 'unread', " <> within "focus" <> " IS TRUE, " <> before "IS" <> ", " <> before "IS NOT" <> ", count(newer.rowid)")
+            <> " FROM article AS focus LEFT JOIN article AS newer"
+            <> " ON newer.created_at > focus.created_at OR (newer.created_at = focus.created_at AND newer.id < focus.id)"
+            <> " WHERE focus.id = :id GROUP BY focus.rowid LIMIT 2"
+    before state = "count(newer.rowid) FILTER (WHERE newer.state " <> state <> " 'unread' AND " <> within "newer" <> ")"
     position (isUnread, isListed, unread, others, total) =
         Position
             { positionUnread = if isUnread && isListed then Just unread else Nothing
@@ -202,10 +224,16 @@ Any other number of rows than the sizes promise is corruption, and the outer lim
 selectWindow :: Sizes -> View -> ReadTx tx [ArticleRow]
 selectWindow sizes view = do
     let (skipped, selected) = pageWindow sizes view
-        listed = "SELECT rowid FROM article WHERE (:all OR state = 'unread') AND " <> within "article" <> " ORDER BY created_at DESC, id LIMIT :selected OFFSET :skipped"
-    rows <- reading $ \connection -> SQL.queryNamed connection (articleColumns <> " WHERE rowid IN (" <> listed <> ") ORDER BY created_at DESC, id LIMIT :selected + 1") ([":all" := (viewFilter view == Everything), ":selected" := selected, ":skipped" := skipped] <> limitParameters (viewLimits view))
+        parameters = [":all" := (viewFilter view == Everything), ":selected" := selected, ":skipped" := skipped]
+    rows <- reading $ \connection -> SQL.queryNamed connection statement (parameters <> limitParameters (viewLimits view))
     checked $ unless (length rows == selected) (Left StoreCorrupt)
     pure rows
+  where
+    statement = articleColumns <> " WHERE rowid IN (" <> listed <> ") ORDER BY created_at DESC, id LIMIT :selected + 1"
+    listed =
+        "SELECT rowid FROM article WHERE (:all OR state = 'unread') AND "
+            <> within "article"
+            <> " ORDER BY created_at DESC, id LIMIT :selected OFFSET :skipped"
 
 decodeListing :: Listing ArticleRow -> Either StoreError (Listing StoredArticle)
 decodeListing rows = do
@@ -277,10 +305,17 @@ writeArticle generate (AddRequest url title instant acting) = do
     identifier <- liftTxIO generate
     row <- decoded . toArticleRow $ StoredArticle (newArticle identifier title url (wholeMicroseconds instant)) 0
     -- A stored URL is replaced by itself, because a commit that writes nothing is much faster and would reveal it.
-    stored <- writing $ \connection -> SQL.query connection "INSERT INTO article (id, title, title_folded, url, state, created_at, revision) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (url) DO UPDATE SET url = excluded.url RETURNING id" row
+    stored <- writing $ \connection -> SQL.query connection statement row
     if mayLearn acting && stored /= [Only (rowArticleId row)]
         then pure AlreadyStored
         else Accepted <$ countAddition acting
+  where
+    statement =
+        """
+        INSERT INTO article (id, title, title_folded, url, state, created_at, revision) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (url) DO UPDATE SET url = excluded.url
+        RETURNING id
+        """
 
 countAddition :: GrantSnapshot -> WriteTx tx ()
 countAddition acting =
