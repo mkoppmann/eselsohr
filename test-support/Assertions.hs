@@ -23,6 +23,6 @@ infix 1 `gives`
 requireRight :: (HasCallStack, Show e) => Either e a -> IO a
 requireRight = either (assertFailure . show) pure
 
--- | A value that the test wrote itself.
-valid :: (HasCallStack, Show e) => Either e a -> a
-valid = either (error . show) id
+-- | A value that the test wrote itself, from a 'Maybe' or an 'Either'.
+valid :: (HasCallStack, Foldable result) => result a -> a
+valid = foldr const (error "the test wrote an invalid value")
