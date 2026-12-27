@@ -134,7 +134,7 @@ checkOpening value = do
 
 writeOpening :: OpeningRequest tx -> WriteTx tx Text
 writeOpening (OpeningRequest target opened) = do
-    writing $ \connection -> SQL.execute connection "UPDATE capability SET token_hash = ?, one_time = 'opened' WHERE id = ?" (bearerHash opened, toCapabilityBytes target)
+    updateRow "UPDATE capability SET token_hash = ?, one_time = 'opened' WHERE id = ?" (bearerHash opened, toCapabilityBytes target)
     pure (renderBearer opened)
 
 openedLink :: Holder -> OpeningValue -> IO (Either StoreError Text)

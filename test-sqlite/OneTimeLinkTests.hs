@@ -209,6 +209,13 @@ failureTests =
             opened <- openedLink (holderOf connection 5) value >>= requireBearer
             void (describeGrant (Holder connection opened (pure instant)) >>= requireRight >>= requireUsable)
             describeGrant (holderOf connection 5) >>= (@?= Left StoreDenied)
+        , testCase "an opening that changes no link is corruption" . withUnopened $ \connection -> do
+            stored <- storedGrants connection
+            -- A damaged index has the same effect as this trigger.
+            SQL.execute_ connection "CREATE TRIGGER unopened BEFORE UPDATE OF token_hash ON capability BEGIN SELECT RAISE(IGNORE); END"
+            openLink (holderOf connection 5) value >>= (@?= Left StoreCorrupt)
+            storedGrants connection >>= assertSame stored
+            assertAutocommit connection
         , testCase "a value with a wrong number of bytes opens nothing" . withUnopened $ \connection -> do
             stored <- storedGrants connection
             forM_ [0, 31, 33] $ \count -> forM_ [openLink, openedLink] $ \operation ->

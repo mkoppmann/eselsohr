@@ -188,7 +188,7 @@ Durability after a power loss and secure erasure are not verified, and on macOS,
 
 ### Requirement: Error categories
 An unknown bearer, a missing ancestor, a rejected chain, and a refused operation SHALL be denials.
-Malformed or duplicate rows, inconsistent roots, and an exhausted revision mean that the collection is corrupt, a block that outlasts the wait means that it is busy, and every other storage failure that it is unavailable.
+Malformed or duplicate rows, inconsistent roots, an exhausted revision, and a change that reaches no row mean that the collection is corrupt, a block that outlasts the wait means that it is busy, and every other storage failure that it is unavailable.
 No error contains submitted or stored values.
 
 #### Scenario: A duplicate article row
