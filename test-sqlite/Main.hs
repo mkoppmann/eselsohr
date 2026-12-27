@@ -52,7 +52,8 @@ main = do
         -- A build that ignores the flags of cabal.project contains full-text search and other unused parts.
         [option | Only option <- options, any (`Text.isPrefixOf` option) ["ENABLE_", "USE_URI"]] @?= []
 
-    suiteMain . localOption (mkTimeout 5000000) $
+    -- Shorter than 'commandWait', so a command fails its test if it ignores the shorter wait that the test gives it.
+    suiteMain . localOption (mkTimeout 9000000) $
         testGroup
             "SQLite"
             [ -- The file and its values
