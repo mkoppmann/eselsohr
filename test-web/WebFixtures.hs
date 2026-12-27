@@ -58,10 +58,11 @@ import Eselsohr.Web.Server qualified as Server
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)
 import GHC.IO.Handle (hDuplicate, hDuplicateTo)
 import GHC.Stack (HasCallStack)
-import Network.HTTP.Types (ResponseHeaders, statusCode)
+import Network.HTTP.Types (statusCode)
 import Network.Wai (Application, Request, RequestBodyLength (..), defaultRequest, requestBodyLength, requestHeaders, requestMethod, responseHeaders, responseStatus, responseToStream, setRequestBodyChunks)
 import Network.Wai.Internal (ResponseReceived (..))
 import Paths (osPath)
+import RawHttp (Exchange (..))
 import System.IO (BufferMode (..), SeekMode (..), hClose, hSeek, hSetBuffering, stderr)
 import System.IO.Temp (withSystemTempDirectory, withSystemTempFile)
 import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, (@?=))
@@ -107,12 +108,6 @@ anchorOf = Text.takeWhileEnd (/= '-') . renderArticleId
 ------------------------------------------------------------------------
 -- Requests
 ------------------------------------------------------------------------
-
-data Exchange = Exchange
-    { exchangeStatus :: Int
-    , exchangeHeaders :: ResponseHeaders
-    , exchangeBody :: ByteString
-    }
 
 -- | The application of a server that can’t find titles.
 application :: (Text -> IO ()) -> CollectionHost -> Application
@@ -179,10 +174,12 @@ capturingStandardError action = withSystemTempFile "eselsohr-stderr" $ \_ file -
 -- Assertions
 ------------------------------------------------------------------------
 
+-- | A failure shows the bodies only from shortly before their first difference.
 assertSameResponse :: (HasCallStack) => Exchange -> Exchange -> Assertion
-assertSameResponse expected response =
-    (exchangeStatus response, exchangeHeaders response, exchangeBody response)
-        @?= (exchangeStatus expected, exchangeHeaders expected, exchangeBody expected)
+assertSameResponse expected response = shown response @?= shown expected
+  where
+    shown answer = (exchangeStatus answer, exchangeHeaders answer, ByteString.take 200 (ByteString.drop (same - 40) (exchangeBody answer)))
+    same = length (takeWhile id (ByteString.zipWith (==) (exchangeBody expected) (exchangeBody response)))
 
 assertContains :: (HasCallStack) => ByteString -> ByteString -> Assertion
 assertContains html needle = assertBool ("missing " <> Char8.unpack needle) (needle `ByteString.isInfixOf` html)

@@ -28,7 +28,7 @@ import Holders
 import Markup (attribute, elements)
 import Network.Wai (RequestBodyLength (..), requestBodyLength)
 import Network.Wai.Handler.Warp (defaultSettings, testWithApplicationSettings)
-import RawHttp (RawResponse (..), exchange, exchangeBytes, request)
+import RawHttp (exchange, exchangeBytes, request)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, testCase, (@?=))
 import WebFixtures
@@ -127,7 +127,7 @@ bodyTests =
             let form declared = request "POST" ("/b/" <> encodeUtf8 (bearerOf owner) <> "/add") ["Content-Length: " <> Char8.pack (show declared)] body
             testWithApplicationSettings (serverSettings ignoreMessages defaultSettings) (pure (serverOf owner (hostOf owner))) $ \port -> do
                 unchanged owner (exchangeBytes (fromIntegral port) (form (ByteString.length body + 1)) >>= (@?= ""))
-                exchange (fromIntegral port) (form (ByteString.length body)) >>= (@?= 303) . rawStatus
+                exchange (fromIntegral port) (form (ByteString.length body)) >>= (@?= 303) . exchangeStatus
         , testCase "a body without a declared length or with a different one stores nothing" . withOwner $ \owner ->
             unchanged owner . forM_ [(ChunkedBody, 411), (KnownLength (size + 1), 400), (KnownLength (size - 1), 400)] $ \(declared, status) -> do
                 form <- formTo owner "/add" body
