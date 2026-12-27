@@ -18,7 +18,6 @@ module Eselsohr.Store.SQLite.Check
 
 import Control.Exception (IOException, handle)
 import Control.Monad (unless, void)
-import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.Int (Int64)
@@ -27,8 +26,7 @@ import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Id (CollectionId)
 import Eselsohr.Store.SQLite.Internal.Steps (inOrder)
 import Eselsohr.Store.SQLite.Open (OpenError (..), storedIdentity)
-import Eselsohr.Store.SQLite.Schema (checkSchemaObjects, checkSchemaVersion)
-import Eselsohr.Store.SQLite.Schema qualified as Schema
+import Eselsohr.Store.SQLite.Schema (hasKnownObjects, hasKnownVersion)
 import System.IO (Handle, SeekMode (..), hFileSize, hSeek)
 
 -- | Why a copy is refused, in the order of the checks. 'Damaged' also reports a file that can’t be read for another reason.
@@ -103,16 +101,10 @@ distrustPages :: Connection -> IO (Either CopyError ())
 distrustPages connection = databaseCheck (Right () <$ SQL.execute_ connection "PRAGMA cell_size_check = ON")
 
 checkVersion :: Connection -> IO (Either CopyError ())
-checkVersion = fmap (first schemaError) . checkSchemaVersion
+checkVersion connection = databaseCheck ((`unless` Left UnsupportedVersion) <$> hasKnownVersion connection)
 
 checkSchema :: Connection -> IO (Either CopyError ())
-checkSchema = fmap (first schemaError) . checkSchemaObjects
-
-schemaError :: Schema.SchemaError -> CopyError
-schemaError = \case
-    Schema.UnsupportedVersion -> UnsupportedVersion
-    Schema.ForeignSchema -> ForeignSchema
-    _ -> Damaged
+checkSchema connection = databaseCheck ((`unless` Left ForeignSchema) <$> hasKnownObjects connection)
 
 ------------------------------------------------------------------------
 -- With the known schema

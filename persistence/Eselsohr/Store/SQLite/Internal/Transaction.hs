@@ -7,7 +7,8 @@ Only 'reading' and 'writing' reach the connection, and only a t'WriteTx' can use
 The function that 'reading' gets must change nothing and not return the connection, which nothing checks.
 
 The runners commit successful results, and roll back failures while preserving unexpected exceptions.
-The caller must use the connection exclusively and leave its opening callback on failure, so that the connection closes.
+The connection has to come from 'Eselsohr.Store.SQLite.Open.withExistingFile', which sets and checks what every transaction relies on, such as foreign keys.
+The caller must use it exclusively and leave its opening callback on failure, so that the connection closes.
 
 If another connection blocks the start or the commit, the runners wait for it for a limited time before they fail with 'StoreBusy'.
 The action runs once, after the wait for the start, so its queries and its clock see the state that the other connection left behind.
@@ -36,7 +37,7 @@ module Eselsohr.Store.SQLite.Internal.Transaction
     ) where
 
 import Control.Exception (SomeException, catch, mask, throwIO, try)
-import Control.Monad (ap, join, unless, void)
+import Control.Monad (ap, join, unless, void, when)
 import Data.Bifunctor (first)
 import Data.Int (Int64)
 import Data.Text (Text)
@@ -48,6 +49,7 @@ import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Codec (CodecError, catchConversionErrors)
 import Eselsohr.Store.SQLite.Holder (Holder (..))
+import Eselsohr.Store.SQLite.Internal.Steps (inOrder)
 import Eselsohr.Store.SQLite.Wait (Wait, requestWait, whileBlocked)
 
 ------------------------------------------------------------------------
@@ -120,26 +122,34 @@ runTransaction mode wait connection action = mask $ \restore -> do
             finishTransaction connection outcome
 
 beginTransaction :: TxMode -> Wait -> Connection -> IO (Either StoreError ())
-beginTransaction mode wait connection = do
-    ready <- join <$> waitCheck wait (checkReady mode connection)
-    case ready of
-        Left err -> pure (Left err)
-        Right () -> do
-            let begin = case mode of
-                    ReadMode -> "BEGIN DEFERRED"
-                    WriteMode -> "BEGIN IMMEDIATE"
-            waitCheck wait (SQL.execute_ connection begin)
+beginTransaction mode wait connection = inOrder $ case mode of
+    ReadMode -> [checkInactive connection, begin "BEGIN DEFERRED"]
+    WriteMode -> [checkInactive connection, join <$> waitCheck wait (configureWrite connection), begin "BEGIN IMMEDIATE"]
+  where
+    begin = waitCheck wait . SQL.execute_ connection
+
+checkInactive :: Connection -> IO (Either StoreError ())
+checkInactive connection = do
+    autocommit <- Direct.getAutoCommit (connectionHandle connection)
+    pure (unless autocommit (Left StoreTransactionActive))
 
 runBody :: TxMode -> Connection -> IO (Either StoreError a) -> IO (Either StoreError a)
 runBody mode connection action = do
-    settings <- join <$> waitCheck requestWait (lockForReading connection >> checkSettings mode connection)
-    case settings of
+    ready <- join <$> waitCheck requestWait (lockForReading connection >> checkJournal mode connection)
+    case ready of
         Left err -> pure (Left err)
         Right () -> action
 
 -- | Take the read lock before the action, because a DEFERRED transaction takes it only in its first query.
 lockForReading :: Connection -> IO ()
 lockForReading connection = void (SQL.query_ connection "PRAGMA main.schema_version" :: IO [Only Int64])
+
+-- | Another program can change the journal mode of the file until a write locks it. A read works with every mode.
+checkJournal :: TxMode -> Connection -> IO (Either StoreError ())
+checkJournal ReadMode _ = pure (Right ())
+checkJournal WriteMode connection = do
+    journal <- SQL.query_ connection "PRAGMA main.journal_mode"
+    pure (unless (journal == [Only ("delete" :: Text)]) (Left StoreFault))
 
 commitOnSuccess :: Connection -> Either StoreError a -> IO (Either StoreError a)
 commitOnSuccess _ (Left err) = pure (Left err)
@@ -150,29 +160,13 @@ commitOnSuccess connection (Right value) = do
         Left StoreBusy -> Left StoreBusy
         Left _ -> Left StoreUnconfirmed
 
+-- | A rollback that fails changes nothing about the result, because closing the connection rolls back too.
 finishTransaction :: Connection -> Either SomeException (Either StoreError a) -> IO (Either StoreError a)
 finishTransaction _ (Right (Right value)) = pure (Right value)
 finishTransaction connection outcome = do
-    rolledBack <- rollbackIfActive connection
-    case outcome of
-        Left exception -> throwIO exception
-        Right result -> pure (either (const (Left StoreFault)) (const result) rolledBack)
-
-rollbackIfActive :: Connection -> IO (Either StoreError ())
-rollbackIfActive connection = storeCheck $ do
-    autocommit <- Direct.getAutoCommit (connectionHandle connection)
-    unless autocommit (SQL.execute_ connection "ROLLBACK")
-
-checkReady :: TxMode -> Connection -> IO (Either StoreError ())
-checkReady mode connection = do
-    autocommit <- Direct.getAutoCommit (connectionHandle connection)
-    if not autocommit
-        then pure (Left StoreTransactionActive)
-        else do
-            settings <- checkSettings mode connection
-            case (settings, mode) of
-                (Right (), WriteMode) -> configureWrite connection
-                _ -> pure settings
+    active <- not <$> Direct.getAutoCommit (connectionHandle connection)
+    when active . void $ storeCheck (SQL.execute_ connection "ROLLBACK")
+    either throwIO pure outcome
 
 configureWrite :: Connection -> IO (Either StoreError ())
 configureWrite connection = do
@@ -186,23 +180,6 @@ configureWrite connection = do
 validateWriteSettings :: [Only Int64] -> [Only Int64] -> Either StoreError ()
 validateWriteSettings [Only 3] [Only 1] = Right ()
 validateWriteSettings _ _ = Left StoreFault
-
-checkSettings :: TxMode -> Connection -> IO (Either StoreError ())
-checkSettings mode connection = do
-    foreignKeys <- SQL.query_ connection "PRAGMA foreign_keys"
-    trustedSchema <- SQL.query_ connection "PRAGMA trusted_schema"
-    busyTimeout <- SQL.query_ connection "PRAGMA busy_timeout"
-    journal <- SQL.query_ connection "PRAGMA main.journal_mode"
-    pure (validateSettings mode foreignKeys trustedSchema busyTimeout journal)
-
-validateSettings :: TxMode -> [Only Int64] -> [Only Int64] -> [Only Int64] -> [Only Text] -> Either StoreError ()
-validateSettings mode [Only 1] [Only 0] [Only 0] [Only journal]
-    | journal `elem` supported = Right ()
-  where
-    supported = case mode of
-        ReadMode -> ["delete", "truncate", "persist", "memory", "wal"]
-        WriteMode -> ["delete"]
-validateSettings _ _ _ _ _ = Left StoreFault
 
 -- | Repeat a step while another connection blocks it, which must change nothing in this case.
 waitCheck :: Wait -> IO a -> IO (Either StoreError a)

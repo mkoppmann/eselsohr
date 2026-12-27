@@ -81,18 +81,12 @@ settingTests =
                     Direct.getAutoCommit (connectionHandle connection) >>= (@?= False)
                     SQL.query_ connection "SELECT DISTINCT revision FROM article" >>= (@?= [Only (21 :: Int64)])
                 writeSettings connection >>= (@?= [2, 0])
-        , testCase "a connection with other settings is refused and stays as it is"
-            $ forM_
-                ( [(operation, setting) | operation <- [readStored, write], setting <- ["foreign_keys = OFF", "trusted_schema = ON", "busy_timeout = 1", "journal_mode = OFF"]]
-                    <> [(write, "journal_mode = " <> mode) | mode <- ["TRUNCATE", "PERSIST", "MEMORY", "WAL"]]
-                )
-            $ \(operation, setting) -> withStored $ \connection -> do
-                mapM_ (SQL.execute_ connection) otherSettings
-                void (SQL.query_ connection ("PRAGMA " <> setting) :: IO [[SQLData]])
+        , testCase "a write to a file with another journal mode is refused and leaves the mode" $
+            forM_ ["OFF", "TRUNCATE", "PERSIST", "MEMORY", "WAL"] $ \mode -> withStored $ \connection -> do
+                void (SQL.query_ connection ("PRAGMA journal_mode = " <> mode) :: IO [[SQLData]])
                 before <- journalMode connection
-                operation (holderOf connection 2) >>= (@?= Left StoreFault)
+                write (holderOf connection 2) >>= (@?= Left StoreFault)
                 journalMode connection >>= (@?= before)
-                writeSettings connection >>= (@?= [2, 0])
                 assertUnchanged connection
         , testCase "an operation runs with the masking state of its caller" . withStored $ \connection ->
             forM_ [readStored, write] $ \operation -> do

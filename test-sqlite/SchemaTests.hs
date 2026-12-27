@@ -31,28 +31,26 @@ schemaTests =
     testGroup
         "Schema"
         [ testCase "initialize once, preserve the identity, and create no grants" . withEmptyDatabase $ \_ root connection -> do
-            install connection collection >>= (@?= Right ())
-            checkSchemaVersion connection >>= (@?= Right ())
+            install connection collection >>= (@?= True)
+            hasKnownVersion connection >>= (@?= True)
+            hasKnownObjects connection >>= (@?= True)
             SQL.query_ connection "SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name" >>= (@?= map Only (["article", "article_tag", "capability", "capability_permission", "collection_meta"] :: [Text]))
             SQL.query_ connection "SELECT collection_id FROM collection_meta" >>= (@?= [Only collectionBytes])
             SQL.query_ connection "SELECT count(*) FROM capability" >>= (@?= [Only (0 :: Int)])
 
-            install connection otherCollection >>= (@?= Left NonEmptyDatabase)
+            install connection otherCollection >>= (@?= False)
             withExistingCollection root collection (\_ -> pure ()) >>= (@?= Right ())
-        , testCase "installation outside a transaction changes nothing" . withEmptyDatabase $ \_ _ connection -> do
-            installSchema connection collection >>= (@?= Left NoTransaction)
-            assertEmpty connection
         , testCase "an existing object is preserved" . withEmptyDatabase $ \_ _ connection -> do
             SQL.execute_ connection "CREATE TABLE sqliteXexisting (value TEXT)"
             SQL.execute_ connection "INSERT INTO sqliteXexisting VALUES ('keep')"
 
-            install connection collection >>= (@?= Left NonEmptyDatabase)
+            install connection collection >>= (@?= False)
             SQL.query_ connection "SELECT name FROM sqlite_schema" >>= (@?= [Only ("sqliteXexisting" :: Text)])
             SQL.query_ connection "SELECT value FROM sqliteXexisting" >>= (@?= [Only ("keep" :: Text)])
         , testCase "nonzero versions reject initialization of an otherwise empty database" . withEmptyDatabase $ \_ _ connection -> do
             forM_ [-1, 1, 2, 2147483647 :: Int64] $ \version -> do
                 setVersion connection version
-                install connection collection >>= (@?= Left NonEmptyDatabase)
+                install connection collection >>= (@?= False)
                 SQL.query_ connection "PRAGMA user_version" >>= (@?= [Only version])
                 SQL.query_ connection "SELECT count(*) FROM sqlite_schema" >>= (@?= [Only (0 :: Int)])
         , testCase "unsupported collection versions never reach the callback or change the file" . withEmptyDatabase $ \path root connection -> do
@@ -183,7 +181,7 @@ constraintTests =
 ------------------------------------------------------------------------
 
 -- | Commit whatever the installation left behind, so that a rejected one must not have changed anything itself.
-install :: Connection -> CollectionId -> IO (Either SchemaError ())
+install :: Connection -> CollectionId -> IO Bool
 install connection = SQL.withImmediateTransaction connection . installSchema connection
 
 assertConstraint :: IO () -> Assertion
