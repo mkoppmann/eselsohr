@@ -26,6 +26,7 @@
   os-string,
   process,
   ram,
+  sqlite,
   sqlite-simple,
   tasty,
   tasty-hunit,
@@ -78,6 +79,7 @@ mkDerivation {
     wai
     warp
   ];
+  librarySystemDepends = [ sqlite ];
   executableHaskellDepends = [
     base
     bytestring

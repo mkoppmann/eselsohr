@@ -17,7 +17,7 @@ note() { echo "[cloud-setup ${SECONDS}s] $*"; }
 system_packages() {
     apt-get update -qq
     DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-        build-essential curl libffi-dev libgmp-dev libncurses-dev pkg-config unzip xz-utils zlib1g-dev
+        build-essential curl libffi-dev libgmp-dev libncurses-dev libsqlite3-dev pkg-config unzip xz-utils zlib1g-dev
 }
 
 # Unpack the archive at URL with the checksum SHA256 into the directory TARGET.

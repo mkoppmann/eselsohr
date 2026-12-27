@@ -9,7 +9,7 @@ Nobody can expect a fix of the bindings anymore, and a fix of SQLite needs a rel
 
 - Replace both libraries by a component of our own, which binds only the functions of SQLite that Eselsohr uses.
 - **BREAKING**: link the SQLite of the system, so building needs its header, and the executable its shared library.
-- Remove the modules for virtual tables, such as those of full-text search, from each connection, because a system builds SQLite with more parts than Eselsohr uses.
+- Refuse a file with a virtual table, such as one for full-text search, because a system builds SQLite with more parts than Eselsohr needs.
 - Stop at the start if the SQLite of the system is too old.
 - Stop comparing SQLite with the advisories of Debian, since the system updates it.
 
@@ -21,7 +21,7 @@ None.
 
 ### Modified Capabilities
 
-- `collection-storage`: where SQLite comes from, and which parts of it a connection offers.
+- `collection-storage`: where SQLite comes from, and which parts of it a file can use.
 - `development-workflow`: the comparison with advisories no longer covers SQLite.
 - `module-authority`: one component may contain foreign imports.
 - `nix-packaging`: SQLite comes from nixpkgs, like the other C libraries.

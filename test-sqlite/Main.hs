@@ -10,6 +10,7 @@ import AuthorityTests (authorityTests)
 import BackupDirectoryTests (backupDirectoryTests)
 import BackupTests (backupTests)
 import BearerTests (bearerTests)
+import BindingTests (bindingTests)
 import CheckTests (checkTests)
 import CleanupTests (cleanupTests)
 import CodecTests (codecTests)
@@ -56,7 +57,9 @@ main = do
     suiteMain . localOption (mkTimeout 9000000) $
         testGroup
             "SQLite"
-            [ -- The file and its values
+            [ -- The library that reads the file
+              bindingTests
+            , -- The file and its values
               openingTests
             , metadataTests
             , lifetimeTests

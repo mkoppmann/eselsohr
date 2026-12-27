@@ -17,6 +17,8 @@ on:
       - scripts/test-systemd.sh
       # The NixOS module reads these files.
       - contrib/**
+      # Nixpkgs has another version of SQLite than Ubuntu.
+      - sqlite/**
       # Only the tests in virtual machines and with a container run the fetching of titles with a real network.
       - app/**
       - fetch/**

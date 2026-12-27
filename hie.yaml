@@ -9,6 +9,8 @@ cradle:
         component: "test:eselsohr-test"
       - path: "./test-support"
         component: "eselsohr:lib:test-support"
+      - path: "./sqlite"
+        component: "eselsohr:lib:sqlite"
       - path: "./persistence"
         component: "eselsohr:lib:persistence"
       - path: "./runtime"

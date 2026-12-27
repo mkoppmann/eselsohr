@@ -43,11 +43,16 @@ Each system chooses the version and the options of its SQLite.
 So Eselsohr sets and checks every setting that it relies on, as before, and the tests run with the versions of Ubuntu, macOS, and nixpkgs.
 SQLite 3.44 is the oldest one that knows all statements, and the tests run on Ubuntu 24.04 with 3.45 and on macOS 26.
 
-### No modules for virtual tables
+### No virtual tables
 
-Many weaknesses of SQLite are in full-text search, which systems include, and a foreign file can define a table that uses it.
-SQLite can remove the modules of these tables from a connection, regardless of how it was built.
-Only those that it adds by itself for a query remain, such as `pragma_table_info`, which read nothing from the file that other statements don’t.
+Many weaknesses of SQLite are in full-text search and other extensions, which systems include, and a file can define a virtual table that uses them.
+So Eselsohr looks at the schema of a collection first, and doesn’t open it if there is such a table.
+
+Besides, each statement is prepared with `SQLITE_PREPARE_NO_VTAB`, and SQLite then refuses it if it uses a virtual table, also through a view or a trigger.
+This isn’t enough alone, because SQLite 3.45 lets a constraint call functions that read these tables on their own.
+
+- SQLite can also remove the modules of these tables from a connection, but functions of full-text search remain and then use freed memory.
+- Each opening could compare the whole schema, as a restore does, but the file belongs to Eselsohr, and an additional index does no harm.
 
 ### No comparison with advisories
 
