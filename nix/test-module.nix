@@ -28,11 +28,11 @@ let
             pass
   '';
 
-  # The block of OPERATING.md that begins with these commands.
+  # The block of docs/operating.md that begins with these commands.
   replace =
     let
       start = "systemctl stop eselsohr\n(umask 077; ";
-      afterStart = lib.elemAt (lib.splitString "\n```shell\n${start}" (builtins.readFile ../OPERATING.md)) 1;
+      afterStart = lib.elemAt (lib.splitString "\n```shell\n${start}" (builtins.readFile ../docs/operating.md)) 1;
     in
     pkgs.writeText "replace" "${start}${lib.head (lib.splitString "```" afterStart)}";
 in

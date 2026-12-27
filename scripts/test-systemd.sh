@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs EXECUTABLE with the files for systemd, or ARCHIVE of scripts/pack-release.sh, by the commands of the README and OPERATING.md, and tries the result.
+# Installs EXECUTABLE with the files for systemd, or ARCHIVE of scripts/pack-release.sh, by the commands of docs/installing.md and docs/operating.md, and tries the result.
 # It needs root and removes nothing afterward, so run it only on a machine that you throw away, such as a runner of CI.
 set -euo pipefail
 
@@ -16,12 +16,12 @@ if id eselsohr >/dev/null 2>&1; then die "This machine already has a user eselso
 origin=https://bookmarks.example.org
 backups=/var/lib/eselsohr-backup
 
-# Print the first commands of the README or OPERATING.md whose first line begins with START.
+# Print the first commands of docs/installing.md or FILE whose first line begins with START.
 commands() { # START [FILE]
     awk -v start="$1" '
         /^```/ { if (found) exit; fence = NR; next }
         NR == fence + 1 && index($0, start) == 1 { found = 1 }
-        found' "${2:-README.md}" | grep .
+        found' "${2:-docs/installing.md}" | grep .
 }
 
 request() { # PATH [ARGUMENT...]
@@ -36,7 +36,7 @@ connect_as() { # GROUP
     echo "$status"
 }
 
-echo "The commands of the README install Eselsohr"
+echo "The commands of docs/installing.md install Eselsohr"
 work=$(mktemp -d)
 installation=$(commands 'useradd ')
 if [[ $source == *.tar.gz ]]; then
@@ -74,8 +74,8 @@ systemctl start eselsohr
 page=$(request "$owner")
 [[ $page == *'Migratory birds'* && $page != *'Freshwater fish'* ]] || die "The page contains: $page"
 
-echo "The commands of OPERATING.md update the service, which then checks and opens the collection"
-update=$(commands 'install -m 755' OPERATING.md)
+echo "The commands of docs/operating.md update the service, which then checks and opens the collection"
+update=$(commands 'install -m 755' docs/operating.md)
 directory=$(dirname "$(find "$work" -name eselsohr -type f)")
 invocation=$(systemctl show --property=InvocationID --value eselsohr)
 rm /usr/local/bin/eselsohr
@@ -117,12 +117,12 @@ found=$(journalctl --output=cat _SYSTEMD_INVOCATION_ID="$invocation" | sort)
 found=$(as_service eselsohr)
 [[ $found == */var/lib/eselsohr/collections* && $found != *"$backups"* ]] || die "A command finds: $found"
 
-echo "Without systemd, the other commands of the README run Eselsohr as its user"
+echo "Without systemd, the other commands of docs/installing.md run Eselsohr as its user"
 # The user exists already.
 installation=$(commands 'install -m 755' | grep -v '^useradd ')
 (cd "$directory" && sh -ec "$installation")
-eval "$(commands 'as_service() {' <(sed '1,/^On Linux without systemd/d' README.md))"
-[[ $(declare -f as_service) != *systemd-run* ]] || die "The README contains no function for servers without systemd."
+eval "$(commands 'as_service() {' <(sed '1,/^On Linux without systemd/d' docs/installing.md))"
+[[ $(declare -f as_service) != *systemd-run* ]] || die "docs/installing.md contains no function for servers without systemd."
 owner=$(as_service eselsohr create-collection | grep "^$origin") || die "There is no owner URL."
 [ "$(stat --format '%U %a' /srv/eselsohr/collections/*.sqlite)" = 'eselsohr 600' ] || die "The collection doesn’t belong to the user."
 [ "$(as_service prlimit --core --raw --noheadings --output SOFT,HARD)" = '1 1' ] || die "Core dumps are possible."

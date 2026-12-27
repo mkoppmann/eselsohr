@@ -6,7 +6,7 @@
 | --- | --- |
 | `src/`, `persistence/`, `runtime/`, `fetch/`, `web/`, `app/` | the [components](architecture.md#components) of the application |
 | `test*/` | the tests, see [below](#tests-and-checks) |
-| `docs/` | explanations for people who want to understand the code |
+| `docs/` | guides for operators, and explanations for those who want to understand the code |
 | `openspec/` | what Eselsohr does, and the plans for changes, see [below](#specs-and-changes) |
 | `contrib/` | the files for systemd, nginx, and Caddy |
 | `nix/`, `flake.nix` | the package, the NixOS module, and the container image, with their tests |
@@ -14,7 +14,7 @@
 | `.github/workflows/` | what GitHub runs |
 | `.agents/`, `.claude/` | instructions for coding agents, which OpenSpec generates |
 
-The [README](../README.md) is for everybody who wants to try or install Eselsohr, [OPERATING.md](../OPERATING.md) for those who run it, and [AGENTS.md](../AGENTS.md) for those who change the code, whether people or agents.
+The [README](../README.md) is for everybody who wants to try Eselsohr, the guides for [installing](installing.md) and [operating](operating.md) are for those who run it, and [AGENTS.md](../AGENTS.md) for those who change the code, whether people or agents.
 
 ## Reading the code
 

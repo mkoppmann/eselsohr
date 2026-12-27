@@ -159,7 +159,7 @@ An earlier Eselsohr must not serve these collections, because it opens them and 
 
 A restored backup contains the state from its time.
 A link that was opened since then works again at the sent address and can be opened by whoever has it, while the new address doesn’t work, and additions since then don’t count anymore.
-Only trusted state outside of the backup could prevent this, as for revoked links, so [OPERATING.md](../../../../OPERATING.md#restoring-a-backup) has to say it.
+Only trusted state outside of the backup could prevent this, as for revoked links, so [docs/operating.md](../../../../docs/operating.md#restoring-a-backup) has to say it.
 
 ## Risks / Trade-offs
 

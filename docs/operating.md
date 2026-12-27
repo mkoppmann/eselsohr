@@ -8,7 +8,7 @@ Whoever knows the path of a page has access to it, so neither proxy logs these p
 If strangers can reach the server, choose nginx, because Caddy doesn’t limit clients.
 nginx answers with the status 429 if a client sends more than five requests per second for a while, or more than 50 at once, and counts IPv6 addresses with the same first 64 bits as one client.
 
-Run the commands below as root in this repository or in the directory of the release, where `HOST` is the host of the public origin.
+Run the commands below as root in a clone of this repository or in the directory of the release, where `HOST` is the host of the public origin.
 With the container, without systemd, or if the service uses a port instead of its socket, first write the address of the port or the path of the socket into the file, as a comment there shows.
 Without systemd, replace each `systemctl` by the command of your init system, such as `service nginx reload`.
 
@@ -16,7 +16,7 @@ Without systemd, replace each `systemctl` by the command of your init system, su
 
 Get a certificate first, for example with `certbot certonly --nginx -d HOST`.
 Don’t leave out `certonly`, because certbot otherwise changes the configuration, and nginx then logs paths.
-On Debian and Ubuntu, these commands then install [eselsohr.conf](contrib/nginx/eselsohr.conf), which expects the certificate where certbot stores it:
+On Debian and Ubuntu, these commands then install [eselsohr.conf](../contrib/nginx/eselsohr.conf), which expects the certificate where certbot stores it:
 
 ```shell
 usermod --append --groups eselsohr www-data  # not with the container
@@ -30,7 +30,7 @@ If nginx answers with the status 502, check this group and the address in the fi
 
 Caddy gets the certificate itself, and thereby accepts the terms of the certificate authority.
 It needs at least version 2.8, which [its own packages](https://caddyserver.com/docs/install) contain, but not those of Debian 13 and Ubuntu 24.04.
-If it already serves other websites, add each block of this [Caddyfile](contrib/caddy/Caddyfile) to its configuration by hand.
+If it already serves other websites, add each block of this [Caddyfile](../contrib/caddy/Caddyfile) to its configuration by hand.
 Without the settings of the first block, Caddy logs paths, and every user of the server can change its configuration.
 If it serves no others, these commands replace its configuration:
 
@@ -72,7 +72,7 @@ How to run it depends on the installation:
 
 * on NixOS, as root: `eselsohr-backup COLLECTION`, and the others in the same way
 * with the container: `docker exec eselsohr eselsohr backup COLLECTION`
-* with the executable, as root: `as_service eselsohr backup COLLECTION`, with the function from the [installation](README.md#executable) with or without systemd
+* with the executable, as root: `as_service eselsohr backup COLLECTION`, with the function from the [installation](installing.md#executable) with or without systemd
 
 Only `backup-all` runs in another way, see [Backups](#backups).
 
@@ -95,7 +95,7 @@ offline() {
 
 Replace the origin, and also `source` if the [backups](#backups) are in another directory.
 If you store none, leave out `--mount` with its value.
-The option `--log-driver none` keeps backups and owner URLs out of Docker’s log.
+The option `--log-driver none` keeps backups and owner links out of Docker’s log.
 
 ## Backups
 
@@ -113,7 +113,7 @@ Let it run every day:
   ```
 
 * Without systemd, prepare one with `install -d -m 700 -o eselsohr -g eselsohr /var/lib/eselsohr-backup`, and let root run `as_service /usr/local/bin/eselsohr backup-all /var/lib/eselsohr-backup`.
-  An executable script in `/etc/cron.daily`, whose name must not contain a dot, also has to define this [function](README.md#executable).
+  An executable script in `/etc/cron.daily`, whose name must not contain a dot, also has to define this [function](installing.md#executable).
 
 Every installation needs its own directory.
 If it is on another disk or a network drive, use one below the mount point, so that the command fails while it isn’t mounted, and a file system with permissions, so that other users can’t read the backups.
@@ -219,7 +219,7 @@ To go back, restore the previous `flake.lock`, and repeat the second one.
 
 ### Container
 
-Build and load the image as for the [installation](README.md#container-image).
+Build and load the image as for the [installation](installing.md#container-image).
 These commands then stop the container and keep it for the way back:
 
 ```shell
@@ -245,7 +245,7 @@ Before the next update, remove the previous container with `docker rm eselsohr-p
 
 ### Executable
 
-Download or build the new version as for the [installation](README.md#executable), but in another directory than the previous one, which you keep.
+Download or build the new version as for the [installation](installing.md#executable), but in another directory than the previous one, which you keep.
 With systemd, root runs these commands in the new directory instead of those of the installation, or in the previous one to go back:
 
 ```shell
@@ -276,7 +276,7 @@ If it refuses the backup for another reason, restore it on the old server again.
 ## Replacing the owner link
 
 If an owner link is lost or stolen, the [command](#running-commands) `reset-owner COLLECTION` replaces it while Eselsohr runs.
-It ends every previous link to the collection, also the shared ones, and prints a new owner URL.
+It ends every previous link to the collection, also the shared ones, and prints a new owner link.
 
 First make sure that the request comes from the owner, by other means than a link, because every link contains the name of the collection, encoded in Base64.
 [Restoring](#restoring-a-backup) an earlier backup brings the previous links back, also a stolen one.

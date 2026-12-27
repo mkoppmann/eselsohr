@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the container image and runs it with Docker, with commands of the README and OPERATING.md.
+# Builds the container image and runs it with Docker, with commands of docs/installing.md and docs/operating.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -44,20 +44,20 @@ request() { # PATH [ARGUMENT...]
     curl --silent --show-error --fail --max-time 10 "$address$1" "${@:2}"
 }
 
-# The commands of OPERATING.md for a second container, with the names of this test.
-documented=$(sed -e "s|--volumes-from eselsohr |--volumes-from $name |" -e "s|/var/backups/eselsohr|$backups|" OPERATING.md)
+# The commands of docs/operating.md for a second container, with the names of this test.
+documented=$(sed -e "s|--volumes-from eselsohr |--volumes-from $name |" -e "s|/var/backups/eselsohr|$backups|" docs/operating.md)
 definition=$(sed -n '/^offline() {$/,/^}$/p' <<<"$documented")
 daily=$(sed -n '/^ *docker run/{:a;/\\$/{N;ba};/ backup-all /p}' <<<"$documented")
 for command in "$definition" "$daily"; do
-    [[ $command == *"$name "*"$backups"* ]] || die "OPERATING.md contains: $command"
+    [[ $command == *"$name "*"$backups"* ]] || die "docs/operating.md contains: $command"
 done
 
 # Those for an update, whose first line begins with START.
 update() { # START
     local commands
-    commands=$(sed -n "/^$1/,/^\`\`\`/p" OPERATING.md | sed '$d' |
+    commands=$(sed -n "/^$1/,/^\`\`\`/p" docs/operating.md | sed '$d' |
         sed -e "s/eselsohr-previous/$name-previous/g" -e "s/ eselsohr\([ )]\|\$\)/ $name\1/g")
-    [[ $commands == *"$name-previous"* ]] || die "OPERATING.md contains no update that begins with: $1"
+    [[ $commands == *"$name-previous"* ]] || die "docs/operating.md contains no update that begins with: $1"
     bash -ec "$commands" >/dev/null
 }
 

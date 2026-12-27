@@ -94,7 +94,7 @@ Without `ReadArticles`, a URL that the collection already contains counts like a
 
 A link is an address, so it could end up wherever addresses are stored or sent:
 
-- The server writes no access log, its messages never contain a link, and the documented reverse proxies don’t log the paths of its pages, with the exceptions in [OPERATING.md](../OPERATING.md#reverse-proxy).
+- The server writes no access log, its messages never contain a link, and the documented reverse proxies don’t log the paths of its pages, with the exceptions in [the guide](operating.md#reverse-proxy).
 - The pages forbid the browser to cache them and to send their address to other websites.
 - The pages contain the link too, so these proxies don’t compress them, because their length could reveal a part of it, and write none to a temporary file.
 - The content security policy allows no scripts and no resources from other addresses.
@@ -117,11 +117,11 @@ A server in the operator’s network that has a public address still looks like 
 ## What this can’t prevent
 
 - Whoever gets a link can use it until it expires or somebody revokes it, or until somebody else has opened it if it is a one-time link.
-  If this is the owner link, the operator can [replace it](../OPERATING.md#replacing-the-owner-link).
+  If this is the owner link, the operator can [replace it](operating.md#replacing-the-owner-link).
 - Revoking a link doesn’t take back what somebody has already read, and restoring a backup undoes the revocations, the openings of one-time links, and the limited additions since then.
 - The operator can read and change every collection, and so can an attacker who controls the process or the data directory.
   Types and separate files only limit mistakes.
   The NixOS module, the service for systemd, and the container keep such a process from changing other files, but not from using the network.
 - The server can’t tell clients apart, so its limits for articles, links, connections, and fetches apply to all of them together.
-  Limiting a single client is left to the [reverse proxy](../OPERATING.md#reverse-proxy), which nginx does and Caddy doesn’t.
+  Limiting a single client is left to the [reverse proxy](operating.md#reverse-proxy), which nginx does and Caddy doesn’t.
 - If the clock of the server is set back, expired links work again.

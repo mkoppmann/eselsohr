@@ -7,7 +7,7 @@ Eselsohr 2 should stay small enough for one developer to understand the complete
 
 - `eselsohr.cabal` describes the package, with the domain in `src/`, its adapters in `persistence/`, `runtime/`, `fetch/`, and `web/`, and the executable in `app/`.
 - [docs/](docs/) explains the architecture, the security, and the repository to people, so change it together with what it describes.
-- [OPERATING.md](OPERATING.md) and `contrib/` are for operators, and tests run their commands and files.
+- [docs/installing.md](docs/installing.md), [docs/operating.md](docs/operating.md), and `contrib/` are for operators, and tests run their commands and files.
 - [openspec/specs/](openspec/specs/) describes what Eselsohr 2 does now, and its limits.
 - [openspec/changes/](openspec/changes/) contains one change per milestone, with its design and tasks. Finished ones are in `archive/`.
 - `openspec/decisions/` contains the questions that are open for the author, if there are any.
@@ -150,4 +150,4 @@ After a change of the code that fetches titles, `nix build .#checks.x86_64-linux
 Without KVM, as in the cloud sessions, the virtual machines take about nine minutes for the NixOS module, five for each of the four tests of a reverse proxy, and four for the titles.
 `nix/test-image.sh` builds the container image and tries it with Docker.
 The workflow `nix` runs all of this for such a pull request.
-These tests also run commands of the README and `OPERATING.md`, but a change of these two files alone doesn’t start them until the next night.
+These tests also run commands of the guides for installing and operating, but a change of these two files alone doesn’t start them until the next night.
