@@ -5,9 +5,9 @@ Description : Tests of storing backups and deleting old ones
 The files that the tests place in the directory before a run contain their own names, so that a changed one is noticed.
 What the command prints is tested in @test-app@.
 -}
-module BackupDirectoryTests (backupDirectoryTests, withCollections) where
+module BackupDirectoryTests (backupDirectoryTests) where
 
-import BackupTests (withStoredFile)
+import CollectionFiles
 import Control.Exception (IOException, try)
 import Control.Monad (forM, forM_)
 import Data.ByteString (ByteString)
@@ -23,20 +23,14 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time (UTCTime, addUTCTime, nominalDay)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
-import Database.SQLite.Simple (Only (..))
-import Database.SQLite.Simple qualified as SQL
-import Eselsohr.Id (CollectionId, renderCollectionId)
+import Eselsohr.Id (renderCollectionId)
 import Eselsohr.Store.SQLite.Backup (BackupError (..))
 import Eselsohr.Store.SQLite.BackupDirectory
 import Eselsohr.Store.SQLite.Check (CopyError (..), checkCopy)
-import Eselsohr.Store.SQLite.Codec (toCollectionBytes)
-import Eselsohr.Store.SQLite.Delete (deleteCollection)
-import Eselsohr.Store.SQLite.Holder (Holder (..))
-import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..))
-import LinkTree (bearerOf)
+import Eselsohr.Store.SQLite.Open (OpenError (..))
 import Numeric.Natural (Natural)
 import SqliteFixtures
-import System.Directory (copyFile, createDirectory, listDirectory, removeFile, renameDirectory, setModificationTime)
+import System.Directory (createDirectory, listDirectory, removeFile, renameDirectory, setModificationTime)
 import System.FilePath (takeDirectory, (</>))
 import System.IO (IOMode (..), hClose, openFile, withBinaryFile)
 import System.IO.Temp (withSystemTempDirectory)
@@ -171,29 +165,28 @@ runTests =
             backUpAll (pure now) (waitFor 0) 2 root (osPath target) >>= (@?= Just [])
             remaining target >>= (@?= [daysAgo 3, daysAgo 1, daysAgo 0])
         , testCase "a damaged collection keeps all backups, and the other one gets a new one" . withCollections $ \root target -> do
-            SQL.withConnection (pathOf root collection) $ \connection -> SQL.execute_ connection "CREATE VIEW additional AS SELECT * FROM article"
+            change ["CREATE VIEW additional AS SELECT * FROM article"] (pathIn root)
             place target (map daysAgo [33, 32, 31])
             runAt now root target >>= (@?= Just [(collection, NotBackedUp (Refused ForeignSchema))])
             remaining target >>= (@?= map daysAgo [33, 32, 31])
             remainingOf otherCollection target >>= (@?= [now])
         , testCase "a journal that names a backup as part of the same write doesn’t delete it" . withCollections $ \root target -> do
             place target [daysAgo 2, daysAgo 1]
-            let path = pathOf root collection
+            let path = pathIn root
             Char8.readFile path >>= Char8.writeFile (path <> "-journal") . journalNaming (target </> nameOf (daysAgo 1))
             finished <- runAt now root target
             remaining target >>= (@?= [daysAgo 2, daysAgo 1])
             finished @?= Just [(collection, NotBackedUp Interrupted)]
             remainingOf otherCollection target >>= (@?= [now])
         , testCase "a missing collection keeps all backups" . withCollections $ \root target -> do
-            removeFile (pathOf root collection)
+            removeFile (pathIn root)
             place target (map daysAgo [33, 32, 31])
             runAt now root target >>= (@?= Just [(collection, NotBackedUp (NotOpened Missing))])
             remaining target >>= (@?= map daysAgo [33, 32, 31])
             remainingOf otherCollection target >>= (@?= [now])
         , testCase "a deleted collection keeps its last backup for 30 days after the deletion" . withCollections $ \root target -> do
-            deleted <- withFileAt (pathOf root collection) $ \connection -> deleteCollection (Holder connection (bearerOf 1) (pure now))
-            deleted @?= Right (Right ())
-            setModificationTime (pathOf root collection) (begun (daysAgo 1))
+            deleteStored (pathIn root)
+            setModificationTime (pathIn root) (begun (daysAgo 1))
             place target (map daysAgo [33, 32])
             let inDays number = addUTCTime (number * nominalDay) now
 
@@ -205,18 +198,16 @@ runTests =
             remaining target >>= (@?= [])
         , testCase "a collection that is deleted during the run keeps its backup" . withCollections $ \root target -> do
             removeFile (pathOf root otherCollection)
-            deleted <- withFileAt (pathOf root collection) $ \connection -> deleteCollection (Holder connection (bearerOf 1) (pure now))
-            deleted @?= Right (Right ())
-            setModificationTime (pathOf root collection) (addUTCTime 5 now)
+            deleteStored (pathIn root)
+            setModificationTime (pathIn root) (addUTCTime 5 now)
             place target [daysAgo 1]
             clock <- newIORef now
             backUpAll (atomicModifyIORef' clock (\time -> (addUTCTime 10 time, time))) (waitFor 0) days root (osPath target) >>= (@?= Just [])
             remaining target >>= (@?= [daysAgo 1])
         , testCase "the deletion of another collection, whose file has this name, keeps all backups" . withCollections $ \root target -> do
-            deleted <- withFileAt (pathOf root collection) $ \connection -> deleteCollection (Holder connection (bearerOf 1) (pure now))
-            deleted @?= Right (Right ())
-            setIdentity (pathOf root collection) otherCollection
-            setModificationTime (pathOf root collection) (begun (daysAgo 31))
+            deleteStored (pathIn root)
+            setIdentity otherCollection (pathIn root)
+            setModificationTime (pathIn root) (begun (daysAgo 31))
             place target [daysAgo 32]
             runAt now root target >>= (@?= Just [(collection, NotBackedUp (Refused InvalidIdentity))])
             remaining target >>= (@?= [daysAgo 32])
@@ -258,7 +249,7 @@ runTests =
         , testCase "a missing directory is an error" . withCollections $ \root target ->
             runAt now root (target </> "missing") >>= (@?= Nothing)
         , testCase "a missing directory of the collections is an error" . withCollections $ \root target -> do
-            renameDirectory (takeDirectory (pathOf root collection)) (target </> "moved")
+            renameDirectory (takeDirectory (pathIn root)) (target </> "moved")
             runAt now root target >>= (@?= Nothing)
         , testCase "a copy that can’t be read completely leaves no file" . withSystemTempDirectory "eselsohr-backups" $ \target -> do
             copy <- openFile "/dev/null" ReadMode
@@ -274,31 +265,15 @@ runTests =
     remainingOf owner target = map begun . filter ((== owner) . backedUp) <$> backupsIn target
     backupsIn target = concatMap (maybe [] pure . parseBackupFileName . osPath) <$> listDirectory target
 
-withCollections :: (CollectionDirectory -> FilePath -> IO a) -> IO a
-withCollections use = withStoredFile $ \_ root -> do
-    let path = pathOf root otherCollection
-    copyFile (pathOf root collection) path
-    setIdentity path otherCollection
-    withSystemTempDirectory "eselsohr-backups" (use root)
-
-setIdentity :: FilePath -> CollectionId -> IO ()
-setIdentity path identity = SQL.withConnection path $ \connection ->
-    SQL.execute connection "UPDATE collection_meta SET collection_id = ?" (Only (toCollectionBytes identity))
-
 {- | The journal of an interrupted write to this database and others, which names the file that lists their journals.
-SQLite deletes this file once no journal needs it anymore. The format is described at <https://www.sqlite.org/fileformat2.html#the_rollback_journal>.
+SQLite deletes this file once no journal needs it anymore.
 -}
 journalNaming :: FilePath -> ByteString -> ByteString
-journalNaming path database = Lazy.toStrict . toLazyByteString $ header <> padding <> trailer
+journalNaming path database = Lazy.toStrict . toLazyByteString $ journalStart 0 database <> lockPage <> byteString name <> foldMap word32BE [fromIntegral (ByteString.length name), checksum] <> journalMagic
   where
-    magic = byteString (ByteString.pack [0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7])
-    pageSize = sum (zipWith (*) [256, 1] (map fromIntegral (ByteString.unpack (ByteString.take 2 (ByteString.drop 16 database)))))
-    pages = fromIntegral (ByteString.length database) `div` pageSize
-    -- No records, no nonce, the length of the database, and the lengths of a sector and a page.
-    header = magic <> foldMap word32BE [0, 0, pages, 512, pageSize]
-    padding = byteString (ByteString.replicate (512 - 28) 0)
+    lockPage = word32BE (0x40000000 `div` 4096 + 1) -- The number of the page with the locks of SQLite.
     name = encodeUtf8 (Text.pack path)
-    trailer = word32BE (0x40000000 `div` pageSize + 1) <> byteString name <> foldMap word32BE [fromIntegral (ByteString.length name), sum (map fromIntegral (ByteString.unpack name))] <> magic
+    checksum = sum (map fromIntegral (ByteString.unpack name))
 
 ------------------------------------------------------------------------
 -- Files and times

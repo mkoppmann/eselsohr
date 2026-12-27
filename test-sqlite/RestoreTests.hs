@@ -6,8 +6,7 @@ How the command reads a backup, and that a running server prevents it, is tested
 -}
 module RestoreTests (restoreTests) where
 
-import BackupTests (contents, fill, rows, withStored)
-import CheckTests (filledCollection)
+import CollectionFiles
 import Control.Monad (forM, forM_)
 import Data.Bits ((.&.))
 import Data.ByteString (ByteString)
@@ -20,13 +19,13 @@ import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Backup (withBackup)
 import Eselsohr.Store.SQLite.Check (CopyError (..))
 import Eselsohr.Store.SQLite.Descendants (revokeLink)
-import Eselsohr.Store.SQLite.Lock (ExclusiveLock, holdExclusiveLock)
+import Eselsohr.Store.SQLite.Lock (ExclusiveLock)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..), withExistingCollection)
 import Eselsohr.Store.SQLite.Restore
 import LinkTree (everyWrite, grantTree, holderOf, identifierOf, storedGrants)
 import SqliteFixtures
 import System.Directory (copyFile, createDirectory, listDirectory)
-import System.FilePath ((</>))
+import System.FilePath (takeFileName, (</>))
 import System.IO (IOMode (..), withBinaryFile)
 import System.IO.Temp (withSystemTempDirectory)
 import System.Posix.Files (createSymbolicLink, fileMode, getSymbolicLinkStatus, ownerReadMode, setFileMode)
@@ -45,8 +44,8 @@ resultTests :: TestTree
 resultTests =
     testGroup
         "The restored collection"
-        [ testCase "it has every row of the backup, and its neighbor stays as it was" . withStored $ \directory root stored -> do
-            fill stored
+        [ testCase "it has every row of the backup, and its neighbor stays as it was" . withStored $ \root stored -> do
+            addFillers stored
             expected <- rows stored
             backup <- withBackup (waitFor 0) root collection ByteString.hGetContents >>= requireRight
             SQL.execute_ stored "DELETE FROM article WHERE rowid % 2 = 0"
@@ -56,31 +55,31 @@ resultTests =
 
             lock <- alone root
             restore lock (Just collection) backup >>= (@?= Right collection)
-            contents directory >>= assertSame [(pathIn root, backup), (pathOf root otherCollection, neighbor)]
+            contents root >>= assertSame [(pathIn root, backup), (pathOf root otherCollection, neighbor)]
             assertPrivate (pathIn root)
             withExistingCollection root collection rows >>= requireRight >>= assertSame expected
-        , testCase "it replaces a file of a newer version" . withStored $ \directory root stored -> do
+        , testCase "it replaces a file of a newer version" . withStored $ \root stored -> do
             backup <- filledCollection
             SQL.execute_ stored "PRAGMA user_version = 2"
             withExistingCollection root collection (const (pure ())) >>= (@?= Left UnsupportedSchema)
             lock <- alone root
             restore lock (Just collection) backup >>= (@?= Right collection)
-            contents directory >>= assertSame [(pathIn root, backup)]
+            contents root >>= assertSame [(pathIn root, backup)]
         , testCase "it leaves the target of a link in the place of the copy alone" . withDirectory $ \directory root -> do
             backup <- filledCollection
             ByteString.writeFile (directory </> "target") "kept"
             createSymbolicLink (directory </> "target") (pathOfCopy root)
             lock <- alone root
             restore lock Nothing backup >>= (@?= Right collection)
-            contents directory >>= assertSame [(pathIn root, backup), (directory </> "target", "kept")]
+            contents root >>= assertSame [(pathIn root, backup), (directory </> "target", "kept")]
         , testCase "it needs no previous file, whether a replacement is permitted or not" $ do
             backup <- filledCollection
-            forM_ [Nothing, Just collection] $ \replaced -> withDirectory $ \directory root -> do
+            forM_ [Nothing, Just collection] $ \replaced -> withDirectory $ \_ root -> do
                 lock <- alone root
                 restore lock replaced backup >>= (@?= Right collection)
-                contents directory >>= assertSame [(pathIn root, backup)]
+                contents root >>= assertSame [(pathIn root, backup)]
                 assertPrivate (pathIn root)
-        , testCase "a link that was revoked after the backup works again" . withStored $ \_ root stored -> do
+        , testCase "a link that was revoked after the backup works again" . withStored $ \root stored -> do
             backup <- withBackup (waitFor 0) root collection ByteString.hGetContents >>= requireRight
             let edit connection = sequence [write (holderOf connection 2) | ("edit", write) <- everyWrite]
             revokeLink (holderOf stored 1) (identifierOf 2) >>= (@?= Right ())
@@ -120,7 +119,7 @@ interruptionTests =
                 length steps @?= 5
                 forM_ (take count steps) (>>= (@?= Right ()))
 
-                left <- openedElsewhere directory
+                left <- openedElsewhere root
                 restored <- openedAs collection backup
                 let expected = if count < 4 then previous else Contains restored
                 assertBool ("after step " <> show count) (expected == Anything || left == expected)
@@ -128,7 +127,7 @@ interruptionTests =
                 -- SQLite would apply this journal to the next copy.
                 forM_ leftovers $ \(suffix, bytes) -> ByteString.writeFile (directory </> "restore.tmp" <> suffix) bytes
                 restore lock (Just collection) backup >>= (@?= Right collection)
-                contents directory >>= assertSame [(pathIn root, backup)]
+                contents root >>= assertSame [(pathIn root, backup)]
         | (name, state) <- states
         ]
 
@@ -179,26 +178,21 @@ ignored = do
 interrupted :: [String] -> SQL.Query -> IO (Expected, [(String, ByteString)])
 interrupted suffixes statement = withPresent $ \path stored -> do
     before <- rows stored
-    -- With so little memory, SQLite writes changed pages to the file before the commit.
-    SQL.execute_ stored "PRAGMA cache_size = 1"
-    SQL.execute_ stored "BEGIN IMMEDIATE"
-    _ <- SQL.query_ stored statement :: IO [[SQLData]]
-    files <- readFiles path suffixes
-    SQL.execute_ stored "ROLLBACK"
+    files <- duringWrite stored statement (readFiles path suffixes)
     pure (Contains before, files)
 
 withPresent :: (FilePath -> Connection -> IO a) -> IO a
-withPresent use = withStored $ \_ root stored -> fill stored >> use (pathIn root) stored
+withPresent use = withStored $ \root stored -> addFillers stored >> use (pathIn root) stored
 
 readFiles :: FilePath -> [String] -> IO [(String, ByteString)]
 readFiles path suffixes = forM suffixes $ \suffix -> (suffix,) <$> ByteString.readFile (path <> suffix)
 
 -- | Open the collection in a copy of the directory, because opening it can already change its files.
-openedElsewhere :: FilePath -> IO Expected
-openedElsewhere directory = withDirectory $ \copy root -> do
-    files <- contents directory
-    forM_ files $ \(path, bytes) -> ByteString.writeFile (copy </> drop (length directory + 1) path) bytes
-    opened <- withExistingCollection root collection rows
+openedElsewhere :: CollectionDirectory -> IO Expected
+openedElsewhere root = withDirectory $ \_ copy -> do
+    files <- contents root
+    forM_ files $ \(path, bytes) -> ByteString.writeFile (directoryOf copy </> takeFileName path) bytes
+    opened <- withExistingCollection copy collection rows
     pure $ case opened of
         Right stored -> Contains stored
         Left Missing -> NoFile
@@ -231,15 +225,15 @@ refusalTests =
                 forM_ [collection, otherCollection] $ \identity -> ByteString.writeFile (pathOf root identity) backup
         , testCase "a stored file that contains another collection" $ do
             backup <- filledCollection
-            other <- changed backup ["UPDATE collection_meta SET collection_id = x'123e4567e89b42d3a456426614174001'"]
+            other <- changed backup (setIdentity otherCollection)
             refuses (OtherStored otherCollection) (Just collection) backup $ \root -> ByteString.writeFile (pathIn root) other
         , testCase "every input that is no complete collection" $ do
             backup <- filledCollection
-            foreign' <- changed backup ["CREATE VIEW additional AS SELECT * FROM article"]
-            newer <- changed backup ["PRAGMA user_version = 2"]
-            withLog <- changed backup ["PRAGMA journal_mode = WAL"]
-            deleted <- changed backup ["DELETE FROM capability_permission", "DELETE FROM capability"]
-            damaged <- changed backup ["PRAGMA foreign_keys = OFF", "INSERT INTO article_tag VALUES (zeroblob(16), 'haskell')"]
+            foreign' <- changed backup (change ["CREATE VIEW additional AS SELECT * FROM article"])
+            newer <- changed backup (change ["PRAGMA user_version = 2"])
+            withLog <- changed backup (change ["PRAGMA journal_mode = WAL"])
+            ownerless <- changed backup (change ["DELETE FROM capability_permission", "DELETE FROM capability"])
+            damaged <- changed backup (change ["INSERT INTO article_tag VALUES (zeroblob(16), 'haskell')"])
             forM_
                 [ ("", NotDatabase)
                 , ("a text", NotDatabase)
@@ -250,17 +244,17 @@ refusalTests =
                 , (newer, UnsupportedVersion)
                 , (foreign', ForeignSchema)
                 , (damaged, Damaged)
-                , (deleted, NoOwner)
+                , (ownerless, NoOwner)
                 ]
                 $ \(input, reason) -> do
                     refuses (InvalidBackup reason) (Just collection) input $ \root -> ByteString.writeFile (pathIn root) backup
                     refuses (InvalidBackup reason) Nothing input (const (pure ()))
-        , testCase "an input that can’t be read" . withDirectory $ \directory root -> do
+        , testCase "an input that can’t be read" . withDirectory $ \_ root -> do
             ByteString.writeFile (pathIn root) "kept"
             lock <- alone root
             withSystemTempDirectory "eselsohr-restore" $ \other ->
                 withBinaryFile (other </> "backup") WriteMode (restoreCollection lock (Just collection)) >>= (@?= Left NotRead)
-            contents directory >>= assertSame [(pathIn root, "kept")]
+            contents root >>= assertSame [(pathIn root, "kept")]
         , testCase "a stored collection that another connection uses" $ do
             backup <- filledCollection
             forM_
@@ -269,24 +263,22 @@ refusalTests =
                 , ["PRAGMA journal_mode = WAL", "SELECT count(*) FROM article"]
                 , ["PRAGMA journal_mode = WAL", "BEGIN", "SELECT count(*) FROM article"]
                 ]
-                $ \statements -> withStored $ \directory root stored -> do
+                $ \statements -> withStored $ \root stored -> do
                     forM_ statements $ \statement -> SQL.query_ stored statement :: IO [[SQLData]]
-                    before <- contents directory
+                    before <- contents root
                     lock <- alone root
                     restore lock (Just collection) backup >>= (@?= Left (NotRecovered Busy))
                     -- The index of a write-ahead log changes with every connection.
                     let withoutIndex = filter ((/= pathIn root <> "-shm") . fst)
-                    contents directory >>= assertSame (withoutIndex before) . withoutIndex
-        , testCase "a stored collection that can’t be written, because SQLite would not lock it" . withStored $ \directory root stored -> do
+                    contents root >>= assertSame (withoutIndex before) . withoutIndex
+        , testCase "a stored collection that can’t be written, because SQLite would not lock it" . withStored $ \root stored -> do
             backup <- filledCollection
             forM_ ["BEGIN", "SELECT count(*) FROM article"] $ \statement -> SQL.query_ stored statement :: IO [[SQLData]]
             setFileMode (pathIn root) ownerReadMode
-            before <- contents directory
             lock <- alone root
             -- Root can write it anyway.
             user <- getEffectiveUserID
-            restore lock (Just collection) backup >>= (@?= Left (NotRecovered (if user == 0 then Busy else Unavailable)))
-            contents directory >>= assertSame before
+            keepingFiles root (restore lock (Just collection) backup) >>= (@?= Left (NotRecovered (if user == 0 then Busy else Unavailable)))
         , testCase "something else in the place of the collection or its journal" $ do
             backup <- filledCollection
             refuses (NotRecovered Unavailable) (Just collection) backup (createDirectory . pathIn)
@@ -299,21 +291,16 @@ refusalTests =
             refuses NotWritten Nothing backup (\root -> createDirectory (pathIn root) >> createDirectory (pathOfCopy root))
         ]
   where
-    changed bytes statements = withDirectory $ \_ root -> do
-        ByteString.writeFile (pathIn root) bytes
-        SQL.withConnection (pathIn root) $ \connection -> forM_ statements $ \statement -> SQL.query_ connection statement :: IO [[SQLData]]
-        ByteString.readFile (pathIn root)
+    changed bytes alter = withFileOf bytes $ \path -> alter path >> ByteString.readFile path
 
 refuses :: RestoreError -> Maybe CollectionId -> ByteString -> (CollectionDirectory -> IO ()) -> Assertion
 refuses expected replaced backup prepare = withDirectory $ \directory root -> do
     prepare root
     names <- listDirectory directory
-    before <- contents directory
 
     lock <- alone root
-    restore lock replaced backup >>= (@?= Left expected)
+    keepingFiles root (restore lock replaced backup) >>= (@?= Left expected)
     listDirectory directory >>= (@?= names) . filter (/= "lock")
-    contents directory >>= assertSame before
 
 ------------------------------------------------------------------------
 -- Helpers
@@ -323,12 +310,6 @@ restore :: ExclusiveLock -> Maybe CollectionId -> ByteString -> IO (Either Resto
 restore lock replaced backup = withSystemTempDirectory "eselsohr-restore" $ \directory -> do
     ByteString.writeFile (directory </> "backup") backup
     withBinaryFile (directory </> "backup") ReadMode (restoreCollection lock replaced)
-
-alone :: CollectionDirectory -> IO ExclusiveLock
-alone root = holdExclusiveLock root >>= requireRight
-
-pathIn :: CollectionDirectory -> FilePath
-pathIn root = pathOf root collection
 
 pathOfCopy :: CollectionDirectory -> FilePath
 pathOfCopy root = directoryOf root </> "restore.tmp"

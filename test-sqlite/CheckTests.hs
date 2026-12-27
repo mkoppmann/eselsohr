@@ -7,8 +7,9 @@ The tests change a filled collection in one way each, mostly with SQL, after tur
 'storedBackup' is a collection of schema version 1 that belongs to the source code.
 Its test fails when the schema changes, and says what to do.
 -}
-module CheckTests (checkTests, filledCollection) where
+module CheckTests (checkTests) where
 
+import CollectionFiles
 import Control.Exception (bracket_)
 import Control.Monad (forM, forM_, unless)
 import Data.ByteString (ByteString)
@@ -20,17 +21,15 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8)
 import Data.Word (Word8)
-import Database.SQLite.Simple (Connection (..), Only (..), SQLData)
+import Database.SQLite.Simple (Connection (..), Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite3.Direct qualified as Direct
-import Eselsohr.Article
 import Eselsohr.Id (CollectionId, parseArticleId)
 import Eselsohr.Store.SQLite.Check
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Create (createCollectionWith)
 import Eselsohr.Store.SQLite.Open (withExistingCollection)
-import Eselsohr.WebUrl (parseWebUrl)
-import LinkTree (grantTree, identifierOf, later, otherArticle, storedGrants, withTree)
+import LinkTree (grantTree, identifierOf, otherArticle, storedGrants)
 import SqliteFixtures
 import System.Directory (doesFileExist)
 import System.FilePath ((</>))
@@ -66,10 +65,8 @@ acceptedTests =
                 assertFailure (storedBackup <> " was missing and is written again. Commit it, and repeat the tests.")
 
             withDirectory $ \_ root -> do
-                let path = pathOf root collection
-                ByteString.readFile storedBackup >>= ByteString.writeFile path
-
-                result <- check path
+                ByteString.readFile storedBackup >>= ByteString.writeFile (pathIn root)
+                result <- check (pathIn root)
                 unless (result == Right collection) . assertFailure $
                     "The stored backup is refused (" <> show result <> "). If the schema changed, read the overview of Eselsohr.Store.SQLite.Schema first. While version 1 may still change, delete " <> storedBackup <> " and repeat the tests, which write it again."
 
@@ -173,8 +170,8 @@ contentTests =
             results @?= [(name, Left Damaged) | (name, _) <- roots]
         , refused "a row that violates a constraint" Damaged ["PRAGMA ignore_check_constraints = ON", "UPDATE article SET state = 'other'"]
         , refused "a tag without its article" Damaged ["INSERT INTO article_tag VALUES (zeroblob(16), 'haskell')"]
-        , refused "neither a grant nor an article, as after the deletion by the owner" Deleted ["DELETE FROM capability_permission", "DELETE FROM capability", "DELETE FROM article_tag", "DELETE FROM article"]
-        , refused "a damaged file without grants and articles" Damaged ["DELETE FROM capability_permission", "DELETE FROM capability", "DELETE FROM article_tag", "DELETE FROM article", "INSERT INTO article_tag VALUES (zeroblob(16), 'haskell')"]
+        , refused "neither a grant nor an article, as after the deletion by the owner" Deleted emptying
+        , refused "a damaged file without grants and articles" Damaged (emptying <> ["INSERT INTO article_tag VALUES (zeroblob(16), 'haskell')"])
         , refused "articles without a grant" NoOwner ["DELETE FROM capability_permission", "DELETE FROM capability"]
         , refused "grants without a root" NoOwner ["DELETE FROM capability_permission WHERE capability_id = (SELECT id FROM capability WHERE parent_id IS NULL)", "DELETE FROM capability WHERE parent_id IS NULL", "UPDATE capability SET parent_id = (SELECT id FROM capability AS other WHERE other.id <> capability.id)"]
         , refused "grants without a root and without articles" NoOwner (withoutRoot <> ["DELETE FROM article"])
@@ -184,6 +181,10 @@ contentTests =
         , refused "a link that says it is as deep as the one it comes from" MisplacedGrant ["UPDATE capability SET depth = 1 WHERE depth = 2"]
         , refused "links below each other" MisplacedGrant ["UPDATE capability SET parent_id = CASE id WHEN (SELECT min(id) FROM capability WHERE parent_id IS NOT NULL) THEN (SELECT max(id) FROM capability WHERE parent_id IS NOT NULL) ELSE (SELECT min(id) FROM capability WHERE parent_id IS NOT NULL) END WHERE parent_id IS NOT NULL"]
         ]
+
+-- | What a deletion by the owner does.
+emptying :: [SQL.Query]
+emptying = ["DELETE FROM capability_permission", "DELETE FROM capability", "DELETE FROM article_tag", "DELETE FROM article"]
 
 -- | Leave links that stay valid without any article.
 withoutRoot :: [SQL.Query]
@@ -237,9 +238,7 @@ Among many numbers of rows before the entry, some put it there.
 misplaced :: String -> SQL.Query -> (ByteString, ByteString, ByteString, ByteString) -> TestTree
 misplaced name statement (before, old, after, new) = testCase name $ do
     filled <- filledCollection
-    results <- forM [1 .. 40] $ \count -> withDirectory $ \directory _ -> do
-        let path = directory </> "copy.sqlite"
-        ByteString.writeFile path filled
+    results <- forM [1 .. 40] $ \count -> withFileOf filled $ \path -> do
         SQL.withConnection path $ \connection -> do
             -- Otherwise, this waits hundreds of times for the disk.
             mapM_ (SQL.execute_ connection) ["PRAGMA synchronous = OFF", "PRAGMA page_size = 512", "VACUUM"]
@@ -305,45 +304,19 @@ refused name reason changes = testCase name . withFilled $ \path -> do
     change changes path
     check path >>= (@?= Left reason)
 
-change :: [SQL.Query] -> FilePath -> IO ()
-change changes path = SQL.withConnection path $ \connection -> forM_ changes $ \statement ->
-    SQL.query_ connection statement :: IO [[SQLData]]
-
 check :: FilePath -> IO (Either CopyError CollectionId)
 check path = withBinaryFile path ReadMode $ \file -> do
     void (ByteString.hGet file 1)
     withFileAt path (checkCopy file) >>= requireRight
 
 checkBytes :: ByteString -> IO (Either CopyError CollectionId)
-checkBytes bytes = withDirectory $ \directory _ -> do
-    let path = directory </> "copy.sqlite"
-    ByteString.writeFile path bytes
-    check path
+checkBytes bytes = withFileOf bytes check
 
 assertRefused :: CopyError -> ByteString -> Assertion
 assertRefused reason bytes = checkBytes bytes >>= (@?= Left reason)
 
 withFilled :: (FilePath -> IO a) -> IO a
-withFilled use = withDirectory $ \directory _ -> do
-    let path = directory </> "copy.sqlite"
-    filledCollection >>= ByteString.writeFile path
-    use path
-
--- | The bytes of a collection with every kind of grant and several pages of articles, where the last page of the file belongs to an article.
-filledCollection :: IO ByteString
-filledCollection = withTree $ \connection -> do
-    SQL.withTransaction connection (mapM_ (insertArticle connection) longArticles)
-    databasePath connection >>= ByteString.readFile
+withFilled use = filledCollection >>= (`withFileOf` use)
 
 replaceAt :: Int -> [Word8] -> ByteString -> ByteString
 replaceAt offset new bytes = ByteString.take offset bytes <> ByteString.pack new <> ByteString.drop (offset + length new) bytes
-
-longArticles :: [StoredArticle]
-longArticles =
-    [ StoredArticle (setReadState state (newArticle identifier title url (later (toInteger number)))) (toInteger number)
-    | (number, state) <- zip [1 .. 12 :: Int] (cycle [Unread, Read])
-    , let digits = Text.justifyRight 2 '0' (Text.show number)
-          identifier = valid (parseArticleId ("123e4567-e89b-42d3-a456-4266141741" <> digits))
-          title = valid (mkTitle ("Article " <> digits <> Text.replicate 200 " é"))
-          url = valid (parseWebUrl ("https://example.com/" <> digits))
-    ]

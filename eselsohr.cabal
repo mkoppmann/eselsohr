@@ -284,6 +284,7 @@ test-suite eselsohr-sqlite-test
         CleanupTests
         CodecTests
         CollectionDeletionTests
+        CollectionFiles
         CreateTests
         DescendantTests
         EditTests
