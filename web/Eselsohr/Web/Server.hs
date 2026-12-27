@@ -17,7 +17,7 @@ The other requests have six seconds to end and are then cancelled, and 'serve' r
 
 Warp answers malformed requests and uncaught exceptions outside of the application, so 'serverSettings' gives it the same error pages and headers.
 Of an exception, the operator only learns the type, because its text could contain request data.
-HTTP/2 is disabled, because the reverse proxy doesn’t need it, and its threads have let exceptions escape both hooks of Warp, whose text GHC then printed.
+HTTP/2 is disabled, because the reverse proxy doesn’t need it, and exceptions in its threads can escape both hooks of Warp, so that GHC prints their text.
 
 > serve lookupEnv config host Nothing (writeMessage stderr) (readMVar stopped)
 -}

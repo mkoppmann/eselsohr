@@ -3,7 +3,7 @@ Module      : BookmarkFileTests
 Description : The file with the bookmarks of an export
 
 A property reads generated files again, with a reader that finds another bookmark or none if a text isn’t escaped.
-What browsers and bookmark managers make of such a file was only tried by hand.
+No test shows what browsers and bookmark managers make of such a file.
 -}
 module BookmarkFileTests (bookmarkFileTests) where
 

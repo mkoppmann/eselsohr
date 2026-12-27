@@ -184,7 +184,7 @@ serve = do
     served <- try @IOException $ do
         connector <- openWeb (publicHost (configPublicOrigin config))
         -- Requests with one link then use up to about 50 of the 200 connections, and those with several links of a collection 100.
-        -- The slowest page takes about 0.2 seconds, so a wait of 5 is enough for many of them.
+        -- Even the slowest page takes a fraction of a second, so a wait of five is enough for many of them.
         turns <- newTurns 100 5000000
         let host = CollectionHost directory inPlace getCurrentTime getEntropy (configQuota config) turns
         Server.serve lookupEnv config host (flip publicWeb <$> connector) (Server.writeMessage stderr) awaitStop
