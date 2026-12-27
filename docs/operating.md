@@ -200,9 +200,9 @@ An update also brings fixes of the libraries that Eselsohr contains, and new cer
    If one of them fails, look for the reason in the output of the command or in the messages of Eselsohr, which `journalctl --unit 'eselsohr*'` or `docker logs eselsohr` shows, or go back to the previous version.
 
 As long as Eselsohr 2 is in development, an update can change the format of the collections without converting them.
-The second backup then says that their tables differ, and only the previous version can use them, for example to [export](#exporting-the-articles) the articles.
+The second backup then says that their tables differ, and only the previous version can use them, so go back to it, for example to [export](#exporting-the-articles) the articles.
 
-Going back keeps all changes, because the previous version opens the present collections.
+After going back, the previous version opens the present collections with all their changes.
 Only if it can’t open one anymore, [restore](#restoring-a-backup) the first backup, which discards the changes since then and lets revoked links work again.
 
 ### NixOS

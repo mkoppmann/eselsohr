@@ -30,6 +30,7 @@ The hash belongs to a grant, which says what the link permits:
 
 No permission includes another, and changing an article also needs `ReadArticles`.
 `InspectLinks` and `RevokeLinks` only reach the links below the one that has them.
+The form for a new link offers these two only together with `Delegate`, as one choice to create further links.
 
 The owner’s grant has every permission, no deadline, and no parent, and only it can delete the collection.
 Every other link is somewhere below it:
