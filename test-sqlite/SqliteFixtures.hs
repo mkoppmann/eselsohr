@@ -185,7 +185,7 @@ databasePath connection =
 collectionFile :: FilePath -> CollectionId -> FilePath
 collectionFile directory owner = directory </> Text.unpack (renderCollectionId owner) <> ".sqlite"
 
--- | Supply an empty temporary directory, first with the path under which it was created.
+-- | Supply an empty temporary directory twice, as the path under which it was created and as the value for the Store.
 withDirectory :: (FilePath -> CollectionDirectory -> IO a) -> IO a
 withDirectory use = withSystemTempDirectory "eselsohr-sqlite" $ \directory -> do
     root <- requireRight =<< mkCollectionDirectory (osPath directory)

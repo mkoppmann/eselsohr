@@ -110,7 +110,7 @@ inState state stored = stored{storedGrant = (storedGrant stored){grantOneTime = 
 isNumber :: Int -> StoredGrant -> Bool
 isNumber number stored = grantId (storedGrant stored) == identifierOf number
 
--- | Identifiers in another order than the numbers 1 to 9.
+-- | Identifiers in another order than the numbers 1 to 9, so that a test notices if something is sorted by them.
 identifierOf :: Int -> CapabilityId
 identifierOf number = valid (parseCapabilityId ("123e4567-e89b-42d3-a456-" <> Text.justifyRight 12 '0' (Text.show (number * 7 `mod` 10))))
 
