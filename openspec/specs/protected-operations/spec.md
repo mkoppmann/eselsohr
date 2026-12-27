@@ -52,7 +52,7 @@ Beyond its types and text encoding, a result is validated after the transaction 
 
 ### Requirement: Limited lists
 A sealed request MAY limit a list to a tag, to a text in the title or the first 500 characters of the URL, or to both.
-The comparison SHALL ignore case by Unicode’s case folding, but composed and decomposed letters differ, and so do a letter and its percent-encoded form.
+The comparison SHALL ignore case by Unicode’s case folding, but composed and decomposed letters differ, and so do a character and its percent encoding.
 Only the first 100 code points of the text count, with whitespace normalized like in a title, and a text that shows nothing or that no title can contain limits nothing.
 No character of the tag or the text has a special meaning.
 

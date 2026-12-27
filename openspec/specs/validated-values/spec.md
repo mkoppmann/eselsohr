@@ -45,19 +45,26 @@ It MUST reject a URL with more than 8,192 characters, as entered or as rendered.
 - **WHEN** validation receives `https://example.org:443/a`
 - **THEN** the URL renders as `https://example.org/a`
 
-### Requirement: Canonical URL rendering
+### Requirement: Canonical hosts
 Host names SHALL be mapped to one case and normalization form, pass strict IDNA2008 checks, and render as lowercase punycode.
 In brackets, only an IPv6 address without a zone identifier is accepted.
-Unicode in paths, queries, and fragments becomes UTF-8 percent encoding, and everything else in them stays as it is, such as existing escapes.
-A URL MUST have no text representation besides explicit rendering, so a value that contains one, such as an article, can’t be logged by accident.
 
 #### Scenario: Render an internationalized URL
-- **WHEN** validation receives a URL with upper-case non-ASCII letters in its host and its path
-- **THEN** the host renders as lowercase punycode and the path as percent encoding of the same letters
+- **WHEN** validation receives a URL with upper-case non-ASCII letters in its host
+- **THEN** the host renders as lowercase punycode
 
 #### Scenario: Reject invalid hosts
 - **WHEN** a host is an emoji domain, contains a malformed label, or is an IPv6 literal with a zone identifier
 - **THEN** validation returns an input error
+
+### Requirement: Canonical URL rendering
+After the host, non-ASCII characters, brackets, braces, `|`, `^`, and `` ` ``, which browsers show in addresses, SHALL become UTF-8 percent encoding.
+Everything else stays as it is, such as upper-case letters and existing escapes.
+A URL MUST have no text representation besides explicit rendering, so a value that contains one, such as an article, can’t be logged by accident.
+
+#### Scenario: Address copied from a browser
+- **WHEN** validation receives `https://example.org/?tag[]=a|b`
+- **THEN** the URL renders as `https://example.org/?tag%5B%5D=a%7Cb`
 
 ### Requirement: URL syntax is not destination safety
 A validated URL SHALL prove only its syntax, so local and private hosts are accepted.
