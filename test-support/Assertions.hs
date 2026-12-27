@@ -17,6 +17,8 @@ import Test.Tasty.HUnit (Assertion, assertFailure, (@?=))
 gives :: (HasCallStack, Show a, Eq a, Show b, Eq b) => (a -> b) -> [(a, b)] -> Assertion
 gives function table = for_ table $ \(input, result) -> (input, function input) @?= (input, result)
 
+infix 1 `gives`
+
 -- | A result of the tested code.
 requireRight :: (HasCallStack, Show e) => Either e a -> IO a
 requireRight = either (assertFailure . show) pure

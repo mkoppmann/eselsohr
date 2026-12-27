@@ -373,13 +373,14 @@ test-suite eselsohr-web-test
         ExecutableTests
         Faults
         FlowTests
+        FormTests
         Holders
         LinkPageTests
         LinksPageTests
         ListTests
         Markup
+        OfferTests
         OpeningPageTests
-        PageTests
         RawHttp
         RenderedPages
         RouteTests

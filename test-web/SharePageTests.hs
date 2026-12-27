@@ -80,15 +80,6 @@ renderedTests =
                 $ \(shared, others, expected) -> do
                     let page = render (childAt 1 (ReadArticles : Delegate : others)) shared
                     [map content (described page box) | box <- elements ["input"] page, attribute "value" box == Just "read"] @?= [expected]
-        , testCase "a grant whose links could do nothing gets no forms"
-            $ forM_
-                [ (1, [ReadArticles, AddArticles], WholeCollection)
-                , (4, everything, WholeCollection)
-                , (1, [Delegate, InspectLinks, RevokeLinks], WholeCollection)
-                , (1, [ChangeTitles, ChangeTags, ChangeReadState, DeleteArticles, Delegate], WholeCollection)
-                , (1, [AddArticles, ChangeTitles, ChangeTags, Delegate], OneArticle target)
-                ]
-            $ \(depth, chosen, scope) -> (depth, chosen, mayShare (childAt depth chosen) scope) @?= (depth, chosen, False)
         , testCase "only the owner gets a form for a device, and only for the collection" $ do
             let shown page = (contents ["h2"] page, contents ["button"] page)
             shown (render ownerGrant SharedCollection) @?= (["With someone else", "With one of your own devices"], ["Create link", "Create link for a device"])
