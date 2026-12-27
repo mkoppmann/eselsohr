@@ -67,6 +67,7 @@ mkDerivation {
     os-string
     sqlite-simple
     tasty
+    tasty-hunit
     text
     time
     time-hourglass
