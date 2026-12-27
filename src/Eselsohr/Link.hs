@@ -11,7 +11,7 @@ It checks nothing, so the operation policy has to decide about the proposed chil
 
 > Right lifetime = mkLifetime 7
 > request = LinkRequest (Set.singleton ReadArticles) (LinkToArticle article) lifetime Nothing False Nothing
-> decide instant chain (IssueChild (proposeChild instant acting identifier request))
+> decide chain (IssueChild (proposeChild instant acting identifier request))
 
 An t'OpeningValue' belongs to one form that opens a one-time link, and the link’s new secret is derived from it.
 -}

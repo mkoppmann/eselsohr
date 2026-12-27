@@ -2,7 +2,8 @@
 Module      : Eselsohr.Authorization
 Description : Operation policy for grants and their targets
 
-'decide' revalidates the acting grant chain at the supplied time and checks the permissions and scope that an t'Operation' requires.
+'decide' checks the permissions and the scope that an t'Operation' requires, for the time at which the chain of the acting grant was checked.
+It can’t notice that the chain is outdated, so each transaction has to check its own.
 Describing the acting grant to its holder requires no permission.
 An unopened grant can only describe and open itself, whatever it holds, and no other grant can open it.
 A grant with limited additions may add an article even if none is left, so whoever stores it has to check the number.
@@ -18,14 +19,16 @@ module Eselsohr.Authorization
 
 import Control.Monad (void)
 import Data.Bifunctor (first)
-import Data.List.NonEmpty (NonEmpty)
+import Data.Foldable (toList)
+import Data.List (isSuffixOf)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isNothing)
 import Data.Set qualified as Set
-import Data.Time (UTCTime)
 import Data.Tree (Tree (..))
 import Eselsohr.Capability
-import Eselsohr.Id (ArticleId, CapabilityId, CollectionId)
+import Eselsohr.Id (ArticleId, CollectionId)
 
 data Operation
     = DescribeOwnGrant
@@ -39,66 +42,57 @@ data Operation
     | IssueChild GrantSnapshot
     | InspectDescendants
     | RevokeDescendants
-    | InspectLink CapabilityId [GrantSnapshot]
-    | RevokeLink CapabilityId [GrantSnapshot]
+    | -- | The path from the link to the root.
+      InspectLink (NonEmpty GrantSnapshot)
+    | RevokeLink (NonEmpty GrantSnapshot)
     | DeleteCollection CollectionId
     deriving stock (Eq, Show)
 
 data PolicyError
-    = ActorChainRejected ChainError
-    | ChildChainRejected ChainError
+    = ChildChainRejected ChainError
     | TargetChainRejected ChainError
     | OperationDenied
     deriving stock (Eq, Show)
 
-decide :: UTCTime -> ValidChain -> Operation -> Either PolicyError ()
-decide instant chain operation = do
-    _ <- first ActorChainRejected $ validateChain instant collection (grantId actor) grants
-    allow (not (isUnopened actor) || operation `elem` [DescribeOwnGrant, OpenOwnGrant])
-
-    case operation of
-        DescribeOwnGrant -> Right ()
-        OpenOwnGrant -> allow (isUnopened actor)
-        ReadArticlesIn scope -> require [ReadArticles] scope
-        AddArticle target -> require [AddArticles] (WholeCollection target)
-        RenameArticle target article -> require [ReadArticles, ChangeTitles] (OneArticle target article)
-        TagArticle target article -> require [ReadArticles, ChangeTags] (OneArticle target article)
-        ChangeArticleReadState target article -> require [ReadArticles, ChangeReadState] (OneArticle target article)
-        DeleteArticle target article -> require [DeleteArticles] (OneArticle target article)
-        IssueChild child -> do
-            allow (has Delegate && grantOneTime child /= Just Opened)
-            void . first ChildChainRejected $ validateChain instant collection (grantId child) (child : grants)
-        InspectDescendants -> allow (InspectLinks `Set.member` effectivePermissions actor)
-        RevokeDescendants -> allow (RevokeLinks `Set.member` effectivePermissions actor)
-        InspectLink target path -> manage InspectLinks True target path
-        RevokeLink target path -> manage RevokeLinks False target path
-        DeleteCollection target -> allow (owner && target == collection)
+decide :: ValidChain -> Operation -> Either PolicyError ()
+decide chain operation = case operation of
+    DescribeOwnGrant -> Right ()
+    OpenOwnGrant -> allow (isUnopened actor)
+    _ | isUnopened actor -> Left OperationDenied
+    ReadArticlesIn scope -> require [ReadArticles] scope
+    AddArticle target -> require [AddArticles] (WholeCollection target)
+    RenameArticle target article -> require [ReadArticles, ChangeTitles] (OneArticle target article)
+    TagArticle target article -> require [ReadArticles, ChangeTags] (OneArticle target article)
+    ChangeArticleReadState target article -> require [ReadArticles, ChangeReadState] (OneArticle target article)
+    DeleteArticle target article -> require [DeleteArticles] (OneArticle target article)
+    IssueChild child -> do
+        allow (has Delegate && grantOneTime child /= Just Opened)
+        void . first ChildChainRejected $ validateChain (chainCheckedAt chain) collection (NonEmpty.cons child path)
+    InspectDescendants -> allow (InspectLinks `Set.member` effectivePermissions actor)
+    RevokeDescendants -> allow (RevokeLinks `Set.member` effectivePermissions actor)
+    InspectLink link -> manage InspectLinks link
+    RevokeLink link -> manage RevokeLinks link
+    DeleteCollection target -> allow (isNothing (grantParentId actor) && target == collection)
   where
-    grants = NonEmpty.toList (chainGrants chain)
-    actor = NonEmpty.head (chainGrants chain)
+    path@(actor :| _) = chainGrants chain
     collection = scopeCollection (grantScope actor)
-    owner = case grants of
-        [_] -> True
-        _ -> False
     has permission = permission `Set.member` grantPermissions actor
     require permissions scope = allow (all has permissions && scopeSubsetOf scope (grantScope actor))
-    manage permission inspectRoot target path = do
+    manage permission link = do
         allow (has permission)
-        checked <- first TargetChainRejected $ validateGrantStructure collection target path
-        let (descendants, shared) = break ((== grantId actor) . grantId) (NonEmpty.toList checked)
-        allow (shared == grants && (not (null descendants) || (inspectRoot && owner)))
+        first TargetChainRejected (validateGrantStructure collection link)
+        allow (toList path `isSuffixOf` NonEmpty.tail link)
 
 {- | Arrange links as trees, each with those issued below it, if the acting grant may inspect every one of them.
 Links with the same parent keep their order, and one that is not below the acting grant denies the whole result, so none is left out silently.
 -}
 inspectBelow :: forall link. ValidChain -> (link -> GrantSnapshot) -> [link] -> Either PolicyError [Tree link]
 inspectBelow chain snapshot links = do
-    decideNow InspectDescendants
+    decide chain InspectDescendants
     trees <- treesBelow (chainGrants chain)
     allow (sum (map length trees) == length links)
     pure trees
   where
-    decideNow = decide (chainCheckedAt chain) chain
     children = Map.fromListWith (<>) [(grantParentId (snapshot link), [link]) | link <- reverse links]
 
     treesBelow :: NonEmpty GrantSnapshot -> Either PolicyError [Tree link]
@@ -107,7 +101,7 @@ inspectBelow chain snapshot links = do
     -- The decision about a link comes before its children, because it also rejects cycles and paths that are too long.
     tree path link = do
         let extended = NonEmpty.cons (snapshot link) path
-        decideNow (InspectLink (grantId (snapshot link)) (NonEmpty.toList extended))
+        decide chain (InspectLink extended)
         Node link <$> treesBelow extended
 
 allow :: Bool -> Either PolicyError ()

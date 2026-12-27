@@ -7,10 +7,9 @@ A grant without its ineffective permissions must get the same decisions as the w
 -}
 module AuthorizationTests (authorizationTests) where
 
-import Assertions (requireRight, valid)
+import Assertions (valid)
 import Control.Exception (evaluate)
 import Control.Monad (forM_)
-import Data.Bifunctor (first)
 import Data.Either (isLeft, isRight)
 import Data.Foldable (toList)
 import Data.List (subsequences)
@@ -51,10 +50,6 @@ tableTests =
             decided now path (AddArticle collectionA) @?= Right ()
             decided now path (ReadArticlesIn (WholeCollection collectionA)) @?= Left OperationDenied
             decided now path (IssueChild (childOf contributor unused (Set.singleton ReadArticles) (at 50))) @?= Left (ChildChainRejected (InvalidEdge PermissionsIncreased))
-        , testCase "the acting grant is checked again at the time of the decision, before the operation" $ do
-            chain <- requireRight (validated now depth1Path)
-            decide (addUTCTime (-picosecond) (at 90)) chain DescribeOwnGrant @?= Right ()
-            decide (at 90) chain (error "the operation was evaluated") @?= Left (ActorChainRejected (InvalidEdge ChildExpired))
         ]
   where
     -- One child for each set of permissions, scope, state, and number of additions left.
@@ -86,8 +81,8 @@ mayPerform (actor :| above) operation = case operation of
     IssueChild child -> has Delegate && all passesOn (grantPermissions child)
     InspectDescendants -> has Delegate && has InspectLinks
     RevokeDescendants -> has Delegate && has RevokeLinks
-    InspectLink link _ -> if link == grantId actor then owner else has Delegate && has InspectLinks
-    RevokeLink link _ -> link /= grantId actor && has Delegate && has RevokeLinks
+    InspectLink (link :| _) -> link /= actor && has Delegate && has InspectLinks
+    RevokeLink (link :| _) -> link /= actor && has Delegate && has RevokeLinks
     DeleteCollection collection -> owner && collection == collectionA
   where
     owner = null above
@@ -124,9 +119,8 @@ issuanceTests =
             issued depth2{grantId = grantId root} @?= Left (ChildChainRejected RepeatedGrantId)
             issued depth2{grantParentId = Just (grantId root)} @?= Left (ChildChainRejected (InvalidEdge ParentMismatch))
         , testCase "a child ends after the time of the decision" $ do
-            chain <- requireRight (validated now depth1Path)
-            decide (addUTCTime (-picosecond) (at 80)) chain (IssueChild depth2) @?= Right ()
-            decide (at 80) chain (IssueChild depth2) @?= Left (ChildChainRejected (InvalidEdge ChildExpired))
+            decided (addUTCTime (-picosecond) (at 80)) depth1Path (IssueChild depth2) @?= Right ()
+            decided (at 80) depth1Path (IssueChild depth2) @?= Left (ChildChainRejected (InvalidEdge ChildExpired))
         , testCase "a new one-time link is unopened" $ do
             decided now depth1Path (IssueChild depth2{grantOneTime = Just Unopened}) @?= Right ()
             decided now depth1Path (IssueChild depth2{grantOneTime = Just Opened}) @?= Left OperationDenied
@@ -145,30 +139,31 @@ managementTests =
         [ testCase "a path to a link needs the same acting grant and the same ancestors" $ do
             let onlyA = OneArticle collectionA articleA
             forM_
-                [ [depth3, depth2{grantExpiresAt = Just (at 79)}, depth1, root]
-                , [depth3{grantPermissions = Set.empty}, depth2{grantPermissions = Set.singleton Delegate}, depth1, root]
-                , [depth3{grantScope = onlyA}, depth2{grantScope = onlyA}, depth1, root]
-                , [depth3, depth2{grantOneTime = Just Opened}, depth1, root]
-                , [depth3{grantPermissions = Set.empty}, depth2{grantAdditionsLeft = Just 1}, depth1, root]
-                , [childOf depth1 (grantId depth3) Set.empty (at 50), depth1, root]
-                , [depth3, depth2, depth1{grantExpiresAt = Just (at 89)}, root]
-                , [depth3, depth2, depth1{grantParentId = Just unused}, root{grantId = unused}]
+                [ depth3 :| [depth2{grantExpiresAt = Just (at 79)}, depth1, root]
+                , depth3{grantPermissions = Set.empty} :| [depth2{grantPermissions = Set.singleton Delegate}, depth1, root]
+                , depth3{grantScope = onlyA} :| [depth2{grantScope = onlyA}, depth1, root]
+                , depth3 :| [depth2{grantOneTime = Just Opened}, depth1, root]
+                , depth3{grantPermissions = Set.empty} :| [depth2{grantAdditionsLeft = Just 1}, depth1, root]
+                , childOf depth1 (grantId depth3) Set.empty (at 50) :| [depth1, root]
+                , depth3 :| [depth2, depth1{grantExpiresAt = Just (at 89)}, root]
+                , depth3 :| [depth2, depth1{grantParentId = Just unused}, root{grantId = unused}]
                 ]
                 $ \target -> do
-                    assertBool "the path itself is invalid" (isRight (validateGrantStructure collectionA (grantId depth3) target))
+                    validateGrantStructure collectionA target @?= Right ()
                     forM_ [InspectLink, RevokeLink] $ \operation ->
-                        decided now (depth2 :| [depth1, root]) (operation (grantId depth3) target) @?= Left OperationDenied
+                        decided now (depth2 :| [depth1, root]) (operation target) @?= Left OperationDenied
         , testCase "a path to a link has to be valid" $ do
-            let managed operation path = decided now depth1Path (operation (grantId depth2) path)
+            let managed operation path = decided now depth1Path (operation path)
             forM_ [InspectLink, RevokeLink] $ \operation -> do
-                managed operation [] @?= Left (TargetChainRejected EmptyChain)
-                managed operation [depth3, depth2, depth1, root] @?= Left (TargetChainRejected RequestedGrantMismatch)
-                managed operation [depth2{grantScope = WholeCollection collectionB}, depth1, root] @?= Left (TargetChainRejected CollectionMismatch)
-                managed operation [depth2, root] @?= Left (TargetChainRejected (InvalidEdge ParentMismatch))
-                timeout 1000000 (managed operation (repeat depth2) @?= Left (TargetChainRejected ChainTooLong)) >>= (@?= Just ())
+                managed operation (depth2{grantScope = WholeCollection collectionB} :| [depth1, root]) @?= Left (TargetChainRejected CollectionMismatch)
+                managed operation (depth2 :| [root]) @?= Left (TargetChainRejected (InvalidEdge ParentMismatch))
+                timeout 1000000 (managed operation (NonEmpty.repeat depth2) @?= Left (TargetChainRejected ChainTooLong)) >>= (@?= Just ())
+        , testCase "a grant doesn’t manage its own link, not even that of the owner" $
+            forM_ (NonEmpty.tails1 deepestPath) $ \path -> forM_ [InspectLink, RevokeLink] $ \operation ->
+                decided now path (operation path) @?= Left OperationDenied
         , testCase "without the permission, a path isn’t looked at" $
             forM_ [InspectLink, RevokeLink] $ \operation ->
-                decided now (actorWith (Set.singleton Delegate) (WholeCollection collectionA) :| [root]) (operation (grantId depth2) (error "the path was evaluated")) @?= Left OperationDenied
+                decided now (actorWith (Set.singleton Delegate) (WholeCollection collectionA) :| [root]) (operation (error "the path was evaluated")) @?= Left OperationDenied
         , testCase "links in a cycle or with the identifier of the acting grant are denied" $ do
             let looped = depth2{grantParentId = Just (grantId depth3)}
                 imitation = childOf depth1 (grantId depth1) everyPermission (at 50)
@@ -195,7 +190,7 @@ generatedTests =
                         -- The deeper a grant is, the earlier it has expired, so it doesn’t outlive its parent.
                         expire grant = if grantDepth grant > grantDepth actor then grant{grantExpiresAt = Just (addUTCTime (negate (fromIntegral (grantDepth grant))) instant)} else grant
                      in conjoin
-                            [ map (allows instant path) (managementOf target) === [holds InspectLinks && (below || link == root && actor == root), holds RevokeLinks && below]
+                            [ map (allows instant path) (managementOf target) === [below && holds InspectLinks, below && holds RevokeLinks]
                             | link :| above <- treePaths tree
                             , let below = actor `elem` above
                             , target <- [link :| above, fmap expire (link :| above)]
@@ -284,17 +279,17 @@ covers actor request =
 -- Decisions and operations
 ------------------------------------------------------------------------
 
-validated :: UTCTime -> NonEmpty GrantSnapshot -> Either PolicyError ValidChain
-validated instant path = first ActorChainRejected $ validateChain instant collectionA (grantId (NonEmpty.head path)) (toList path)
+validated :: UTCTime -> NonEmpty GrantSnapshot -> ValidChain
+validated instant = valid . validateChain instant collectionA
 
 decided :: UTCTime -> NonEmpty GrantSnapshot -> Operation -> Either PolicyError ()
-decided instant path operation = validated instant path >>= \chain -> decide instant chain operation
+decided instant path = decide (validated instant path)
 
 allows :: UTCTime -> NonEmpty GrantSnapshot -> Operation -> Bool
 allows instant path = isRight . decided instant path
 
 inspected :: UTCTime -> NonEmpty GrantSnapshot -> [GrantSnapshot] -> Either PolicyError [Tree GrantSnapshot]
-inspected instant path links = validated instant path >>= \chain -> inspectBelow chain id links
+inspected instant path = inspectBelow (validated instant path) id
 
 -- | Everything that a grant can try, with a child that has no permission, one that adds articles, and its own link.
 operationsOf :: NonEmpty GrantSnapshot -> [Operation]
@@ -315,7 +310,7 @@ operationsWithoutLink =
             ]
 
 managementOf :: NonEmpty GrantSnapshot -> [Operation]
-managementOf path = [operation (grantId (NonEmpty.head path)) (toList path) | operation <- [InspectLink, RevokeLink]]
+managementOf path = [InspectLink path, RevokeLink path]
 
 depth1Path :: NonEmpty GrantSnapshot
 depth1Path = depth1 :| [root]

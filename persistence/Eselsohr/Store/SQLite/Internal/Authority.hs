@@ -67,14 +67,12 @@ authorizeRevocation target = do
     stored <- loadGrant target
     for_ stored $ \link -> do
         path <- loadChain StoreCorrupt maxDelegationDepth link
-        permit chain (RevokeLink target (NonEmpty.toList path))
+        permit chain (RevokeLink path)
     pure stored
 
-{- | Decide at the time at which the chain was validated.
-The path of a target comes from storage, so an invalid one is corruption instead of a denial.
--}
+-- | The path of a target comes from storage, so an invalid one is corruption instead of a denial.
 permit :: ValidChain -> Operation -> Tx mode tx ()
-permit chain = checked . first failure . decide (chainCheckedAt chain) chain
+permit chain = checked . first failure . decide chain
   where
     failure = \case
         TargetChainRejected _ -> StoreCorrupt
@@ -93,7 +91,7 @@ loadAuthority = do
     checked $ unless (roots == [Only rootId]) (Left StoreCorrupt)
 
     instant <- sampleClock
-    checked . first (const StoreDenied) $ validateChain instant (bearerCollection bearer) (grantId leaf) (NonEmpty.toList grants)
+    checked . first (const StoreDenied) $ validateChain instant (bearerCollection bearer) grants
 
 -- | Fail with the given error if an ancestor is missing or the chain is too long, which also ends a cycle.
 loadChain :: StoreError -> Int -> GrantSnapshot -> Tx mode tx (NonEmpty GrantSnapshot)

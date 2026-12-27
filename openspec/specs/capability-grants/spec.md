@@ -65,7 +65,7 @@ Errors contain no submitted grants or identifiers.
 
 ### Requirement: Expired grants remain manageable
 Link management SHALL validate the path to its target with the same checks, except that the grants on it may have expired.
-The result is a list of grants and not a validated chain, so it authorizes no other operation.
+This gives no validated chain, so it authorizes no other operation.
 
 #### Scenario: An expired descendant
 - **WHEN** link management receives a well-formed path to an expired descendant

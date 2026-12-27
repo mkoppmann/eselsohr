@@ -27,7 +27,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Eselsohr.Article (Title, renderTitle)
-import Eselsohr.Capability (Permission (..), Permissions, maxAdditions)
+import Eselsohr.Capability (Permission (..), Permissions, allPermissions, maxAdditions)
 import Eselsohr.Id (ArticleId)
 import Eselsohr.Link (LinkScope (..))
 import Eselsohr.Listing (View)
@@ -108,7 +108,7 @@ deviceForm action = do
     p_ "Use the new link on your phone or computer instead of the owner link, with which you opened this page. Keep the owner link in a safe place, because it allows everything and never expires."
     p_ "The new link allows reading all articles with their tags, and adding, changing, and deleting articles, until it expires."
     linkForm action LinkToCollection $ do
-        hiddenField "permission" (permissionNames (Set.fromList [minBound .. maxBound] `Set.difference` aboutLinks))
+        hiddenField "permission" (permissionNames (allPermissions `Set.difference` aboutLinks))
         permissionField [] aboutLinks "Let the device create further links, which can’t do more than its own"
         daysField 90 []
         oneTimeField "one-time-device"

@@ -21,9 +21,8 @@ module Eselsohr.Store.SQLite.Create
 
 import Control.Exception (IOException, catch, mask, onException)
 import Data.ByteString (ByteString)
-import Data.Set qualified as Set
 import Database.SQLite.Simple (Connection)
-import Eselsohr.Capability (GrantSnapshot (..), Scope (..))
+import Eselsohr.Capability (rootGrant)
 import Eselsohr.Id (CapabilityId, CollectionId)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerHash, newBearer)
 import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromCapabilityBytes, fromCollectionBytes, toGrantRows)
@@ -65,7 +64,7 @@ newOwner randomBytes collection = do
 ownerGrant :: CollectionId -> CapabilityId -> Bearer -> StoredGrant
 ownerGrant collection identifier bearer =
     StoredGrant
-        { storedGrant = GrantSnapshot identifier Nothing (WholeCollection collection) (Set.fromList [minBound .. maxBound]) Nothing 0 Nothing Nothing
+        { storedGrant = rootGrant identifier collection
         , storedTokenHash = bearerHash bearer
         , storedPetname = Nothing
         }
