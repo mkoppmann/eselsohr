@@ -11,4 +11,4 @@ One pull request each, in this order.
   - Goal: neither library remains, and Eselsohr uses the SQLite of the system.
   - Scope: `persistence/`, `app/`, the tests, the pins, `nix/`, the script for advisories, `openspec/config.yaml`, the README, and `docs/`.
   - Checks: the existing tests, of which only those about the version and the build options of SQLite expect something else; the versions of SQLite on Ubuntu, macOS, and nixpkgs; the release archive on Ubuntu and Debian; a too old SQLite; a file with a virtual table.
-- [ ] 1.3 Compare the result with the specs, and archive the change.
+- [x] 1.3 Compare the result with the specs, and archive the change.
