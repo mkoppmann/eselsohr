@@ -42,10 +42,11 @@ module Eselsohr.Web.Handler
     ) where
 
 import Bluefin.Eff (Eff, type (<:))
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Eselsohr.Article (Article (..))
+import Eselsohr.Article (Article (..), Change (NewReadState))
 import Eselsohr.Capability (Permission (..), Scope (..))
 import Eselsohr.Fetch (PublicWeb)
 import Eselsohr.Fetch.Addition (addWithFetchedTitle)
@@ -162,8 +163,6 @@ data ChangeOutcome
     = Changed
     | -- | The page shows the current state of the article.
       ChangeRejected RejectedEdit PageContent
-    | -- | The submitted revision is outside of the range of stored revisions.
-      ChangeMalformed
 
 -- | Change the title, the tags, or both, if the grant may change everything that the edit names.
 submitEdit :: (e1 <: es, e2 <: es, e3 <: es) => GrantReader e1 -> ArticleReader e2 -> ArticleWriter e3 -> View -> EditInput -> Eff es (Either Failure ChangeOutcome)
@@ -179,19 +178,14 @@ submitEdit grants reader writer view input@(EditInput identifier expected texts)
 submitState :: (e1 <: es, e2 <: es, e3 <: es) => GrantReader e1 -> ArticleReader e2 -> ArticleWriter e3 -> View -> StateInput -> Eff es (Either Failure ChangeOutcome)
 submitState grants reader writer view (StateInput identifier expected state) =
     whenPermitted grants (`mayChangeReadState` identifier) $ \_ ->
-        changeReadState writer identifier state expected >>= changeOutcome grants reader view (StaleState identifier)
+        editArticle writer identifier (NewReadState state :| []) expected >>= changeOutcome grants reader view (StaleState identifier)
 
-{- | The outcome of a protected edit, which rejects the given stale edit if the article changed or no longer exists.
-An article at the last revision can’t be edited until the operator repairs it, so exhaustion counts as a fault.
--}
-changeOutcome :: (e1 <: es, e2 <: es) => GrantReader e1 -> ArticleReader e2 -> View -> RejectedEdit -> Either EditFailure (Revised Article) -> Eff es (Either Failure ChangeOutcome)
+-- | The outcome of a protected edit, which rejects the given stale edit after a conflict.
+changeOutcome :: (e1 <: es, e2 <: es) => GrantReader e1 -> ArticleReader e2 -> View -> RejectedEdit -> Either Failure EditResult -> Eff es (Either Failure ChangeOutcome)
 changeOutcome grants reader view stale = \case
-    Right _ -> pure (Right Changed)
-    Left (OperationFailed failure) -> pure (Left failure)
-    Left EditNotFound -> rejectChange grants reader view stale
-    Left EditConflict -> rejectChange grants reader view stale
-    Left EditInvalidRevision -> pure (Right ChangeMalformed)
-    Left EditRevisionExhausted -> pure (Left (Fault Unavailable))
+    Left failure -> pure (Left failure)
+    Right Edited -> pure (Right Changed)
+    Right EditConflict -> rejectChange grants reader view stale
 
 rejectChange :: (e1 <: es, e2 <: es) => GrantReader e1 -> ArticleReader e2 -> View -> RejectedEdit -> Eff es (Either Failure ChangeOutcome)
 rejectChange grants reader view rejected = fmap (ChangeRejected rejected) <$> withGrant grants (showPage reader view (Just (ShowArticle (rejectedArticle rejected))))

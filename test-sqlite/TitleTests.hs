@@ -6,7 +6,7 @@ module TitleTests (titleTests, stateTests) where
 
 import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (AsyncException (..), MaskingState (..), bracket, bracket_, fromException, getMaskingState, mask_, throwIO, try)
-import Control.Monad (filterM, foldM_, forM_, void, when, (>=>))
+import Control.Monad (filterM, foldM_, forM_, void, (>=>))
 import Data.ByteString (ByteString)
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Int (Int64)
@@ -22,6 +22,7 @@ import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Article
 import Eselsohr.Capability
 import Eselsohr.Id
+import Eselsohr.Store (EditResult (..))
 import Eselsohr.Store.SQLite.Articles
 import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Codec
@@ -46,17 +47,16 @@ authorityTests =
             title <- requireRight (mkTitle "quotes ' \" ; -- ? & # é 😀")
             let expected = renamed title 1 articleFixture
 
-            writeAt connection bearer articleIdentifier title 0 >>= assertSame (Right expected)
-            assertStored connection expected
+            writeAt connection bearer articleIdentifier title 0 >>= assertEdited connection expected
             assertStored connection secondArticle
             requireRight =<< withFileAt path (`assertStored` expected)
             assertAutocommit connection
         , testCase "a change stores the folded title, and matching text changes nothing" . withTitleDatabase $ \_ connection bearer -> do
             title <- requireRight (mkTitle "Über Straßen")
             let folded = SQL.query_ connection "SELECT title_folded FROM article ORDER BY revision" :: IO [Only Text]
-            writeAt connection bearer articleIdentifier title 0 >>= assertSame (Right (renamed title 1 articleFixture))
+            writeAt connection bearer articleIdentifier title 0 >>= assertEdited connection (renamed title 1 articleFixture)
             folded >>= (@?= map Only ["über strassen", "a title"])
-            writeAt connection bearer articleIdentifier title 1 >>= assertSame (Right (renamed title 1 articleFixture))
+            writeAt connection bearer articleIdentifier title 1 >>= assertEdited connection (renamed title 1 articleFixture)
             folded >>= (@?= map Only ["über strassen", "a title"])
         , testCase "all Read and ChangeTitles combinations enforce both permissions including no-ops" $
             forM_ [[], [ReadArticles], [ChangeTitles], [ReadArticles, ChangeTitles], [AddArticles]] $ \permissions ->
@@ -68,7 +68,7 @@ authorityTests =
                     forM_ [articleTitle (storedArticle articleFixture), newTitle] $ \title -> do
                         result <- writeAt connection bearer articleIdentifier title 0
                         if ReadArticles `elem` permissions && ChangeTitles `elem` permissions
-                            then assertSame (Right (renamed title (if title == newTitle then 1 else 0) articleFixture)) result
+                            then assertEdited connection (renamed title (if title == newTitle then 1 else 0) articleFixture) result
                             else assertLeft StoreDenied result
                     assertAutocommit connection
         , testCase "article-scoped authority cannot change a different article" . withTitleDatabase $ \_ connection _ -> do
@@ -104,10 +104,9 @@ authorityTests =
                             pure (firstResult, secondResult)
                         )
 
-            let expected = (renamed newTitle 1 articleFixture, renamed otherTitle 8 secondArticle)
-            assertSame expected result
-            assertStored connection (fst expected)
-            assertStored connection (snd expected)
+            result @?= (Edited, Edited)
+            assertStored connection (renamed newTitle 1 articleFixture)
+            assertStored connection (renamed otherTitle 8 secondArticle)
         , testCase "checking another request does not replace the earlier request's expected revision" . withTitleDatabase $ \_ connection bearer -> do
             result <-
                 runWriteTransaction
@@ -120,9 +119,9 @@ authorityTests =
                         writeEdit stale
                     )
 
-            assertLeft StoreConflict result
+            result @?= Right EditConflict
             assertStored connection articleFixture
-        , testCase "executing the same title-change request twice conflicts and rolls back" . withTitleDatabase $ \_ connection bearer -> do
+        , testCase "executing the same title-change request twice conflicts" . withTitleDatabase $ \_ connection bearer -> do
             result <-
                 runWriteTransaction
                     connection
@@ -134,8 +133,8 @@ authorityTests =
                         writeEdit request
                     )
 
-            assertLeft StoreConflict result
-            assertStored connection articleFixture
+            result @?= Right EditConflict
+            assertStored connection (renamed newTitle 1 articleFixture)
         , testCase "fresh time is sampled once inside every write with strict expiration" . withTitleDatabase $ \_ connection _ -> do
             bearer <- installChild connection
             calls <- newIORef (0 :: Int)
@@ -147,7 +146,7 @@ authorityTests =
                         pure now
 
                 result <- writeWithClock clock connection bearer articleIdentifier (articleTitle (storedArticle articleFixture)) 0
-                if allowed then assertSame (Right articleFixture) result else assertLeft StoreDenied result
+                if allowed then result @?= Right Edited else assertLeft StoreDenied result
 
             readIORef calls >>= (@?= 3)
         , testCase "expired or revoked ancestors deny a still-live child" $
@@ -177,8 +176,8 @@ authorityTests =
 
                 writeAt second firstBearer articleIdentifier newTitle 19 >>= assertLeft StoreCorrupt
                 writeAt first secondBearer articleIdentifier newTitle 0 >>= assertLeft StoreCorrupt
-                writeAt first firstBearer articleIdentifier newTitle 0 >>= assertSame (Right (renamed newTitle 1 articleFixture))
-                writeAt second secondBearer articleIdentifier otherTitle 19 >>= assertSame (Right (renamed otherTitle 20 articleFixture))
+                writeAt first firstBearer articleIdentifier newTitle 0 >>= assertEdited first (renamed newTitle 1 articleFixture)
+                writeAt second secondBearer articleIdentifier otherTitle 19 >>= assertEdited second (renamed otherTitle 20 articleFixture)
 
                 assertStored first (renamed newTitle 1 articleFixture)
                 assertStored second (renamed otherTitle 20 articleFixture)
@@ -194,10 +193,10 @@ revisionTests =
         "Revision and stored state"
         [ testCase "older and newer expected revisions conflict for changes and no-ops" . withTitleDatabase $ \_ connection bearer -> do
             forM_ [6, 8] $ \revision -> forM_ [newTitle, articleTitle (storedArticle secondArticle)] $ \title -> do
-                writeAt connection bearer secondIdentifier title revision >>= assertLeft StoreConflict
+                writeAt connection bearer secondIdentifier title revision >>= (@?= Right EditConflict)
                 assertStored connection secondArticle
         , testCase "negative and oversized submitted revisions fail without narrowing" . withTitleDatabase $ \_ connection bearer -> do
-            forM_ [-1, limit + 1, 2 ^ (100 :: Int)] (writeAt connection bearer articleIdentifier newTitle >=> assertLeft StoreInvalidRevision)
+            forM_ [-1, limit + 1, 2 ^ (100 :: Int)] (writeAt connection bearer articleIdentifier newTitle >=> (@?= Right EditConflict))
             assertStored connection articleFixture
         , testCase "matching no-ops perform no UPDATE even at maximum revision" . withTitleDatabase $ \_ connection bearer -> do
             forM_ [0, limit] $ \revision -> do
@@ -205,18 +204,18 @@ revisionTests =
                 before <- totalChanges connection
                 let expected = articleFixture{storedRevision = revision}
 
-                writeAt connection bearer articleIdentifier (articleTitle (storedArticle articleFixture)) revision >>= assertSame (Right expected)
+                writeAt connection bearer articleIdentifier (articleTitle (storedArticle articleFixture)) revision >>= assertEdited connection expected
                 totalChanges connection >>= (@?= before)
                 assertStored connection expected
         , testCase "committed changes increment once and counter exhaustion leaves the last title intact" . withTitleDatabase $ \_ connection bearer -> do
             SQL.execute connection "UPDATE article SET revision = ? WHERE id = ?" (limit - 1, articleBytes)
             let expected = renamed newTitle limit articleFixture
 
-            writeAt connection bearer articleIdentifier newTitle (limit - 1) >>= assertSame (Right expected)
-            writeAt connection bearer articleIdentifier otherTitle limit >>= assertLeft StoreRevisionExhausted
+            writeAt connection bearer articleIdentifier newTitle (limit - 1) >>= assertEdited connection expected
+            writeAt connection bearer articleIdentifier otherTitle limit >>= assertLeft StoreCorrupt
             assertStored connection expected
-        , testCase "authorized missing article returns NotFound" . withTitleDatabase $ \_ connection bearer -> do
-            writeAt connection bearer missingIdentifier newTitle 0 >>= assertLeft StoreNotFound
+        , testCase "an authorized edit of a missing article is a conflict" . withTitleDatabase $ \_ connection bearer -> do
+            writeAt connection bearer missingIdentifier newTitle 0 >>= (@?= Right EditConflict)
             assertStored connection articleFixture
         , testCase "malformed selected values and SQL types fail before writing" $
             forM_ ["title = ''", "title = CAST(x'ff' AS TEXT)", "revision = -1", "revision = 'bad'", "revision = 9223372036854775808", "created_at = NULL"] $ \assignment ->
@@ -238,7 +237,7 @@ revisionTests =
         , testCase "unselected malformed article is not loaded or changed" . forM_ [("''", ""), ("CAST(x'ff' AS TEXT)", "FF")] $ \(title, stored) -> withTitleDatabase $ \_ connection bearer -> do
             SQL.execute_ connection "PRAGMA ignore_check_constraints = ON"
             SQL.execute connection ("UPDATE article SET title = " <> title <> " WHERE id = ?") . Only =<< requireRight (toArticleBytes secondIdentifier)
-            writeAt connection bearer articleIdentifier newTitle 0 >>= assertSame (Right (renamed newTitle 1 articleFixture))
+            writeAt connection bearer articleIdentifier newTitle 0 >>= assertEdited connection (renamed newTitle 1 articleFixture)
             identifier <- requireRight (toArticleBytes secondIdentifier)
             SQL.query connection "SELECT hex(title), revision FROM article WHERE id = ?" (Only identifier) >>= (@?= [(stored :: Text, 7 :: Int64)])
         , testCase "unexpected affected row count is corruption and rolls back earlier writes" . withTitleDatabase $ \_ connection bearer -> do
@@ -271,11 +270,9 @@ tagTests =
                 first = renamed newTitle 1 (tagged (tagsFrom "haskell, security") 1 articleFixture)
                 second = tagged (tagsFrom "Über") 2 first
                 third = tagged noTags 3 second
-            edit newTitle "security, haskell" 0 >>= assertSame (Right first)
-            assertStored connection first
-            edit newTitle "über" 1 >>= assertSame (Right second)
-            assertStored connection second
-            edit newTitle "" 2 >>= assertSame (Right third)
+            edit newTitle "security, haskell" 0 >>= assertEdited connection first
+            edit newTitle "über" 1 >>= assertEdited connection second
+            edit newTitle "" 2 >>= assertEdited connection third
             requireRight =<< withFileAt path (`assertStored` third)
             assertStored connection secondArticle
             SQL.query connection "SELECT count(*) FROM article_tag WHERE article_id = ?" (Only articleBytes) >>= (@?= [Only (0 :: Int)])
@@ -296,7 +293,7 @@ tagTests =
                         attempt current (changes, needed) = do
                             result <- editArticle connection bearer (pure instant) articleIdentifier changes (storedRevision current)
                             if all (`elem` permissions) (ReadArticles : needed)
-                                then let expected = edited changes current in assertSame (Right expected) result >> pure expected
+                                then let expected = edited changes current in assertEdited connection expected result >> pure expected
                                 else assertLeft StoreDenied result >> assertStored connection current >> pure current
                     foldM_ attempt articleFixture edits
 
@@ -314,23 +311,23 @@ tagTests =
                 first <- checkEdit articleIdentifier (onlyTags (tagsFrom "first")) 0
                 second <- checkEdit secondIdentifier (onlyTags (tagsFrom "second")) 7
                 (,) <$> writeEdit first <*> writeEdit second
-            assertSame (Right (tagged (tagsFrom "first") 1 articleFixture, tagged (tagsFrom "second") 8 secondArticle)) result
+            result @?= Right (Edited, Edited)
             mapM_ (assertStored connection) [tagged (tagsFrom "first") 1 articleFixture, tagged (tagsFrom "second") 8 secondArticle]
         , testCase "a conflict changes no tags, also for those that are stored" . withTitleDatabase $ \_ connection bearer -> do
             forM_ ((,) <$> [6, 8] <*> [articleTags (storedArticle secondArticle), tagsFrom "new", noTags]) $ \(revision, tags) ->
-                tagAt connection bearer secondIdentifier tags revision >>= assertLeft StoreConflict
+                tagAt connection bearer secondIdentifier tags revision >>= (@?= Right EditConflict)
             assertStored connection secondArticle
         , testCase "the last revision admits only stored tags, for which nothing is written" . withTitleDatabase $ \_ connection bearer -> do
             SQL.execute connection "UPDATE article SET revision = ? WHERE id = ?" (limit, articleBytes)
             before <- totalChanges connection
-            tagAt connection bearer articleIdentifier storedTags limit >>= assertSame (Right articleFixture{storedRevision = limit})
-            forM_ [tagsFrom "new", noTags] $ \tags -> tagAt connection bearer articleIdentifier tags limit >>= assertLeft StoreRevisionExhausted
+            tagAt connection bearer articleIdentifier storedTags limit >>= assertEdited connection articleFixture{storedRevision = limit}
+            forM_ [tagsFrom "new", noTags] $ \tags -> tagAt connection bearer articleIdentifier tags limit >>= assertLeft StoreCorrupt
             totalChanges connection >>= (@?= before)
             assertStored connection articleFixture{storedRevision = limit}
         , testCase "another title or read state writes no tags" . withTitleDatabase $ \_ connection bearer -> do
             SQL.execute_ connection "CREATE TRIGGER keep_tags BEFORE DELETE ON article_tag BEGIN SELECT RAISE(ABORT, 'fixture'); END"
-            writeAt connection bearer articleIdentifier newTitle 0 >>= assertSame (Right (renamed newTitle 1 articleFixture))
-            markAt connection bearer articleIdentifier Read 1 >>= assertSame (Right (marked Read 2 (renamed newTitle 1 articleFixture)))
+            writeAt connection bearer articleIdentifier newTitle 0 >>= assertEdited connection (renamed newTitle 1 articleFixture)
+            markAt connection bearer articleIdentifier Read 1 >>= assertEdited connection (marked Read 2 (renamed newTitle 1 articleFixture))
             tagAt connection bearer articleIdentifier noTags 2 >>= assertLeft StoreFault
         , testCase "a failure between the statements of a change rolls all of them back" . withTitleDatabase $ \_ connection bearer -> do
             SQL.execute_ connection "CREATE TRIGGER reject_tag BEFORE INSERT ON article_tag WHEN NEW.tag = 'second' BEGIN SELECT RAISE(ABORT, 'fixture'); END"
@@ -365,7 +362,7 @@ transactionTests =
                     SQL.query_ connection "PRAGMA main.journal_mode" >>= (@?= [Only ("delete" :: Text)])
                     pure instant
 
-            writeWithClock clock connection bearer articleIdentifier newTitle 0 >>= assertSame (Right (renamed newTitle 1 articleFixture))
+            writeWithClock clock connection bearer articleIdentifier newTitle 0 >>= assertEdited connection (renamed newTitle 1 articleFixture)
             settings connection >>= (@?= [3, 1])
         , testCase "existing caller transaction and settings are unchanged" . withTitleDatabase $ \_ connection bearer -> do
             SQL.execute_ connection "PRAGMA synchronous = FULL"
@@ -398,28 +395,12 @@ transactionTests =
                 writeAt connection bearer articleIdentifier newTitle 0 >>= assertLeft StoreFault
                 settings connection >>= (@?= [2, 0])
                 assertStored connection articleFixture
-        , testCase "a later conflict rolls back an earlier title and revision change" . withTitleDatabase $ \_ connection bearer -> do
-            result <-
-                runWriteTransaction
-                    connection
-                    bearer
-                    (pure instant)
-                    ( do
-                        _ <- checkEdit articleIdentifier (titled newTitle) 0 >>= writeEdit
-                        checkEdit secondIdentifier (titled newTitle) 6 >>= writeEdit
-                    )
-
-            assertLeft StoreConflict result
-            assertStored connection articleFixture
-            assertStored connection secondArticle
-            assertAutocommit connection
         , testCase "authorization clock preserves caller masking state" . withTitleDatabase $ \_ connection bearer -> do
             let check expected revision title = do
                     let clock = getMaskingState >>= (@?= expected) >> pure instant
                     result <- writeWithClock clock connection bearer articleIdentifier title revision
                     let changed = renamed title (revision + 1) articleFixture
-                    assertSame (Right changed) result
-                    assertStored connection changed
+                    assertEdited connection changed result
                     assertAutocommit connection
 
             check Unmasked 0 newTitle
@@ -477,7 +458,7 @@ transactionTests =
                         assertStored reader articleFixture
                         SQL.execute_ reader "ROLLBACK"
 
-                blockedUntil release (writeAt connection bearer articleIdentifier newTitle 0) >>= assertSame (Right (renamed newTitle 1 articleFixture))
+                blockedUntil release (writeAt connection bearer articleIdentifier newTitle 0) >>= assertEdited connection (renamed newTitle 1 articleFixture)
                 assertStored newcomer (renamed newTitle 1 articleFixture)
         , testCase "cancellation while a commit waits rolls back and releases the locks" . withTitleDatabase $ \path connection bearer ->
             withReader path $ \reader newcomer -> do
@@ -498,7 +479,7 @@ transactionTests =
         , testCase "cancellation while the start waits leaves no transaction" . withTitleDatabase $ \path connection bearer ->
             SQL.withConnection path $ \holder -> do
                 SQL.execute_ holder "BEGIN IMMEDIATE"
-                timeout 50000 (writeAt connection bearer articleIdentifier newTitle 0) >>= assertSame Nothing
+                timeout 50000 (writeAt connection bearer articleIdentifier newTitle 0) >>= (@?= Nothing)
                 assertAutocommit connection
                 SQL.execute_ holder "ROLLBACK"
         , testCase "a commit that lasting reads block rolls back the title and revision change" . withTitleDatabase $ \path connection bearer ->
@@ -538,14 +519,14 @@ transactionTests =
                         )
 
                 resume
-                finish >>= assertSame (Right (renamed newTitle 1 articleFixture))
+                finish >>= (@?= Right Edited)
 
-            writeAt connection bearer articleIdentifier otherTitle 0 >>= assertLeft StoreConflict
+            writeAt connection bearer articleIdentifier otherTitle 0 >>= (@?= Right EditConflict)
             assertStored connection (renamed newTitle 1 articleFixture)
         , testCase "an edit that waits for another one conflicts with it" . withTitleDatabase $ \path connection bearer ->
             heldWrite connection bearer $ \resume finish -> do
-                let first = resume >> finish >>= assertSame (Right (renamed newTitle 1 articleFixture))
-                requireRight =<< withFileAt path (\other -> blockedUntil first (writeAt other bearer articleIdentifier otherTitle 0) >>= assertLeft StoreConflict)
+                let first = resume >> finish >>= (@?= Right Edited)
+                requireRight =<< withFileAt path (\other -> blockedUntil first (writeAt other bearer articleIdentifier otherTitle 0) >>= (@?= Right EditConflict))
                 assertStored connection (renamed newTitle 1 articleFixture)
         , testCase "a write ordered before ancestor revocation may finish; later writes deny" . withTitleDatabase $ \path connection _ -> do
             bearer <- installGrandchild connection
@@ -560,7 +541,7 @@ transactionTests =
                                 Right () -> assertFailure "revoker acquired the held writer lock"
 
                             resume
-                            finish >>= assertSame (Right (renamed newTitle 1 articleFixture))
+                            finish >>= (@?= Right Edited)
                             SQL.withImmediateTransaction revoker (revokeAncestor revoker)
                         )
 
@@ -605,7 +586,7 @@ stateTests =
         [ testCase "the owner marks an article read and unread, and nothing else changes" . withTitleDatabase $ \path connection bearer -> do
             forM_ [(Read, 1), (Unread, 2)] $ \(state, revision) -> do
                 let expected = marked state revision articleFixture
-                changeReadState connection bearer (pure instant) articleIdentifier state (revision - 1) >>= assertSame (Right expected)
+                markAt connection bearer articleIdentifier state (revision - 1) >>= assertEdited connection expected
                 requireRight =<< withFileAt path (`assertStored` expected)
                 assertStored connection secondArticle
             assertAutocommit connection
@@ -616,7 +597,7 @@ stateTests =
                     forM_ [(Unread, 0), (Read, 1)] $ \(state, resulting) -> do
                         result <- markAt connection bearer articleIdentifier state 0
                         if ReadArticles `elem` permissions && ChangeReadState `elem` permissions
-                            then assertSame (Right (marked state resulting articleFixture)) result
+                            then assertEdited connection (marked state resulting articleFixture) result
                             else assertLeft StoreDenied result >> assertStored connection articleFixture
         , testCase "article-scoped authority cannot change a different article" . withTitleDatabase $ \_ connection _ -> do
             bearer <- installState connection [ReadArticles, ChangeReadState]
@@ -624,7 +605,7 @@ stateTests =
             assertStored connection secondArticle
         , testCase "expired and revoked bearers are denied" . withTitleDatabase $ \_ connection _ -> do
             bearer <- installState connection [ReadArticles, ChangeReadState]
-            changeReadState connection bearer (pure deadline) articleIdentifier Read 0 >>= assertLeft StoreDenied
+            editArticle connection bearer (pure deadline) articleIdentifier (marking Read) 0 >>= assertLeft StoreDenied
             revokeAncestor connection
             markAt connection bearer articleIdentifier Read 0 >>= assertLeft StoreDenied
             assertStored connection articleFixture
@@ -634,7 +615,7 @@ stateTests =
             SQL.withConnection path $ \holder -> do
                 SQL.execute_ holder "BEGIN IMMEDIATE"
                 let release = writeIORef now deadline >> SQL.execute_ holder "ROLLBACK"
-                blockedUntil release (changeReadState connection bearer (readIORef now) articleIdentifier Read 0) >>= assertLeft StoreDenied
+                blockedUntil release (editArticle connection bearer (readIORef now) articleIdentifier (marking Read) 0) >>= assertLeft StoreDenied
             assertStored connection articleFixture
         , testCase "a denial precedes article reads and revision checks" . withTitleDatabase $ \_ connection _ -> do
             bearer <- installState connection [ReadArticles, ChangeTitles]
@@ -642,66 +623,34 @@ stateTests =
             SQL.execute_ connection "DROP TABLE article"
             SQL.execute_ connection "PRAGMA foreign_keys = ON"
             forM_ [-1, 0, 1, limit + 1] (markAt connection bearer articleIdentifier Read >=> assertLeft StoreDenied)
-        , testCase "a checked request keeps its article, state, and revision after another check" . withTitleDatabase $ \_ connection bearer -> do
-            result <- runWriteTransaction connection bearer (pure instant) $ do
-                first <- checkReadStateChange articleIdentifier Read 0
-                second <- checkReadStateChange secondIdentifier Unread 7
-                (,) <$> writeReadState first <*> writeReadState second
-            assertSame (Right (marked Read 1 articleFixture, secondArticle)) result
-
-            stale <- runWriteTransaction connection bearer (pure instant) $ do
-                first <- checkReadStateChange articleIdentifier Unread 0
-                _ <- checkReadStateChange articleIdentifier Unread 1
-                writeReadState first
-            assertLeft StoreConflict stale
-            assertStored connection (marked Read 1 articleFixture)
         , testCase "older and newer revisions conflict for changes and no-ops" . withTitleDatabase $ \_ connection bearer -> do
             forM_ ((,) <$> [6, 8] <*> [Read, Unread]) $ \(revision, state) ->
-                markAt connection bearer secondIdentifier state revision >>= assertLeft StoreConflict
+                markAt connection bearer secondIdentifier state revision >>= (@?= Right EditConflict)
             assertStored connection secondArticle
         , testCase "an article at the same revision stays unchanged" . withTitleDatabase $ \_ connection bearer -> do
             SQL.execute_ connection "UPDATE article SET revision = 7"
-            markAt connection bearer articleIdentifier Read 7 >>= assertSame (Right (marked Read 8 articleFixture))
+            markAt connection bearer articleIdentifier Read 7 >>= assertEdited connection (marked Read 8 articleFixture)
             assertStored connection secondArticle
         , testCase "title and read-state changes share the revision and keep each other's field" . withTitleDatabase $ \_ connection bearer -> do
             let both = marked Read 2 (renamed newTitle 1 articleFixture)
-            writeAt connection bearer articleIdentifier newTitle 0 >>= assertSame (Right (renamed newTitle 1 articleFixture))
-            markAt connection bearer articleIdentifier Read 0 >>= assertLeft StoreConflict
-            markAt connection bearer articleIdentifier Read 1 >>= assertSame (Right both)
-            writeAt connection bearer articleIdentifier otherTitle 2 >>= assertSame (Right (renamed otherTitle 3 both))
-            assertStored connection (renamed otherTitle 3 both)
+            writeAt connection bearer articleIdentifier newTitle 0 >>= assertEdited connection (renamed newTitle 1 articleFixture)
+            markAt connection bearer articleIdentifier Read 0 >>= (@?= Right EditConflict)
+            markAt connection bearer articleIdentifier Read 1 >>= assertEdited connection both
+            writeAt connection bearer articleIdentifier otherTitle 2 >>= assertEdited connection (renamed otherTitle 3 both)
         , testCase "a missing article and a revision outside the stored range are reported" . withTitleDatabase $ \_ connection bearer -> do
-            markAt connection bearer missingIdentifier Read 0 >>= assertLeft StoreNotFound
-            forM_ [-1, limit + 1] (markAt connection bearer articleIdentifier Read >=> assertLeft StoreInvalidRevision)
+            markAt connection bearer missingIdentifier Read 0 >>= (@?= Right EditConflict)
+            forM_ [-1, limit + 1] (markAt connection bearer articleIdentifier Read >=> (@?= Right EditConflict))
             assertStored connection articleFixture
         , testCase "the last revision admits only no-ops, which perform no UPDATE" . withTitleDatabase $ \_ connection bearer -> do
             SQL.execute connection "UPDATE article SET revision = ? WHERE id = ?" (limit - 1, articleBytes)
             let expected = marked Read limit articleFixture
-            markAt connection bearer articleIdentifier Read (limit - 1) >>= assertSame (Right expected)
+            markAt connection bearer articleIdentifier Read (limit - 1) >>= assertEdited connection expected
 
             before <- totalChanges connection
-            markAt connection bearer articleIdentifier Read limit >>= assertSame (Right expected)
-            markAt connection bearer articleIdentifier Unread limit >>= assertLeft StoreRevisionExhausted
+            markAt connection bearer articleIdentifier Read limit >>= assertEdited connection expected
+            markAt connection bearer articleIdentifier Unread limit >>= assertLeft StoreCorrupt
             totalChanges connection >>= (@?= before)
             assertStored connection expected
-        , testCase "a conflict or an exception after an UPDATE rolls it back" . withTitleDatabase $ \_ connection bearer -> do
-            calls <- newIORef (0 :: Int)
-            let clock = do
-                    modifyIORef' calls (+ 1)
-                    count <- readIORef calls
-                    when (count == 4) (throwIO CallbackFailure)
-                    pure instant
-                markBoth second = runWriteTransaction connection bearer clock $ do
-                    _ <- checkReadStateChange articleIdentifier Read 0 >>= writeReadState
-                    checkReadStateChange secondIdentifier Read second >>= writeReadState
-
-            markBoth 6 >>= assertLeft StoreConflict
-            assertStored connection articleFixture
-            thrown <- try @CallbackFailure (markBoth 7)
-            either (@?= CallbackFailure) (const (assertFailure "exception was swallowed")) thrown
-            assertStored connection articleFixture
-            assertStored connection secondArticle
-            assertAutocommit connection
         ]
 
 ------------------------------------------------------------------------
@@ -770,16 +719,16 @@ installGrandchild connection = do
 revokeAncestor :: Connection -> IO ()
 revokeAncestor connection = SQL.execute connection "DELETE FROM capability WHERE id = ?" . Only =<< requireRight (toCapabilityBytes childIdentifier)
 
-writeAt :: Connection -> Bearer -> ArticleId -> Title -> Integer -> IO (Either StoreError StoredArticle)
+writeAt :: Connection -> Bearer -> ArticleId -> Title -> Integer -> IO (Either StoreError EditResult)
 writeAt = writeWithClock (pure instant)
 
-writeWithClock :: IO UTCTime -> Connection -> Bearer -> ArticleId -> Title -> Integer -> IO (Either StoreError StoredArticle)
+writeWithClock :: IO UTCTime -> Connection -> Bearer -> ArticleId -> Title -> Integer -> IO (Either StoreError EditResult)
 writeWithClock clock connection bearer identifier = editArticle connection bearer clock identifier . titled
 
 storedTags :: Tags
 storedTags = articleTags (storedArticle articleFixture)
 
-tagAt :: Connection -> Bearer -> ArticleId -> Tags -> Integer -> IO (Either StoreError StoredArticle)
+tagAt :: Connection -> Bearer -> ArticleId -> Tags -> Integer -> IO (Either StoreError EditResult)
 tagAt connection bearer identifier = editArticle connection bearer (pure instant) identifier . onlyTags
 
 titleAndTags :: NonEmpty Change
@@ -791,8 +740,16 @@ titled = NonEmpty.singleton . NewTitle
 onlyTags :: Tags -> NonEmpty Change
 onlyTags = NonEmpty.singleton . NewTags
 
-markAt :: Connection -> Bearer -> ArticleId -> ArticleState -> Integer -> IO (Either StoreError StoredArticle)
-markAt connection bearer = changeReadState connection bearer (pure instant)
+markAt :: Connection -> Bearer -> ArticleId -> ArticleState -> Integer -> IO (Either StoreError EditResult)
+markAt connection bearer identifier = editArticle connection bearer (pure instant) identifier . marking
+
+marking :: ArticleState -> NonEmpty Change
+marking = NonEmpty.singleton . NewReadState
+
+assertEdited :: Connection -> StoredArticle -> Either StoreError EditResult -> IO ()
+assertEdited connection expected result = do
+    result @?= Right Edited
+    assertStored connection expected
 
 assertStored :: Connection -> StoredArticle -> IO ()
 assertStored connection expected = do
@@ -815,7 +772,7 @@ withReader path use = SQL.withConnection path $ \reader -> SQL.withConnection pa
     assertStored reader articleFixture
     use reader newcomer
 
-heldWrite :: Connection -> Bearer -> (IO () -> IO (Either StoreError StoredArticle) -> IO a) -> IO a
+heldWrite :: Connection -> Bearer -> (IO () -> IO (Either StoreError EditResult) -> IO a) -> IO a
 heldWrite connection bearer use = do
     entered <- newEmptyMVar
     resume <- newEmptyMVar

@@ -61,10 +61,6 @@ data StoreError
     | -- | The commit failed, but the change can be stored nevertheless.
       StoreUnconfirmed
     | StoreTransactionActive
-    | StoreNotFound
-    | StoreInvalidRevision
-    | StoreConflict
-    | StoreRevisionExhausted
     deriving stock (Eq, Show)
 
 data TxContext = TxContext Connection Bearer (IO UTCTime)

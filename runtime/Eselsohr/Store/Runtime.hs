@@ -35,17 +35,15 @@ import Bluefin.Eff (Eff, (:&), type (<:))
 import Bluefin.IO (IOE, effIO)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
-import Eselsohr.Article (Article)
 import Eselsohr.Id (CollectionId)
 import Eselsohr.Link (OpeningValue (..))
 import Eselsohr.Store
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
-import Eselsohr.Store.Runtime.Result (editResult, operationResult, revised)
+import Eselsohr.Store.Runtime.Result (operationResult, revised)
 import Eselsohr.Store.Runtime.Turns (Step (..), inTurn)
 import Eselsohr.Store.SQLite.Articles (StoreError)
 import Eselsohr.Store.SQLite.Articles qualified as SQLite
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, parseBearer)
-import Eselsohr.Store.SQLite.Codec (StoredArticle)
 import Eselsohr.Store.SQLite.Delete qualified as Delete
 import Eselsohr.Store.SQLite.Descendants qualified as Descendants
 import Eselsohr.Store.SQLite.Grants qualified as Grants
@@ -105,9 +103,7 @@ bound io host bearer =
                 , addArticleImpl = \url title ->
                     operation $ \connection -> SQLite.addArticle connection bearer clock (hostQuota host) (SQLite.randomArticleId randomBytes) url title
                 , editArticleImpl = \identifier changes (Revision expected) ->
-                    edit $ \connection -> SQLite.editArticle connection bearer clock identifier changes expected
-                , changeReadStateImpl = \identifier state (Revision expected) ->
-                    edit $ \connection -> SQLite.changeReadState connection bearer clock identifier state expected
+                    operation $ \connection -> SQLite.editArticle connection bearer clock identifier changes expected
                 , deleteArticleImpl = \identifier ->
                     operation $ \connection -> SQLite.deleteArticle connection bearer clock identifier
                 }
@@ -133,9 +129,6 @@ bound io host bearer =
 
     operationAs :: Step -> (Connection -> IO (Either StoreError a)) -> Eff es (Either Failure a)
     operationAs step = fmap operationResult . opened step
-
-    edit :: (Connection -> IO (Either StoreError StoredArticle)) -> Eff es (Either EditFailure (Revised Article))
-    edit = fmap (fmap revised . editResult) . opened Further
 
     opened :: Step -> (Connection -> IO a) -> Eff es (Either OpenError a)
     opened step use = effIO io $ do

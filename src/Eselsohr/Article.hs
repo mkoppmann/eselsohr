@@ -190,10 +190,11 @@ retag tags article = article{articleTags = tags}
 setReadState :: ArticleState -> Article -> Article
 setReadState state article = article{articleState = state}
 
-data Change = NewTitle Title | NewTags Tags
+data Change = NewTitle Title | NewTags Tags | NewReadState ArticleState
     deriving stock (Eq, Show)
 
 applyChange :: Change -> Article -> Article
 applyChange = \case
     NewTitle title -> rename title
     NewTags tags -> retag tags
+    NewReadState state -> setReadState state

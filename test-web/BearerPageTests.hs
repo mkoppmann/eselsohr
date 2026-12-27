@@ -669,15 +669,15 @@ sharedFormTests form =
                 exchangeStatus missing @?= 409
                 assertContains (exchangeBody missing) "The article you edited no longer exists."
                 assertMissing (exchangeBody missing) "Foreign"
-        , testCase "malformed articles and revisions give 400" . withCollections $ \_ host -> do
+        , testCase "malformed articles and revisions give 400, and a number of 19 digits that storage can’t represent gives 409" . withCollections $ \_ host -> do
             owner <- newCollection host
             target <- addArticle owner articleA "Target" "https://example.com/a" (day 1)
             reader <- addGrant owner 1 (Set.singleton ReadArticles) (WholeCollection (collectionIdentifier owner)) later
 
             withUnchangedPage host owner $ do
-                forM_ ["", "-1", "1.0", "x", "9223372036854775808", "99999999999999999999"] $ \number -> do
+                forM_ [("", 400), ("-1", 400), ("1.0", 400), ("x", 400), ("99999999999999999999", 400), ("9223372036854775808", 409)] $ \(number, status) -> do
                     response <- submit host (ownerToken owner) (formEdit form target number)
-                    (number, exchangeStatus response) @?= (number, 400)
+                    (number, exchangeStatus response) @?= (number, status)
                 let malformed = Text.replace (renderArticleId target) "not-an-article"
                 submit host (ownerToken owner) (map (fmap malformed) (formEdit form target "0")) >>= (@?= 400) . exchangeStatus
                 assertDenied form host reader [formEdit form target "9223372036854775808"]
@@ -713,7 +713,7 @@ sharedFormTests form =
             atLimit <- submitLogging owner (formEdit form exhausted "9223372036854775807")
             exchangeStatus atLimit @?= 500
             let message collection problem = "Collection " <> renderCollectionId (collectionIdentifier collection) <> " " <> problem <> "."
-            logged >>= (@?= map (const (message broken "has corrupt data")) (editsOf target) <> [message owner "is unavailable"])
+            logged >>= (@?= map (const (message broken "has corrupt data")) (editsOf target) <> [message owner "has corrupt data"])
         , testCase "a denied edit gets the same response beside a writer or a corrupt article" . withCollections $ \_ host -> do
             owner <- newCollection host
             target <- addArticle owner articleB "Target" "https://example.com/b" (day 1)

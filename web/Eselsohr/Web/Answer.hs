@@ -181,7 +181,6 @@ changeResult :: Text -> PageExtras -> View -> ChangeOutcome -> Response
 changeResult bearer page view = \case
     Changed -> redirect (listAddress bearer view)
     ChangeRejected rejected content -> contentResponse (rejectedStatus rejected) bearer page{extrasRejected = Just rejected} content
-    ChangeMalformed -> badRequest
   where
     rejectedStatus = \case
         RejectedInput _ (InvalidFields _) -> status422

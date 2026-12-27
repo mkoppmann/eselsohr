@@ -80,16 +80,15 @@ In the bridge to the web server, which has unrestricted IO, only review ensures 
 
 ### Requirement: Revision metadata alongside articles
 Reads SHALL return each article with its stored revision, which is not a part of the article.
-Edits take the revision that the caller expects, and return the stored article with its resulting revision.
-Additions and deletions neither take a revision nor return one or an article.
+Edits take the revision that the caller expects, while additions and deletions take none.
+None of them returns a revision or an article.
 
 #### Scenario: Read and edit with the returned revision
 - **WHEN** application code reads an article and submits a title change with the returned revision
-- **THEN** the change succeeds and returns the article with its revision incremented once
+- **THEN** the change succeeds, and another read returns the article with its revision incremented once
 
 ### Requirement: Expected failures as small result types
 Every operation except offering an opening SHALL report a denial, or a fault that says whether the collection is busy, corrupt, or unavailable.
-Edits also report a missing article, a conflict, and an invalid or exhausted revision.
 A denial doesn’t tell its reason, and no failure contains submitted or stored data.
 A fault MUST NOT be reported as a denial, and an unexpected exception MUST NOT become a result.
 
