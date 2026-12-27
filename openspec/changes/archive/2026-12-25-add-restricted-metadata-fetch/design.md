@@ -157,7 +157,7 @@ Two mistakes of the libraries need a workaround, and a test for each shows wheth
 The connections of `http-client` have a finalizer that can close the socket while the last chunk is still awaited, so the handler makes the connections itself.
 
 The libraries are `http-client`, with connections that the handler opens itself, and `tls`.
-The author chose `tls` to avoid depending on too much C, although OpenSSL would add fewer packages.
+OpenSSL would add fewer packages than `tls`, but more C.
 Our own parser for responses would replace four packages, but such parsers are a frequent source of weaknesses.
 
 ### Requests and redirects
@@ -269,7 +269,7 @@ A title that shows nothing, such as a space, counts as none, like a name of a li
 One that shows something but breaks another rule, such as the limit of its length, is still rejected, because the holder probably wanted it.
 
 If a page has no title, the article gets its URL as one.
-The author chose this after the change was finished, whose other files still name the host.
+The other files of this change name the host instead.
 A URL consists of visible ASCII characters, so its first 500 are always a valid title.
 
 | Choice | Alternatives | Reason and cost |

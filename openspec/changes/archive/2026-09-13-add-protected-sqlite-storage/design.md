@@ -66,18 +66,18 @@ Request constructors are private to Articles; transaction constructors are priva
 Internal.Authority loads and validates stored grants for both runners.
 The `SQLite.Internal` modules are hidden Cabal modules; the component's exposed modules form its interface for sibling components.
 
-In December 2026, the author kept the seals, although a function that only runs after the decision of the policy would be shorter.
+A function that only runs after the decision of the policy would be shorter than the seals.
 Then only a review could ensure that the executed values are the checked ones, which has to be the task of types.
-For the same reason, an operation no longer gets a connection, as in the code above, but a `Holder`, whose transactions only take an `Authorized` action, which begins with a check.
+For the same reason, an operation gets a `Holder` instead of the connection in the code above, and its transactions only take an `Authorized` action, which begins with a check.
 The lint check keeps the functions that open a collection in `Holder` and the commands of the operator.
-That an operation asks for the right permission is still the task of its tests.
+That an operation asks for the right permission is the task of its tests.
 
 ### D4: bundled SQLite
 
 Use the SQLite engine bundled with `direct-sqlite`, with `systemlib` disabled, so deployment needs no separate SQLite library.
 Verify the embedded engine's version when updating the dependency and rebuild to deliver SQLite fixes.
-The author kept version 3.45.0 from January 2024, although `direct-sqlite` has had no release since then: each CVE published until 2026-12-25 needs SQL or a database file from an attacker, a part that isn’t built, or a C function that nothing calls.
-If a CVE needs none of these, or Eselsohr needs a newer SQLite, the alternatives are `systemlib` and a copy of `direct-sqlite` with a current one.
+The newest `direct-sqlite` contains SQLite 3.45.0, which is enough as long as each of its known CVEs needs SQL or a database file from an attacker, a part that isn’t built, or a C function that nothing calls.
+Otherwise, or if Eselsohr needs a newer SQLite, the alternatives are `systemlib` and a copy of `direct-sqlite` with a current one.
 Cabal specification 3.0 enables private component visibility, keeping SQLite out of the public domain library.
 
 ### Storage boundary and SQL layer

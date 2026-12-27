@@ -59,7 +59,7 @@ The package description is left out, because a new module in it would cost a bui
 A new dependency also changes the freeze file; if that is forgotten, its package is built again on every run, but nothing outdated is reused.
 The cache contains only Cabal’s store, so the replacement itself is always built from the current source.
 The version of the runner image is left out as well, because GitHub updates it under the same name, and a key with it would cost a build of every dependency each time.
-Libraries compiled by an earlier C compiler of the same system release are therefore reused, as on any development machine; no run with a newer image than its cache has been observed yet.
+Libraries compiled by an earlier C compiler of the same system release are therefore reused, as on any development machine.
 There is no fallback to the store of older pins.
 Cabal identifies the packages in it by their inputs and would not confuse them, but the outdated ones would be carried from cache to cache.
 
@@ -103,8 +103,6 @@ The legacy Fourmolu and HLint jobs use pinned versions, since a new release woul
 The image is still scanned once a week, since new vulnerabilities appear without a change.
 This run starts from the default branch, whose legacy application is the one on `main`.
 GitHub stops it after 60 days without activity in the repository.
-The last scan of `main` was on 2026-08-07, 64 days after its last commit.
-The workflow is enabled again, but no scheduled scan of `rewrite` has been observed yet.
 Both scanners report to the code scanning alerts and don’t fail on a finding, so `gate` shows that a scan took place, not that it found nothing.
 
 ### Compiler version
@@ -132,7 +130,7 @@ With four capabilities, the web test suite hung in 2 of 952 runs with 9.10.3 and
 `macos.yml` runs Build, Test, and Version on an Apple Silicon runner with GHCup and without Nix, every night and whenever it’s started for a branch.
 Both this workflow and `rewrite.yml` call `build.yml`, since a copy of its steps would sooner or later check something other than the Linux job.
 
-`gate` doesn’t wait for macOS, as the author decided.
+`gate` doesn’t wait for macOS.
 A slow or unreliable run would hold up every pull request, and a nightly run narrows a failure down to the merges of one day.
 This can change once the nightly runs of a few weeks have only failed because of defects in the code.
 A weekly run would usually start without a cache, since GitHub deletes those that weren’t used for seven days.
