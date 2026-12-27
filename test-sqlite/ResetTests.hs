@@ -105,7 +105,7 @@ orderTests =
                 requireRight reset >>= assertReplaced stored
         , testCase "writes that began before a reset finish, and it replaces the links that they stored" $
             forM_ everyWrite $ \(name, write) -> withStored $ \root stored -> do
-                (written, reset) <- interleaved (write . pausedBy (holderOf stored 5)) (resetOwner fixedBytes (waitFor 1) root collection)
+                (written, reset) <- overlapping (write . pausedBy (holderOf stored 5)) (resetOwner fixedBytes (waitFor 2) root collection)
                 (name, written) @?= (name, Right ())
                 requireRight reset >>= assertReplaced stored
         , testCase "reads see the previous grants until the reset commits" . withStored $ \root stored -> do

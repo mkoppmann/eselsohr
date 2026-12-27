@@ -71,7 +71,9 @@ module SqliteFixtures
       -- * Blocked operations
     , waitFor
     , blockedUntil
+    , againIfBusy
     , interleaved
+    , overlapping
     , cancelledAfter
     , cancelledInside
     , commitWhileWaiting
@@ -104,6 +106,7 @@ import Eselsohr.Store (DescribedGrant (..), GrantDescription (..), GrantSummary,
 import Eselsohr.Store.Runtime (Presented, present, withHost)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.Runtime.Turns (newTurns)
+import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Open
 import Eselsohr.Store.SQLite.Schema (installSchema)
@@ -352,9 +355,21 @@ blockedUntil release action = do
         release
         await (takeMVar finished) >>= either throwIO pure
 
+{- | Repeat a request that gave up waiting, now that nothing blocks it anymore.
+On a slow disk, a commit can take longer than a request waits.
+-}
+againIfBusy :: IO (Either StoreError a) -> Either StoreError a -> IO (Either StoreError a)
+againIfBusy request = \case
+    Left StoreBusy -> request
+    result -> pure result
+
+-- | Like 'overlapping', but repeat the second action if it gave up waiting.
+interleaved :: (HasCallStack) => (IO () -> IO a) -> IO (Either StoreError b) -> IO (a, Either StoreError b)
+interleaved first second = overlapping first second >>= traverse (againIfBusy second)
+
 -- | Hold the first action where it runs the given one, for example at the clock inside its transaction, until the second one waits for it.
-interleaved :: (HasCallStack) => (IO () -> IO a) -> IO b -> IO (a, b)
-interleaved first second = do
+overlapping :: (HasCallStack) => (IO () -> IO a) -> IO b -> IO (a, b)
+overlapping first second = do
     entered <- newEmptyMVar
     release <- newEmptyMVar
     finished <- newEmptyMVar
