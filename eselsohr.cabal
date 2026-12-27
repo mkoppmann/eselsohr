@@ -212,6 +212,7 @@ library test-support
     import:           shared
     visibility:       private
     exposed-modules:
+        Assertions
         ListingModel
         Paths
         Suite
@@ -221,6 +222,7 @@ library test-support
         eselsohr,
         filepath,
         tasty ^>=1.5.4,
+        tasty-hunit ^>=0.10.2,
         text
 
 test-suite eselsohr-test
@@ -235,20 +237,19 @@ test-suite eselsohr-test
         eselsohr,
         eselsohr:test-support,
         tasty,
-        tasty-hunit ^>=0.10.2,
+        tasty-hunit,
         tasty-quickcheck ^>=0.11.1,
         text,
         time
     other-modules:
         Articles
-        Attenuation
-        Authorization
+        AuthorizationTests
         BookmarkFiles
-        Capabilities
-        Chains
+        CapabilityTests
         FetchAddresses
         FetchTitles
         FetchVisits
+        Grants
         StoreInterface
         SuiteTests
         Values
