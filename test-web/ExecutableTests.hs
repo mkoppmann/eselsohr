@@ -553,12 +553,18 @@ backupTests =
             forM_ ["", "../" <> someCollection, someCollection <> ".sqlite", map toUpper someCollection] $ \identifier -> do
                 finished <- mapM (run []) [["backup", identifier], ["export", identifier], ["reset-owner", identifier], ["restore", "--replace", identifier]]
                 (identifier, nub finished) @?= (identifier, pure $ Finished (ExitFailure 1) "" "The collection has to be named by its identifier, which is the name of its file without .sqlite.\n")
+        , testCase "a command that finds an empty file recommends a restore before the deletion" . withData $ \directory -> do
+            owner <- createOwner directory
+            writeFile (storedPath directory owner) ""
+            forM_ [("backup", "No backup was written."), ("export", "Nothing was exported."), ("reset-owner", "The links were not changed.")] $ \(command, outcome) ->
+                run [dataDirectory directory, publicOrigin] [command, identifierOf owner]
+                    >>= (@?= Finished (ExitFailure 1) "" (outcome <> " The file of the collection is damaged or contains another collection. Restore a backup of this collection. If there is none and the file is empty, which an interrupted create-collection can cause, you can delete it.\n"))
         , testCase "a collection without a usable copy gives a message and no output" . withData $ \directory -> do
             let refuses identifier message = run [dataDirectory directory, publicOrigin] ["backup", identifier] >>= (@?= Finished (ExitFailure 1) "" ("No backup was written. " <> message <> "\n"))
             refuses someCollection "There is no collection with this identifier."
             forM_
                 [ (["PRAGMA user_version = 2"], "This version of Eselsohr does not support the schema version of the collection.")
-                , (["UPDATE collection_meta SET collection_id = x'123e4567e89b42d3a456426614174000'"], "The file of the collection is damaged or contains another collection.")
+                , (["UPDATE collection_meta SET collection_id = x'123e4567e89b42d3a456426614174000'"], "The file of the collection is damaged or contains another collection. Restore a backup of this collection. If there is none and the file is empty, which an interrupted create-collection can cause, you can delete it.")
                 , (["PRAGMA journal_mode = WAL"], "Another program has changed the collection to use a write-ahead log, which Eselsohr does not support.")
                 , (["DROP INDEX article_tag_tag"], "The tables of the collection differ from those that this version of Eselsohr creates.")
                 , (["DELETE FROM capability_permission", "DELETE FROM capability"], "The collection has no owner link, because its owner deleted it.")
@@ -861,7 +867,7 @@ resetTests =
             refuses someCollection "There is no collection with this identifier."
             forM_
                 [ (["PRAGMA user_version = 2"], "This version of Eselsohr does not support the schema version of the collection.")
-                , (["UPDATE collection_meta SET collection_id = x'123e4567e89b42d3a456426614174000'"], "The file of the collection is damaged or contains another collection.")
+                , (["UPDATE collection_meta SET collection_id = x'123e4567e89b42d3a456426614174000'"], "The file of the collection is damaged or contains another collection. Restore a backup of this collection. If there is none and the file is empty, which an interrupted create-collection can cause, you can delete it.")
                 , (["PRAGMA journal_mode = WAL"], "The new owner link could not be stored, because the command lacks space or write access, or because the collection is damaged.")
                 , (["DELETE FROM capability_permission", "DELETE FROM capability"], "The collection has no owner link, because its owner deleted it or because it is damaged.")
                 ]
@@ -1085,7 +1091,7 @@ cleanupTests =
             (finishedStatus finished, length (Char8.lines (finishedOutput finished))) @?= (ExitFailure 1, 1)
             sort (Char8.lines (finishedErrors finished))
                 @?= sort
-                    [ "There is a problem with collection " <> Char8.pack (identifierOf empty) <> ". Its file is not a database. Restore a backup of it. If there is none and the file is empty, which an interrupted create-collection can cause, you can delete it."
+                    [ "There is a problem with collection " <> Char8.pack (identifierOf empty) <> ". Its file is not a database. Restore a backup of this collection. If there is none and the file is empty, which an interrupted create-collection can cause, you can delete it."
                     , "There is a problem with collection " <> Char8.pack (identifierOf newer) <> ". This version of Eselsohr does not support the schema version of the collection."
                     , notRemoved stuck
                     ]
