@@ -79,7 +79,6 @@ mkDerivation {
   ];
   executableHaskellDepends = [
     base
-    bluefin
     bytestring
     crypton
     crypton-x509-store

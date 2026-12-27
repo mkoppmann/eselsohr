@@ -57,7 +57,6 @@ module Eselsohr.Config
     , renderConfigError
     ) where
 
-import Bluefin.Eff (Eff)
 import Control.Monad (guard, unless)
 import Data.Bifunctor (bimap, first)
 import Data.ByteString.Short (fromShort)
@@ -111,12 +110,12 @@ parseDataDirectory path
     | OsString.null path = Left (MalformedValue DataDirectoryVariable)
     | otherwise = Right path
 
-loadConfig :: [(Text, OsString)] -> (OsPath -> Eff es Bool) -> Eff es (Either ConfigError Config)
+loadConfig :: (Monad m) => [(Text, OsString)] -> (OsPath -> m Bool) -> m (Either ConfigError Config)
 loadConfig variables directoryExists = case parseConfig variables of
     Left err -> pure (Left err)
     Right config -> checkDirectories directoryExists config
 
-checkDirectories :: (OsPath -> Eff es Bool) -> Config -> Eff es (Either ConfigError Config)
+checkDirectories :: (Monad m) => (OsPath -> m Bool) -> Config -> m (Either ConfigError Config)
 checkDirectories directoryExists config = do
     dataDirectory <- directoryExists (configDataDirectory config)
     collections <- directoryExists (collectionsDirectory config)

@@ -54,6 +54,7 @@ These tests also run commands of the guides for installing and operating, but a 
 - Domain values and transitions don’t depend on revisions, storage formats, or limits of the database.
 - An import gives no authority. A function is pure or gets the authority it uses as an argument, and only the executable chooses the clock, the network, the directories, and the like. The [module-authority spec](openspec/specs/module-authority/spec.md) has the details.
 - Match on `Either` explicitly where a result decides whether another effect runs, and keep cleanup and the handling of exceptions visible.
+  Only the commands use `orStop` instead, which ends the process with a message.
 - Prefer `f . g $ argument` to nested parentheses, but don’t force point-free definitions.
 - Separate the phases of a longer function or test with one blank line.
 - Begin each module with a Haddock block with `Module`, `Description`, and what a caller has to know.
