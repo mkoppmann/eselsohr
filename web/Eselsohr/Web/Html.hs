@@ -19,6 +19,8 @@ module Eselsohr.Web.Html
     , backLink
     , pageLinks
     , pageTitle
+    , hiddenField
+    , checkbox
     , unknownLanguage
     , describedBy
     , invalidValue
@@ -115,6 +117,15 @@ pageTitle list page pages
 
 position :: Int -> Int -> Text
 position page pages = "Page " <> Text.show page <> " of " <> Text.show pages
+
+hiddenField :: Text -> Text -> Html ()
+hiddenField name value = input_ [type_ "hidden", name_ name, value_ value]
+
+-- | A checkbox that the server receives, unlike those that only the browser asks for.
+checkbox :: [Attribute] -> Text -> Html ()
+checkbox attributes text = label_ [class_ "choice"] $ do
+    input_ (type_ "checkbox" : attributes)
+    " " <> toHtml text
 
 unknownLanguage :: [Attribute]
 unknownLanguage = [lang_ "", dir_ "auto"]

@@ -30,7 +30,7 @@ import Eselsohr.Capability (OneTime (..))
 import Eselsohr.Id (renderCapabilityId)
 import Eselsohr.Link (renderLinkName)
 import Eselsohr.Store (GrantSummary, LinkList (..), LinkTarget (..), ListedLink (..))
-import Eselsohr.Web.Html (backLink, describedBy, document, pageLinks, pageTitle, unknownLanguage)
+import Eselsohr.Web.Html (backLink, describedBy, document, hiddenField, pageLinks, pageTitle, unknownLanguage)
 import Eselsohr.Web.LinkPage (permitted)
 import Eselsohr.Web.Offer (Subject (..), mayRevokeLinks)
 import Eselsohr.Web.Wording (expiration)
@@ -119,7 +119,7 @@ linkItem now place revocation heading (Entry link parent below) = li_ [id_ (rend
     revokeForm target = details_ $ do
         summary_ described "Revoke"
         form_ [class_ "delete", method_ "post", action_ target] $ do
-            input_ [type_ "hidden", name_ "link", value_ (renderCapabilityId (linkId link))]
+            hiddenField "link" (renderCapabilityId (linkId link))
             label_ $ do
                 input_ ([type_ "checkbox", required_ ""] <> described)
                 toHtml (" Permanently revoke this link" <> others)
