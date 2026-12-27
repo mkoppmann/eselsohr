@@ -2,7 +2,7 @@ schema: spec-driven
 
 context: |
   Eselsohr stores bookmarks of web articles to read later or share with others, without user accounts.
-  It is also a reference for domain-driven design, secure functional software, and object-capability ideas.
+  It is a research playground and showcase for domain-driven design, secure functional software, and object-capability ideas, and not meant for production.
   It remains a bookmark manager, not an archiving service or account platform.
 
   The data and URLs of version 1 do not have to keep working.

@@ -1,7 +1,7 @@
 # Installing Eselsohr
 
 Eselsohr runs on [NixOS](#nixos), in a [container](#container-image), or as an [executable](#executable), and needs a [reverse proxy](operating.md#reverse-proxy) for HTTPS.
-It’s still in an early stage of development and not ready for production.
+It’s meant as a research playground and showcase, so don’t use it in production.
 
 Replace `https://bookmarks.example.org` below by the origin under which browsers will reach it.
 

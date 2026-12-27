@@ -5,7 +5,9 @@
 
 Eselsohr, German for dog-ear, is a self-hostable bookmark manager for web articles.
 Read them later or share access to your collection, which contains their URLs, titles, and tags, but not their text.
-It’s still in an early stage of development and not ready for production.
+It’s meant as a research playground and showcase for [capability-based security](https://en.wikipedia.org/wiki/Capability-based_security) in web applications, so don’t use it in production.
+
+[Version 1](https://github.com/mkoppmann/eselsohr/tree/0ea57063ffea77251e83331b81a1fe87cf4294f0) shows the code base before LLMs touched it, and Eselsohr can’t open its collections.
 
 There are no user accounts: whoever has a link has its access.
 The owner link of a collection allows everything, so keep it as safe as a password.
@@ -21,8 +23,6 @@ These screenshots show the page of an owner, the form for a new link, and what t
 </p>
 
 ## Capabilities instead of accounts
-
-Eselsohr is used as a research playground for [capability-based security](https://en.wikipedia.org/wiki/Capability-based_security) in the context of web applications.
 
 Common web applications use authentication with cookies or HTTP headers to enable identity-based authorization.
 This has certain disadvantages, for example that another website can misuse the cookies that its visitors have for the application, and the description of the [Waterken Server](http://waterken.sourceforge.net/web-key/) lists more.
@@ -67,5 +67,3 @@ Without Nix, install the tools for building the [executable](docs/installing.md#
 * [Repository structure](docs/repository-structure.md): where to find everything, and where to start reading.
 * [Specs](openspec/specs/): the behavior of Eselsohr in detail.
 * [AGENTS.md](AGENTS.md): the commands and rules for working on the code, for people and agents.
-
-[Version 1](https://github.com/mkoppmann/eselsohr/tree/0ea57063ffea77251e83331b81a1fe87cf4294f0) shows the code base before LLMs touched it, and Eselsohr can’t open its collections.
