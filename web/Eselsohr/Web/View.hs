@@ -27,11 +27,11 @@ import Data.ByteString.Char8 qualified as Char8
 import Data.Char (digitToInt, isDigit)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (decodeLatin1, decodeUtf8', encodeUtf8)
+import Data.Text.Encoding (decodeLatin1, decodeUtf8')
 import Eselsohr.Article (mkTag, renderTag)
 import Eselsohr.Id (ArticleId, parseArticleId, renderArticleId)
 import Eselsohr.Listing (Filter (..), Limits (..), View (..), mkSearchText, renderSearchText, unlimited)
-import Network.HTTP.Types (Query, urlEncode)
+import Network.HTTP.Types (Query, QueryText, queryTextToQuery, renderQuery)
 
 parseView :: Query -> View
 parseView query = View chosen (Limits tag text) (maybe 1 parsePage (join (lookup "page" query)))
@@ -47,11 +47,11 @@ parsePage text
     | otherwise = 1
 
 renderView :: View -> Text
-renderView = renderQuery . viewParameters
+renderView = render . viewFields
 
 -- | The query of the first page of a list without limits, where a new article is, with the notice after an addition.
 renderAdded :: Filter -> Text
-renderAdded chosen = renderQuery (viewParameters (unlimited chosen 1) <> ["added"])
+renderAdded chosen = render (viewFields (unlimited chosen 1) <> [("added", Nothing)])
 
 -- | The article that the page with the forms for links is about, with 'Nothing' inside for a malformed identifier.
 parseShared :: Query -> Maybe (Maybe ArticleId)
@@ -61,18 +61,15 @@ accepted :: (Text -> Either problem value) -> ByteString -> Maybe value
 accepted parse bytes = either (const Nothing) Just (decodeUtf8' bytes) >>= either (const Nothing) Just . parse
 
 renderShared :: View -> Maybe ArticleId -> Text
-renderShared view article = renderQuery (viewParameters view <> ["article=" <> renderArticleId identifier | Just identifier <- [article]])
+renderShared view article = render (viewFields view <> [("article", Just (renderArticleId identifier)) | Just identifier <- [article]])
 
-viewParameters :: View -> [Text]
-viewParameters = map (\(name, value) -> if Text.null value then name else name <> "=" <> encoded value) . viewFields
-  where
-    encoded = decodeLatin1 . urlEncode True . encodeUtf8
+-- | The parameters of a view, also for the hidden fields that send it with a form.
+viewFields :: View -> QueryText
+viewFields (View chosen (Limits tag text) page) =
+    [("all", Nothing) | chosen == Everything]
+        <> [("tag", Just (renderTag name)) | Just name <- [tag]]
+        <> [("search", Just (renderSearchText searched)) | Just searched <- [text]]
+        <> [("page", Just (Text.show page)) | page > 1]
 
--- | The names and values of the hidden fields that send a view with a form.
-viewFields :: View -> [(Text, Text)]
-viewFields (View chosen (Limits limit text) page) = [("all", "") | chosen == Everything] <> [("tag", renderTag tag) | Just tag <- [limit]] <> [("search", renderSearchText searched) | Just searched <- [text]] <> [("page", Text.show page) | page > 1]
-
-renderQuery :: [Text] -> Text
-renderQuery = \case
-    [] -> ""
-    parameters -> "?" <> Text.intercalate "&" parameters
+render :: QueryText -> Text
+render = decodeLatin1 . renderQuery True . queryTextToQuery

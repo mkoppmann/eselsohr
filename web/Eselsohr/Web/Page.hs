@@ -29,7 +29,7 @@ module Eselsohr.Web.Page
 
 import Control.Monad (forM_, unless, when, zipWithM_)
 import Data.ByteString.Lazy (LazyByteString)
-import Data.Foldable (toList)
+import Data.Foldable (fold, toList)
 import Data.List (find)
 import Data.Maybe (fromMaybe, isJust)
 import Data.Set (Set)
@@ -130,7 +130,7 @@ shareButton bearer grant view = form_ [id_ "share", method_ "get", action_ ("/b/
     button_ (if coversCollection grant then "Share this collection" else "Share this article")
 
 hiddenView :: View -> Html ()
-hiddenView view = forM_ (viewFields view) $ \(name, value) -> input_ [type_ "hidden", name_ name, value_ value]
+hiddenView view = forM_ (viewFields view) $ \(name, value) -> input_ [type_ "hidden", name_ name, value_ (fold value)]
 
 ------------------------------------------------------------------------
 -- Adding articles
