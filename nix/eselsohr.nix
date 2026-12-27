@@ -124,7 +124,7 @@ mkDerivation {
     warp
   ];
   doHaddock = false;
-  description = "Eselsohr 2 bookmark manager";
+  description = "Self-hostable bookmark manager without user accounts";
   license = lib.meta.getLicenseFromSpdxId "EUPL-1.2";
   mainProgram = "eselsohr";
 }

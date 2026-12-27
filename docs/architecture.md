@@ -20,8 +20,8 @@ flowchart TD
 
 - `src/`, the main library, contains the domain, such as articles, URLs, and the rules for links, as pure functions.
   It also defines the interfaces to storage and websites, [`Eselsohr.Store`](../src/Eselsohr/Store.hs) and [`Eselsohr.Fetch`](../src/Eselsohr/Fetch.hs).
-- `persistence/`, in the manifest `sqlite-internal`, reads and writes the SQLite files, and makes and restores backups.
-- `runtime/`, in the manifest `store-runtime`, implements the interface to storage for the link of a request.
+- `persistence/` reads and writes the SQLite files, and makes and restores backups.
+- `runtime/` implements the interface to storage for the link of a request.
 - `fetch/` implements the interface to websites, which finds the title of a page.
 - `web/` turns requests into calls of these interfaces, and the results into pages, and validates the configuration.
   It doesn’t depend on `persistence/`, so it never sees SQL or a database connection.
