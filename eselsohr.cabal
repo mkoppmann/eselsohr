@@ -53,6 +53,19 @@ library
         time ^>=1.14,
         uuid-types ^>=1.0.6.1
 
+-- The only component with foreign imports.
+library sqlite
+    import:          shared, module-rules
+    visibility:      private
+    exposed-modules:
+        Eselsohr.SQLite
+        Eselsohr.SQLite.Foreign
+    hs-source-dirs:  sqlite
+    extra-libraries: sqlite3
+    build-depends:
+        bytestring,
+        text
+
 library persistence
     import:           shared, module-rules
     visibility:       private
@@ -281,6 +294,7 @@ test-suite eselsohr-sqlite-test
         BackupDirectoryTests
         BackupTests
         BearerTests
+        BindingTests
         CheckTests
         CleanupTests
         CodecTests
@@ -317,6 +331,7 @@ test-suite eselsohr-sqlite-test
         eselsohr:test-support,
         eselsohr:persistence,
         eselsohr:runtime,
+        eselsohr:sqlite,
         filepath,
         sqlite-simple,
         tasty,

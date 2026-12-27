@@ -19,6 +19,7 @@ The `/opsx:` commands work on them, or the `$openspec-` skills in Codex.
 ## Commands
 
 Install GHC and Cabal in the versions of `scripts/versions.env`, for example with [GHCup](https://www.haskell.org/ghcup/), and run `cabal update` once.
+The build also needs the headers of GMP, zlib, and SQLite, for example `libsqlite3-dev` on Ubuntu.
 These commands then work on Linux and macOS, without Nix or a container:
 
 ```sh

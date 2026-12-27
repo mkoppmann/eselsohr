@@ -6,7 +6,7 @@
 - modules:
   # Some of their functions run IO without evaluating the IOE that they take, and whoever holds a file handle of Bluefin.System.IO can run any IO with it.
   - name: [Bluefin.CloneableHandle, Bluefin.IO, Bluefin.System.IO]
-    within: &adapters [Main, Eselsohr.Fetch.Connect, Eselsohr.Fetch.Http, Eselsohr.Fetch.Network, Eselsohr.Store.Runtime.**, Eselsohr.Store.SQLite.**, Eselsohr.Web.Server, Eselsohr.Web.SystemdSocket, Eselsohr.Web.UnixSocket]
+    within: &adapters [Main, Eselsohr.Fetch.Connect, Eselsohr.Fetch.Http, Eselsohr.Fetch.Network, Eselsohr.SQLite, Eselsohr.SQLite.Foreign, Eselsohr.Store.Runtime.**, Eselsohr.Store.SQLite.**, Eselsohr.Web.Server, Eselsohr.Web.SystemdSocket, Eselsohr.Web.UnixSocket]
     message: Only the executable and the adapters may use unrestricted IO.
 
   # Warp’s settings contain hooks in IO.
@@ -71,6 +71,10 @@
   - name: Paths_eselsohr
     within: Main
     message: The executable chooses the environment.
+
+  - name: Eselsohr.SQLite.Foreign
+    within: Eselsohr.SQLite
+    message: Only Eselsohr.SQLite keeps the rules under which the functions of SQLite are safe.
 
   - name: Eselsohr.Store.Runtime.Host
     within: [Main, Eselsohr.Store.Runtime]
@@ -174,8 +178,8 @@
   - name: CPP
     within: []
     message: No module may hide code from the check of the module rules.
-  - name: ForeignFunctionInterface
-    within: []
+  - name: [CApiFFI, ForeignFunctionInterface]
+    within: Eselsohr.SQLite.Foreign
     message: Pure code must not hide effects.
 - flags:
   - default: false

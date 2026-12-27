@@ -12,6 +12,9 @@ pkgs.haskell.packages.ghc912.override {
       # In the expression of this package, zlib means the C library.
       zlib = self.callPackage hackage.zlib { inherit (pkgs) zlib; };
 
+      # A package on Hackage has this name too, but Eselsohr needs the C library.
+      inherit (pkgs) sqlite;
+
       mkDerivation = args: super.mkDerivation ({ enableLibraryProfiling = false; } // args);
 
       eselsohr = pkgs.haskell.lib.overrideCabal (self.callPackage ./eselsohr.nix { }) {
@@ -28,6 +31,7 @@ pkgs.haskell.packages.ghc912.override {
             ../fetch
             ../persistence
             ../runtime
+            ../sqlite
             ../src
             ../test
             ../test-app
