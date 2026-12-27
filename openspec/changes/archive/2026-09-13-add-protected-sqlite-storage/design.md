@@ -103,6 +103,10 @@ Keep the directory private and disallow arbitrary ATTACH, extensions, or SQL thr
 The opener uses `direct-sqlite` with ReadWrite, PrivateCache, and NoFollow, never CREATE, and wraps the handle with a fresh `sqlite-simple` savepoint counter.
 ReadWrite may fall back to a read-only connection.
 
+The paths are `OsPath` values, so names that aren’t UTF-8 work too.
+`unix` takes them as `PosixPath` and SQLite as bytes, and only the package `os-string` exports the constructor that connects the two.
+The package adds no code, because `filepath`, `directory`, and `unix` already use it, and without it, paths would go through `String`.
+
 ### Schema
 
 ```sql
