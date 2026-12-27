@@ -160,7 +160,7 @@ answer origin collections messages web nextChunk request
 ------------------------------------------------------------------------
 
 {- | Admits a title with a URL or with tags at their input limits in four-byte characters, each percent-encoded.
-The reverse proxies in nix/ have the same limit.
+The files for reverse proxies in contrib/ set the same limit.
 -}
 bodyLimit :: Word64
 bodyLimit = 160 * 1024
