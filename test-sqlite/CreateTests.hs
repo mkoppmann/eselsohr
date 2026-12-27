@@ -95,6 +95,8 @@ createTests =
             listDirectory deep >>= (@?= [])
         , testCase "a failure inside the creation transaction leaves no file" . withDirectory $ \directory root ->
             forM_ invalidRoots $ \invalid -> do
+                -- SQLite can leave files beside the collection, too, for example after an error of the disk.
+                ByteString.writeFile (pathOf root collection <> "-shm") ""
                 createCollectionWith root collection invalid >>= (@?= Left CreateFault)
                 doesPathExist (pathOf root collection) >>= (@?= False)
                 listDirectory directory >>= (@?= [])

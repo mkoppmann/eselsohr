@@ -15,7 +15,7 @@ In one transaction, the command commits the identity, the current schema, and on
 
 ### Requirement: Collection files are created exclusively
 The command SHALL create the file with mode 0600, and only if nothing exists at its path.
-It MUST NOT open, change, or replace an existing file, or create a directory, and a failure before the commit has succeeded leaves no collection file behind.
+It MUST NOT open, change, or replace an existing file, or create a directory, and a failure before the commit has succeeded leaves neither this file nor a journal behind.
 
 #### Scenario: Existing file at the path
 - **WHEN** a file already exists at the path of the new collection
