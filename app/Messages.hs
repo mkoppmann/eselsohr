@@ -112,13 +112,7 @@ restoreFailure :: RestoreError -> Text
 restoreFailure = \case
     NotRead -> unchanged "The input could not be read to its end."
     NotWritten -> unchanged "The backup could not be copied. The command needs write access to the collections directory and space for the backup there."
-    InvalidBackup NotDatabase -> unchanged "The input is not a backup."
-    InvalidBackup WrongLength -> unchanged "The backup is incomplete or damaged."
-    InvalidBackup UnsupportedVersion -> unchanged "This version of Eselsohr does not support the schema version of the backup."
-    InvalidBackup UnsupportedJournal -> unchanged foreignBackup
-    InvalidBackup ForeignSchema -> unchanged foreignBackup
-    InvalidBackup err | err `elem` [Deleted, NoOwner] -> unchanged "The backup contains no owner link, so nobody could open the collection."
-    InvalidBackup _ -> unchanged "The backup is damaged."
+    InvalidBackup err -> unchanged (invalidBackup err)
     AlreadyStored collection -> unchanged ("There is already a collection " <> renderCollectionId collection <> ". To replace it and lose its changes since the backup, add --replace " <> renderCollectionId collection <> ".")
     OtherCollection collection -> unchanged ("The backup contains another collection, " <> renderCollectionId collection <> ".")
     NotRecovered Busy -> unchanged "Another program is using the collection. Stop it and try again."
@@ -128,7 +122,23 @@ restoreFailure = \case
     NotSynchronized collection -> "Restored collection " <> renderCollectionId collection <> ", but a power loss could undo this, because the file system did not confirm it."
   where
     unchanged reason = "Nothing was restored. " <> reason
-    foreignBackup = "The input differs from the backups of this version of Eselsohr."
+
+invalidBackup :: CopyError -> Text
+invalidBackup = \case
+    NotDatabase -> "The input is not a backup."
+    WrongLength -> "The backup is incomplete or damaged."
+    UnsupportedVersion -> "This version of Eselsohr does not support the schema version of the backup."
+    UnsupportedJournal -> differing
+    ForeignSchema -> differing
+    Deleted -> withoutOwner
+    NoOwner -> withoutOwner
+    InvalidIdentity -> broken
+    Damaged -> broken
+    MisplacedGrant -> broken
+  where
+    differing = "The input differs from the backups of this version of Eselsohr."
+    withoutOwner = "The backup contains no owner link, so nobody could open the collection."
+    broken = "The backup is damaged."
 
 cleanupFailure :: CleanupError -> Text
 cleanupFailure = \case
@@ -158,8 +168,11 @@ openFailure = \case
     Missing -> "There is no collection with this identifier."
     Busy -> "Another program is using the collection. Try again later."
     UnsupportedSchema -> "This version of Eselsohr does not support the schema version of the collection."
-    InvalidMetadata -> "The file of the collection is damaged or contains another collection."
-    _ -> "The file of the collection cannot be opened or read."
+    InvalidMetadata -> "The file of the collection is damaged or contains another collection. " <> replacementAdvice
+    Unavailable -> unreadable
+    DatabaseFault -> unreadable
+  where
+    unreadable = "The file of the collection cannot be opened or read."
 
 copyFailure :: CopyError -> Text
 copyFailure = \case
@@ -168,8 +181,14 @@ copyFailure = \case
     ForeignSchema -> "The tables of the collection differ from those that this version of Eselsohr creates."
     InvalidIdentity -> openFailure InvalidMetadata
     Deleted -> "The collection has no owner link, because its owner deleted it."
-    NotDatabase -> "Its file is not a database. Restore a backup of it. If there is none and the file is empty, which an interrupted create-collection can cause, you can delete it."
-    _ -> damaged
+    NotDatabase -> "Its file is not a database. " <> replacementAdvice
+    WrongLength -> damaged
+    Damaged -> damaged
+    NoOwner -> damaged
+    MisplacedGrant -> damaged
+
+replacementAdvice :: Text
+replacementAdvice = "Restore a backup of this collection. If there is none and the file is empty, which an interrupted create-collection can cause, you can delete it."
 
 ownerless, damaged :: Text
 ownerless = "The collection has no owner link, because its owner deleted it or because it is damaged."
