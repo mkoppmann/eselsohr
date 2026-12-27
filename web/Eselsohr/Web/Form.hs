@@ -183,7 +183,7 @@ rejectedArticle = \case
 
 -- | The article to delete, without a revision, because a deletion applies to any.
 decodeDeleteForm :: ByteString -> Maybe ArticleId
-decodeDeleteForm = articleField
+decodeDeleteForm body = singleField "article" body >>= either (const Nothing) Just . parseArticleId
 
 -- | Whether the holder confirmed the deletion of the collection.
 decodeConfirmation :: ByteString -> Maybe Bool
@@ -270,9 +270,6 @@ decodeOpeningForm body = singleField "opening" body >>= either (const Nothing) J
 ------------------------------------------------------------------------
 -- Fields
 ------------------------------------------------------------------------
-
-articleField :: ByteString -> Maybe ArticleId
-articleField body = textField "article" body >>= either (const Nothing) Just . parseArticleId
 
 -- | A number in decimal digits; the limit of its length bounds the parsing and admits every stored revision.
 parseNumber :: Text -> Maybe Integer
