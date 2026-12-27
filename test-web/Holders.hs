@@ -36,6 +36,7 @@ module Holders
 
       -- * Articles
     , article
+    , tagged
     , identifierOf
     , store
 
@@ -73,7 +74,7 @@ import Data.Text.Encoding (encodeUtf8)
 import Data.Time (UTCTime)
 import Database.SQLite.Simple (Only (..), Query (..), SQLData)
 import Database.SQLite.Simple qualified as SQL
-import Eselsohr.Article (Article (..), Title, mkTitle)
+import Eselsohr.Article (Article (..), Title, mkTitle, parseTags, retag)
 import Eselsohr.Capability (GrantSnapshot (..), OneTime (..), Permission, Scope (..))
 import Eselsohr.Id (parseCapabilityId, renderArticleId, renderCapabilityId, renderCollectionId)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
@@ -209,6 +210,10 @@ secretOf = Text.takeWhileEnd (/= '.') . bearerOf
 -- | An unread article with this title, whose number determines its identifier, its URL, and the day on which it was added.
 article :: Int -> Text -> Article
 article number title = (numberedArticle number){articleTitle = valid (mkTitle title)}
+
+-- | The article with these tags, separated by commas.
+tagged :: Text -> Article -> Article
+tagged = retag . valid . parseTags
 
 identifierOf :: Article -> Text
 identifierOf = renderArticleId . articleId
