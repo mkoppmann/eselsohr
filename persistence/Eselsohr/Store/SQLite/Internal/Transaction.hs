@@ -48,7 +48,7 @@ import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Codec (CodecError, catchConversionErrors)
 import Eselsohr.Store.SQLite.Holder (Holder (..))
-import Eselsohr.Store.SQLite.Open (Wait, requestWait, whileBlocked)
+import Eselsohr.Store.SQLite.Wait (Wait, requestWait, whileBlocked)
 
 ------------------------------------------------------------------------
 -- Transaction types

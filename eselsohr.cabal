@@ -76,6 +76,7 @@ library persistence
         Eselsohr.Store.SQLite.Reset
         Eselsohr.Store.SQLite.Restore
         Eselsohr.Store.SQLite.Schema
+        Eselsohr.Store.SQLite.Wait
     other-modules:
         Eselsohr.Store.SQLite.Internal.Authority
         Eselsohr.Store.SQLite.Internal.Files

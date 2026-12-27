@@ -20,7 +20,8 @@ import Eselsohr.Id (CollectionId)
 import Eselsohr.Store.SQLite.Articles (articleColumns)
 import Eselsohr.Store.SQLite.Backup (BackupError (..), withCheckedCopy)
 import Eselsohr.Store.SQLite.Codec (ArticleRow, CodecError, StoredArticle (..), catchConversionErrors, fromArticleRow)
-import Eselsohr.Store.SQLite.Open (CollectionDirectory, Connection, Wait)
+import Eselsohr.Store.SQLite.Open (CollectionDirectory, Connection)
+import Eselsohr.Store.SQLite.Wait (Wait)
 
 data ExportError
     = CopyFailed BackupError

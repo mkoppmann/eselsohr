@@ -5,9 +5,7 @@ Description : Opening existing collection databases
 The functions that open a collection never create one.
 A missing collection file is 'Missing', while links, other file types, and other failures of the file system are 'Unavailable'.
 The callbacks of all functions must neither close nor keep the connection, and must finish their statements, because closing it would otherwise fail as 'Busy'.
-
-Connections have no busy timeout, because SQLite would sleep in a foreign call, which occupies an operating system thread and can’t be cancelled.
-'whileBlocked' waits in Haskell instead; 'withPatience' and the transactions use it before they report a collection as busy.
+Connections have no busy timeout, because "Eselsohr.Store.SQLite.Wait" waits in Haskell instead.
 -}
 module Eselsohr.Store.SQLite.Open
     ( -- * Collection opening
@@ -26,15 +24,8 @@ module Eselsohr.Store.SQLite.Open
 
       -- * Connection setup
     , withExistingFile
-
-      -- * Waiting for locks
-    , Wait (..)
-    , whileBlocked
-    , requestWait
-    , commandWait
     ) where
 
-import Control.Concurrent (threadDelay)
 import Control.Exception (IOException, SomeException, catch, mask, throwIO, try)
 import Control.Monad (join, unless)
 import Data.Bifunctor (first)
@@ -50,7 +41,7 @@ import Eselsohr.Id (CollectionId, parseCollectionId, renderCollectionId)
 import Eselsohr.Store.SQLite.Codec (catchConversionErrors, fromCollectionBytes)
 import Eselsohr.Store.SQLite.Internal.Files (fileName, nameText, pathBytes, pathStatus)
 import Eselsohr.Store.SQLite.Schema qualified as Schema
-import GHC.Clock (getMonotonicTime)
+import Eselsohr.Store.SQLite.Wait (Wait, requestWait, whileBlocked)
 import System.Directory.OsPath (canonicalizePath, listDirectory, makeAbsolute)
 import System.IO.Error (isDoesNotExistError)
 import System.OsPath (OsPath, isAbsolute, isValid, (</>))
@@ -261,38 +252,3 @@ databaseError = \case
     SQLite.ErrorNotADatabase -> InvalidMetadata
     SQLite.ErrorCorrupt -> InvalidMetadata
     _ -> DatabaseFault
-
-------------------------------------------------------------------------
--- Waiting for locks
-------------------------------------------------------------------------
-
-data Wait = Wait
-    { waitSeconds :: Double
-    , longestPause :: Int
-    -- ^ In microseconds. The pauses start with one millisecond and grow up to this one.
-    }
-
-{- | Repeat an action while its result says that another connection blocks it, and return the last result once the wait is over.
-The time is measured instead of adding up the pauses, which last longer on a busy processor.
-Cancellation interrupts the pauses even under 'mask'.
--}
-whileBlocked :: Wait -> (a -> Bool) -> IO a -> IO a
-whileBlocked wait blocked action = do
-    start <- getMonotonicTime
-    let go pause = do
-            result <- action
-            now <- getMonotonicTime
-            if blocked result && now - start < waitSeconds wait
-                then threadDelay pause >> go (min (longestPause wait) (2 * pause))
-                else pure result
-    go 1000
-
--- | Somebody waits for the page, so this is short, but with long pauses, so that many waiting threads don’t keep the processor busy themselves.
-requestWait :: Wait
-requestWait = Wait{waitSeconds = 0.5, longestPause = 50000}
-
-{- | A missing backup is worse than a late one, so this is longer than the wait of a request.
-The pauses stay short, because writes that follow each other closely leave the collection free only for a few milliseconds.
--}
-commandWait :: Wait
-commandWait = Wait{waitSeconds = 10, longestPause = 1000}

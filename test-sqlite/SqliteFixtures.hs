@@ -106,6 +106,7 @@ import Eselsohr.Store.Runtime.Turns (newTurns)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Open
 import Eselsohr.Store.SQLite.Schema (installSchema)
+import Eselsohr.Store.SQLite.Wait (Wait (..), commandWait)
 import Eselsohr.WebUrl (parseWebUrl)
 import GHC.Conc (BlockReason (..), ThreadStatus (..), threadStatus)
 import GHC.Stack (HasCallStack)

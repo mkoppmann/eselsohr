@@ -21,7 +21,8 @@ import Eselsohr.Store.SQLite.Codec (toGrantRow)
 import Eselsohr.Store.SQLite.Create (newOwner)
 import Eselsohr.Store.SQLite.Internal.GrantRows (deleteGrantRows, insertGrantRows)
 import Eselsohr.Store.SQLite.Internal.Transaction (StoreError (..), runOperatorTransaction)
-import Eselsohr.Store.SQLite.Open (CollectionDirectory, Connection, OpenError (..), Wait, withPatience)
+import Eselsohr.Store.SQLite.Open (CollectionDirectory, Connection, OpenError (..), withPatience)
+import Eselsohr.Store.SQLite.Wait (Wait)
 
 -- | Only 'Unconfirmed' can have changed the collection.
 data ResetError

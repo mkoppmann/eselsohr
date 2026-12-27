@@ -70,7 +70,7 @@ import Data.Text.Encoding (decodeUtf8)
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Id (renderCollectionId)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, parseBearer)
-import Eselsohr.Store.SQLite.Open (Wait (..), requestWait)
+import Eselsohr.Store.SQLite.Wait (Wait (..), requestWait)
 import System.Directory (createDirectory, doesFileExist, findExecutable, listDirectory)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
