@@ -76,7 +76,7 @@ import Eselsohr.Store (AddResult (..), EditResult (..))
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Holder (Holder)
 import Eselsohr.Store.SQLite.Internal.Authority (authorize, authorizeAll, authorizeAt)
-import Eselsohr.Store.SQLite.Internal.Random (randomUuidBytes)
+import Eselsohr.Store.SQLite.Internal.Random (randomId)
 import Eselsohr.Store.SQLite.Internal.Transaction
 import Eselsohr.WebUrl (WebUrl, renderWebUrl)
 import Numeric.Natural (Natural)
@@ -288,9 +288,7 @@ countAddition acting =
         updateRow "UPDATE capability SET additions_left = additions_left - 1 WHERE id = ?" (Only (toCapabilityBytes (grantId acting)))
 
 randomArticleId :: (Int -> IO ByteString) -> IO ArticleId
-randomArticleId randomBytes = do
-    bytes <- randomUuidBytes randomBytes
-    either (const (fail "random bytes did not form a UUIDv4")) pure (fromArticleBytes bytes)
+randomArticleId = randomId fromArticleBytes
 
 ------------------------------------------------------------------------
 -- Editing articles

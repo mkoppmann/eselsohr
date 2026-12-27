@@ -223,7 +223,7 @@ failureTests =
             storedGrants connection >>= assertSame before
         , testCase "a generator that returns a wrong number of bytes stores nothing" . withBoth $ \connection owner -> do
             forM_ [min 15, min 31, (+ 1)] $ \wrong ->
-                issueLink owner linkLimits (fixedBytes . wrong) readRequest >>= assertLeft StoreFault
+                assertIOException (issueLink owner linkLimits (fixedBytes . wrong) readRequest)
             storedGrants connection >>= assertSame [ownerLink]
             SQL.query_ connection "SELECT count(*) FROM capability_permission" >>= (@?= [Only (9 :: Int)])
         ]

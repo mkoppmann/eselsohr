@@ -41,12 +41,12 @@ import Eselsohr.Capability (GrantSnapshot (..), Scope (..))
 import Eselsohr.Id (CapabilityId)
 import Eselsohr.Link (LinkRequest (..), OpeningValue, proposeChild, renderLinkName)
 import Eselsohr.Store (IssueResult (..), IssuedLink (..), summarize)
-import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, newBearer, openedBearer, renderBearer)
+import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, openedBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromCapabilityBytes, toArticleBytes, toCapabilityBytes, toGrantRow, wholeMicroseconds)
 import Eselsohr.Store.SQLite.Holder (Holder (..))
 import Eselsohr.Store.SQLite.Internal.Authority (authorize, authorizeAt, authorizeChild)
 import Eselsohr.Store.SQLite.Internal.GrantRows (insertGrantRows)
-import Eselsohr.Store.SQLite.Internal.Random (randomUuidBytes)
+import Eselsohr.Store.SQLite.Internal.Random (randomBearer, randomId)
 import Eselsohr.Store.SQLite.Internal.Transaction
 import Numeric.Natural (Natural)
 
@@ -78,15 +78,11 @@ issueLink holder limits randomBytes request =
 checkIssuance :: (Int -> IO ByteString) -> LinkRequest -> WriteTx tx (IssuanceRequest tx)
 checkIssuance randomBytes request = do
     bearer <- askBearer
-    identifier <- liftTxIO (randomUuidBytes randomBytes) >>= checked . generated . fromCapabilityBytes
+    identifier <- liftTxIO (randomId fromCapabilityBytes randomBytes)
     (child, instant) <- authorizeChild $ \sampled acting -> proposeChild (wholeMicroseconds sampled) acting identifier request
 
-    issued <- liftTxIO (randomBytes 32) >>= checked . generated . newBearer (bearerCollection bearer)
+    issued <- liftTxIO (randomBearer (bearerCollection bearer) randomBytes)
     pure (IssuanceRequest (StoredGrant child (bearerHash issued) (renderLinkName <$> requestedName request)) issued (wholeMicroseconds instant))
-
--- | Only a generator that returns a wrong number of bytes gives malformed values.
-generated :: Either e a -> Either StoreError a
-generated = first (const StoreFault)
 
 isFull :: LinkLimits -> IssuanceRequest tx -> WriteTx tx Bool
 isFull limits (IssuanceRequest child _ _) = do
@@ -134,7 +130,7 @@ checkOpening :: OpeningValue -> WriteTx tx (OpeningRequest tx)
 checkOpening value = do
     bearer <- askBearer
     (actor, _) <- authorizeAt OpenOwnGrant
-    OpeningRequest (grantId actor) <$> checked (generated (openedBearer bearer value))
+    OpeningRequest (grantId actor) <$> checked (openedBy value bearer)
 
 writeOpening :: OpeningRequest tx -> WriteTx tx Text
 writeOpening (OpeningRequest target opened) = do
@@ -142,6 +138,10 @@ writeOpening (OpeningRequest target opened) = do
     pure (renderBearer opened)
 
 openedLink :: Holder -> OpeningValue -> IO (Either StoreError Text)
-openedLink holder value = case generated (openedBearer (holderBearer holder) value) of
+openedLink holder value = case openedBy value (holderBearer holder) of
     Left err -> pure (Left err)
     Right opened -> runReadTransaction holder{holderBearer = opened} (renderBearer opened <$ authorize DescribeOwnGrant)
+
+-- | A value from a form always has the right number of bytes.
+openedBy :: OpeningValue -> Bearer -> Either StoreError Bearer
+openedBy value bearer = first (const StoreFault) (openedBearer bearer value)

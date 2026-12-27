@@ -144,7 +144,7 @@ failureTests =
             contents root >>= assertSame before
         , testCase "a generator with too few bytes keeps every grant" . withStoredFile $ \root ->
             keepingFiles root . forM_ [16, 32] $ \short ->
-                resetOwner (\count -> fixedBytes (if count == short then count - 1 else count)) (waitFor 0) root collection >>= assertLeft NotStored
+                assertIOException (resetOwner (\count -> fixedBytes (if count == short then count - 1 else count)) (waitFor 0) root collection)
         , testCase "an error at the end of the commit leaves only the new grant, and another reset succeeds" . withStored $ \root stored -> do
             -- Removing the journal is the last step of a commit.
             let withoutJournal count = do
