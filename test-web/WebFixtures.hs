@@ -11,6 +11,7 @@ module WebFixtures
     , withCollections
     , newCollection
     , addGrant
+    , bearerNumbered
     , ownerIdentifier
     , addLinks
     , storedGrants
@@ -141,10 +142,10 @@ newCollection host = do
     owner <- createCollection (hostRandomBytes host) directory >>= requireRight
     pure (Collection (bearerCollection owner) directory (renderBearer owner))
 
--- | Add a child of the root grant and return its bearer text; the seed byte determines its identifier and secret.
+-- | Add a child of the root grant and return its bearer, which 'bearerNumbered' repeats; the number also determines its identifier.
 addGrant :: Collection -> Word8 -> Permissions -> Scope -> UTCTime -> IO Text
 addGrant collection seed permissions scope deadline = do
-    bearer <- requireRight (newBearer (collectionIdentifier collection) (ByteString.replicate 32 seed))
+    let bearer = valid (newBearer (collectionIdentifier collection) (ByteString.replicate 32 seed))
     identifier <- requireRight (fromCapabilityBytes (uuidBytes seed))
     root <- ownerIdentifier collection
     withDatabase collection $ \connection -> do
@@ -152,7 +153,10 @@ addGrant collection seed permissions scope deadline = do
         (row, rows) <- requireRight (toGrantRows grant)
         SQL.execute connection "INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time, additions_left) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)" row
         SQL.executeMany connection "INSERT INTO capability_permission (capability_id, permission) VALUES (?, ?)" rows
-    pure (renderBearer bearer)
+    pure (bearerNumbered collection seed)
+
+bearerNumbered :: Collection -> Word8 -> Text
+bearerNumbered collection seed = renderBearer (valid (newBearer (collectionIdentifier collection) (ByteString.replicate 32 seed)))
 
 ownerIdentifier :: Collection -> IO CapabilityId
 ownerIdentifier collection = do
@@ -175,7 +179,7 @@ storedGrants collection = withDatabase collection $ \connection -> do
 
 -- | A well-formed bearer of the collection whose secret belongs to no grant.
 unknownBearer :: Collection -> IO Text
-unknownBearer collection = renderBearer <$> requireRight (newBearer (collectionIdentifier collection) (ByteString.replicate 32 0xee))
+unknownBearer collection = pure (bearerNumbered collection 0xee)
 
 -- | Add an unread article at revision zero.
 addArticle :: Collection -> Text -> Text -> Text -> UTCTime -> IO ArticleId
