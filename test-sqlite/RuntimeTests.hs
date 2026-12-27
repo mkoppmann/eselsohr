@@ -96,7 +96,7 @@ operationTests :: TestTree
 operationTests =
     testGroup
         "Operations"
-        [ testCase "operations act only on the bearer's collection" . withCollections $ \directory host -> do
+        [ testCase "operations act only on the bearer's collection" . withCollection $ \directory host -> do
             otherTitle <- requireRight (mkTitle "Other collection")
             createCollection (collectionFile directory otherCollection) otherCollection [retitled otherTitle 0 articleFixture]
             let owner = visitor host 1
@@ -106,7 +106,7 @@ operationTests =
             changeWith owner articleIdentifier newTitle (Revision 0) >>= (@?= Right Edited)
             listWith owner >>= assertSame (Right [revised (retitled newTitle 1 articleFixture)])
             readWith other articleIdentifier >>= assertSame (Right (Just (revised (retitled otherTitle 0 articleFixture))))
-        , testCase "an addition has the time and the identifier that the host supplies" . withCollections $ \_ host -> do
+        , testCase "an addition has the time and the identifier that the host supplies" . withCollection $ \_ host -> do
             let owner = visitor host 1
             generated <- requireRight (parseArticleId "20212223-2425-4627-a829-2a2b2c2d2e2f")
             url <- requireRight (parseWebUrl "https://example.com/added")
@@ -114,7 +114,7 @@ operationTests =
 
             addWith owner url title >>= (@?= Right Accepted)
             readWith owner generated >>= assertSame (Right (Just (Revised (newArticle generated title url instant) (Revision 0))))
-        , testCase "an addition and its preview respect the quota of the host" . withCollections $ \_ host -> do
+        , testCase "an addition and its preview respect the quota of the host" . withCollection $ \_ host -> do
             let holder limit = visitor host{hostQuota = limit} 1
                 add limit = addWith (holder limit) (articleUrl stored) (articleTitle stored)
                 preview limit = previewWith (holder limit) (articleUrl stored)
@@ -122,7 +122,7 @@ operationTests =
             forM_ [preview, add] $ \attempt -> do
                 attempt 1 >>= (@?= Right CollectionFull)
                 attempt 2 >>= (@?= Right AlreadyStored)
-        , testCase "a lowered quota keeps every article available until enough are deleted" . withCollections $ \_ host -> do
+        , testCase "a lowered quota keeps every article available until enough are deleted" . withCollection $ \_ host -> do
             let owner = visitor host 1
                 limited = visitor host{hostQuota = 1} 1
             second <- requireRight (parseArticleId "20212223-2425-4627-a829-2a2b2c2d2e2f")
@@ -139,7 +139,7 @@ operationTests =
             addWith limited url title >>= (@?= Right CollectionFull)
             deleteWith limited second >>= (@?= Right ())
             addWith limited url title >>= (@?= Right Accepted)
-        , testCase "an issued link is presented like any other" . withCollections $ \_ host -> do
+        , testCase "an issued link is presented like any other" . withCollection $ \_ host -> do
             let stored = storedArticle articleFixture
                 grant = GrantSummary (Set.singleton ReadArticles) (OneArticle articleIdentifier) (Just (addUTCTime nominalDay instant)) Set.empty Nothing
             request <- LinkRequest (Set.singleton ReadArticles) (OneArticle articleIdentifier) <$> requireRight (mkLifetime 1) <*> pure Nothing <*> pure False <*> pure Nothing
@@ -157,7 +157,7 @@ operationTests =
             addWith reader (articleUrl stored) (articleTitle stored) >>= (@?= Left Denied)
             issueWith reader request >>= assertLeft Denied
             readWith (Visitor host{hostClock = pure (addUTCTime nominalDay instant)} text) articleIdentifier >>= assertLeft Denied
-        , testCase "a one-time link is opened with a value from the generator of the host" . withCollections $ \_ host -> do
+        , testCase "a one-time link is opened with a value from the generator of the host" . withCollection $ \_ host -> do
             randomBytes <- ascendingBytes 0x20
             let owner = visitor host{hostRandomBytes = randomBytes} 1
             sent <- Visitor (host{hostRandomBytes = randomBytes}) . issuedBearer <$> (issueWith owner readRequest{requestedOneTime = True} >>= requireIssued)
@@ -173,7 +173,7 @@ operationTests =
             openWith sent value >>= (@?= Left Denied)
             openedWith sent value >>= (@?= Right opened)
             openedWith sent other >>= (@?= Left Denied)
-        , testCase "an issued link is listed for the owner, and its holder sees no other link" . withCollections $ \_ host -> do
+        , testCase "an issued link is listed for the owner, and its holder sees no other link" . withCollection $ \_ host -> do
             let owner = visitor host 1
                 permissions = Set.fromList [Delegate, InspectLinks]
             request <- LinkRequest permissions WholeCollection <$> requireRight (mkLifetime 1) <*> (Just <$> requireRight (mkLinkName "Phone")) <*> pure False <*> pure Nothing
@@ -183,7 +183,7 @@ operationTests =
             listedAt listed @?= instant
             map (map (\link -> (renderLinkName <$> linkName link, linkPermissions link, linkTarget link, linkExpiresAt link)) . toList) (listedLinks listed) @?= [[(Just "Phone", permissions, EveryArticle, addUTCTime nominalDay instant)]]
             inspectWith (Visitor host text) >>= (@?= Right (LinkList instant []))
-        , testCase "a revoked link is denied like an unknown one, and revoking it can be repeated" . withCollections $ \_ host -> do
+        , testCase "a revoked link is denied like an unknown one, and revoking it can be repeated" . withCollection $ \_ host -> do
             let owner = visitor host 1
             text <- issuedBearer <$> (issueWith owner readRequest >>= requireIssued)
             identifiers <- map linkId . concatMap toList . listedLinks <$> (inspectWith owner >>= requireRight)
@@ -194,7 +194,7 @@ operationTests =
             inspectWith owner >>= (@?= Right (LinkList instant []))
             revokeWith owner (identifierOf 1) >>= (@?= Left Denied)
             listWith owner >>= assertSame (Right [revised articleFixture])
-        , testCase "a holder fills a collection up to 900 links, and its owner up to 1,000" . withCollections $ \directory host -> do
+        , testCase "a holder fills a collection up to 900 links, and its owner up to 1,000" . withCollection $ \directory host -> do
             let path = collectionFile directory collection
                 drawing number byte = visitor host{hostRandomBytes = \count -> pure (ByteString.replicate count byte)} number
                 holder = drawing 2
@@ -214,7 +214,7 @@ operationTests =
             addLinks path 98
             assertIssued (owner 0x14)
             issueWith (owner 0x15) request >>= assertSame (Right LinkLimitReached)
-        , testCase "a deletion reaches only the collection of its bearer and can be repeated" . withCollections $ \directory host -> do
+        , testCase "a deletion reaches only the collection of its bearer and can be repeated" . withCollection $ \directory host -> do
             createCollection (collectionFile directory otherCollection) otherCollection [articleFixture]
             let owner = visitor host 1
                 other = Visitor host elsewhere
@@ -223,7 +223,7 @@ operationTests =
             deleteWith owner articleIdentifier >>= (@?= Right ())
             listWith owner >>= assertSame (Right [])
             listWith other >>= assertSame (Right [revised articleFixture])
-        , testCase "the owner deletes the collection of its bearer and no other" . withCollections $ \directory host -> do
+        , testCase "the owner deletes the collection of its bearer and no other" . withCollection $ \directory host -> do
             createCollection (collectionFile directory otherCollection) otherCollection [articleFixture]
             other <- ByteString.readFile (collectionFile directory otherCollection)
             files <- listDirectory directory
@@ -234,11 +234,11 @@ operationTests =
             listWith owner >>= assertLeft Denied
             listDirectory directory >>= (@?= files)
             ByteString.readFile (collectionFile directory otherCollection) >>= assertSame other
-        , testCase "the presented grant is described and its collection named" . withCollections $ \_ host -> do
+        , testCase "the presented grant is described and its collection named" . withCollection $ \_ host -> do
             let owner = visitor host 1
             withPresented owner (describeGrant . presentedGrant) >>= (@?= Right (UsableGrant (DescribedGrant instant ownerSummary)))
             withPresented owner (pure . presentedCollection) >>= (@?= collection)
-        , testCase "a missing collection is denied, or a fault if its directory isn’t in its place, without creating a file" . withCollections $ \directory host -> do
+        , testCase "a missing collection is denied, or a fault if its directory isn’t in its place, without creating a file" . withCollection $ \directory host -> do
             let stored = storedArticle articleFixture
             before <- listDirectory directory
 
@@ -267,7 +267,7 @@ operationTests =
             let owner = visitor host 1
 
             listWith owner >>= assertLeft (Fault Unavailable)
-        , testCase "a read-only bearer can neither add nor change nor delete an article, nor issue, open, list, or revoke links, nor delete the collection" . withCollections $ \directory host -> do
+        , testCase "a read-only bearer can neither add nor change nor delete an article, nor issue, open, list, or revoke links, nor delete the collection" . withCollection $ \directory host -> do
             addDelegatedReader (collectionFile directory collection)
             let reader = visitor host 3
                 owner = visitor host 1
@@ -286,13 +286,13 @@ operationTests =
             revokeWith reader (identifierOf 8) >>= assertLeft Denied
             deleteCollectionWith reader >>= (@?= Left Denied)
             listWith owner >>= assertSame (Right [revised articleFixture])
-        , testCase "a read-state change is listed afterwards and conflicts when repeated" . withCollections $ \_ host -> do
+        , testCase "a read-state change is listed afterwards and conflicts when repeated" . withCollection $ \_ host -> do
             let owner = visitor host 1
                 expected = revised (StoredArticle (setReadState Read (storedArticle articleFixture)) 1)
             markWith owner articleIdentifier Read (Revision 0) >>= (@?= Right Edited)
             markWith owner articleIdentifier Read (Revision 0) >>= (@?= Right EditConflict)
             listWith owner >>= assertSame (Right [expected])
-        , testCase "revoking an ancestor denies the next call" . withCollections $ \directory host -> do
+        , testCase "revoking an ancestor denies the next call" . withCollection $ \directory host -> do
             let path = collectionFile directory collection
             addDelegatedReader path
             let reader = visitor host 3
@@ -300,7 +300,7 @@ operationTests =
             listWith reader >>= assertSame (Right [revised articleFixture])
             revokeWith (visitor host 1) (identifierOf 2) >>= (@?= Right ())
             listWith reader >>= assertLeft Denied
-        , testCase "expiry between calls through an advancing clock denies the later call" . withCollections $ \directory host -> do
+        , testCase "expiry between calls through an advancing clock denies the later call" . withCollection $ \directory host -> do
             addDelegatedReader (collectionFile directory collection)
             now <- newIORef instant
             let reader = visitor host{hostClock = readIORef now} 3
@@ -308,12 +308,12 @@ operationTests =
             listWith reader >>= assertSame (Right [revised articleFixture])
             writeIORef now (later 60)
             listWith reader >>= assertLeft Denied
-        , testCase "a malformed stored row is corruption" . withCollections $ \directory host -> do
+        , testCase "a malformed stored row is corruption" . withCollection $ \directory host -> do
             requireRight =<< withFileAt (collectionFile directory collection) (`SQL.execute_` "UPDATE article SET url = 'invalid'")
             let owner = visitor host 1
 
             listWith owner >>= assertLeft (Fault Corrupt)
-        , testCase "a held write lock is a retryable fault" . withCollections $ \directory host -> do
+        , testCase "a held write lock is a retryable fault" . withCollection $ \directory host -> do
             let owner = visitor host 1
             newTitle <- requireRight (mkTitle "Blocked")
 
@@ -323,7 +323,7 @@ operationTests =
                 result @?= Left (Fault Busy)
                 SQL.execute_ holder "ROLLBACK"
             listWith owner >>= assertSame (Right [revised articleFixture])
-        , testCase "an operation waits for the one of another link, while a further one with the same link is busy after a limited time" . withCollections $ \directory host -> do
+        , testCase "an operation waits for the one of another link, while a further one with the same link is busy after a limited time" . withCollection $ \directory host -> do
             addDelegatedReader (collectionFile directory collection)
             newTitle <- requireRight (mkTitle "Changed first")
             turns <- newTurns 10 1
@@ -336,7 +336,7 @@ operationTests =
                 await (takeMVar entered)
                 await (listWith (visitor shared 1)) >>= assertLeft (Fault Busy)
                 blockedUntil (putMVar release ()) (listWith (visitor shared 3)) >>= assertSame (Right [revised (retitled newTitle 1 articleFixture)])
-        , testCase "with too many operations of its link, a request can’t start, while the later operations of others wait" . withCollections $ \_ host -> do
+        , testCase "with too many operations of its link, a request can’t start, while the later operations of others wait" . withCollection $ \_ host -> do
             newTitle <- requireRight (mkTitle "Changed first")
             turns <- newTurns 1 10000000
             entered <- newEmptyMVar
@@ -350,7 +350,7 @@ operationTests =
                     await (mapM_ awaitWaiting others)
                     await (withPresented owner (describeGrant . presentedGrant)) >>= assertLeft (Fault Busy)
                     blockedUntil (putMVar release ()) (listWith owner) >>= assertSame (Right [revised (retitled newTitle 1 articleFixture)])
-        , testCase "each operation opens the current collection file" . withCollections $ \directory host -> do
+        , testCase "each operation opens the current collection file" . withCollection $ \directory host -> do
             let owner = visitor host 1
             replacementTitle <- requireRight (mkTitle "Replacement")
             let replacement = directory </> "replacement.tmp"
@@ -359,7 +359,7 @@ operationTests =
             createCollection replacement collection [retitled replacementTitle 3 articleFixture]
             renameFile replacement (collectionFile directory collection)
             listWith owner >>= assertSame (Right [revised (retitled replacementTitle 3 articleFixture)])
-        , testCase "each operation uses the clock once and inside its transaction, like the generator for a new article or link" . withCollections $ \directory host ->
+        , testCase "each operation uses the clock once and inside its transaction, like the generator for a new article or link" . withCollection $ \directory host ->
             SQL.withConnection (collectionFile directory collection) $ \probe -> do
                 samples <- newIORef []
                 title <- requireRight (mkTitle "Sampled")
@@ -416,13 +416,13 @@ cleanupTests :: TestTree
 cleanupTests =
     testGroup
         "Cleanup"
-        [ testCase "an exception from the clock propagates after rollback" . withCollections $ \directory host -> do
+        [ testCase "an exception from the clock propagates after rollback" . withCollection $ \directory host -> do
             newTitle <- requireRight (mkTitle "Never stored")
             let failing = visitor host{hostClock = throwIO CallbackFailure} 1
 
             try (changeWith failing articleIdentifier newTitle (Revision 0)) >>= (@?= Left CallbackFailure)
             assertUnchangedAndReleased directory host
-        , testCase "cancellation inside a write transaction propagates after rollback" . withCollections $ \directory host -> do
+        , testCase "cancellation inside a write transaction propagates after rollback" . withCollection $ \directory host -> do
             newTitle <- requireRight (mkTitle "Never stored")
             cancelledInside (\clock -> changeWith (visitor host{hostClock = clock} 1) articleIdentifier newTitle (Revision 0))
             assertUnchangedAndReleased directory host
@@ -499,8 +499,8 @@ withHostDirectory :: (FilePath -> CollectionHost -> IO a) -> IO a
 withHostDirectory use = withDirectory $ \directory root -> hostAt instant root >>= use directory
 
 -- | Like 'withHostDirectory', but with 'collection', the link of its owner, and one article.
-withCollections :: (FilePath -> CollectionHost -> IO a) -> IO a
-withCollections use = withHostDirectory $ \directory host -> do
+withCollection :: (FilePath -> CollectionHost -> IO a) -> IO a
+withCollection use = withHostDirectory $ \directory host -> do
     createCollection (collectionFile directory collection) collection [articleFixture]
     use directory host
 

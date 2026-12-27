@@ -2,7 +2,7 @@
 Module      : DescendantTests
 Description : Tests of listing and revoking the links below a grant
 
-The tests present each bearer of 'grantTree' and compare the listed and the revoked links with the part of the tree below its grant.
+The tests present each bearer of 'grantTree' and compare what it lists and revokes with the links below it.
 A link whose name can’t be read shows whether an operation has loaded it.
 -}
 module DescendantTests (descendantTests) where
@@ -11,7 +11,7 @@ import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeM
 import Control.Exception (bracket, throwIO)
 import Control.Monad (forM_, void)
 import Data.Foldable (toList)
-import Data.List qualified as List
+import Data.List ((\\))
 import Data.Maybe (fromMaybe, isJust)
 import Data.Set qualified as Set
 import Data.Tree (Tree (..))
@@ -19,6 +19,7 @@ import Database.SQLite.Simple (Connection (..), Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Article (Article (..))
 import Eselsohr.Capability
+import Eselsohr.Id (CapabilityId)
 import Eselsohr.Store (IssueResult (..), LinkList (..), LinkTarget (..), ListedLink (..))
 import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer (bearerHash)
@@ -58,20 +59,16 @@ listTests =
                 let marked entry = if linkId entry == identifierOf number then entry{linkOneTime = Just state} else entry
                 listLinks (holderOf connection 1) >>= (@?= Right usual{listedLinks = map (fmap marked) (listedLinks usual)})
                 revokeLink (holderOf connection 1) (identifierOf number) >>= (@?= Right ())
-                storedGrants connection >>= (@?= filter (`notElem` map numberOfStored (toList (subtree number))) [1 .. 7]) . map numberOfStored
+                storedGrants connection >>= (@?= [1 .. 7] \\ endingWith number) . map numberOfStored
         , testCase "a link with limited additions is listed with those that are left" . withTree $ \connection ->
             forM_ [0, 1, 1000] $ \number -> do
                 SQL.execute connection "UPDATE capability SET additions_left = ? WHERE token_hash = ?" (number :: Int, bearerHash (bearerOf 5))
                 links <- listLinks (holderOf connection 1) >>= requireRight
                 [(linkId entry, linkAdditionsLeft entry) | entry <- concatMap toList (listedLinks links), isJust (linkAdditionsLeft entry)] @?= [(identifierOf 5, Just (fromIntegral number))]
-        , testCase "every link sees exactly those below it, and nothing of any other" . withTree $ \connection ->
-            forM_ (subtrees grantTree) $ \(Node (StoredGrant presented _ _) below) -> do
-                let expired = maybe False (<= instant) (grantExpiresAt presented)
-                    listing = not expired && InspectLinks `Set.member` grantPermissions presented
-                result <- listLinks (holderOf connection (numberOf presented))
-                if listing
-                    then requireRight result >>= (@?= map (fmap (grantId . storedGrant)) (reverse (map mirrored below))) . map (fmap linkId) . listedLinks
-                    else assertLeft StoreDenied result
+        , testCase "every link sees exactly those below it, unless it has expired or lacks InspectLinks" . withTree $ \connection ->
+            forM_ listed $ \(number, expected) -> do
+                result <- listLinks (holderOf connection number)
+                (number, map (numberOf . linkId) . concatMap toList . listedLinks <$> result) @?= (number, maybe (Left StoreDenied) Right expected)
         , testCase "a title appears only if the presented link may read this article" $
             forM_ [(permissions, scope, state) | permissions <- [everyPermission, Set.delete ReadArticles everyPermission], scope <- [WholeCollection, OneArticle articleIdentifier], state <- [Nothing, Just Unopened, Just Opened]] $ \(permissions, scope, state) -> withCollection $ \connection -> do
                 insertGrant connection (grantBelow 1 2 permissions scope 90 Nothing)
@@ -161,20 +158,18 @@ revocationTests :: TestTree
 revocationTests =
     testGroup
         "Revocations"
-        ( [ testCase ("link " <> show actor <> " revokes exactly what is below it, if it may revoke links") . withTree $ \connection -> do
-                let presented = storedGrant (rootLabel (subtree actor))
-                    mayRevoke = RevokeLinks `Set.member` grantPermissions presented && maybe True (> instant) (grantExpiresAt presented)
-                    below = concatMap (map numberOfStored . toList) (subForest (subtree actor))
+        ( [ testCase ("link " <> show actor <> " may revoke " <> maybe "nothing, not even a missing link" (("exactly the links " <>) . show) below) . withTree $ \connection ->
                 forM_ [1 .. 8] $ \target -> do
                     result <- revokeLink (holderOf connection actor) (identifierOf target)
-                    let revoked = if target `elem` below then map numberOfStored (toList (subtree target)) else []
-                    (target, result) @?= (target, if mayRevoke && (target `elem` below || target == 8) then Right () else Left StoreDenied)
                     remaining <- storedGrants connection
-                    assertSame (filter ((`notElem` (if mayRevoke then revoked else [])) . numberOfStored) (toList grantTree)) remaining
+                    let permitted = maybe False (target `elem`) below
+                    -- Link 8 is missing, which gives the same result as a link that was already revoked.
+                    (target, result) @?= (target, if permitted || isJust below && target == 8 then Right () else Left StoreDenied)
+                    assertSame [stored | stored <- toList grantTree, not permitted || numberOfStored stored `notElem` endingWith target] remaining
 
                     SQL.execute_ connection "DELETE FROM capability"
                     insertGrants connection (toList grantTree)
-          | actor <- [1 .. 7]
+          | (actor, below) <- revocable
           ]
             <> [ testCase "a revocation keeps every article and leaves no permissions behind" . withTree $ \connection -> do
                     revokeLink (holderOf connection 1) (identifierOf 2) >>= (@?= Right ())
@@ -260,17 +255,21 @@ raceTests =
 withCollection :: (Connection -> IO a) -> IO a
 withCollection = withGrants [ownerLink]
 
-numberOf :: GrantSnapshot -> Int
-numberOf grant = fromMaybe (error "unknown grant") (lookup (grantId grant) [(identifierOf number, number) | number <- [1 .. 9]])
+numberOf :: CapabilityId -> Int
+numberOf identifier = fromMaybe (error "unknown grant") (lookup identifier [(identifierOf number, number) | number <- [1 .. 9]])
 
 numberOfStored :: StoredGrant -> Int
-numberOfStored = numberOf . storedGrant
+numberOfStored = numberOf . grantId . storedGrant
 
-subtree :: Int -> Tree StoredGrant
-subtree number = fromMaybe (error "unknown grant") (List.find ((== number) . numberOfStored . rootLabel) (subtrees grantTree))
+-- | What each link of 'grantTree' lists, the newest first, and what it can revoke. The others have expired or lack the permission.
+listed, revocable :: [(Int, Maybe [Int])]
+listed = [(1, Just [6, 7, 2, 5, 3, 4]), (2, Just [5, 3, 4]), (3, Nothing), (4, Nothing), (5, Just []), (6, Just [7]), (7, Nothing)]
+revocable = [(1, Just [2 .. 7]), (2, Just [3, 4, 5]), (3, Nothing), (4, Nothing), (5, Just []), (6, Nothing), (7, Nothing)]
 
-subtrees :: Tree a -> [Tree a]
-subtrees tree = tree : concatMap subtrees (subForest tree)
-
-mirrored :: Tree a -> Tree a
-mirrored (Node value children) = Node value (reverse (map mirrored children))
+-- | The links of 'grantTree' that a revocation of this one, which isn’t the owner’s, ends.
+endingWith :: Int -> [Int]
+endingWith = \case
+    2 -> [2 .. 5]
+    3 -> [3, 4]
+    6 -> [6, 7]
+    number -> [number]
