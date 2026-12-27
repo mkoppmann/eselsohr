@@ -17,13 +17,13 @@ module Eselsohr.Web.LinksPage
     , linksAddress
     ) where
 
-import Control.Monad (when, zipWithM_)
+import Control.Monad (when)
 import Data.ByteString.Lazy (LazyByteString)
-import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
+import Data.Traversable (mapAccumL)
 import Data.Tree (Tree (..))
 import Eselsohr.Article (renderTitle)
 import Eselsohr.Capability (OneTime (..))
@@ -36,12 +36,16 @@ import Eselsohr.Web.Offer (Subject (..), mayRevokeLinks)
 import Eselsohr.Web.Wording (expiration)
 import Lucid
 
+-- | A link and its place in the whole list.
+type Placed = (Int, ListedLink)
+
 -- | A listed link with the one it was created with, if this is listed too, and the number of links below it.
-data Entry = Entry ListedLink (Maybe ListedLink) Int
+data Entry = Entry Placed (Maybe Placed) Int
 
 entries :: [Tree ListedLink] -> [Entry]
-entries = concatMap (below Nothing)
+entries trees = concatMap (below Nothing) placed
   where
+    (_, placed) = mapAccumL (mapAccumL (\index link -> (index + 1, (index, link)))) 0 trees
     below parent (Node link children) =
         let inner = concatMap (below (Just link)) children
          in Entry link parent (length inner) : inner
@@ -52,9 +56,6 @@ pageSize = 50
 linksAddress :: Text -> Int -> Text
 linksAddress bearer page = "/b/" <> bearer <> "/links" <> (if page > 1 then "?page=" <> Text.show page else "")
 
-fragment :: ListedLink -> Text
-fragment link = "#" <> renderCapabilityId (linkId link)
-
 -- | A number after the last page selects the last one.
 renderLinksPage :: Text -> Int -> GrantSummary -> LinkList -> LazyByteString
 renderLinksPage bearer requested grant (LinkList now trees) = renderBS . document (pageTitle heading page pages) heading $ do
@@ -63,7 +64,7 @@ renderLinksPage bearer requested grant (LinkList now trees) = renderBS . documen
         else do
             p_ "These links were created with your link, or with one of the links in this list. Each link depends on the one it was created with, and ends no later."
             when mayRevoke (p_ "A revoked link stops working at once, and so do all links that depend on it. Nothing can take back what someone has already read or copied.")
-            ul_ (zipWithM_ item [first ..] (take pageSize (drop first listed)))
+            ul_ (mapM_ item (take pageSize (drop first listed)))
     pageLinks "Previous" "Next" (linksAddress bearer) page pages
     backLink ("/b/" <> bearer)
   where
@@ -74,28 +75,28 @@ renderLinksPage bearer requested grant (LinkList now trees) = renderBS . documen
     heading = "Created links"
     mayRevoke = mayRevokeLinks grant
 
-    indexes = Map.fromList (zip [linkId link | Entry link _ _ <- listed] [0 ..])
-    place link = foldMap (linksAddress bearer . pageAt) (Map.lookup (linkId link) indexes) <> fragment link
+    address index link = linksAddress bearer (pageAt index) <> "#" <> renderCapabilityId (linkId link)
 
-    item index entry@(Entry _ _ below) = linkItem now place (if mayRevoke then Just (afterRevocation index below) else Nothing) ("link-" <> Text.show (index - first)) entry
+    item entry@(Entry (index, _) _ below) = linkItem now address (if mayRevoke then Just (afterRevocation index below) else Nothing) ("link-" <> Text.show (index - first)) entry
     -- The links after the revoked ones move up to the place of the first of these.
-    afterRevocation index below = case drop (index + below + 1) listed of
-        Entry next _ _ : _ -> linksAddress bearer (pageAt index) <> fragment next
-        [] -> case drop (index - 1) listed of
-            Entry previous _ _ : _ | index > 0 -> linksAddress bearer (pageAt (index - 1)) <> fragment previous
-            _ -> linksAddress bearer 1
+    afterRevocation index below
+        | Entry (_, next) _ _ : _ <- drop (index + below + 1) listed = address index next
+        | Entry (_, previous) _ _ : _ <- drop (index - 1) (take index listed) = address (index - 1) previous
+        | otherwise = linksAddress bearer 1
 
 pageAt :: Int -> Int
 pageAt index = index `div` pageSize + 1
 
--- | A listed link with the places of others and, if the holder may revoke it, the action of the form for this.
-linkItem :: UTCTime -> (ListedLink -> Text) -> Maybe Text -> Text -> Entry -> Html ()
-linkItem now place revocation heading (Entry link parent below) = li_ [id_ (renderCapabilityId (linkId link))] $ do
+-- | A listed link with the addresses of others and, if the holder may revoke it, the action of the form for this.
+linkItem :: UTCTime -> (Int -> ListedLink -> Text) -> Maybe Text -> Text -> Entry -> Html ()
+linkItem now address revocation heading (Entry (_, link) parent below) = li_ [id_ (renderCapabilityId (linkId link))] $ do
     h2_ (id_ heading : maybe [class_ "quiet"] (const (nameAttributes link)) (linkName link)) (nameText link)
-    subject <- case linkTarget link of
-        EveryArticle -> TheCollection <$ p_ (kind <> " to the collection")
-        SingleArticle Nothing -> TheArticle <$ p_ (kind <> " to one article")
-        SingleArticle (Just title) -> TheArticle <$ (p_ (kind <> " to one article:") *> p_ unknownLanguage (strong_ (toHtml (renderTitle title))))
+    case linkTarget link of
+        EveryArticle -> p_ (kind <> " to the collection")
+        SingleArticle Nothing -> p_ (kind <> " to one article")
+        SingleArticle (Just title) -> do
+            p_ (kind <> " to one article:")
+            p_ unknownLanguage (strong_ (toHtml (renderTitle title)))
     mapM_ (p_ . opening) (linkOneTime link)
     permitted whoever subject (linkAdditionsLeft link) (linkPermissions link)
     p_ (class_ "quiet" : [id_ deadline | nameless]) ("It " <> toHtml (expiration now (linkExpiresAt link)) <> ".")
@@ -104,6 +105,9 @@ linkItem now place revocation heading (Entry link parent below) = li_ [id_ (rend
     mapM_ revokeForm revocation
   where
     expired = linkExpiresAt link <= now
+    subject = case linkTarget link of
+        EveryArticle -> TheCollection
+        SingleArticle _ -> TheArticle
     kind = if isJust (linkOneTime link) then "One-time link" else "Link"
     opening = \case
         Unopened -> if expired then "Nobody opened the link." else "Nobody has opened the link yet."
@@ -113,9 +117,9 @@ linkItem now place revocation heading (Entry link parent below) = li_ [id_ (rend
         Nothing -> if expired then "Whoever had the link could" else "Whoever has the link can"
         Just Unopened -> if expired then "The link would have let whoever opened it" else "Whoever opens the link can"
         Just Opened -> if expired then "Whoever had the new address could" else "Whoever has the new address can"
-    createdWith other = do
+    createdWith (index, other) = do
         p_ [class_ "quiet"] "It was created with:"
-        p_ (a_ (href_ (place other) : nameAttributes other) (nameText other))
+        p_ (a_ (href_ (address index other) : nameAttributes other) (nameText other))
     revokeForm target = details_ $ do
         summary_ described "Revoke"
         form_ [class_ "delete", method_ "post", action_ target] $ do
