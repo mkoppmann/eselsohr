@@ -1,6 +1,6 @@
 # Working on Eselsohr
 
-Eselsohr is a self-hostable bookmark manager and an experiment in capability-based security.
+Eselsohr is a self-hostable bookmark manager, meant as a research playground and showcase for capability-based security, and not for production.
 It should stay small enough for one developer to understand the complete application.
 
 ## Project map
