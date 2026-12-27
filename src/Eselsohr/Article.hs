@@ -166,7 +166,7 @@ tagList (Tags tags) = Set.toAscList tags
 ------------------------------------------------------------------------
 
 data ArticleState = Unread | Read
-    deriving stock (Eq, Show)
+    deriving stock (Bounded, Enum, Eq, Show)
 
 data Article = Article
     { articleId :: ArticleId

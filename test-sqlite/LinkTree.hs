@@ -44,7 +44,7 @@ module LinkTree
     , newUrl
     ) where
 
-import Control.Monad (forM, void)
+import Control.Monad (void)
 import Data.ByteString qualified as ByteString
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -180,11 +180,7 @@ withStored articles grants = withDatabaseOf $ \connection -> do
 
 -- | Every stored grant with its permissions, in the order of insertion.
 storedGrants :: Connection -> IO [StoredGrant]
-storedGrants connection = do
-    rows <- SQL.query_ connection "SELECT id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time, additions_left FROM capability ORDER BY rowid"
-    forM rows $ \row -> do
-        permissions <- SQL.query connection "SELECT capability_id, permission FROM capability_permission WHERE capability_id = ?" (Only (rowGrantId row))
-        requireRight (fromGrantRows row permissions)
+storedGrants connection = SQL.query_ connection (selectGrants <> " ORDER BY rowid") >>= mapM (requireRight . fromGrantRow)
 
 ------------------------------------------------------------------------
 -- Operations

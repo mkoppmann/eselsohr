@@ -75,7 +75,7 @@ resultTests =
             let path = pathOf root collection
                 neighbor = pathOf root otherCollection
             copyFile path neighbor
-            identity <- requireRight (toCollectionBytes otherCollection)
+            let identity = toCollectionBytes otherCollection
             SQL.withConnection neighbor $ \connection -> SQL.execute connection "UPDATE collection_meta SET collection_id = ?" (SQL.Only identity)
             before <- contents directory
             _ <- resetOwner fixedBytes (waitFor 0) root collection >>= requireReset
@@ -181,7 +181,7 @@ failureTests =
             contents directory >>= assertSame before
         , refused "a missing collection" (Unopened Missing) (removeFile . (`pathOf` collection))
         , refused "a collection with another identity" (Unopened InvalidMetadata) $ \root -> do
-            identity <- requireRight (toCollectionBytes otherCollection)
+            let identity = toCollectionBytes otherCollection
             changing root $ \connection -> SQL.execute connection "UPDATE collection_meta SET collection_id = ?" (SQL.Only identity)
         , refused "a newer schema version" (Unopened UnsupportedSchema) (`changing` (`SQL.execute_` "PRAGMA user_version = 2"))
         , refused "a write-ahead log" NotStored $ \root ->

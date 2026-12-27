@@ -14,7 +14,6 @@ module Faults
     , overtakenAt
     ) where
 
-import Assertions (requireRight)
 import Control.Monad (when)
 import Data.IORef (atomicModifyIORef', newIORef)
 import Database.SQLite.Simple (Only (..))
@@ -41,9 +40,8 @@ exhaustRevision :: Holder -> Article -> IO ()
 exhaustRevision holder edited = update holder edited "UPDATE article SET revision = 9223372036854775807 WHERE id = ?"
 
 update :: Holder -> Article -> SQL.Query -> IO ()
-update holder changed statement = do
-    identifier <- requireRight (toArticleBytes (articleId changed))
-    withDatabase holder $ \connection -> SQL.execute connection statement (Only identifier)
+update holder changed statement =
+    withDatabase holder $ \connection -> SQL.execute connection statement (Only (toArticleBytes (articleId changed)))
 
 -- | Lock out readers and writers during an action.
 holdExclusive :: Holder -> IO a -> IO a

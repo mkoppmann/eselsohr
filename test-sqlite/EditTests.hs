@@ -124,7 +124,7 @@ revisionTests =
             result @?= (Right Edited, Right EditConflict)
             assertArticle connection (StoredArticle (rename newTitle (storedArticle articleFixture)) 1)
         , testCase "only an edit to the stored values is possible at the last revision" . withBoth $ \connection owner -> do
-            SQL.execute connection "UPDATE article SET revision = ? WHERE id = ?" (lastRevision - 1, valid (toArticleBytes articleIdentifier))
+            SQL.execute connection "UPDATE article SET revision = ? WHERE id = ?" (lastRevision - 1, toArticleBytes articleIdentifier)
             editArticle owner articleIdentifier (NewTitle newTitle :| []) (lastRevision - 1) >>= (@?= Right Edited)
             editArticle owner articleIdentifier (NewTitle (articleTitle (storedArticle articleFixture)) :| []) lastRevision >>= (@?= Left StoreCorrupt)
             before <- totalChanges connection
@@ -144,7 +144,7 @@ corruptionTests =
         [ testCase "a malformed article is corruption, and nothing is written" $
             forM_ ["title = ''", "title = CAST(x'ff' AS TEXT)", "revision = -1", "revision = 'bad'", "revision = 9223372036854775808", "created_at = NULL"] $ \assignment -> withBoth $ \connection owner -> do
                 replaceArticles connection "SELECT * FROM article"
-                SQL.execute connection ("UPDATE article SET " <> assignment <> " WHERE id = ?") (Only (valid (toArticleBytes articleIdentifier)))
+                SQL.execute connection ("UPDATE article SET " <> assignment <> " WHERE id = ?") (Only (toArticleBytes articleIdentifier))
                 assertCorrupt connection owner
         , testCase "two articles with the same identifier are corruption, and nothing is written" . withBoth $ \connection owner -> do
             replaceArticles connection "SELECT * FROM article UNION ALL SELECT * FROM article"

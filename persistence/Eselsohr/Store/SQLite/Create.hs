@@ -25,7 +25,7 @@ import Database.SQLite.Simple (Connection)
 import Eselsohr.Capability (rootGrant)
 import Eselsohr.Id (CapabilityId, CollectionId)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerHash, newBearer)
-import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromCapabilityBytes, fromCollectionBytes, toGrantRows)
+import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromCapabilityBytes, fromCollectionBytes, toGrantRow)
 import Eselsohr.Store.SQLite.Internal.Files (createPrivate)
 import Eselsohr.Store.SQLite.Internal.GrantRows (insertGrantRows)
 import Eselsohr.Store.SQLite.Internal.Random (randomUuidBytes)
@@ -104,6 +104,6 @@ discard path = removeFile path `catch` \(_ :: IOException) -> pure ()
 storeCollection :: Connection -> CollectionId -> StoredGrant -> IO (Either StoreError ())
 storeCollection connection collection root = runOperatorTransaction requestWait connection $ do
     installed <- installSchema connection collection
-    case (installed, toGrantRows root) of
-        (Right (), Right rows) -> Right <$> insertGrantRows connection rows
+    case (installed, toGrantRow root) of
+        (Right (), Right row) -> Right <$> insertGrantRows connection row
         _ -> pure (Left StoreFault)

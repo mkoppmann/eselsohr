@@ -14,10 +14,10 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8)
-import Database.SQLite.Simple (Connection)
+import Database.SQLite.Simple (Connection, Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Scope (..))
-import Eselsohr.Id (CollectionId)
+import Eselsohr.Id (CollectionId, parseCapabilityId)
 import Eselsohr.Link (OpeningValue (..))
 import Eselsohr.Store (GrantSummary (..))
 import Eselsohr.Store.SQLite.Articles (StoreError (..))
@@ -135,10 +135,10 @@ lookupTests =
             insertGrant connection childFixture{storedGrant = (storedGrant childFixture){grantExpiresAt = Just expiry}, storedTokenHash = zeroDigest}
             present connection goldenToken >>= (@?= Right ownerSummary)
             present connection zeroToken >>= (@?= Right (GrantSummary (Set.singleton ReadArticles) (OneArticle articleIdentifier) (Just expiry) Set.empty Nothing))
-        , testCase "an unknown bearer is denied before any permission is loaded" . withBearerDatabase collection goldenDigest $ \connection -> do
-            SQL.execute_ connection "DROP TABLE capability_permission"
+        , testCase "an unknown bearer is denied, even if the permissions of the other grants are malformed" . withLooseDatabase $ \connection -> do
+            SQL.execute_ connection "UPDATE capability_permission SET permission = 'unknown'"
             present connection zeroToken >>= (@?= Left StoreDenied)
-            present connection goldenToken >>= (@?= Left StoreFault)
+            present connection goldenToken >>= (@?= Left StoreCorrupt)
         , testCase "a bearer is only valid for the collection in it" $
             withBearerDatabase collection goldenDigest $ \first -> withBearerDatabase otherCollection otherDigest $ \second -> do
                 present first goldenToken >>= (@?= Right ownerSummary)
@@ -171,9 +171,34 @@ lookupTests =
                 , "UPDATE capability_permission SET permission = NULL WHERE permission = 'read'"
                 , "UPDATE capability_permission SET capability_id = x'00' WHERE permission = 'read'"
                 , "INSERT INTO capability_permission SELECT * FROM capability_permission"
+                , "INSERT INTO capability_permission SELECT id, NULL FROM capability"
+                , "UPDATE capability_permission SET permission = CAST(permission AS BLOB) WHERE permission = 'read'"
+                , "UPDATE capability_permission SET permission = iif(permission = 'read', 'read add', NULL) WHERE permission IN ('read', 'add')"
                 ]
+        , testCase "no more than ten permissions of a grant are read" . withLooseDatabase $ \connection -> do
+            SQL.execute_ connection "DROP TABLE capability_permission"
+            -- The eleventh row fails with an overflow.
+            SQL.execute_ connection "CREATE VIEW capability_permission AS SELECT id AS capability_id, iif(value > 10, abs(-9223372036854775807 - 1), 'read') AS permission FROM capability, (WITH RECURSIVE numbers (value) AS (SELECT 1 UNION ALL SELECT value + 1 FROM numbers LIMIT 11) SELECT value FROM numbers)"
+            present connection goldenToken >>= (@?= Left StoreCorrupt)
+        , testCase "a damaged index gives a link no permission of another one" . withEmptyDatabase $ \path _ connection -> do
+            createSchema connection collection
+            insertArticle connection articleFixture
+            let below digest grant = childFixture{storedGrant = grant{grantExpiresAt = Just expiry}, storedTokenHash = digest}
+                next = (storedGrant childFixture){grantId = nextIdentifier, grantPermissions = Set.singleton DeleteArticles}
+            mapM_ (insertGrant connection) [rootFixture{storedTokenHash = goldenDigest}, below zeroDigest (storedGrant childFixture), below ffDigest next]
+            present connection zeroToken >>= (@?= Right (GrantSummary (Set.singleton ReadArticles) (OneArticle articleIdentifier) (Just expiry) Set.empty Nothing))
+
+            -- SQLite reads the entries from the link on until a greater one follows, and this change makes the next entry a smaller one.
+            [Only root] <- SQL.query_ connection "SELECT rootpage FROM sqlite_schema WHERE name = 'sqlite_autoindex_capability_permission_1'"
+            bytes <- ByteString.readFile path
+            let page = (root - 1) * 4096
+                entry = toCapabilityBytes nextIdentifier <> "delete"
+                offset = ByteString.length (fst (ByteString.breakSubstring entry (ByteString.drop page bytes)))
+            ByteString.writeFile path (replaceByte (page + offset) 0 bytes)
+            withFileAt path (`present` zeroToken) >>= (@?= Right (Left StoreCorrupt))
         ]
   where
+    nextIdentifier = valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174009")
     corrupting mutations = forM_ mutations $ \mutation -> withLooseDatabase $ \connection -> do
         SQL.execute_ connection mutation
         result <- present connection goldenToken

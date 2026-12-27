@@ -28,6 +28,7 @@ import Eselsohr.Capability
 import Eselsohr.Id (CapabilityId)
 import Eselsohr.Store.SQLite.Bearer (bearerCollection, bearerHash)
 import Eselsohr.Store.SQLite.Codec
+import Eselsohr.Store.SQLite.Internal.GrantRows (grantColumns)
 import Eselsohr.Store.SQLite.Internal.Transaction
 import Eselsohr.Store.SQLite.Open (OpenError (..), checkCollection)
 
@@ -87,8 +88,7 @@ loadAuthority = do
 
     grants <- loadChain StoreDenied maxDelegationDepth leaf
     roots <- reading (`SQL.query_` "SELECT id FROM capability WHERE parent_id IS NULL LIMIT 2")
-    rootId <- decoded . toCapabilityBytes . grantId $ NonEmpty.last grants
-    checked $ unless (roots == [Only rootId]) (Left StoreCorrupt)
+    checked $ unless (roots == [Only (toCapabilityBytes (grantId (NonEmpty.last grants)))]) (Left StoreCorrupt)
 
     instant <- sampleClock
     checked . first (const StoreDenied) $ validateChain instant grants
@@ -105,16 +105,14 @@ loadChain incomplete remaining grant = case grantParentId grant of
 -- | Load the grant whose column contains these bytes, with its permissions but without a check of its parents or its deadline.
 findGrant :: SQL.Query -> ByteString -> Tx mode tx (Maybe GrantSnapshot)
 findGrant column bytes = do
-    rows <- reading $ \connection -> SQL.query connection ("SELECT id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time, additions_left FROM capability WHERE " <> column <> " = ? LIMIT 2") (Only bytes)
+    rows <- reading $ \connection -> SQL.query connection ("SELECT " <> grantColumns <> " FROM capability WHERE " <> column <> " = ? LIMIT 2") (Only bytes)
     case rows of
         [] -> pure Nothing
-        [row] -> do
-            permissions <- reading $ \connection -> SQL.query connection "SELECT capability_id, permission FROM capability_permission WHERE capability_id = ? LIMIT 10" (Only (rowGrantId row))
-            Just . storedGrant <$> decoded (fromGrantRows row permissions)
+        [row] -> Just . storedGrant <$> decoded (fromGrantRow row)
         _ -> checked (Left StoreCorrupt)
 
 loadGrant :: CapabilityId -> Tx mode tx (Maybe GrantSnapshot)
-loadGrant identifier = decoded (toCapabilityBytes identifier) >>= findGrant "id"
+loadGrant = findGrant "id" . toCapabilityBytes
 
 openingError :: OpenError -> StoreError
 openingError = \case

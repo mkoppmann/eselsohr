@@ -283,7 +283,7 @@ withCollections use = withStoredFile $ \_ root -> do
 
 setIdentity :: FilePath -> CollectionId -> IO ()
 setIdentity path identity = SQL.withConnection path $ \connection ->
-    SQL.execute connection "UPDATE collection_meta SET collection_id = ?" (Only (valid (toCollectionBytes identity)))
+    SQL.execute connection "UPDATE collection_meta SET collection_id = ?" (Only (toCollectionBytes identity))
 
 {- | The journal of an interrupted write to this database and others, which names the file that lists their journals.
 SQLite deletes this file once no journal needs it anymore. The format is described at <https://www.sqlite.org/fileformat2.html#the_rollback_journal>.

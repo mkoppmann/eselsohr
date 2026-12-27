@@ -210,7 +210,7 @@ failureTests =
         [ testCase "a repeated identifier or secret stores nothing" . withBoth $ \connection owner -> do
             holder <- linkWith connection [minBound .. maxBound] WholeCollection
             before <- storedGrants connection
-            let bytesOf = valid . toCapabilityBytes . identifierOf
+            let bytesOf = toCapabilityBytes . identifierOf
                 generate identifier secret count = pure (if count == 16 then identifier else ByteString.replicate 32 secret)
                 run issuer identifier secret = issueLink issuer linkLimits (generate identifier secret) readRequest
 

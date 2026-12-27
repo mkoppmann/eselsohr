@@ -101,7 +101,7 @@ data GrantSnapshot = GrantSnapshot
 
 -- | The state of a one-time grant, which can’t be used and has no children until it is opened.
 data OneTime = Unopened | Opened
-    deriving stock (Eq, Show)
+    deriving stock (Bounded, Enum, Eq, Show)
 
 isUnopened :: GrantSnapshot -> Bool
 isUnopened grant = grantOneTime grant == Just Unopened

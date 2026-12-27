@@ -42,7 +42,7 @@ import Eselsohr.Id (CapabilityId)
 import Eselsohr.Link (LinkRequest (..), OpeningValue, proposeChild, renderLinkName)
 import Eselsohr.Store (IssueResult (..), IssuedLink (..), summarize)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, newBearer, openedBearer, renderBearer)
-import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromCapabilityBytes, toArticleBytes, toCapabilityBytes, toGrantRows, wholeMicroseconds)
+import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromCapabilityBytes, toArticleBytes, toCapabilityBytes, toGrantRow, wholeMicroseconds)
 import Eselsohr.Store.SQLite.Holder (Holder (..))
 import Eselsohr.Store.SQLite.Internal.Authority (authorize, authorizeAt, authorizeChild)
 import Eselsohr.Store.SQLite.Internal.GrantRows (insertGrantRows)
@@ -103,8 +103,8 @@ writeLink (IssuanceRequest child issued instant) = do
     exists <- scopeExists (grantScope grant)
     if exists
         then do
-            rows <- decoded (toGrantRows child)
-            writing (`insertGrantRows` rows)
+            row <- decoded (toGrantRow child)
+            writing (`insertGrantRows` row)
             pure . Issued $ IssuedLink (renderBearer issued) instant (summarize grant)
         else pure ArticleMissing
   where
@@ -114,8 +114,7 @@ scopeExists :: Scope -> WriteTx tx Bool
 scopeExists = \case
     WholeCollection -> pure True
     OneArticle article -> do
-        bytes <- decoded (toArticleBytes article)
-        rows <- reading (\connection -> SQL.query connection "SELECT 1 FROM article WHERE id = ? LIMIT 1" (Only bytes)) :: WriteTx tx [Only Int]
+        rows <- reading (\connection -> SQL.query connection "SELECT 1 FROM article WHERE id = ? LIMIT 1" (Only (toArticleBytes article))) :: WriteTx tx [Only Int]
         pure (not (null rows))
 
 ------------------------------------------------------------------------
@@ -139,8 +138,7 @@ checkOpening value = do
 
 writeOpening :: OpeningRequest tx -> WriteTx tx Text
 writeOpening (OpeningRequest target opened) = do
-    identifier <- decoded (toCapabilityBytes target)
-    writing $ \connection -> SQL.execute connection "UPDATE capability SET token_hash = ?, one_time = 'opened' WHERE id = ?" (bearerHash opened, identifier)
+    writing $ \connection -> SQL.execute connection "UPDATE capability SET token_hash = ?, one_time = 'opened' WHERE id = ?" (bearerHash opened, toCapabilityBytes target)
     pure (renderBearer opened)
 
 openedLink :: Holder -> OpeningValue -> IO (Either StoreError Text)

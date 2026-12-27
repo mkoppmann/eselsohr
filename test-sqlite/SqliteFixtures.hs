@@ -41,6 +41,7 @@ module SqliteFixtures
     , createSchema
     , insertArticle
     , selectArticles
+    , selectGrants
     , storedArticles
     , dataVersion
     , insertGrant
@@ -232,6 +233,10 @@ insertArticle connection article = SQL.withSavepoint connection $ do
 selectArticles :: SQL.Query
 selectArticles = "SELECT id, title, url, coalesce((SELECT group_concat(tag, ', ' ORDER BY tag) FROM article_tag WHERE article_id = article.id), ''), state, created_at, revision FROM article"
 
+-- | The same for t'GrantRow's.
+selectGrants :: SQL.Query
+selectGrants = "SELECT id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time, additions_left, (SELECT group_concat(permission, ' ') FROM capability_permission WHERE capability_id = capability.id) FROM capability"
+
 -- | Every article, in the order in which they were stored.
 storedArticles :: Connection -> IO [StoredArticle]
 storedArticles connection = SQL.query_ connection (selectArticles <> " ORDER BY rowid") >>= mapM (requireRight . fromArticleRow)
@@ -246,10 +251,10 @@ insertGrant connection grant = insertGrants connection [grant]
 -- | Insert grants in one transaction, each after its parent.
 insertGrants :: Connection -> [StoredGrant] -> IO ()
 insertGrants connection grants = do
-    rows <- mapM (requireRight . toGrantRows) grants
-    SQL.withSavepoint connection . forM_ rows $ \(row, permissions) -> do
+    rows <- mapM (requireRight . toGrantRow) grants
+    SQL.withSavepoint connection . forM_ rows $ \row -> do
         SQL.execute connection "INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time, additions_left) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)" row
-        SQL.executeMany connection "INSERT INTO capability_permission (capability_id, permission) VALUES (?, ?)" permissions
+        SQL.executeMany connection "INSERT INTO capability_permission (capability_id, permission) VALUES (?, ?)" [(rowGrantId row, permission) | permission <- rowPermissions row]
 
 -- | Change tables in a way that their references to other tables forbid.
 withoutForeignKeys :: Connection -> IO a -> IO a

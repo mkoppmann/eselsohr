@@ -17,7 +17,7 @@ import Database.SQLite.Simple (Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Id (CollectionId)
 import Eselsohr.Store.SQLite.Bearer (Bearer)
-import Eselsohr.Store.SQLite.Codec (toGrantRows)
+import Eselsohr.Store.SQLite.Codec (toGrantRow)
 import Eselsohr.Store.SQLite.Create (newOwner)
 import Eselsohr.Store.SQLite.Internal.GrantRows (deleteGrantRows, insertGrantRows)
 import Eselsohr.Store.SQLite.Internal.Transaction (StoreError (..), runOperatorTransaction)
@@ -61,5 +61,5 @@ replaceOwner randomBytes collection connection = do
             deleteGrantRows connection
             created <- newOwner randomBytes collection
             case created of
-                Just (owner, bearer) | Right rows <- toGrantRows owner -> Right (Just bearer) <$ insertGrantRows connection rows
+                Just (owner, bearer) | Right row <- toGrantRow owner -> Right (Just bearer) <$ insertGrantRows connection row
                 _ -> pure (Left StoreFault)

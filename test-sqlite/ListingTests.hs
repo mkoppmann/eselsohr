@@ -60,7 +60,7 @@ pageTests =
                 listArticles owner view (Just focus) >>= assertSame (Right (expected stored view))
         , testCase "a listing shows a change that was made since the last one" . withOwner (map numbered [1 .. 51]) $ \connection owner -> do
             listArticles owner (unlimited OnlyUnread 1) Nothing >>= (@?= Right 2) . fmap listingPages
-            SQL.execute connection "DELETE FROM article WHERE id = ?" . Only =<< requireRight (toArticleBytes (articleId (storedArticle (numbered 51))))
+            SQL.execute connection "DELETE FROM article WHERE id = ?" (Only (toArticleBytes (articleId (storedArticle (numbered 51)))))
             listArticles owner (unlimited OnlyUnread 2) Nothing >>= assertSame (Right (expected (map numbered [1 .. 50]) (unlimited OnlyUnread 1)))
         ]
   where
@@ -181,7 +181,7 @@ storageTests =
         "Stored state"
         [ testCase "a malformed article fails only the pages that contain it or lie beside it" . withOwner (map numbered [1 .. 200]) $ \connection owner -> do
             -- Number 100 is the first article of the third page.
-            SQL.execute connection "UPDATE article SET url = 'invalid' WHERE id = ?" . Only =<< requireRight (toArticleBytes (articleId (storedArticle (numbered 100))))
+            SQL.execute connection "UPDATE article SET url = 'invalid' WHERE id = ?" (Only (toArticleBytes (articleId (storedArticle (numbered 100)))))
             results <- forM [1 .. 4] $ \page -> either Just (const Nothing) <$> listArticles owner (unlimited Everything page) Nothing
             results @?= [Nothing, Just StoreCorrupt, Just StoreCorrupt, Nothing]
 
