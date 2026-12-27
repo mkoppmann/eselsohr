@@ -47,6 +47,7 @@ import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, parseBearer)
 import Eselsohr.Store.SQLite.Delete qualified as Delete
 import Eselsohr.Store.SQLite.Descendants qualified as Descendants
 import Eselsohr.Store.SQLite.Grants qualified as Grants
+import Eselsohr.Store.SQLite.Holder (Holder (..))
 import Eselsohr.Store.SQLite.Links qualified as Links
 import Eselsohr.Store.SQLite.Open (Connection, OpenError, withExistingCollection)
 import Eselsohr.Store.SQLite.Open qualified as Open
@@ -88,47 +89,38 @@ bound :: forall e es. (e <: es) => IOE e -> CollectionHost -> Bearer -> Presente
 bound io host bearer =
     Presented
         { presentedCollection = bearerCollection bearer
-        , presentedGrant = GrantReader $ operationAs First $ \connection -> Grants.describeGrant connection bearer clock
+        , presentedGrant = GrantReader (operationAs First Grants.describeGrant)
         , presentedReader =
             ArticleReader
-                { readArticleImpl = \identifier ->
-                    fmap (fmap revised) <$> operation (\connection -> SQLite.readArticle connection bearer clock identifier)
-                , listArticlesImpl = \view focus ->
-                    fmap (fmap revised) <$> operation (\connection -> SQLite.listArticles connection bearer clock view focus)
+                { readArticleImpl = \identifier -> fmap (fmap revised) <$> operation (`SQLite.readArticle` identifier)
+                , listArticlesImpl = \view focus -> fmap (fmap revised) <$> operation (\holder -> SQLite.listArticles holder view focus)
                 }
         , presentedWriter =
             ArticleWriter
-                { previewAdditionImpl = \url ->
-                    operation $ \connection -> SQLite.previewAddition connection bearer clock (hostQuota host) url
-                , addArticleImpl = \url title ->
-                    operation $ \connection -> SQLite.addArticle connection bearer clock (hostQuota host) (SQLite.randomArticleId randomBytes) url title
-                , editArticleImpl = \identifier changes (Revision expected) ->
-                    operation $ \connection -> SQLite.editArticle connection bearer clock identifier changes expected
-                , deleteArticleImpl = \identifier ->
-                    operation $ \connection -> SQLite.deleteArticle connection bearer clock identifier
+                { previewAdditionImpl = \url -> operation (\holder -> SQLite.previewAddition holder (hostQuota host) url)
+                , addArticleImpl = \url title -> operation (\holder -> SQLite.addArticle holder (hostQuota host) (SQLite.randomArticleId randomBytes) url title)
+                , editArticleImpl = \identifier changes (Revision expected) -> operation (\holder -> SQLite.editArticle holder identifier changes expected)
+                , deleteArticleImpl = \identifier -> operation (`SQLite.deleteArticle` identifier)
                 }
-        , presentedIssuer = LinkIssuer $ \request ->
-            operation $ \connection -> Links.issueLink connection bearer clock Links.linkLimits randomBytes request
+        , presentedIssuer = LinkIssuer $ \request -> operation (\holder -> Links.issueLink holder Links.linkLimits randomBytes request)
         , presentedOfferer = OpeningOfferer (OpeningValue <$> effIO io (randomBytes 32))
         , presentedOpener =
             LinkOpener
-                { openLinkImpl = \value -> operation (\connection -> Links.openLink connection bearer clock value)
-                , openedLinkImpl = \value -> operation (\connection -> Links.openedLink connection bearer clock value)
+                { openLinkImpl = \value -> operation (`Links.openLink` value)
+                , openedLinkImpl = \value -> operation (`Links.openedLink` value)
                 }
-        , presentedInspector = LinkInspector $ operation $ \connection -> Descendants.listLinks connection bearer clock
-        , presentedRevoker = LinkRevoker $ \identifier ->
-            operation $ \connection -> Descendants.revokeLink connection bearer clock identifier
-        , presentedDeleter = CollectionDeleter $ operation $ \connection -> Delete.deleteCollection connection bearer clock
+        , presentedInspector = LinkInspector (operation Descendants.listLinks)
+        , presentedRevoker = LinkRevoker $ \identifier -> operation (`Descendants.revokeLink` identifier)
+        , presentedDeleter = CollectionDeleter (operation Delete.deleteCollection)
         }
   where
-    clock = hostClock host
     randomBytes = hostRandomBytes host
 
-    operation :: (Connection -> IO (Either StoreError a)) -> Eff es (Either Failure a)
+    operation :: (Holder -> IO (Either StoreError a)) -> Eff es (Either Failure a)
     operation = operationAs Further
 
-    operationAs :: Step -> (Connection -> IO (Either StoreError a)) -> Eff es (Either Failure a)
-    operationAs step = fmap operationResult . opened step
+    operationAs :: Step -> (Holder -> IO (Either StoreError a)) -> Eff es (Either Failure a)
+    operationAs step use = operationResult <$> opened step (\connection -> use (Holder connection bearer (hostClock host)))
 
     opened :: Step -> (Connection -> IO a) -> Eff es (Either OpenError a)
     opened step use = effIO io $ do

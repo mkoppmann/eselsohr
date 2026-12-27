@@ -9,11 +9,10 @@ Otherwise, it omits the petname, because this is the issuer’s note about the h
 module Eselsohr.Store.SQLite.Grants (describeGrant) where
 
 import Data.Time (UTCTime)
-import Database.SQLite.Simple (Connection)
 import Eselsohr.Authorization (Operation (..))
 import Eselsohr.Capability (GrantSnapshot (..), isUnopened)
 import Eselsohr.Store (DescribedGrant (..), DescribedUnopened (..), GrantDescription (..), summarize)
-import Eselsohr.Store.SQLite.Bearer (Bearer)
+import Eselsohr.Store.SQLite.Holder (Holder)
 import Eselsohr.Store.SQLite.Internal.Authority (authorizeAt)
 import Eselsohr.Store.SQLite.Internal.Transaction
 
@@ -21,9 +20,9 @@ type role DescriptionRequest nominal
 
 data DescriptionRequest tx = DescriptionRequest GrantSnapshot UTCTime
 
-describeGrant :: Connection -> Bearer -> IO UTCTime -> IO (Either StoreError GrantDescription)
-describeGrant connection bearer clock =
-    runReadTransaction connection bearer clock $ checkDescription >>= readDescription
+describeGrant :: Holder -> IO (Either StoreError GrantDescription)
+describeGrant holder =
+    runReadTransaction holder $ checkDescription >>= readDescription
 
 checkDescription :: ReadTx tx (DescriptionRequest tx)
 checkDescription = uncurry DescriptionRequest <$> authorizeAt DescribeOwnGrant

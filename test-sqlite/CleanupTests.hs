@@ -23,7 +23,7 @@ import Eselsohr.Store.SQLite.Cleanup
 import Eselsohr.Store.SQLite.Delete (deleteCollection)
 import Eselsohr.Store.SQLite.Lock (ExclusiveLock, holdExclusiveLock)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..), withExistingCollection)
-import LinkTree (bearerOf, instant)
+import LinkTree (holderOf)
 import SqliteFixtures
 import System.Directory (createDirectory, listDirectory, removeFile, renameFile)
 import System.FilePath (takeFileName, (</>))
@@ -165,7 +165,7 @@ withDeleted :: (CollectionDirectory -> FilePath -> IO a) -> IO a
 withDeleted use = withCollections $ \root target -> deleteStored root >> use root target
 
 deleteStored :: CollectionDirectory -> IO ()
-deleteStored root = withFileAt (pathIn root) (\connection -> deleteCollection connection (bearerOf 1) (pure instant)) >>= (@?= Right (Right ()))
+deleteStored root = withFileAt (pathIn root) (\connection -> deleteCollection (holderOf connection 1)) >>= (@?= Right (Right ()))
 
 alone :: CollectionDirectory -> IO ExclusiveLock
 alone root = holdExclusiveLock root >>= requireRight

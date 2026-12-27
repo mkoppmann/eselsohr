@@ -22,6 +22,7 @@ import Eselsohr.Listing
 import Eselsohr.Store.SQLite.Articles
 import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Codec
+import Eselsohr.Store.SQLite.Holder (Holder (..))
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)
 import ListingModel (isFoundIn, listingOf, newestFirst)
 import OwnedCollection
@@ -193,9 +194,7 @@ authorityTests =
             (first, second) <-
                 requireRight
                     =<< runReadTransaction
-                        connection
-                        bearer
-                        (pure instant)
+                        (Holder connection bearer (pure instant))
                         ( do
                             one <- checkList (unlimited Everything 3) (Just (FindUrl named))
                             other <- checkList (View OnlyUnread (only (tag "haskell")) 1) Nothing
@@ -256,7 +255,7 @@ storageTests =
             SQL.execute_ connection "UPDATE article SET url = 'invalid'"
             -- Only a commit keeps this write, because a failure inside the transaction rolls it back.
             let clock = SQL.execute_ connection "UPDATE article SET revision = 42" >> pure instant
-            listArticles connection bearer clock (unlimited Everything 1) Nothing >>= assertLeft StoreCorrupt
+            listArticles (Holder connection bearer clock) (unlimited Everything 1) Nothing >>= assertLeft StoreCorrupt
             SQL.query_ connection "SELECT revision FROM article" >>= (@?= [Only (42 :: Int)])
             Direct.getAutoCommit (connectionHandle connection) >>= (@?= True)
         ]
@@ -349,4 +348,4 @@ list :: Connection -> Bearer -> View -> Maybe Focus -> IO (Either StoreError (Li
 list = listAt instant
 
 listAt :: UTCTime -> Connection -> Bearer -> View -> Maybe Focus -> IO (Either StoreError (Listing StoredArticle))
-listAt now connection bearer = listArticles connection bearer (pure now)
+listAt now connection bearer = listArticles (Holder connection bearer (pure now))

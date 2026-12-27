@@ -24,6 +24,7 @@ import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, rende
 import Eselsohr.Store.SQLite.Codec (StoredGrant (..), toCollectionBytes)
 import Eselsohr.Store.SQLite.Delete (deleteCollection)
 import Eselsohr.Store.SQLite.Grants (describeGrant)
+import Eselsohr.Store.SQLite.Holder (Holder (..))
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..), Wait (..), requestWait)
 import Eselsohr.Store.SQLite.Reset
 import LinkTree
@@ -45,23 +46,23 @@ resultTests =
         "Results"
         [ testCase "a new owner grant takes the place of all others, and the articles stay" . withStored $ \_ root stored -> do
             articles <- articleRows stored
-            forM_ [1, 5] $ \number -> describeGrant stored (bearerOf number) (pure instant) >>= requireRight
+            forM_ [1, 5] $ \number -> describeGrant (holderOf stored number) >>= requireRight
             bearer <- resetOwner fixedBytes 0 root collection >>= requireReset
 
             assertReplaced stored bearer
             articleRows stored >>= assertSame articles
-            forM_ [1, 5] $ \number -> forM_ (("deletion", (`deleteCollection` bearerOf number)) : readsOf number <> everyWriteOf number) $ \(name, operation) -> do
-                result <- operation stored (pure instant)
+            forM_ [1, 5] $ \number -> forM_ (("deletion", deleteCollection) : everyRead <> everyWrite) $ \(name, operation) -> do
+                result <- operation (holderOf stored number)
                 (number, name, result) @?= (number, name, Left StoreDenied)
-            grant <- describeGrant stored bearer (pure instant) >>= requireRight >>= requireUsable
+            grant <- describeGrant (Holder stored bearer (pure instant)) >>= requireRight >>= requireUsable
             (summaryPermissions grant, summaryScope grant, summaryExpiresAt grant) @?= (everyPermission, WholeCollection, Nothing)
-            deleteCollection stored bearer (pure instant) >>= (@?= Right ())
+            deleteCollection (Holder stored bearer (pure instant)) >>= (@?= Right ())
         , testCase "another reset ends the link of the one before" . withStored $ \_ root stored -> do
             let generator byte count = pure (ByteString.replicate count byte)
             first' <- resetOwner (generator 1) 0 root collection >>= requireReset
             second <- resetOwner (generator 2) 0 root collection >>= requireReset
             assertReplaced stored second
-            describeGrant stored first' (pure instant) >>= (@?= Left StoreDenied) . void
+            describeGrant (Holder stored first' (pure instant)) >>= (@?= Left StoreDenied) . void
         , testCase "the file contains the hash of the new bearer, but neither its secret nor the previous hashes and names" . withStored $ \_ root _ -> do
             let path = pathOf root collection
                 previous = map storedTokenHash (toList grantTree) <> map encodeUtf8 ["Tablet", "Contributor"]
@@ -104,13 +105,13 @@ orderTests =
     testGroup
         "Order with other operations"
         [ testCase "writes that wait for a reset are denied" $
-            forM_ (writesOf 5) $ \(name, write) -> withStored $ \_ root stored -> do
-                (reset, written) <- interleaved (\hold -> resetOwner (holding hold) 0 root collection) (write stored (pure instant))
+            forM_ someWrites $ \(name, write) -> withStored $ \_ root stored -> do
+                (reset, written) <- interleaved (\hold -> resetOwner (holding hold) 0 root collection) (write (holderOf stored 5))
                 (name, written) @?= (name, Left StoreDenied)
                 requireReset reset >>= assertReplaced stored
         , testCase "writes that began before a reset finish, and it replaces the links that they stored" $
-            forM_ (writesOf 5) $ \(name, write) -> withStored $ \_ root stored -> do
-                (written, reset) <- interleaved (write stored) (resetOwner fixedBytes 1 root collection)
+            forM_ someWrites $ \(name, write) -> withStored $ \_ root stored -> do
+                (written, reset) <- interleaved (write . Holder stored (bearerOf 5)) (resetOwner fixedBytes 1 root collection)
                 (name, written) @?= (name, Right ())
                 requireReset reset >>= assertReplaced stored
         , testCase "reads see the previous grants until the reset commits" . withStored $ \_ root stored -> do
@@ -162,7 +163,7 @@ failureTests =
             resetOwner withoutJournal 0 root collection >>= assertRefused Unconfirmed
             remaining <- storedGrants stored
             map (grantParentId . storedGrant) remaining @?= [Nothing]
-            describeGrant stored (bearerOf 1) (pure instant) >>= (@?= Left StoreDenied) . void
+            describeGrant (holderOf stored 1) >>= (@?= Left StoreDenied) . void
 
             resetOwner (pure . (`ByteString.replicate` 3)) 0 root collection >>= requireReset >>= assertReplaced stored
         , testCase "a commit that a lasting read blocks keeps every grant" . withStored $ \_ root stored -> do
@@ -187,7 +188,7 @@ failureTests =
         , refused "a write-ahead log" NotStored $ \root ->
             changing root $ \connection -> void (SQL.query_ connection "PRAGMA journal_mode = WAL" :: IO [[SQLData]])
         , refused "a deleted collection" NoOwnerGrant $ \root ->
-            changing root $ \connection -> deleteCollection connection (bearerOf 1) (pure instant) >>= (@?= Right ())
+            changing root $ \connection -> deleteCollection (holderOf connection 1) >>= (@?= Right ())
         , refused "a collection that lost its owner grant" NoOwnerGrant $ \root ->
             changing root $ \connection -> mapM_ (SQL.execute_ connection) ["PRAGMA foreign_keys = OFF", "DELETE FROM capability WHERE parent_id IS NULL"]
         ]

@@ -65,7 +65,7 @@ import Data.Set qualified as Set
 import Data.Text.Encoding (decodeUtf8')
 import Data.Time (UTCTime)
 import Data.Traversable (for)
-import Database.SQLite.Simple (Connection, NamedParam (..), Only (..))
+import Database.SQLite.Simple (NamedParam (..), Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Article (Article (..), Change (..), Tag, Title, applyChange, newArticle, renderTag, tagList)
 import Eselsohr.Authorization (Operation (..))
@@ -73,8 +73,8 @@ import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId)
 import Eselsohr.Listing
 import Eselsohr.Store (AddResult (..), EditResult (..))
-import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Codec
+import Eselsohr.Store.SQLite.Holder (Holder)
 import Eselsohr.Store.SQLite.Internal.Authority (authorize, authorizeAll, authorizeAt)
 import Eselsohr.Store.SQLite.Internal.Random (randomUuidBytes)
 import Eselsohr.Store.SQLite.Internal.Transaction
@@ -88,9 +88,9 @@ import Numeric.Natural (Natural)
 type role ReadRequest nominal
 newtype ReadRequest tx = ReadRequest ArticleId
 
-readArticle :: Connection -> Bearer -> IO UTCTime -> ArticleId -> IO (Either StoreError (Maybe StoredArticle))
-readArticle connection bearer clock identifier =
-    (>>= decodeRow) <$> runReadTransaction connection bearer clock (checkRead identifier >>= selectArticle)
+readArticle :: Holder -> ArticleId -> IO (Either StoreError (Maybe StoredArticle))
+readArticle holder identifier =
+    (>>= decodeRow) <$> runReadTransaction holder (checkRead identifier >>= selectArticle)
   where
     decodeRow = first (const StoreCorrupt) . traverse fromArticleRow
 
@@ -117,9 +117,9 @@ articleColumns = "SELECT id, title, url, (SELECT coalesce(group_concat(tag, ', '
 type role ListRequest nominal
 data ListRequest tx = ListRequest View (Maybe Focus)
 
-listArticles :: Connection -> Bearer -> IO UTCTime -> View -> Maybe Focus -> IO (Either StoreError (Listing StoredArticle))
-listArticles connection bearer clock view focus =
-    (>>= decodeListing) <$> runReadTransaction connection bearer clock (checkList view focus >>= selectListing)
+listArticles :: Holder -> View -> Maybe Focus -> IO (Either StoreError (Listing StoredArticle))
+listArticles holder view focus =
+    (>>= decodeListing) <$> runReadTransaction holder (checkList view focus >>= selectListing)
 
 checkList :: View -> Maybe Focus -> ReadTx tx (ListRequest tx)
 checkList view focus = ListRequest view focus <$ authorize (ReadArticlesIn WholeCollection)
@@ -223,9 +223,9 @@ type role PreviewRequest nominal
 -- | The grant is the acting one.
 data PreviewRequest tx = PreviewRequest WebUrl GrantSnapshot
 
-previewAddition :: Connection -> Bearer -> IO UTCTime -> Natural -> WebUrl -> IO (Either StoreError AddResult)
-previewAddition connection bearer clock quota url =
-    runReadTransaction connection bearer clock $ do
+previewAddition :: Holder -> Natural -> WebUrl -> IO (Either StoreError AddResult)
+previewAddition holder quota url =
+    runReadTransaction holder $ do
         request@(PreviewRequest _ acting) <- checkPreview url
         refused <- refusal quota acting
         maybe (expectResult request) pure refused
@@ -246,9 +246,9 @@ type role AddRequest nominal
 -- | The time is that of the check, and the grant the acting one.
 data AddRequest tx = AddRequest WebUrl Title UTCTime GrantSnapshot
 
-addArticle :: Connection -> Bearer -> IO UTCTime -> Natural -> IO ArticleId -> WebUrl -> Title -> IO (Either StoreError AddResult)
-addArticle connection bearer clock quota generate url title =
-    runWriteTransaction connection bearer clock $ do
+addArticle :: Holder -> Natural -> IO ArticleId -> WebUrl -> Title -> IO (Either StoreError AddResult)
+addArticle holder quota generate url title =
+    runWriteTransaction holder $ do
         request@(AddRequest _ _ _ acting) <- checkAdd url title
         refused <- refusal quota acting
         maybe (writeArticle generate request) pure refused
@@ -299,9 +299,9 @@ randomArticleId randomBytes = do
 type role EditRequest nominal
 data EditRequest tx = EditRequest ArticleId (NonEmpty Change) Integer
 
-editArticle :: Connection -> Bearer -> IO UTCTime -> ArticleId -> NonEmpty Change -> Integer -> IO (Either StoreError EditResult)
-editArticle connection bearer clock identifier changes revision =
-    runWriteTransaction connection bearer clock $ checkEdit identifier changes revision >>= writeEdit
+editArticle :: Holder -> ArticleId -> NonEmpty Change -> Integer -> IO (Either StoreError EditResult)
+editArticle holder identifier changes revision =
+    runWriteTransaction holder $ checkEdit identifier changes revision >>= writeEdit
 
 checkEdit :: ArticleId -> NonEmpty Change -> Integer -> WriteTx tx (EditRequest tx)
 checkEdit identifier changes revision = EditRequest identifier changes revision <$ authorizeAll (operation <$> changes)
@@ -344,9 +344,9 @@ updateRow statement parameters = do
 type role DeletionRequest nominal
 newtype DeletionRequest tx = DeletionRequest ArticleId
 
-deleteArticle :: Connection -> Bearer -> IO UTCTime -> ArticleId -> IO (Either StoreError ())
-deleteArticle connection bearer clock identifier =
-    runWriteTransaction connection bearer clock $ checkDeletion identifier >>= removeArticle
+deleteArticle :: Holder -> ArticleId -> IO (Either StoreError ())
+deleteArticle holder identifier =
+    runWriteTransaction holder $ checkDeletion identifier >>= removeArticle
 
 checkDeletion :: ArticleId -> WriteTx tx (DeletionRequest tx)
 checkDeletion identifier = DeletionRequest identifier <$ authorize (DeleteArticle identifier)

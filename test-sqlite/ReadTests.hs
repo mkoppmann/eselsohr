@@ -24,6 +24,7 @@ import Eselsohr.Listing (Filter (..), Listing (..), unlimited)
 import Eselsohr.Store.SQLite.Articles
 import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Codec
+import Eselsohr.Store.SQLite.Holder (Holder (..))
 import OwnedCollection
 import SqliteFixtures
 import Test.Tasty (TestTree, testGroup)
@@ -62,9 +63,7 @@ authorityTests =
             result <-
                 requireRight
                     =<< runReadTransaction
-                        connection
-                        bearer
-                        (pure instant)
+                        (Holder connection bearer (pure instant))
                         ( do
                             firstRequest <- checkRead articleIdentifier
                             secondRequest <- checkRead (articleId (storedArticle secondArticle))
@@ -363,13 +362,13 @@ readAt :: Connection -> Bearer -> ArticleId -> IO (Either StoreError (Maybe Stor
 readAt = readWithClock (pure instant)
 
 readWithClock :: IO UTCTime -> Connection -> Bearer -> ArticleId -> IO (Either StoreError (Maybe StoredArticle))
-readWithClock clock connection bearer = readArticle connection bearer clock
+readWithClock clock connection bearer = readArticle (Holder connection bearer clock)
 
 listAt :: Connection -> Bearer -> IO (Either StoreError [StoredArticle])
 listAt = listWithClock (pure instant)
 
 listWithClock :: IO UTCTime -> Connection -> Bearer -> IO (Either StoreError [StoredArticle])
-listWithClock clock connection bearer = fmap listingArticles <$> listArticles connection bearer clock (unlimited Everything 1) Nothing
+listWithClock clock connection bearer = fmap listingArticles <$> listArticles (Holder connection bearer clock) (unlimited Everything 1) Nothing
 
 chainId :: Int -> CapabilityId
 chainId depth = valid . parseCapabilityId $ "123e4567-e89b-42d3-a456-42661417401" <> Text.pack (show depth)

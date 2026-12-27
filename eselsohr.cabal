@@ -69,6 +69,7 @@ library persistence
         Eselsohr.Store.SQLite.Descendants
         Eselsohr.Store.SQLite.Export
         Eselsohr.Store.SQLite.Grants
+        Eselsohr.Store.SQLite.Holder
         Eselsohr.Store.SQLite.Links
         Eselsohr.Store.SQLite.Lock
         Eselsohr.Store.SQLite.Open

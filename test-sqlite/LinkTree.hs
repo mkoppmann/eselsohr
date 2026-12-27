@@ -29,10 +29,11 @@ module LinkTree
     , storedGrants
 
       -- * Operations
+    , holderOf
     , NamedOperation
-    , readsOf
-    , everyWriteOf
-    , writesOf
+    , everyRead
+    , everyWrite
+    , someWrites
     , newIdentifier
     , interleaved
     ) where
@@ -60,6 +61,7 @@ import Eselsohr.Store.SQLite.Bearer (Bearer, bearerHash, newBearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Descendants (listLinks, revokeLink)
 import Eselsohr.Store.SQLite.Grants (describeGrant)
+import Eselsohr.Store.SQLite.Holder (Holder (..))
 import Eselsohr.Store.SQLite.Links (issueLink, linkLimits)
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)
 import SqliteFixtures
@@ -155,22 +157,26 @@ storedGrants connection = do
 -- Operations
 ------------------------------------------------------------------------
 
-type NamedOperation = (String, Connection -> IO UTCTime -> IO (Either StoreError ()))
+-- | The holder of a link, whose clock shows 'instant'.
+holderOf :: Connection -> Int -> Holder
+holderOf connection number = Holder connection (bearerOf number) (pure instant)
+
+type NamedOperation = (String, Holder -> IO (Either StoreError ()))
 
 -- | Every operation except the deletion of the collection and the opening of a one-time link, which all succeed for a usable link with every permission on the collection.
-readsOf, everyWriteOf :: Int -> [NamedOperation]
-readsOf number =
-    [ ("description", \connection clock -> void <$> describeGrant connection (bearerOf number) clock)
-    , ("article", \connection clock -> void <$> readArticle connection (bearerOf number) clock articleIdentifier)
-    , ("list", \connection clock -> void <$> listArticles connection (bearerOf number) clock (unlimited Everything 1) Nothing)
-    , ("preview", \connection clock -> void <$> previewAddition connection (bearerOf number) clock 5000 newUrl)
-    , ("links", \connection clock -> void <$> listLinks connection (bearerOf number) clock)
+everyRead, everyWrite :: [NamedOperation]
+everyRead =
+    [ ("description", fmap void . describeGrant)
+    , ("article", \holder -> void <$> readArticle holder articleIdentifier)
+    , ("list", \holder -> void <$> listArticles holder (unlimited Everything 1) Nothing)
+    , ("preview", \holder -> void <$> previewAddition holder 5000 newUrl)
+    , ("links", fmap void . listLinks)
     ]
-everyWriteOf number =
-    writesOf number
-        <> [ ("addition", \connection clock -> void <$> addArticle connection (bearerOf number) clock 5000 (pure newIdentifier) newUrl (articleTitle (storedArticle articleFixture)))
-           , ("read state", \connection clock -> void <$> editArticle connection (bearerOf number) clock otherIdentifier (NewReadState Read :| []) 0)
-           , ("article deletion", \connection clock -> deleteArticle connection (bearerOf number) clock otherIdentifier)
+everyWrite =
+    someWrites
+        <> [ ("addition", \holder -> void <$> addArticle holder 5000 (pure newIdentifier) newUrl (articleTitle (storedArticle articleFixture)))
+           , ("read state", \holder -> void <$> editArticle holder otherIdentifier (NewReadState Read :| []) 0)
+           , ("article deletion", (`deleteArticle` otherIdentifier))
            ]
 
 newIdentifier :: ArticleId
@@ -180,11 +186,11 @@ newUrl :: WebUrl
 newUrl = valid (parseWebUrl "https://example.com/new")
 
 -- | An edit, an issuance, and the revocation of a missing link, for tests that need only some writes.
-writesOf :: Int -> [NamedOperation]
-writesOf number =
-    [ ("edit", \connection clock -> void <$> editArticle connection (bearerOf number) clock articleIdentifier (NewTitle (articleTitle (storedArticle articleFixture)) :| [NewTags noTags]) 0)
-    , ("issuance", \connection clock -> issueLink connection (bearerOf number) clock linkLimits fixedBytes readRequest{requestedScope = OneArticle articleIdentifier} >>= traverse (void . requireIssued . Right @StoreError))
-    , ("revocation", \connection clock -> revokeLink connection (bearerOf number) clock (identifierOf 8))
+someWrites :: [NamedOperation]
+someWrites =
+    [ ("edit", \holder -> void <$> editArticle holder articleIdentifier (NewTitle (articleTitle (storedArticle articleFixture)) :| [NewTags noTags]) 0)
+    , ("issuance", \holder -> issueLink holder linkLimits fixedBytes readRequest{requestedScope = OneArticle articleIdentifier} >>= traverse (void . requireIssued . Right @StoreError))
+    , ("revocation", (`revokeLink` identifierOf 8))
     ]
 
 -- | Hold the first operation at its clock, inside its transaction, until the second one waits for it.
