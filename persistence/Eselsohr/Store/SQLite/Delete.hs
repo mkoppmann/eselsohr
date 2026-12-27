@@ -10,7 +10,6 @@ The file is never removed here, because another request may still have it open.
 -}
 module Eselsohr.Store.SQLite.Delete (deleteCollection) where
 
-import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Authorization (Operation (..))
 import Eselsohr.Store.SQLite.Internal.Authority (Authorized, Holder, authorize, followedBy, runWriteTransaction)
 import Eselsohr.Store.SQLite.Internal.GrantRows (deleteGrantRows)
@@ -29,6 +28,7 @@ checkDeletion = DeletionRequest <$ authorize DeleteCollection
 
 -- | The rows that refer to others come first.
 removeContents :: DeletionRequest tx -> WriteTx tx ()
-removeContents DeletionRequest = writing $ \connection -> do
-    deleteGrantRows connection
-    mapM_ (SQL.execute_ connection) ["DELETE FROM article_tag", "DELETE FROM article"]
+removeContents DeletionRequest = do
+    deleteGrantRows
+    execute "DELETE FROM article_tag" ()
+    execute "DELETE FROM article" ()

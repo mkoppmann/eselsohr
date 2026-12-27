@@ -94,7 +94,7 @@ selectArticle (ReadRequest identifier) = selectRow (toArticleBytes identifier)
 -- | This authorizes nothing, so only the functions that execute a checked request call it.
 selectRow :: ByteString -> Tx mode tx (Maybe ArticleRow)
 selectRow identifier = do
-    rows <- reading $ \connection -> SQL.query connection (articleColumns <> " WHERE id = ? LIMIT 2") (Only identifier)
+    rows <- query (articleColumns <> " WHERE id = ? LIMIT 2") (Only identifier)
     checked (atMostOne rows)
 
 -- | The tags are joined like those of 'Eselsohr.Article.renderTags', so the decoded article shows whether each of them is valid.
@@ -152,7 +152,7 @@ limitParameters (Limits tag text) = [":tag" := fmap renderTag tag, ":text" := fm
 
 countArticles :: Limits -> ReadTx tx (Sizes, Int)
 countArticles limits = do
-    counts <- reading $ \connection -> SQL.queryNamed connection statement (limitParameters limits)
+    counts <- queryNamed statement (limitParameters limits)
     checked $ case counts of
         [(unread, listed, total)] -> Right (Sizes unread listed, total)
         _ -> Left StoreCorrupt
@@ -167,12 +167,12 @@ They are read as bytes that may be missing, because a damaged file can contain N
 -}
 selectTags :: ReadTx tx (Set Tag)
 selectTags = do
-    rows <- reading (`SQL.query_` "SELECT CAST(tag AS BLOB) FROM article_tag GROUP BY tag ORDER BY count(*) DESC, tag LIMIT 200")
+    rows <- query "SELECT CAST(tag AS BLOB) FROM article_tag GROUP BY tag ORDER BY count(*) DESC, tag LIMIT 200" ()
     pure (Set.fromList [tag | Only (Just bytes) <- rows, Right text <- [decodeUtf8' bytes], Right tag <- [fromTagText text]])
 
 findArticle :: WebUrl -> ReadTx tx (Maybe (View, ArticleRow))
 findArticle url = do
-    rows <- reading $ \connection -> SQL.query connection (articleColumns <> " WHERE url = ? LIMIT 2") (Only (renderWebUrl url))
+    rows <- query (articleColumns <> " WHERE url = ? LIMIT 2") (Only (renderWebUrl url))
     stored <- checked (atMostOne rows)
     for stored $ \row -> do
         position <- locateArticle noLimits (rowArticleId row) >>= checked . maybe (Left StoreCorrupt) Right
@@ -184,7 +184,7 @@ The operators with @IS@ keep a missing state or folded title in a damaged file f
 -}
 locateArticle :: Limits -> ByteString -> ReadTx tx (Maybe Position)
 locateArticle limits identifier = do
-    rows <- reading $ \connection -> SQL.queryNamed connection statement ((":id" := identifier) : limitParameters limits)
+    rows <- queryNamed statement ((":id" := identifier) : limitParameters limits)
     checked (fmap position <$> atMostOne rows)
   where
     statement =
@@ -214,7 +214,7 @@ selectWindow :: Sizes -> View -> ReadTx tx [ArticleRow]
 selectWindow sizes view = do
     let (skipped, selected) = pageWindow sizes view
         parameters = [":all" := (viewFilter view == Everything), ":selected" := selected, ":skipped" := skipped]
-    rows <- reading $ \connection -> SQL.queryNamed connection statement (parameters <> limitParameters (viewLimits view))
+    rows <- queryNamed statement (parameters <> limitParameters (viewLimits view))
     checked $ unless (length rows == selected) (Left StoreCorrupt)
     pure rows
   where
@@ -254,7 +254,7 @@ checkPreview url = PreviewRequest url . fst <$> authorizeAt AddArticle
 expectResult :: PreviewRequest tx -> ReadTx tx AddResult
 expectResult (PreviewRequest url acting)
     | mayLearn acting = do
-        stored <- reading (\connection -> SQL.query connection "SELECT id FROM article WHERE url = ? LIMIT 1" (Only (renderWebUrl url))) :: ReadTx tx [Only ByteString]
+        stored <- query "SELECT id FROM article WHERE url = ? LIMIT 1" (Only (renderWebUrl url)) :: ReadTx tx [Only ByteString]
         pure (if null stored then Accepted else AlreadyStored)
     | otherwise = pure Accepted
 
@@ -284,7 +284,7 @@ refusal :: Natural -> GrantSnapshot -> Tx mode tx (Maybe AddResult)
 refusal quota acting
     | grantAdditionsLeft acting == Just 0 = pure (Just LinkUsedUp)
     | otherwise = do
-        counts <- reading (`SQL.query_` "SELECT count(*) FROM article")
+        counts <- query "SELECT count(*) FROM article" ()
         checked $ case counts of
             [Only count] -> Right (if count >= toInteger quota then Just CollectionFull else Nothing)
             _ -> Left StoreCorrupt
@@ -294,7 +294,7 @@ writeArticle generate (AddRequest url title instant acting) = do
     identifier <- liftTxIO generate
     row <- decoded . toArticleRow $ StoredArticle (newArticle identifier title url (wholeMicroseconds instant)) 0
     -- A stored URL is replaced by itself, because a commit that writes nothing is much faster and would reveal it.
-    stored <- writing $ \connection -> SQL.query connection statement row
+    stored <- executeReturning statement row
     if mayLearn acting && stored /= [Only (rowArticleId row)]
         then pure AlreadyStored
         else Accepted <$ countAddition acting
@@ -346,9 +346,9 @@ writeEdit (EditRequest identifier changes expected) = do
                 updateRow
                     "UPDATE article SET title = ?, title_folded = ?, state = ?, revision = ? WHERE id = ?"
                     (rowTitle updated, foldText (rowTitle updated), rowState updated, rowRevision updated, bytes)
-            when (articleTags edited /= articleTags article) . writing $ \connection -> do
-                SQL.execute connection "DELETE FROM article_tag WHERE article_id = ?" (Only bytes)
-                SQL.executeMany connection "INSERT INTO article_tag (article_id, tag) VALUES (?, ?)" [(bytes, renderTag tag) | tag <- tagList (articleTags edited)]
+            when (articleTags edited /= articleTags article) $ do
+                execute "DELETE FROM article_tag WHERE article_id = ?" (Only bytes)
+                executeMany "INSERT INTO article_tag (article_id, tag) VALUES (?, ?)" [(bytes, renderTag tag) | tag <- tagList (articleTags edited)]
             pure Edited
         _ -> pure EditConflict
   where
@@ -370,4 +370,4 @@ checkDeletion identifier = DeletionRequest identifier <$ authorize (DeleteArticl
 
 removeArticle :: DeletionRequest tx -> WriteTx tx ()
 removeArticle (DeletionRequest identifier) =
-    writing $ \connection -> SQL.execute connection "DELETE FROM article WHERE id = ?" (Only (toArticleBytes identifier))
+    execute "DELETE FROM article WHERE id = ?" (Only (toArticleBytes identifier))

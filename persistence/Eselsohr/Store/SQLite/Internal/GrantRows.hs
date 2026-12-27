@@ -4,17 +4,17 @@
 Module      : Eselsohr.Store.SQLite.Internal.GrantRows
 Description : Selection, insertion, and deletion of grants
 
-Neither function checks or authorizes anything, and the caller has to run them in a transaction, so that no grant is stored without its permissions.
+Neither action checks or authorizes anything.
 -}
 module Eselsohr.Store.SQLite.Internal.GrantRows
     ( grantColumns
-    , insertGrantRows
+    , insertGrant
     , deleteGrantRows
     ) where
 
-import Database.SQLite.Simple (Connection)
 import Database.SQLite.Simple qualified as SQL
-import Eselsohr.Store.SQLite.Codec (GrantRow (..))
+import Eselsohr.Store.SQLite.Codec (GrantRow (..), StoredGrant, toGrantRow)
+import Eselsohr.Store.SQLite.Internal.Transaction (WriteTx, decoded, execute, executeMany)
 
 {- | What a query of @capability@ selects for a t'GrantRow'.
 A stored permission becomes an unknown one if a damaged index lists it for another grant, or if @group_concat@ would skip it, convert it, or make two of it.
@@ -30,10 +30,11 @@ grantColumns =
     """
 
 -- | Insert a grant with its permissions.
-insertGrantRows :: Connection -> GrantRow -> IO ()
-insertGrantRows connection row = do
-    SQL.execute connection grant row
-    SQL.executeMany connection "INSERT INTO capability_permission (capability_id, permission) VALUES (?, ?)" [(rowGrantId row, permission) | permission <- rowPermissions row]
+insertGrant :: StoredGrant -> WriteTx tx ()
+insertGrant stored = do
+    row <- decoded (toGrantRow stored)
+    execute grant row
+    executeMany "INSERT INTO capability_permission (capability_id, permission) VALUES (?, ?)" [(rowGrantId row, permission) | permission <- rowPermissions row]
   where
     grant =
         """
@@ -44,5 +45,7 @@ insertGrantRows connection row = do
 {- | Delete all rows of both tables, because following the references of the owner’s grant could leave malformed rows behind.
 The permissions come first, because they refer to the grants.
 -}
-deleteGrantRows :: Connection -> IO ()
-deleteGrantRows connection = mapM_ (SQL.execute_ connection) ["DELETE FROM capability_permission", "DELETE FROM capability"]
+deleteGrantRows :: WriteTx tx ()
+deleteGrantRows = do
+    execute "DELETE FROM capability_permission" ()
+    execute "DELETE FROM capability" ()

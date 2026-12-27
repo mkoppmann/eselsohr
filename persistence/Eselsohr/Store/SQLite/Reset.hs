@@ -14,14 +14,12 @@ module Eselsohr.Store.SQLite.Reset
 import Data.ByteString (ByteString)
 import Data.Int (Int64)
 import Database.SQLite.Simple (Only (..))
-import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Id (CollectionId)
 import Eselsohr.Store.SQLite.Bearer (Bearer)
-import Eselsohr.Store.SQLite.Codec (toGrantRow)
 import Eselsohr.Store.SQLite.Create (newOwner)
-import Eselsohr.Store.SQLite.Internal.GrantRows (deleteGrantRows, insertGrantRows)
-import Eselsohr.Store.SQLite.Internal.Transaction (StoreError (..), runOperatorTransaction)
-import Eselsohr.Store.SQLite.Open (CollectionDirectory, Connection, OpenError (..), withPatience)
+import Eselsohr.Store.SQLite.Internal.GrantRows (deleteGrantRows, insertGrant)
+import Eselsohr.Store.SQLite.Internal.Transaction (StoreError (..), WriteTx, liftTxIO, query, runWriteTx)
+import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..), withPatience)
 import Eselsohr.Store.SQLite.Wait (Wait)
 
 -- | Only 'Unconfirmed' can have changed the collection.
@@ -41,7 +39,7 @@ Opening the collection and starting the transaction each wait this long.
 resetOwner :: (Int -> IO ByteString) -> Wait -> CollectionDirectory -> CollectionId -> IO (Either ResetError Bearer)
 resetOwner randomBytes wait directory collection = do
     opened <- withPatience wait directory collection $ \connection ->
-        runOperatorTransaction wait connection (replaceOwner randomBytes collection connection)
+        runWriteTx wait connection (replaceOwner randomBytes collection)
     pure $ case opened of
         Left err -> Left (Unopened err)
         Right result -> either (Left . resetError) (maybe (Left NoOwnerGrant) Right) result
@@ -53,14 +51,13 @@ resetError = \case
     _ -> NotStored
 
 -- | Return 'Nothing' and change nothing unless there is exactly one owner grant.
-replaceOwner :: (Int -> IO ByteString) -> CollectionId -> Connection -> IO (Either StoreError (Maybe Bearer))
-replaceOwner randomBytes collection connection = do
-    owners <- SQL.query_ connection "SELECT count(*) FROM capability WHERE parent_id IS NULL" :: IO [Only Int64]
-    if owners /= [Only 1]
-        then pure (Right Nothing)
+replaceOwner :: (Int -> IO ByteString) -> CollectionId -> WriteTx tx (Maybe Bearer)
+replaceOwner randomBytes collection = do
+    owners <- query "SELECT count(*) FROM capability WHERE parent_id IS NULL" ()
+    if owners /= [Only (1 :: Int64)]
+        then pure Nothing
         else do
-            deleteGrantRows connection
-            (owner, bearer) <- newOwner randomBytes collection
-            case toGrantRow owner of
-                Right row -> Right (Just bearer) <$ insertGrantRows connection row
-                Left _ -> pure (Left StoreFault)
+            deleteGrantRows
+            (owner, bearer) <- liftTxIO (newOwner randomBytes collection)
+            insertGrant owner
+            pure (Just bearer)
