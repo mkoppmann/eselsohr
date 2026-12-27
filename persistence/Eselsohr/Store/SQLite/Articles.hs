@@ -50,6 +50,7 @@ import Control.Monad (unless, when)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.Foldable (toList)
+import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Maybe (isJust)
 import Data.Set (Set)
@@ -57,13 +58,13 @@ import Data.Set qualified as Set
 import Data.Text.Encoding (decodeUtf8')
 import Data.Time (UTCTime)
 import Data.Traversable (for)
-import Database.SQLite.Simple (NamedParam (..), Only (..))
-import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Article (Article (..), Change (..), Tag, Title, applyChange, newArticle, renderTag, tagList)
 import Eselsohr.Authorization (Operation (..))
 import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId)
 import Eselsohr.Listing
+import Eselsohr.SQLite (Named (..), Only (..), toValue)
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store (AddResult (..), EditResult (..))
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Internal.Authority (Authorized, Holder, authorize, authorizeAll, authorizeAt, followedBy, runReadTransaction, runWriteTransaction)
@@ -98,7 +99,7 @@ selectRow identifier = do
     checked (atMostOne rows)
 
 -- | The tags are joined like those of 'Eselsohr.Article.renderTags', so the decoded article shows whether each of them is valid.
-articleColumns :: SQL.Query
+articleColumns :: SQL.Statement
 articleColumns =
     """
     SELECT
@@ -141,13 +142,13 @@ selectListing (ListRequest requested focus) = do
 SQLite looks up the articles with the tag once for each place of the condition in a statement, and not for each row.
 A canonical URL is ASCII, whose letters are all that @lower@ knows, and the length of the searched part bounds the time.
 -}
-within :: SQL.Query -> SQL.Query
+within :: SQL.Statement -> SQL.Statement
 within table = "(" <> tagged <> " AND " <> containing <> ")"
   where
     tagged = "(:tag IS NULL OR " <> table <> ".id IN (SELECT article_id FROM article_tag WHERE tag = :tag))"
     containing = "(:text IS NULL OR instr(" <> table <> ".title_folded, :text) OR instr(lower(substr(" <> table <> ".url, 1, 500)), :text))"
 
-limitParameters :: Limits -> [NamedParam]
+limitParameters :: Limits -> [Named]
 limitParameters (Limits tag text) = [":tag" := fmap renderTag tag, ":text" := fmap (foldText . renderSearchText) text]
 
 countArticles :: Limits -> ReadTx tx (Sizes, Int)
@@ -286,7 +287,7 @@ refusal quota acting
     | otherwise = do
         counts <- query "SELECT count(*) FROM article" ()
         checked $ case counts of
-            [Only count] -> Right (if count >= toInteger quota then Just CollectionFull else Nothing)
+            [Only count] -> Right (if toInteger (count :: Int64) >= toInteger quota then Just CollectionFull else Nothing)
             _ -> Left StoreCorrupt
 
 writeArticle :: IO ArticleId -> AddRequest tx -> WriteTx tx AddResult
@@ -345,7 +346,7 @@ writeEdit (EditRequest identifier changes expected) = do
                 updated <- decoded (toArticleRow (StoredArticle edited (revision + 1)))
                 updateRow
                     "UPDATE article SET title = ?, title_folded = ?, state = ?, revision = ? WHERE id = ?"
-                    (rowTitle updated, foldText (rowTitle updated), rowState updated, rowRevision updated, bytes)
+                    [toValue (rowTitle updated), toValue (foldText (rowTitle updated)), toValue (rowState updated), toValue (rowRevision updated), toValue bytes]
             when (articleTags edited /= articleTags article) $ do
                 execute "DELETE FROM article_tag WHERE article_id = ?" (Only bytes)
                 executeMany "INSERT INTO article_tag (article_id, tag) VALUES (?, ?)" [(bytes, renderTag tag) | tag <- tagList (articleTags edited)]

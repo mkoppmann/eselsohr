@@ -4,12 +4,15 @@ Description : Opening existing collection databases
 
 The functions that open a collection never create one.
 A missing collection file is 'Missing', while links, other file types, and other failures of the file system are 'Unavailable'.
-The callbacks of all functions must neither close nor keep the connection, and must finish their statements, because closing it would otherwise fail as 'Busy'.
+The callbacks of all functions must not keep the connection, which ends with them.
 Connections have no busy timeout, because "Eselsohr.Store.SQLite.Wait" waits in Haskell instead.
 -}
 module Eselsohr.Store.SQLite.Open
-    ( -- * Collection opening
-      CollectionDirectory
+    ( -- * Library
+      isLibrarySupported
+
+      -- * Collection opening
+    , CollectionDirectory
     , OpenError (..)
     , mkCollectionDirectory
     , directoryPath
@@ -26,18 +29,14 @@ module Eselsohr.Store.SQLite.Open
     , withExistingFile
     ) where
 
-import Control.Exception (IOException, SomeException, catch, mask, throwIO, try)
+import Control.Exception (IOException, catch, finally, mask, throwIO, try)
 import Control.Monad (join, unless)
 import Data.Bifunctor (first)
-import Data.Bits ((.|.))
-import Data.IORef (newIORef)
 import Data.Maybe (mapMaybe)
 import Data.Text qualified as Text
-import Database.SQLite.Simple (Connection (..), SQLData (..))
-import Database.SQLite.Simple qualified as SQL
-import Database.SQLite3 qualified as SQLite
-import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Id (CollectionId, parseCollectionId, renderCollectionId)
+import Eselsohr.SQLite (Connection, Value (..), isLibrarySupported)
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.SQLite.Codec (catchConversionErrors, fromCollectionBytes)
 import Eselsohr.Store.SQLite.Internal.Files (fileName, nameText, pathBytes, pathStatus)
 import Eselsohr.Store.SQLite.Internal.Steps (inOrder)
@@ -102,11 +101,11 @@ recoverCollection directory collection = withCheckedFile path lockWritable
         if writable == Right True then lockAlone connection else pure (Left Unavailable)
     -- With the usual locking mode, SQLite would ignore the readers of a write-ahead log.
     lockAlone connection = databaseCheck $ do
-        _ <- SQL.query_ connection "PRAGMA main.locking_mode = EXCLUSIVE" :: IO [[SQLData]]
+        _ <- SQL.query_ connection "PRAGMA main.locking_mode = EXCLUSIVE" :: IO [[Value]]
         SQL.execute_ connection "BEGIN EXCLUSIVE"
         SQL.execute_ connection "ROLLBACK"
         -- Closing the connection would do this too, but without reporting a failure.
-        _ <- SQL.query_ connection "PRAGMA main.wal_checkpoint(TRUNCATE)" :: IO [[SQLData]]
+        _ <- SQL.query_ connection "PRAGMA main.wal_checkpoint(TRUNCATE)" :: IO [[Value]]
         pure ()
 
 withCheckedFile :: OsPath -> (Connection -> IO (Either OpenError ())) -> (Connection -> IO a) -> IO (Either OpenError a)
@@ -142,25 +141,10 @@ withExistingFile :: OsPath -> (Connection -> IO a) -> IO (Either OpenError a)
 withExistingFile path use
     | not (isAbsolute path && isValid path) = pure (Left Unavailable)
     | otherwise = mask $ \restore -> do
-        acquired <- openConnection path
+        acquired <- databaseCheck (SQL.openFile (pathBytes path))
         case acquired of
             Left err -> pure (Left err)
-            Right connection -> do
-                outcome <- try @SomeException $ restore (useConfiguredConnection connection use)
-                closeConnection connection outcome
-
--- | SQLite passes the bytes of the path to the operating system, whereas "Database.SQLite3" would take a text, which not every path is.
-openConnection :: OsPath -> IO (Either OpenError Connection)
-openConnection path = do
-    opened <- Direct.open2 (Direct.Utf8 (pathBytes path)) (readWrite .|. privateCache .|. noFollow) Nothing
-    case opened of
-        Left (err, _) -> pure (Left (databaseError err))
-        Right database -> Right . Connection database <$> newIORef 0
-  where
-    -- SQLITE_OPEN_READWRITE, SQLITE_OPEN_PRIVATECACHE, and SQLITE_OPEN_NOFOLLOW, because "Database.SQLite3.Direct" has no names for them.
-    readWrite = 0x00000002
-    privateCache = 0x00040000
-    noFollow = 0x01000000
+            Right connection -> restore (useConfiguredConnection connection use) `finally` SQL.close connection
 
 useConfiguredConnection :: Connection -> (Connection -> IO a) -> IO (Either OpenError a)
 useConfiguredConnection connection use = do
@@ -168,14 +152,6 @@ useConfiguredConnection connection use = do
     case configured of
         Left err -> pure (Left err)
         Right () -> Right <$> use connection
-
-closeConnection :: Connection -> Either SomeException (Either OpenError a) -> IO (Either OpenError a)
-closeConnection connection outcome = do
-    closed <- databaseCheck (SQL.close connection)
-    case outcome of
-        Left exception -> throwIO exception
-        Right (Left err) -> pure (Left err)
-        Right (Right value) -> pure (value <$ closed)
 
 -- | Without the setting for temporary data, sorting a large collection would need a writable directory for a temporary file.
 configure :: Connection -> IO (Either OpenError ())
@@ -191,8 +167,8 @@ configure connection = fmap join . databaseCheck $ do
     temporaryStore <- SQL.query_ connection "PRAGMA temp_store"
     pure (validateSettings foreignKeys trustedSchema busyTimeout temporaryStore)
 
-validateSettings :: [[SQLData]] -> [[SQLData]] -> [[SQLData]] -> [[SQLData]] -> Either OpenError ()
-validateSettings [[SQLInteger 1]] [[SQLInteger 0]] [[SQLInteger 0]] [[SQLInteger 2]] = Right ()
+validateSettings :: [[Value]] -> [[Value]] -> [[Value]] -> [[Value]] -> Either OpenError ()
+validateSettings [[Integer 1]] [[Integer 0]] [[Integer 0]] [[Integer 2]] = Right ()
 validateSettings _ _ _ _ = Left DatabaseFault
 
 ------------------------------------------------------------------------
@@ -214,17 +190,18 @@ storedIdentity connection = do
         Right (Left _) -> Left InvalidMetadata
         Right (Right rows) -> decodeIdentity rows
 
-readIdentity :: Connection -> IO [[SQLData]]
+readIdentity :: Connection -> IO [[Value]]
 readIdentity connection = do
-    objects <- SQL.query_ connection "SELECT type FROM sqlite_schema WHERE name = 'collection_meta'"
-    if objects /= [[SQLText "table"]]
+    -- A virtual table would run the code of an extension, such as full-text search, and only the text of its definition reveals it for certain.
+    objects <- SQL.query_ connection "SELECT type, (SELECT count(*) FROM sqlite_schema WHERE instr(lower(CAST(sql AS TEXT)), 'virtual') > 0) FROM sqlite_schema WHERE name = 'collection_meta'"
+    if objects /= [[Text "table", Integer 0]]
         then pure []
         else
             SQL.query_ connection "SELECT singleton, collection_id FROM collection_meta LIMIT 2" `catch` \exception ->
-                if SQLite.sqlError exception == SQLite.ErrorError then pure [] else throwIO exception
+                if SQL.errorKind exception == SQL.Rejected then pure [] else throwIO exception
 
-decodeIdentity :: [[SQLData]] -> Either OpenError CollectionId
-decodeIdentity [[SQLInteger 1, SQLBlob bytes]] = first (const InvalidMetadata) (fromCollectionBytes bytes)
+decodeIdentity :: [[Value]] -> Either OpenError CollectionId
+decodeIdentity [[Integer 1, Blob bytes]] = first (const InvalidMetadata) (fromCollectionBytes bytes)
 decodeIdentity _ = Left InvalidMetadata
 
 checkVersion :: Connection -> IO (Either OpenError ())
@@ -236,13 +213,12 @@ filesystemCheck :: IO (Either OpenError a) -> IO (Either OpenError a)
 filesystemCheck action = action `catch` \(_ :: IOException) -> pure (Left Unavailable)
 
 databaseCheck :: IO a -> IO (Either OpenError a)
-databaseCheck action = (Right <$> action) `catch` \exception -> pure . Left . databaseError $ SQLite.sqlError exception
+databaseCheck action = (Right <$> action) `catch` (pure . Left . databaseError . SQL.errorKind)
 
-databaseError :: SQLite.Error -> OpenError
+databaseError :: SQL.ErrorKind -> OpenError
 databaseError = \case
-    SQLite.ErrorBusy -> Busy
-    SQLite.ErrorLocked -> Busy
-    SQLite.ErrorCan'tOpen -> Unavailable
-    SQLite.ErrorNotADatabase -> InvalidMetadata
-    SQLite.ErrorCorrupt -> InvalidMetadata
-    _ -> DatabaseFault
+    SQL.Blocked -> Busy
+    SQL.Unopenable -> Unavailable
+    SQL.Damaged -> InvalidMetadata
+    SQL.Rejected -> DatabaseFault
+    SQL.Failed _ -> DatabaseFault

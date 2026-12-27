@@ -10,11 +10,11 @@ import Data.ByteString qualified as ByteString
 import Data.Int (Int64)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Database.SQLite.Simple (Only (..))
-import Database.SQLite.Simple qualified as SQL
-import Database.SQLite3 qualified as SQLite
+import Database (statement, withImmediateTransaction)
 import Eselsohr.Article (Article (..))
 import Eselsohr.Id (CollectionId, parseArticleId)
+import Eselsohr.SQLite (Only (..))
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Open
 import Eselsohr.Store.SQLite.Schema
@@ -77,11 +77,11 @@ constraintTests =
         "Constraints"
         [ testCase "revision defaults to zero and foreign key check is clean" . withDatabase $ \connection -> do
             row <- requireRight (toArticleRow articleFixture)
-            SQL.execute connection "INSERT INTO article (id, title, title_folded, url, state, created_at) VALUES (?, ?, ?, ?, ?, ?)" (rowArticleId row, rowTitle row, rowTitle row, rowUrl row, rowState row, rowCreatedAt row)
+            SQL.execute connection "INSERT INTO article (id, title, title_folded, url, state, created_at) VALUES (?, ?, ?, ?, ?, ?)" (init (SQL.toRow row))
             SQL.query_ connection "SELECT revision FROM article" >>= (@?= [Only (0 :: Int)])
             insertGrant connection rootFixture
             insertGrant connection childFixture
-            SQL.query_ connection "PRAGMA foreign_key_check" >>= (@?= ([] :: [[SQL.SQLData]]))
+            SQL.query_ connection "PRAGMA foreign_key_check" >>= (@?= ([] :: [[SQL.Value]]))
         , testCase "article keys, lengths, enums, nulls, and revision bounds" . withDatabase $ \connection -> do
             insertArticle connection articleFixture
             assertConstraint (insertArticle connection articleFixture)
@@ -99,7 +99,7 @@ constraintTests =
                 ]
                 $ assertConstraint . SQL.execute_ connection
         , testCase "a deletion finds the grants that go with it through indexes" . withDatabase $ \connection -> do
-            let plan target = map (\(_, _, _, step) -> step) <$> (SQL.query_ connection ("EXPLAIN QUERY PLAN DELETE FROM " <> target <> " WHERE id = x'00'") :: IO [(Int, Int, Int, Text)])
+            let plan target = (\steps -> [step | SQL.Text step <- concat steps]) <$> SQL.query_ connection ("EXPLAIN QUERY PLAN DELETE FROM " <> target <> " WHERE id = x'00'")
                 scans target = filter ("SCAN" `Text.isPrefixOf`) <$> plan target
             scans "article" >>= (@?= [])
             scans "capability" >>= (@?= [])
@@ -109,8 +109,8 @@ constraintTests =
             scans "article" >>= (@?= ["SCAN capability"])
             scans "capability" >>= (@?= ["SCAN capability"])
         , testCase "a tag leads to its articles through an index" . withDatabase $ \connection -> do
-            plan <- SQL.query_ connection "EXPLAIN QUERY PLAN SELECT article_id FROM article_tag WHERE tag = 'haskell'" :: IO [(Int, Int, Int, Text)]
-            [step | (_, _, _, step) <- plan] @?= ["SEARCH article_tag USING COVERING INDEX article_tag_tag (tag=?)"]
+            plan <- SQL.query_ connection "EXPLAIN QUERY PLAN SELECT article_id FROM article_tag WHERE tag = 'haskell'"
+            [step | SQL.Text step <- concat plan] @?= ["SEARCH article_tag USING COVERING INDEX article_tag_tag (tag=?)"]
         , testCase "the URL index allows one article per stored URL" . withDatabase $ \connection -> do
             insertArticle connection articleFixture
             let other = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174009")
@@ -182,14 +182,14 @@ constraintTests =
 
 -- | Commit whatever the installation left behind, so that a rejected one must not have changed anything itself.
 install :: Connection -> CollectionId -> IO Bool
-install connection = SQL.withImmediateTransaction connection . installSchema connection
+install connection = withImmediateTransaction connection . installSchema connection
 
 assertConstraint :: IO () -> Assertion
 assertConstraint action = do
-    result <- try @SQL.SQLError action
+    result <- try @SQL.DatabaseError action
     case result of
-        Left err -> SQL.sqlError err @?= SQLite.ErrorConstraint
+        Left err -> SQL.errorKind err @?= constraintViolated
         Right () -> assertFailure "constraint accepted invalid input"
 
 setVersion :: Connection -> Int64 -> IO ()
-setVersion connection version = SQL.execute_ connection . SQL.Query $ "PRAGMA user_version = " <> Text.pack (show version)
+setVersion connection version = SQL.execute_ connection . statement $ "PRAGMA user_version = " <> Text.pack (show version)

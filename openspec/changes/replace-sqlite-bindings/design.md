@@ -41,6 +41,7 @@ On NixOS and in the container image, SQLite comes from the nixpkgs that `flake.l
 
 Each system chooses the version and the options of its SQLite.
 So Eselsohr sets and checks every setting that it relies on, as before, and the tests run with the versions of Ubuntu, macOS, and nixpkgs.
+The one of macOS starts in its defensive mode, which forbids the backup to work without a journal, and keeps the files of a write-ahead log, so the bindings turn both off everywhere.
 SQLite 3.44 is the oldest one that knows all statements, and the tests run on Ubuntu 24.04 with 3.45 and on macOS 26.
 
 ### No virtual tables

@@ -4,7 +4,7 @@
 
 | Path | Content |
 | --- | --- |
-| `src/`, `persistence/`, `runtime/`, `fetch/`, `web/`, `app/` | the [components](architecture.md#components) of the application |
+| `src/`, `sqlite/`, `persistence/`, `runtime/`, `fetch/`, `web/`, `app/` | the [components](architecture.md#components) of the application |
 | `test*/` | the tests, see [below](#tests-and-checks) |
 | `docs/` | guides for operators, and explanations for those who want to understand the code |
 | `openspec/` | what Eselsohr does, and the plans for changes, see [below](#specs-and-changes) |
@@ -30,7 +30,7 @@ This order leads from the rules to the pages:
 `cabal test all` runs five suites:
 
 - `test/` tests the domain, often with random values.
-- `test-sqlite/` tests `persistence/` and `runtime/` with real files.
+- `test-sqlite/` tests `sqlite/`, `persistence/`, and `runtime/` with real files.
 - `test-fetch/` tests `fetch/` with invented websites on local ports.
 - `test-web/` tests the pages and the server: each page in a module of its own, whole visits in `FlowTests.hs`, and what holds for every route in `ServerTests.hs`.
 - `test-app/` runs the built executable as an operator does, with a module for each command.
@@ -60,5 +60,6 @@ A pull request that changes the behavior also changes the specs.
 ## Dependencies
 
 `eselsohr.cabal` names the direct dependencies of each component, and `cabal.project.freeze` pins the version of every package.
+GMP, SQLite, and zlib are libraries of the system, or with Nix of the pinned nixpkgs.
 `scripts/versions.env` pins GHC, Cabal, and the other tools, and `flake.lock` the packages for Nix.
 After a change of the package, its dependencies, or `flake.lock`, `scripts/update-nix.sh` updates the generated files in `nix/`.

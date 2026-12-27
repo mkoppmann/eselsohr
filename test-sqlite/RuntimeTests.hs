@@ -19,14 +19,14 @@ import Data.Maybe (isNothing)
 import Data.Set qualified as Set
 import Data.Text qualified as Text
 import Data.Time (addUTCTime, nominalDay)
-import Database.SQLite.Simple (Connection, SQLError (..))
-import Database.SQLite.Simple qualified as SQL
-import Database.SQLite3 qualified as SQLite
+import Database (withConnection)
 import Eselsohr.Article (Article (..), ArticleState (..), Change (..), Title, mkTitle, newArticle, rename, setReadState)
 import Eselsohr.Capability
 import Eselsohr.Id
 import Eselsohr.Link (LinkRequest (..), OpeningValue (..), mkLifetime, mkLinkName, renderLinkName)
 import Eselsohr.Listing (Filter (..), Listing (..), unlimited)
+import Eselsohr.SQLite (Connection, DatabaseError (..))
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store
 import Eselsohr.Store.Runtime
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
@@ -317,7 +317,7 @@ operationTests =
             let owner = visitor host 1
             newTitle <- requireRight (mkTitle "Blocked")
 
-            SQL.withConnection (collectionFile directory collection) $ \holder -> do
+            withConnection (collectionFile directory collection) $ \holder -> do
                 SQL.execute_ holder "BEGIN IMMEDIATE"
                 result <- await (changeWith owner articleIdentifier newTitle (Revision 0))
                 result @?= Left (Fault Busy)
@@ -360,7 +360,7 @@ operationTests =
             renameFile replacement (collectionFile directory collection)
             listWith owner >>= assertSame (Right [revised (retitled replacementTitle 3 articleFixture)])
         , testCase "each operation uses the clock once and inside its transaction, like the generator for a new article or link" . withCollection $ \directory host ->
-            SQL.withConnection (collectionFile directory collection) $ \probe -> do
+            withConnection (collectionFile directory collection) $ \probe -> do
                 samples <- newIORef []
                 title <- requireRight (mkTitle "Sampled")
                 url <- requireRight (parseWebUrl "https://example.com/sampled")
@@ -528,9 +528,9 @@ addLinks path count = requireRight =<< withFileAt path (\connection -> SQL.execu
 -- | Record whether another connection is locked out, which holds while a transaction has read the collection.
 sampleLock :: Connection -> IORef [Bool] -> IO ()
 sampleLock probe samples = do
-    attempt <- try @SQLError (SQL.execute_ probe "BEGIN EXCLUSIVE")
+    attempt <- try @DatabaseError (SQL.execute_ probe "BEGIN EXCLUSIVE")
     locked <- case attempt of
-        Left err -> pure (sqlError err == SQLite.ErrorBusy)
+        Left err -> pure (errorKind err == SQL.Blocked)
         Right () -> False <$ SQL.execute_ probe "ROLLBACK"
     modifyIORef' samples (locked :)
 

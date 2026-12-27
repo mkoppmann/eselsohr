@@ -14,12 +14,12 @@ import Control.Monad (forM_, (>=>))
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Database.SQLite.Simple (Connection, Only (..))
-import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Article (Article (..), Title, mkTitle, renderTitle, urlTitle)
 import Eselsohr.Capability
 import Eselsohr.Fetch (PublicWeb (..))
 import Eselsohr.Fetch.Addition (addWithFetchedTitle)
+import Eselsohr.SQLite (Connection, Only (..))
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store (AddResult (..), Failure (..), StoreFault (..))
 import Eselsohr.Store.Runtime (Presented (..), present, withHost)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))

@@ -44,7 +44,7 @@ module Eselsohr.Store.SQLite.Codec
     , catchConversionErrors
     ) where
 
-import Control.Exception (Handler (..), catches)
+import Control.Exception (catch)
 import Control.Monad (unless)
 import Data.Bifunctor (first)
 import Data.Bits (toIntegralSized)
@@ -56,15 +56,14 @@ import Data.List (find)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding.Error (UnicodeException)
 import Data.Time (Day (..), UTCTime (..), diffTimeToPicoseconds, picosecondsToDiffTime)
 import Data.UUID.Types (UUID)
 import Data.UUID.Types qualified as UUID
-import Database.SQLite.Simple (FromRow (..), ResultError, ToRow (..), field)
 import Eselsohr.Article
 import Eselsohr.Capability (GrantSnapshot (..), OneTime (..), Permission (..), Scope (..), hasValidShape, maxDelegationDepth)
 import Eselsohr.Id
 import Eselsohr.Link (LinkName, mkLinkName, renderLinkName)
+import Eselsohr.SQLite (ConversionError (..), FromRow (..), ToRow (..), ToValue (..), column)
 import Eselsohr.WebUrl (parseWebUrl, renderWebUrl)
 
 ------------------------------------------------------------------------
@@ -83,10 +82,10 @@ data ArticleRow = ArticleRow
     deriving stock (Eq)
 
 instance FromRow ArticleRow where
-    fromRow = ArticleRow <$> field <*> field <*> field <*> field <*> field <*> field <*> field
+    fromRow = ArticleRow <$> column <*> column <*> column <*> column <*> column <*> column <*> column
 
 instance ToRow ArticleRow where
-    toRow ArticleRow{..} = toRow (rowArticleId, rowTitle, foldText rowTitle, rowUrl, rowState, rowCreatedAt, rowRevision)
+    toRow ArticleRow{..} = [toValue rowArticleId, toValue rowTitle, toValue (foldText rowTitle), toValue rowUrl, toValue rowState, toValue rowCreatedAt, toValue rowRevision]
 
 data GrantRow = GrantRow
     { rowGrantId :: ByteString
@@ -104,10 +103,20 @@ data GrantRow = GrantRow
 
 -- | The last column contains the permissions, separated by single spaces, or nothing if there are none.
 instance FromRow GrantRow where
-    fromRow = GrantRow <$> field <*> field <*> field <*> field <*> field <*> field <*> field <*> field <*> field <*> (maybe [] (Text.splitOn " ") <$> field)
+    fromRow = GrantRow <$> column <*> column <*> column <*> column <*> column <*> column <*> column <*> column <*> column <*> (maybe [] (Text.splitOn " ") <$> column)
 
 instance ToRow GrantRow where
-    toRow GrantRow{..} = toRow (rowGrantId, rowTokenHash, rowParentId, rowScopeArticleId, rowExpiresAt, rowDepth, rowPetname, rowOneTime, rowAdditionsLeft)
+    toRow GrantRow{..} =
+        [ toValue rowGrantId
+        , toValue rowTokenHash
+        , toValue rowParentId
+        , toValue rowScopeArticleId
+        , toValue rowExpiresAt
+        , toValue rowDepth
+        , toValue rowPetname
+        , toValue rowOneTime
+        , toValue rowAdditionsLeft
+        ]
 
 data StoredArticle = StoredArticle
     { storedArticle :: Article
@@ -320,7 +329,4 @@ data CodecError = InvalidValue | UnrepresentableValue
 -- | Replace the errors of row conversions, whose messages could expose stored values.
 catchConversionErrors :: IO a -> IO (Either CodecError a)
 catchConversionErrors action =
-    (Right <$> action)
-        `catches` [ Handler $ \(_ :: ResultError) -> pure (Left InvalidValue)
-                  , Handler $ \(_ :: UnicodeException) -> pure (Left InvalidValue)
-                  ]
+    (Right <$> action) `catch` \ConversionError -> pure (Left InvalidValue)

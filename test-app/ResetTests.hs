@@ -8,7 +8,8 @@ import Assertions (requireJust)
 import Control.Monad (forM_, void)
 import Data.ByteString qualified as ByteString
 import Data.List (nub)
-import Database.SQLite.Simple qualified as SQL
+import Database (withConnection)
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, newBearer, renderBearer)
 import Executable
 import RawHttp (Exchange (..))
@@ -27,7 +28,7 @@ resetTests =
             owner <- createOwner directory
             neighbor <- createOwner directory
             child <- requireJust (newBearer (bearerCollection owner) (ByteString.replicate 32 1))
-            SQL.withConnection (storedPath directory owner) $ \connection -> do
+            withConnection (storedPath directory owner) $ \connection -> do
                 SQL.execute connection "INSERT INTO capability SELECT x'123e4567e89b42d3a456426614174001', ?, id, NULL, 4000000000000000, 1, 'Shared', NULL, NULL FROM capability WHERE parent_id IS NULL" (SQL.Only (bearerHash child))
                 SQL.execute_ connection "INSERT INTO capability_permission VALUES (x'123e4567e89b42d3a456426614174001', 'read')"
 
@@ -44,7 +45,7 @@ resetTests =
             length (nub (map renderBearer [owner, renewed, again])) @?= 3
         , testCase "a reset waits longer than a request for a blocked collection" . withData $ \directory -> do
             owner <- createOwner directory
-            SQL.withConnection (storedPath directory owner) $ \connection -> do
+            withConnection (storedPath directory owner) $ \connection -> do
                 SQL.execute_ connection "BEGIN IMMEDIATE"
                 void $ releasedLate (SQL.execute_ connection "ROLLBACK") (resetOwner directory owner)
         , testCase "an output that accepts nothing is an error, after which the previous links have ended" . withData $ \directory ->
@@ -61,7 +62,7 @@ resetTests =
             let file = storedPath directory owner
                 journal = file <> "-journal"
             command <- executable [dataDirectory directory, publicOrigin] ["reset-owner", identifierOf owner]
-            finished <- SQL.withConnection file $ \connection -> do
+            finished <- withConnection file $ \connection -> do
                 -- The commit waits for this read, and SQLite can’t remove the journal afterward.
                 SQL.execute_ connection "BEGIN DEFERRED"
                 _ <- SQL.query_ connection "SELECT count(*) FROM article" :: IO [SQL.Only Int]

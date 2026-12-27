@@ -64,6 +64,7 @@ module SqliteFixtures
     , assertIOException
     , await
     , assertAutocommit
+    , constraintViolated
     , assertEmpty
     , CallbackFailure (..)
     , unexpectedCallback
@@ -94,14 +95,13 @@ import Data.Set qualified as Set
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Data.Word (Word8)
-import Database.SQLite.Simple (Connection (..), SQLData)
-import Database.SQLite.Simple qualified as SQL
-import Database.SQLite3 qualified as SQLite
-import Database.SQLite3.Direct qualified as Direct
+import Database (withImmediateTransaction, withSavepoint)
 import Eselsohr.Article
 import Eselsohr.Capability
 import Eselsohr.Id
 import Eselsohr.Link (LinkRequest (..), mkLifetime)
+import Eselsohr.SQLite (Value)
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store (DescribedGrant (..), GrantDescription (..), GrantSummary, IssueResult (..), IssuedLink)
 import Eselsohr.Store.Runtime (Presented, present, withHost)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
@@ -178,8 +178,8 @@ withFileAt = withExistingFile . osPath
 -- | The path of the file that a connection has opened.
 databasePath :: Connection -> IO FilePath
 databasePath connection =
-    SQL.query_ connection "SELECT file FROM pragma_database_list WHERE name = 'main'" >>= \case
-        [SQL.Only path] -> pure path
+    SQL.query_ connection "PRAGMA database_list" >>= \case
+        [_, SQL.Text "main", SQL.Text path] : _ -> pure (Text.unpack path)
         _ -> assertFailure "the connection has no file"
 
 ------------------------------------------------------------------------
@@ -224,22 +224,22 @@ withAnother connection use = databasePath connection >>= (`withFileAt` use) >>= 
 
 -- | Give an empty database the schema and the identity of a collection, but no grant.
 createSchema :: Connection -> CollectionId -> IO ()
-createSchema connection owner = SQL.withImmediateTransaction connection $ installSchema connection owner >>= (@?= True)
+createSchema connection owner = withImmediateTransaction connection $ installSchema connection owner >>= (@?= True)
 
 -- | Store an article with its tags in one commit, because each one waits for the disk.
 insertArticle :: Connection -> StoredArticle -> IO ()
-insertArticle connection article = SQL.withSavepoint connection $ do
+insertArticle connection article = withSavepoint connection $ do
     row <- requireRight (toArticleRow article)
     SQL.execute connection "INSERT INTO article (id, title, title_folded, url, state, created_at, revision) VALUES (?, ?, ?, ?, ?, ?, ?)" row
     forM_ (tagList (articleTags (storedArticle article))) $ \tag ->
         SQL.execute connection "INSERT INTO article_tag (article_id, tag) VALUES (?, ?)" (rowArticleId row, renderTag tag)
 
 -- | The start of a statement for t'ArticleRow's, which the tests write on their own instead of taking it from the Store.
-selectArticles :: SQL.Query
+selectArticles :: SQL.Statement
 selectArticles = "SELECT id, title, url, coalesce((SELECT group_concat(tag, ', ' ORDER BY tag) FROM article_tag WHERE article_id = article.id), ''), state, created_at, revision FROM article"
 
 -- | The same for t'GrantRow's.
-selectGrants :: SQL.Query
+selectGrants :: SQL.Statement
 selectGrants = "SELECT id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time, additions_left, (SELECT group_concat(permission, ' ') FROM capability_permission WHERE capability_id = capability.id) FROM capability"
 
 -- | Every article, in the order in which they were stored.
@@ -257,7 +257,7 @@ insertGrant connection grant = insertGrants connection [grant]
 insertGrants :: Connection -> [StoredGrant] -> IO ()
 insertGrants connection grants = do
     rows <- mapM (requireRight . toGrantRow) grants
-    SQL.withSavepoint connection . forM_ rows $ \row -> do
+    withSavepoint connection . forM_ rows $ \row -> do
         SQL.execute connection "INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time, additions_left) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)" row
         SQL.executeMany connection "INSERT INTO capability_permission (capability_id, permission) VALUES (?, ?)" [(rowGrantId row, permission) | permission <- rowPermissions row]
 
@@ -266,7 +266,7 @@ withoutForeignKeys :: Connection -> IO a -> IO a
 withoutForeignKeys connection = bracket_ (SQL.execute_ connection "PRAGMA foreign_keys = OFF") (SQL.execute_ connection "PRAGMA foreign_keys = ON")
 
 -- | Replace the articles by the result of a query, in a table without constraints and indexes.
-replaceArticles :: Connection -> SQL.Query -> IO ()
+replaceArticles :: Connection -> SQL.Statement -> IO ()
 replaceArticles connection articles = withoutForeignKeys connection $ do
     SQL.execute_ connection ("CREATE TABLE copy AS " <> articles)
     SQL.execute_ connection "DROP TABLE article"
@@ -317,7 +317,10 @@ await :: (HasCallStack) => IO a -> IO a
 await action = timeout 2000000 action >>= maybe (assertFailure "timed out") pure
 
 assertAutocommit :: (HasCallStack) => Connection -> Assertion
-assertAutocommit connection = Direct.getAutoCommit (connectionHandle connection) >>= (@?= True)
+assertAutocommit connection = SQL.inTransaction connection >>= (@?= False)
+
+constraintViolated :: SQL.ErrorKind
+constraintViolated = SQL.Failed 19 -- SQLITE_CONSTRAINT
 
 -- | Nothing was stored, and no transaction is open.
 assertEmpty :: (HasCallStack) => Connection -> Assertion
@@ -406,6 +409,6 @@ awaitBlocked :: (HasCallStack) => Connection -> IO ()
 awaitBlocked connection = await go
   where
     go = do
-        blocked <- either ((== SQLite.ErrorBusy) . SQL.sqlError) (const False) <$> try probe
+        blocked <- either ((== SQL.Blocked) . SQL.errorKind) (const False) <$> try probe
         unless blocked (threadDelay 1000 >> go)
-    probe = SQL.query_ connection "PRAGMA main.schema_version" :: IO [[SQLData]]
+    probe = SQL.query_ connection "PRAGMA main.schema_version" :: IO [[Value]]

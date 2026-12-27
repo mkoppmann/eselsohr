@@ -12,9 +12,10 @@ import Data.Bits ((.&.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.Foldable (toList)
-import Database.SQLite.Simple (Connection, SQLData)
-import Database.SQLite.Simple qualified as SQL
+import Database (writeEarly)
 import Eselsohr.Id (CollectionId)
+import Eselsohr.SQLite (Connection, Value)
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Backup (withBackup)
 import Eselsohr.Store.SQLite.Check (CopyError (..))
@@ -28,6 +29,7 @@ import System.Directory (copyFile, createDirectory, listDirectory)
 import System.FilePath (takeFileName, (</>))
 import System.IO (IOMode (..), withBinaryFile)
 import System.IO.Temp (withSystemTempDirectory)
+import System.Info (os)
 import System.Posix.Files (createSymbolicLink, fileMode, getSymbolicLinkStatus, ownerReadMode, setFileMode)
 import System.Posix.User (getEffectiveUserID)
 import Test.Tasty (TestTree, testGroup)
@@ -131,14 +133,14 @@ interruptionTests =
         | (name, state) <- states
         ]
 
-data Expected = Contains [[[SQLData]]] | NoFile | Anything
+data Expected = Contains [[[Value]]] | NoFile | Anything
     deriving stock (Eq)
 
 -- | The files of a collection, named by the end of their path.
 states :: [(String, IO (Expected, [(String, ByteString)]))]
 states =
     [ ("an empty directory", pure (NoFile, []))
-    , ("an intact collection", interrupted [""] "PRAGMA user_version")
+    , ("an intact collection", interrupted (const (pure ())) [""] "PRAGMA user_version")
     , ("a journal that SQLite needs", needed)
     , ("a journal that SQLite ignores", ignored)
     , ("a damaged file", damaged ignored [""])
@@ -151,7 +153,7 @@ states =
     ]
   where
     logged = withPresent $ \path stored -> do
-        _ <- SQL.query_ stored "PRAGMA journal_mode = WAL" :: IO [[SQLData]]
+        _ <- SQL.query_ stored "PRAGMA journal_mode = WAL" :: IO [[Value]]
         SQL.execute_ stored "UPDATE article SET state = 'read'"
         (,) . Contains <$> rows stored <*> readFiles path ["", "-wal", "-shm"]
 
@@ -162,23 +164,23 @@ states =
 -- | A file that already contains a part of an interrupted write, and the journal that undoes it.
 needed :: IO (Expected, [(String, ByteString)])
 needed = do
-    result@(_, files) <- interrupted ["", "-journal"] "UPDATE article SET title = 'Changed ' || title"
-    (_, intact) <- interrupted [""] "PRAGMA user_version"
+    result@(_, files) <- interrupted writeEarly ["", "-journal"] "UPDATE article SET title = 'Changed ' || title"
+    (_, intact) <- interrupted (const (pure ())) [""] "PRAGMA user_version"
     assertBool "the write changed nothing yet" (take 1 files /= intact)
     pure result
 
 -- | A journal, which starts with zeros, of a write that was interrupted before it changed the file.
 ignored :: IO (Expected, [(String, ByteString)])
 ignored = do
-    result@(_, files) <- interrupted ["", "-journal"] "UPDATE article SET state = 'read' WHERE rowid = 1"
+    result@(_, files) <- interrupted (const (pure ())) ["", "-journal"] "UPDATE article SET state = 'read' WHERE rowid = 1"
     fmap (ByteString.take 8) (lookup "-journal" files) @?= Just (ByteString.replicate 8 0)
     pure result
 
--- | The files during a transaction, and the rows before it.
-interrupted :: [String] -> SQL.Query -> IO (Expected, [(String, ByteString)])
-interrupted suffixes statement = withPresent $ \path stored -> do
+-- | The files during a transaction, after another step inside of it, and the rows before it.
+interrupted :: (Connection -> IO ()) -> [String] -> SQL.Statement -> IO (Expected, [(String, ByteString)])
+interrupted continue suffixes statement = withPresent $ \path stored -> do
     before <- rows stored
-    files <- duringWrite stored statement (readFiles path suffixes)
+    files <- duringWrite stored statement (continue stored >> readFiles path suffixes)
     pure (Contains before, files)
 
 withPresent :: (FilePath -> Connection -> IO a) -> IO a
@@ -198,7 +200,7 @@ openedElsewhere root = withDirectory $ \_ copy -> do
         Left Missing -> NoFile
         Left _ -> Anything
 
-openedAs :: CollectionId -> ByteString -> IO [[[SQLData]]]
+openedAs :: CollectionId -> ByteString -> IO [[[Value]]]
 openedAs identity bytes = withDirectory $ \_ root -> do
     ByteString.writeFile (pathOf root identity) bytes
     withExistingCollection root identity rows >>= requireRight
@@ -264,7 +266,7 @@ refusalTests =
                 , ["PRAGMA journal_mode = WAL", "BEGIN", "SELECT count(*) FROM article"]
                 ]
                 $ \statements -> withStored $ \root stored -> do
-                    forM_ statements $ \statement -> SQL.query_ stored statement :: IO [[SQLData]]
+                    forM_ statements $ \statement -> SQL.query_ stored statement :: IO [[Value]]
                     before <- contents root
                     lock <- alone root
                     restore lock (Just collection) backup >>= (@?= Left (NotRecovered Busy))
@@ -273,7 +275,7 @@ refusalTests =
                     contents root >>= assertSame (withoutIndex before) . withoutIndex
         , testCase "a stored collection that can’t be written, because SQLite would not lock it" . withStored $ \root stored -> do
             backup <- filledCollection
-            forM_ ["BEGIN", "SELECT count(*) FROM article"] $ \statement -> SQL.query_ stored statement :: IO [[SQLData]]
+            forM_ ["BEGIN", "SELECT count(*) FROM article"] $ \statement -> SQL.query_ stored statement :: IO [[Value]]
             setFileMode (pathIn root) ownerReadMode
             lock <- alone root
             -- Root can write it anyway.
@@ -283,7 +285,10 @@ refusalTests =
             backup <- filledCollection
             refuses (NotRecovered Unavailable) (Just collection) backup (createDirectory . pathIn)
             refuses (NotRecovered Unavailable) (Just collection) backup $ \root -> ByteString.writeFile (pathIn root <> "-target") backup >> createSymbolicLink (pathIn root <> "-target") (pathIn root)
-            refuses (NotRecovered DatabaseFault) (Just collection) backup $ \root -> ByteString.writeFile (pathIn root) backup >> createDirectory (pathIn root <> "-journal")
+            -- The SQLite of macOS gives another reason, but not the one that Nix uses there.
+            let reasons = DatabaseFault : [Unavailable | os == "darwin"]
+                oneOfThem result = assertBool (show result) (result `elem` map (Left . NotRecovered) reasons)
+            refusesWith oneOfThem (Just collection) backup $ \root -> ByteString.writeFile (pathIn root) backup >> createDirectory (pathIn root <> "-journal")
             -- The journal of a missing file is no concern of SQLite.
             refuses NotReplaced Nothing backup $ \root -> createDirectory (pathIn root <> "-journal")
         , testCase "a directory that can’t hold the copy" $ do
@@ -294,12 +299,15 @@ refusalTests =
     changed bytes alter = withFileOf bytes $ \path -> alter path >> ByteString.readFile path
 
 refuses :: RestoreError -> Maybe CollectionId -> ByteString -> (CollectionDirectory -> IO ()) -> Assertion
-refuses expected replaced backup prepare = withDirectory $ \directory root -> do
+refuses expected = refusesWith (@?= Left expected)
+
+refusesWith :: (Either RestoreError CollectionId -> Assertion) -> Maybe CollectionId -> ByteString -> (CollectionDirectory -> IO ()) -> Assertion
+refusesWith check replaced backup prepare = withDirectory $ \directory root -> do
     prepare root
     names <- listDirectory directory
 
     lock <- alone root
-    keepingFiles root (restore lock replaced backup) >>= (@?= Left expected)
+    keepingFiles root (restore lock replaced backup) >>= check
     listDirectory directory >>= (@?= names) . filter (/= "lock")
 
 ------------------------------------------------------------------------

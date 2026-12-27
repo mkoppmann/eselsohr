@@ -11,13 +11,15 @@ import Control.Concurrent (threadDelay)
 import Control.Monad (forM_)
 import Data.Bits ((.&.))
 import Data.ByteString qualified as ByteString
-import Database.SQLite.Simple (Connection, Only (..), SQLData (..))
-import Database.SQLite.Simple qualified as SQL
+import Database (withConnection, withExclusiveTransaction, writeEarly)
+import Eselsohr.SQLite (Connection, Only (..), Value (..))
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.SQLite.Backup
 import Eselsohr.Store.SQLite.Check (CopyError (..), checkCopy)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..))
+import Paths (createLongDirectory)
 import SqliteFixtures
-import System.Directory (copyFile, createDirectoryIfMissing, listDirectory, removeFile)
+import System.Directory (copyFile, listDirectory, removeFile)
 import System.FilePath ((</>))
 import System.IO (Handle, IOMode (..), withBinaryFile)
 import System.IO.Temp (withSystemTempDirectory)
@@ -47,8 +49,10 @@ copyTests =
             withFileOf backup $ \path -> do
                 withBinaryFile path ReadMode (withFileAt path . checkCopy) >>= (@?= Right (Right collection))
                 expected <- rows stored
-                SQL.withConnection path rows >>= assertSame expected
+                withConnection path rows >>= assertSame expected
         , testCase "it contains nothing of deleted articles and links" . withStored $ \root stored -> do
+            -- Some systems build SQLite with this setting turned on.
+            SQL.execute_ stored "PRAGMA secure_delete = OFF"
             addFillers stored
             let tokenHash = "The hash of a revoked bearer has "
             SQL.execute_ stored "INSERT INTO article_tag SELECT id, 'deleted tag' FROM article WHERE title LIKE 'Filler%'"
@@ -75,7 +79,7 @@ copyTests =
             original <- ByteString.readFile (pathIn root)
             withInterruptedWrite root stored $ \other -> do
                 backup <- withBackup (waitFor 0) other collection ByteString.hGetContents >>= requireRight
-                withFileOf backup $ \copy -> SQL.withConnection copy rows >>= assertSame expected
+                withFileOf backup $ \copy -> withConnection copy rows >>= assertSame expected
                 contents other >>= assertSame [(pathIn other, original)]
         , testCase "a separate one contains every row too, and changes neither directory" . withStored $ \root stored -> do
             addFillers stored
@@ -84,7 +88,7 @@ copyTests =
             forM_ ["", ByteString.replicate 512 0] $ \journal -> withSystemTempDirectory "eselsohr-separate" $ \temporary -> do
                 ByteString.writeFile (pathIn root <> "-journal") journal
                 backup <- keepingFiles root (withSeparateBackup (osPath temporary) (waitFor 0) root collection ByteString.hGetContents) >>= requireRight
-                withFileOf backup $ \copy -> SQL.withConnection copy rows >>= assertSame expected
+                withFileOf backup $ \copy -> withConnection copy rows >>= assertSame expected
                 listDirectory temporary >>= (@?= [])
         , testCase "a separate one refuses an interrupted write until it is undone" . withStored $ \root stored -> do
             addFillers stored
@@ -106,7 +110,7 @@ lockingTests =
         [ testCase "nothing locks the collection while the copy is used, not even for another backup" . withStored $ \root stored -> do
             ByteString.writeFile (directoryOf root </> "backupAbc123.tmp") ""
             result <- keepingFiles root . withBackup (waitFor 0) root collection $ \first -> do
-                SQL.withExclusiveTransaction stored (pure ())
+                withExclusiveTransaction stored (pure ())
                 second <- withBackup (waitFor 0) root collection ByteString.hGetContents
                 (== second) . Right <$> ByteString.hGetContents first
             result @?= Right True
@@ -152,7 +156,7 @@ refusalTests =
         , refused "a file that is longer than its header says" (Refused WrongLength) (`ByteString.appendFile` ByteString.replicate 512 0)
         , -- The refusal has another reason than the length of the file, which is shorter than the collection here.
           testCase "a write-ahead log that contains the newest pages" . withStored $ \root stored -> do
-            _ <- SQL.query_ stored "PRAGMA journal_mode = WAL" :: IO [[SQLData]]
+            _ <- SQL.query_ stored "PRAGMA journal_mode = WAL" :: IO [[Value]]
             addFillers stored
             withBackup (waitFor 0) root collection unexpected >>= (@?= Left (Refused UnsupportedJournal))
         , testCase "a collection that stays blocked" . withStored $ \root stored -> do
@@ -161,9 +165,8 @@ refusalTests =
                 withBackup (waitFor 0.1) root collection unexpected >>= (@?= Left (NotOpened Busy))
         , testCase "a missing directory for the copy" . withStored $ \root _ ->
             withSeparateBackup (osPath (directoryOf root </> "missing")) (waitFor 0) root collection unexpected >>= (@?= Left NotCopied)
-        , testCase "a path that is too long for SQLite, where no empty file stays behind" . withStored $ \root _ -> do
-            let long = foldl (</>) (directoryOf root) (replicate 3 (replicate 200 'x'))
-            createDirectoryIfMissing True long
+        , testCase "a path that is too long, where no empty file stays behind" . withStored $ \root _ -> do
+            long <- createLongDirectory 1010 (directoryOf root)
             withSeparateBackup (osPath long) (waitFor 0) root collection unexpected >>= (@?= Left NotCopied)
             listDirectory long >>= (@?= [])
         ]
@@ -192,7 +195,8 @@ refusalTests =
 -- | Supply another directory with a copy of this collection from the middle of a write.
 withInterruptedWrite :: CollectionDirectory -> Connection -> (CollectionDirectory -> IO a) -> IO a
 withInterruptedWrite root stored use = withDirectory $ \_ other -> do
-    duringWrite stored "UPDATE article SET title = 'Changed ' || title" $
+    duringWrite stored "UPDATE article SET title = 'Changed ' || title" $ do
+        writeEarly stored
         forM_ ["", "-journal"] $
             \suffix -> copyFile (pathIn root <> suffix) (pathIn other <> suffix)
     [original, changed] <- mapM (ByteString.readFile . pathIn) [root, other]

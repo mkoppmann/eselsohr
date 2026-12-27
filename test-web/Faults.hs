@@ -16,9 +16,10 @@ module Faults
 
 import Control.Monad (when)
 import Data.IORef (atomicModifyIORef', newIORef)
-import Database.SQLite.Simple (Only (..))
-import Database.SQLite.Simple qualified as SQL
+import Database (withConnection)
 import Eselsohr.Article (Article (..))
+import Eselsohr.SQLite (Only (..))
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.SQLite.Codec (toArticleBytes)
 import Eselsohr.Store.SQLite.Open (collectionPath)
@@ -27,7 +28,7 @@ import Paths (filePath)
 import System.Directory (copyFile, doesFileExist, renameFile)
 
 -- | Run a statement that may also break the constraints of the schema.
-damage :: Holder -> SQL.Query -> IO ()
+damage :: Holder -> SQL.Statement -> IO ()
 damage holder statement = withDatabase holder $ \connection ->
     mapM_ (SQL.execute_ connection) ["PRAGMA ignore_check_constraints = ON", statement]
 
@@ -39,7 +40,7 @@ storeCorrupt holder corrupt = store holder [corrupt] >> update holder corrupt "U
 exhaustRevision :: Holder -> Article -> IO ()
 exhaustRevision holder edited = update holder edited "UPDATE article SET revision = 9223372036854775807 WHERE id = ?"
 
-update :: Holder -> Article -> SQL.Query -> IO ()
+update :: Holder -> Article -> SQL.Statement -> IO ()
 update holder changed statement =
     withDatabase holder $ \connection -> SQL.execute connection statement (Only (toArticleBytes (articleId changed)))
 
@@ -51,9 +52,9 @@ holdExclusive = holdTransaction "BEGIN EXCLUSIVE"
 holdWriteLock :: Holder -> IO a -> IO a
 holdWriteLock = holdTransaction "BEGIN IMMEDIATE"
 
-holdTransaction :: SQL.Query -> Holder -> IO a -> IO a
+holdTransaction :: SQL.Statement -> Holder -> IO a -> IO a
 holdTransaction begin holder action =
-    SQL.withConnection (pathOf holder) $ \other -> do
+    withConnection (pathOf holder) $ \other -> do
         SQL.execute_ other begin
         result <- action
         SQL.execute_ other "ROLLBACK"
@@ -65,7 +66,7 @@ The read lock of this transaction rules out an exclusive lock on the same file, 
 heldAfterFirstTransaction :: Holder -> (Holder -> IO a) -> IO a
 heldAfterFirstTransaction holder action = do
     copyFile path locked
-    SQL.withConnection locked $ \other -> do
+    withConnection locked $ \other -> do
         SQL.execute_ other "BEGIN EXCLUSIVE"
         action (holder `withClock` (replace >> hostClock (hostOf holder)))
   where

@@ -67,6 +67,7 @@ import Eselsohr.SQLite.Foreign qualified as Foreign
 import Foreign.C.ConstPtr (ConstPtr (..))
 import Foreign.C.Types (CDouble (..), CInt)
 import Foreign.Marshal.Alloc (alloca)
+import Foreign.Marshal.Utils (with)
 import Foreign.Ptr (Ptr, castPtr, nullPtr)
 import Foreign.Storable (peek)
 
@@ -149,8 +150,16 @@ open path flags = mask_ $ do
         (code,) <$> peek pointer
     when (database == nullPtr) (throwIO (DatabaseError (kindOf code) "out of memory"))
 
-    check database code `onException` Foreign.closeDatabase database
+    (check database code >> unifySettings database) `onException` Foreign.closeDatabase database
     Connection <$> newMVar (Just database)
+
+{- | Undo what the SQLite of macOS presets: the defensive mode, which ignores @journal_mode = OFF@, and keeping the files of a write-ahead log.
+The second call fails for a database in memory, which has no such files.
+-}
+unifySettings :: Ptr Database -> IO ()
+unifySettings database = do
+    Foreign.setOption database Foreign.optionDefensive 0 nullPtr >>= check database
+    void . ByteString.useAsCString "main" $ \name -> with 0 (Foreign.controlFile database name Foreign.controlPersistentLog)
 
 {- | End a connection and roll back its transaction. To repeat this changes nothing.
 No exception interrupts the wait for a statement of another thread, since the connection would then stay open forever.

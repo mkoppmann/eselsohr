@@ -10,7 +10,6 @@ Its test fails when the schema changes, and says what to do.
 module CheckTests (checkTests) where
 
 import CollectionFiles
-import Control.Exception (bracket_)
 import Control.Monad (forM, forM_, unless)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
@@ -19,12 +18,11 @@ import Data.Functor (void)
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (decodeUtf8)
 import Data.Word (Word8)
-import Database.SQLite.Simple (Connection (..), Only (..))
-import Database.SQLite.Simple qualified as SQL
-import Database.SQLite3.Direct qualified as Direct
+import Database (statement, withConnection, withTrace, withTransaction)
 import Eselsohr.Id (CollectionId, parseArticleId)
+import Eselsohr.SQLite (Only (..))
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.SQLite.Check
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Create (createCollectionWith)
@@ -149,7 +147,7 @@ schemaTests =
             check path >>= (@?= Left ForeignSchema)
         ]
 
-viewForArticles :: [SQL.Query]
+viewForArticles :: [SQL.Statement]
 viewForArticles = ["CREATE TABLE hidden AS SELECT * FROM article", "DROP TABLE article", "CREATE VIEW article AS SELECT * FROM hidden"]
 
 ------------------------------------------------------------------------
@@ -164,7 +162,7 @@ contentTests =
         , refused "a second identity" InvalidIdentity ["PRAGMA ignore_check_constraints = ON", "INSERT INTO collection_meta VALUES (2, zeroblob(16))"]
         , refused "an identity that is no identifier" InvalidIdentity ["UPDATE collection_meta SET collection_id = zeroblob(16)"]
         , testCase "a damaged page of each table and index" . withFilled $ \path -> do
-            roots <- SQL.withConnection path (`SQL.query_` "SELECT name, rootpage FROM sqlite_schema") :: IO [(Text, Int)]
+            roots <- withConnection path (`SQL.query_` "SELECT name, rootpage FROM sqlite_schema") :: IO [(Text, Int)]
             bytes <- ByteString.readFile path
             results <- forM roots $ \(name, page) -> do
                 (name,) <$> checkBytes (replaceAt (page * 4096 - 1) [0xff] bytes)
@@ -184,11 +182,11 @@ contentTests =
         ]
 
 -- | What a deletion by the owner does.
-emptying :: [SQL.Query]
+emptying :: [SQL.Statement]
 emptying = ["DELETE FROM capability_permission", "DELETE FROM capability", "DELETE FROM article_tag", "DELETE FROM article"]
 
 -- | Leave links that stay valid without any article.
-withoutRoot :: [SQL.Query]
+withoutRoot :: [SQL.Statement]
 withoutRoot =
     [ "UPDATE capability SET scope_article_id = NULL"
     , "DELETE FROM capability_permission WHERE capability_id = (SELECT id FROM capability WHERE parent_id IS NULL)"
@@ -219,10 +217,13 @@ indexTests =
             (insertion "article_tag" "(SELECT id FROM article WHERE rowid = max(1, n - 998)), CAST(key AS TEXT) || n")
             ("m", "y-old", "z", "a-new")
         , testCase "the check reads every index with repeated keys" . withFilled $ \path -> do
-            indexes <- SQL.withConnection path (`SQL.query_` "SELECT indexes.name FROM sqlite_schema AS tables, pragma_index_list(tables.name) AS indexes WHERE tables.type = 'table' AND NOT indexes.\"unique\"")
+            indexes <- withConnection path $ \connection -> do
+                tables <- SQL.query_ connection "SELECT name FROM sqlite_schema WHERE type = 'table'"
+                forM tables $ \(Only table) -> SQL.query_ connection (statement ("PRAGMA index_list(" <> table <> ")"))
             trace <- statements path
-            assertBool "no index has repeated keys" (not (null indexes))
-            [index | Only index <- indexes, not (any (("INDEXED BY " <> index <> " ") `Text.isInfixOf`) trace)] @?= []
+            let repeating = [index | [_, SQL.Text index, SQL.Integer 0, _, _] <- concat indexes]
+            assertBool "no index has repeated keys" (not (null repeating))
+            [index | index <- repeating, not (any (("INDEXED BY " <> index <> " ") `Text.isInfixOf`) trace)] @?= []
         ]
   where
     insertion table columns = "WITH RECURSIVE numbered(n, last, key) AS (VALUES (?, ?, ?) UNION ALL SELECT n + 1, last, key FROM numbered WHERE n < last) INSERT INTO " <> table <> " SELECT " <> columns <> " FROM numbered"
@@ -236,20 +237,20 @@ The keys belong to the rows before the entry, to the entry while it has its righ
 SQLite’s integrity check finds a misplaced entry that is the first key on the last page of the index, and so accepts it, while a search from the root doesn’t find it.
 Among many numbers of rows before the entry, some put it there.
 -}
-misplaced :: String -> SQL.Query -> (ByteString, ByteString, ByteString, ByteString) -> TestTree
-misplaced name statement (before, old, after, new) = testCase name $ do
+misplaced :: String -> SQL.Statement -> (ByteString, ByteString, ByteString, ByteString) -> TestTree
+misplaced name insertion (before, old, after, new) = testCase name $ do
     filled <- filledCollection
     results <- forM [1 .. 40] $ \count -> withFileOf filled $ \path -> do
-        SQL.withConnection path $ \connection -> do
+        withConnection path $ \connection -> do
             -- Otherwise, this waits hundreds of times for the disk.
             mapM_ (SQL.execute_ connection) ["PRAGMA synchronous = OFF", "PRAGMA page_size = 512", "VACUUM"]
-            SQL.withTransaction connection $ do
+            withTransaction connection $ do
                 forM_ [(1, count, before), (1000, 1000, after), (1001, 1001, old)] $ \(start, end, key) ->
-                    SQL.execute connection statement (start :: Int, end :: Int, key)
+                    SQL.execute connection insertion [SQL.Integer start, SQL.Integer end, SQL.Blob key]
                 SQL.execute_ connection "REINDEX"
         ByteString.readFile path >>= ByteString.writeFile path . replaceAll old new
 
-        integrity <- SQL.withConnection path (`SQL.query_` "PRAGMA integrity_check(1)") :: IO [Only Text]
+        integrity <- withConnection path (`SQL.query_` "PRAGMA integrity_check(1)") :: IO [Only Text]
         result <- check path
         pure (count, integrity == [Only "ok"], result)
     assertBool "SQLite’s integrity check notices all of them" (or [unnoticed | (_, unnoticed, _) <- results])
@@ -290,9 +291,7 @@ statements path = do
     trace <- newIORef []
     withBinaryFile path ReadMode $ \file -> do
         result <- withFileAt path $ \connection -> do
-            let database = connectionHandle connection
-                record (Direct.Utf8 statement) = modifyIORef' trace (decodeUtf8 statement :)
-            bracket_ (Direct.setTrace database (Just record)) (Direct.setTrace database Nothing) (checkCopy file connection)
+            withTrace connection (\text -> modifyIORef' trace (text :)) (checkCopy file connection)
         void (requireRight result)
     reverse <$> readIORef trace
 
@@ -300,7 +299,7 @@ statements path = do
 -- Changed collections
 ------------------------------------------------------------------------
 
-refused :: String -> CopyError -> [SQL.Query] -> TestTree
+refused :: String -> CopyError -> [SQL.Statement] -> TestTree
 refused name reason changes = testCase name . withFilled $ \path -> do
     change changes path
     check path >>= (@?= Left reason)

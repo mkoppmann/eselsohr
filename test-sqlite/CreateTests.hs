@@ -14,11 +14,12 @@ import Data.Int (Int64)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time (UTCTime)
-import Database.SQLite.Simple (Only (..), SQLData (..))
-import Database.SQLite.Simple qualified as SQL
+import Database (withConnection)
 import Eselsohr.Capability (GrantSnapshot (..))
 import Eselsohr.Id (CollectionId, renderCollectionId)
 import Eselsohr.Listing (Filter (..), Listing (..), Sizes (..), unlimited)
+import Eselsohr.SQLite (Only (..), Value (..))
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store (listArticles)
 import Eselsohr.Store.Runtime (Presented (..))
 import Eselsohr.Store.SQLite.Articles (StoreError (..))
@@ -26,8 +27,9 @@ import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, newBe
 import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromTimestamp)
 import Eselsohr.Store.SQLite.Create
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, mkCollectionDirectory, withExistingCollection)
+import Paths (createLongDirectory)
 import SqliteFixtures
-import System.Directory (createDirectory, createDirectoryIfMissing, doesPathExist, listDirectory, removeDirectory)
+import System.Directory (createDirectory, doesPathExist, listDirectory, removeDirectory)
 import System.FilePath ((</>))
 import System.Posix.Files (createSymbolicLink, fileMode, getFileStatus)
 import Test.Tasty (TestTree, testGroup)
@@ -40,7 +42,7 @@ createTests =
         [ testCase "a new collection has its identity, schema, and one owner grant" . withDirectory $ \_ root -> do
             bearer <- requireRight =<< createCollection getEntropy root
             rows <- requireRight =<< withExistingCollection root (bearerCollection bearer) grantRows
-            rows @?= ([[SQLBlob (bearerHash bearer), SQLNull, SQLNull, SQLNull, SQLInteger 0, SQLNull, SQLNull, SQLNull]], [Only 9])
+            rows @?= ([[Blob (bearerHash bearer), Null, Null, Null, Integer 0, Null, Null, Null]], [Only 9])
         , testCase "the file is readable and writable by its owner only" . withDirectory $ \_ root -> do
             bearer <- requireRight =<< createCollection getEntropy root
             status <- getFileStatus (pathOf root (bearerCollection bearer))
@@ -64,7 +66,7 @@ createTests =
             bearer <- requireRight =<< createCollection randomBytes root
 
             renderCollectionId (bearerCollection bearer) @?= "c0c1c2c3-c4c5-46c7-88c9-cacbcccdcecf"
-            rootIdentifierOf root bearer >>= (@?= [[SQLBlob (ByteString.pack ([0xd0 .. 0xd5] <> [0x46, 0xd7, 0x98] <> [0xd9 .. 0xdf]))]])
+            rootIdentifierOf root bearer >>= (@?= [[Blob (ByteString.pack ([0xd0 .. 0xd5] <> [0x46, 0xd7, 0x98] <> [0xd9 .. 0xdf]))]])
             Base64.decodeUnpadded (encodedSecret bearer) @?= Right (ByteString.pack [0xe0 .. 0xff])
         , testCase "a generator that returns a wrong number of bytes creates no file" . withDirectory $ \directory root ->
             forM_ [min 15, min 31, (+ 1)] $ \wrong -> do
@@ -87,9 +89,8 @@ createTests =
             root <- requireRight =<< mkCollectionDirectory (osPath (directory </> "gone"))
             removeDirectory (directory </> "gone")
             createCollectionWith root collection (validRoot collection) >>= (@?= Left CreateUnavailable)
-        , testCase "a path that is too long for SQLite leaves no file" . withDirectory $ \directory _ -> do
-            let deep = foldl (</>) directory (replicate 3 (replicate 200 'd'))
-            createDirectoryIfMissing True deep
+        , testCase "a path that is too long leaves no file" . withDirectory $ \directory _ -> do
+            deep <- createLongDirectory 1010 directory
             root <- requireRight =<< mkCollectionDirectory (osPath deep)
             createCollectionWith root collection (validRoot collection) >>= (@?= Left CreateUnavailable)
             listDirectory deep >>= (@?= [])
@@ -119,7 +120,7 @@ createTests =
             SQL.execute_ connection "CREATE TABLE scratch (value INTEGER)"
             SQL.execute_ connection "DROP TABLE scratch"
 
-            SQL.withConnection path $ \reader -> do
+            withConnection path $ \reader -> do
                 SQL.execute_ reader "BEGIN"
                 SQL.query_ reader "SELECT count(*) FROM sqlite_schema" >>= (@?= [Only (0 :: Int)])
                 await (storeCollection connection collection (validRoot collection)) >>= (@?= Left StoreBusy)
@@ -143,7 +144,7 @@ fixedBearer :: CollectionId -> Bearer
 fixedBearer owner = valid (newBearer owner (ByteString.replicate 32 9))
 
 -- | Every field of the stored grants except the identifier, and the number of permission rows.
-grantRows :: SQL.Connection -> IO ([[SQLData]], [Only Int])
+grantRows :: SQL.Connection -> IO ([[Value]], [Only Int])
 grantRows connection = do
     grants <- SQL.query_ connection "SELECT token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time, additions_left FROM capability"
     permissions <- SQL.query_ connection "SELECT count(*) FROM capability_permission"
@@ -152,7 +153,7 @@ grantRows connection = do
 encodedSecret :: Bearer -> ByteString.ByteString
 encodedSecret = encodeUtf8 . Text.takeWhileEnd (/= '.') . renderBearer
 
-rootIdentifierOf :: CollectionDirectory -> Bearer -> IO [[SQLData]]
+rootIdentifierOf :: CollectionDirectory -> Bearer -> IO [[Value]]
 rootIdentifierOf root bearer =
     requireRight =<< withExistingCollection root (bearerCollection bearer) (`SQL.query_` "SELECT id FROM capability")
 

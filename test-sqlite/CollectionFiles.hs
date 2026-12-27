@@ -42,10 +42,11 @@ import Data.ByteString.Builder (Builder, byteString, word32BE)
 import Data.List (sort)
 import Data.Text qualified as Text
 import Data.Word (Word32)
-import Database.SQLite.Simple (Connection, Only (..), SQLData)
-import Database.SQLite.Simple qualified as SQL
+import Database (withConnection, withTransaction)
 import Eselsohr.Article (ArticleState (..), mkTitle, newArticle, setReadState)
 import Eselsohr.Id (CollectionId, parseArticleId)
+import Eselsohr.SQLite (Connection, Only (..), Value)
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.SQLite.Codec (StoredArticle (..), toCollectionBytes)
 import Eselsohr.Store.SQLite.Delete (deleteCollection)
 import Eselsohr.Store.SQLite.Lock (ExclusiveLock, holdExclusiveLock)
@@ -88,7 +89,7 @@ withCollections use = withStoredFile $ \root -> do
 -- | The bytes of a collection with every kind of grant and several pages of articles, where the last page of the file belongs to an article.
 filledCollection :: IO ByteString
 filledCollection = withTree $ \connection -> do
-    SQL.withTransaction connection (mapM_ (insertArticle connection) longArticles)
+    withTransaction connection (mapM_ (insertArticle connection) longArticles)
     databasePath connection >>= ByteString.readFile
 
 longArticles :: [StoredArticle]
@@ -116,12 +117,12 @@ pathIn root = pathOf root collection
 ------------------------------------------------------------------------
 
 -- | Run the statements on one connection with the defaults of SQLite, so foreign keys aren’t enforced, and a PRAGMA applies to the statements after it.
-change :: [SQL.Query] -> FilePath -> IO ()
-change statements path = SQL.withConnection path $ \connection -> forM_ statements $ \statement ->
-    SQL.query_ connection statement :: IO [[SQLData]]
+change :: [SQL.Statement] -> FilePath -> IO ()
+change statements path = withConnection path $ \connection -> forM_ statements $ \statement ->
+    SQL.query_ connection statement :: IO [[Value]]
 
 setIdentity :: CollectionId -> FilePath -> IO ()
-setIdentity identity path = SQL.withConnection path $ \connection ->
+setIdentity identity path = withConnection path $ \connection ->
     SQL.execute connection "UPDATE collection_meta SET collection_id = ?" (Only (toCollectionBytes identity))
 
 -- | Add 60 articles, whose titles start with “Filler”, on several pages and in another order than the one of their identifiers.
@@ -136,11 +137,10 @@ addFillers stored =
 deleteStored :: (HasCallStack) => FilePath -> IO ()
 deleteStored path = withFileAt path (\connection -> deleteCollection (holderOf connection 1)) >>= (@?= Right (Right ()))
 
--- | Run an action inside a transaction whose changes are partly in the file already, and undo them afterward.
-duringWrite :: Connection -> SQL.Query -> IO a -> IO a
+-- | Run an action inside a transaction with this change, and undo it afterward.
+duringWrite :: Connection -> SQL.Statement -> IO a -> IO a
 duringWrite stored statement action = do
-    -- With so little memory, SQLite writes changed pages to the file before the commit.
-    mapM_ (SQL.execute_ stored) ["PRAGMA cache_size = 1", "BEGIN IMMEDIATE", statement]
+    mapM_ (SQL.execute_ stored) ["BEGIN IMMEDIATE", statement]
     action <* SQL.execute_ stored "ROLLBACK"
 
 -- | The first sector of a journal for a database with pages of 4096 bytes, with the number of its records, as described at <https://www.sqlite.org/fileformat2.html#the_rollback_journal>.
@@ -161,7 +161,7 @@ journalMagic = byteString (ByteString.pack [0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 
 ------------------------------------------------------------------------
 
 -- | All rows of all tables, with the numbers by which SQLite orders them.
-rows :: Connection -> IO [[[SQLData]]]
+rows :: Connection -> IO [[[Value]]]
 rows connection =
     forM
         [ "SELECT rowid, * FROM collection_meta"
@@ -194,7 +194,7 @@ alone :: (HasCallStack) => CollectionDirectory -> IO ExclusiveLock
 alone root = holdExclusiveLock root >>= requireRight
 
 -- | Hold a lock while an action waits for it, for longer than a request would.
-withLongLock :: (HasCallStack) => Connection -> SQL.Query -> IO a -> IO a
+withLongLock :: (HasCallStack) => Connection -> SQL.Statement -> IO a -> IO a
 withLongLock stored begin action = do
     SQL.execute_ stored begin
     blockedUntil (threadDelay (ceiling (1.4 * waitSeconds requestWait * 1000000)) >> SQL.execute_ stored "ROLLBACK") action

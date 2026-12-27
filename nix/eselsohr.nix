@@ -13,7 +13,6 @@
   crypton-x509-store,
   crypton-x509-system,
   crypton-x509-validation,
-  direct-sqlite,
   directory,
   filepath,
   http-client,
@@ -27,7 +26,6 @@
   process,
   ram,
   sqlite,
-  sqlite-simple,
   tasty,
   tasty-hunit,
   tasty-quickcheck,
@@ -57,7 +55,6 @@ mkDerivation {
     cryptohash-sha256
     crypton-x509-store
     crypton-x509-validation
-    direct-sqlite
     directory
     filepath
     http-client
@@ -67,7 +64,6 @@ mkDerivation {
     network
     network-uri
     os-string
-    sqlite-simple
     tasty
     tasty-hunit
     text
@@ -104,7 +100,6 @@ mkDerivation {
     crypton
     crypton-x509
     crypton-x509-store
-    direct-sqlite
     directory
     filepath
     http-client
@@ -112,7 +107,6 @@ mkDerivation {
     network
     process
     ram
-    sqlite-simple
     tasty
     tasty-hunit
     tasty-quickcheck

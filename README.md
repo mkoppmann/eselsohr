@@ -41,6 +41,8 @@ But within the IO data type, any side effect can happen.
 The libraries of Eselsohr therefore never choose the clock, the network, or a directory themselves, but get them as arguments.
 This limits mistakes, but doesn’t stop somebody who controls the whole process.
 
+Instead of using dependencies with unknown maintenance guarantees, we write our own minimal [bindings to SQLite](docs/architecture.md#storage) that only provide what we need.
+
 ## Try Eselsohr
 
 If you have [Nix](https://nixos.org/download/) with [Flakes](https://wiki.nixos.org/wiki/Flakes), these commands start Eselsohr on your own machine:

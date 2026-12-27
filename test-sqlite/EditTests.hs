@@ -11,10 +11,11 @@ import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
-import Database.SQLite.Simple (Connection, Only (..))
-import Database.SQLite.Simple qualified as SQL
+import Database (withTransaction)
 import Eselsohr.Article
 import Eselsohr.Capability
+import Eselsohr.SQLite (Connection, Only (..))
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store (EditResult (..))
 import Eselsohr.Store.SQLite.Articles
 import Eselsohr.Store.SQLite.Codec
@@ -79,7 +80,7 @@ permissionTests =
                     [revision] <- map storedRevision . filter ((== articleIdentifier) . articleId . storedArticle) <$> storedArticles connection
                     result <- editArticle holder articleIdentifier (NonEmpty.fromList [choose values | (permission, values) <- everyChange, permission `elem` needed]) revision
                     (permissions, needed, result) @?= (permissions, needed, if all (`elem` permissions) (ReadArticles : needed) then Right Edited else Left StoreDenied)
-                SQL.withTransaction connection $ do
+                withTransaction connection $ do
                     SQL.execute_ connection "DELETE FROM article WHERE revision <> 7"
                     insertArticle connection articleFixture
         , testCase "a link to one article edits only this one" . withBoth $ \connection _ -> do
@@ -115,7 +116,7 @@ revisionTests =
             result @?= (Right Edited, Right EditConflict)
             assertArticle connection (StoredArticle (rename newTitle (storedArticle articleFixture)) 1)
         , testCase "only an edit to the stored values is possible at the last revision" . withBoth $ \connection owner -> do
-            SQL.execute connection "UPDATE article SET revision = ? WHERE id = ?" (lastRevision - 1, toArticleBytes articleIdentifier)
+            SQL.execute connection "UPDATE article SET revision = ? WHERE id = ?" (maxBound - 1 :: Int64, toArticleBytes articleIdentifier)
             editArticle owner articleIdentifier (NewTitle newTitle :| []) (lastRevision - 1) >>= (@?= Right Edited)
             editArticle owner articleIdentifier (NewTitle (articleTitle (storedArticle articleFixture)) :| []) lastRevision >>= (@?= Left StoreCorrupt)
             before <- totalChanges connection

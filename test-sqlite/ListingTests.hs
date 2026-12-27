@@ -11,12 +11,12 @@ import Control.Monad (forM, forM_, (>=>))
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Database.SQLite.Simple (Only (..))
-import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Article
 import Eselsohr.Capability
 import Eselsohr.Id
 import Eselsohr.Listing
+import Eselsohr.SQLite (Only (..))
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.SQLite.Articles
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)

@@ -12,10 +12,10 @@ import Data.List (subsequences)
 import Data.Set qualified as Set
 import Data.Text qualified as Text
 import Data.Time (UTCTime (..), addUTCTime, fromGregorian, picosecondsToDiffTime)
-import Database.SQLite.Simple (Connection, Only (..))
-import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Article
 import Eselsohr.Capability (GrantSnapshot (..), OneTime (..), Permission (..))
+import Eselsohr.SQLite (Connection, Only (..))
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.SQLite.Codec
 import SqliteFixtures
 import Test.Tasty (TestTree, localOption, testGroup)
@@ -220,12 +220,12 @@ sqlTests =
             let fields = selected row
             forM_ (zip [0 ..] fields) $ \(index, field) -> do
                 let wrong = case field of
-                        SQL.SQLText _ -> SQL.SQLInteger 1
-                        _ -> SQL.SQLText "private stored value"
-                forM_ [wrong, SQL.SQLNull] $ \replacement ->
+                        SQL.Text _ -> SQL.Integer 1
+                        _ -> SQL.Text "private stored value"
+                forM_ [wrong, SQL.Null] $ \replacement ->
                     queryArticle connection (take index fields <> [replacement] <> drop (index + 1) fields) >>= assertLeft InvalidValue
             catchConversionErrors (SQL.query_ connection "SELECT 'private stored value'" :: IO [ArticleRow]) >>= assertLeft InvalidValue
-            catchConversionErrors (SQL.query connection "SELECT ?, ?, ?, ?, ?, ?, ?, ?" (fields <> [SQL.SQLText "extra"]) :: IO [ArticleRow]) >>= assertLeft InvalidValue
+            catchConversionErrors (SQL.query connection "SELECT ?, ?, ?, ?, ?, ?, ?, ?" (fields <> [SQL.Text "extra"]) :: IO [ArticleRow]) >>= assertLeft InvalidValue
         , testCase "invalid values remain a distinct checked decoding step" . withDatabase $ \connection -> do
             row <- requireRight (toArticleRow articleFixture)
             [invalid] <- requireRight =<< queryArticle connection (selected row{rowState = "secret invalid state"})
@@ -234,22 +234,22 @@ sqlTests =
             catchConversionErrors (SQL.query_ connection "SELECT CAST(x'ff' AS TEXT)" :: IO [Only Text.Text]) >>= assertLeft InvalidValue
         , testCase "wrong grant column types return InvalidValue" . withDatabase $ \connection -> do
             row <- requireRight (toGrantRow childFixture)
-            let fields = SQL.toRow row <> [SQL.SQLText "read"]
+            let fields = SQL.toRow row <> [SQL.Text "read"]
             forM_ [0 .. 9] $ \index ->
-                catchConversionErrors (SQL.query connection "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?" (take index fields <> [SQL.SQLFloat 1.5] <> drop (index + 1) fields) :: IO [GrantRow]) >>= assertLeft InvalidValue
+                catchConversionErrors (SQL.query connection "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?" (take index fields <> [SQL.Real 1.5] <> drop (index + 1) fields) :: IO [GrantRow]) >>= assertLeft InvalidValue
         , testCase "unexpected, SQL, and cancellation exceptions propagate" . withDatabase $ \connection -> do
             try @CallbackFailure (catchConversionErrors (throwIO CallbackFailure :: IO ())) >>= (@?= Left CallbackFailure)
             try @AsyncException (catchConversionErrors (throwIO ThreadKilled :: IO ())) >>= (@?= Left ThreadKilled)
-            result <- try @SQL.SQLError . catchConversionErrors $ (SQL.query_ connection "SELECT * FROM missing" :: IO [ArticleRow])
+            result <- try @SQL.DatabaseError . catchConversionErrors $ (SQL.query_ connection "SELECT * FROM missing" :: IO [ArticleRow])
             case result of
                 Left _ -> pure ()
                 Right _ -> assertFailure "SQL exception was swallowed"
         ]
 
-selected :: ArticleRow -> [SQL.SQLData]
-selected row = SQL.toRow (rowArticleId row, rowTitle row, rowUrl row, rowTags row, rowState row, rowCreatedAt row, rowRevision row)
+selected :: ArticleRow -> [SQL.Value]
+selected row = [SQL.toValue (rowArticleId row), SQL.toValue (rowTitle row), SQL.toValue (rowUrl row), SQL.toValue (rowTags row), SQL.toValue (rowState row), SQL.toValue (rowCreatedAt row), SQL.toValue (rowRevision row)]
 
-queryArticle :: Connection -> [SQL.SQLData] -> IO (Either CodecError [ArticleRow])
+queryArticle :: Connection -> [SQL.Value] -> IO (Either CodecError [ArticleRow])
 queryArticle connection fields = catchConversionErrors (SQL.query connection "SELECT ?, ?, ?, ?, ?, ?, ?" fields)
 
 malformedUuids :: [ByteString.ByteString]

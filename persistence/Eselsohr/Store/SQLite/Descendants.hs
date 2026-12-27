@@ -28,10 +28,10 @@ import Data.Bifunctor (first)
 import Data.Either (isRight)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
-import Database.SQLite.Simple (Only (..), (:.) (..))
 import Eselsohr.Authorization (Operation (..), decide, inspectBelow)
 import Eselsohr.Capability
 import Eselsohr.Id (CapabilityId)
+import Eselsohr.SQLite (FromRow (..), Only (..), column)
 import Eselsohr.Store (GrantSummary (..), LinkList (..), LinkTarget (..), ListedLink (..), summarize)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Internal.Authority (Authorized, Holder, authorizeChain, authorizeRevocation, followedBy, runReadTransaction, runWriteTransaction)
@@ -48,7 +48,10 @@ type role InspectionRequest nominal
 data InspectionRequest tx = InspectionRequest ValidChain Bool
 
 -- | A grant, and the title of its article if this may be read.
-type LinkRow = GrantRow :. Only (Maybe Text)
+data LinkRow = LinkRow GrantRow (Maybe Text)
+
+instance FromRow LinkRow where
+    fromRow = LinkRow <$> fromRow <*> column
 
 listLinks :: Holder -> IO (Either StoreError LinkList)
 listLinks holder =
@@ -82,7 +85,7 @@ describeLinks chain rows = do
     corrupt = first (const StoreCorrupt)
 
 describeLink :: LinkRow -> Either CodecError (GrantSnapshot, ListedLink)
-describeLink (row :. Only title) = do
+describeLink (LinkRow row title) = do
     StoredGrant grant _ petname <- fromGrantRow row
     name <- traverse fromLinkNameText petname
     target <- case grantScope grant of

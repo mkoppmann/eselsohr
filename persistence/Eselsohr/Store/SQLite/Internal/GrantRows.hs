@@ -12,7 +12,7 @@ module Eselsohr.Store.SQLite.Internal.GrantRows
     , deleteGrantRows
     ) where
 
-import Database.SQLite.Simple qualified as SQL
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.SQLite.Codec (GrantRow (..), StoredGrant, toGrantRow)
 import Eselsohr.Store.SQLite.Internal.Transaction (WriteTx, decoded, execute, executeMany)
 
@@ -20,7 +20,7 @@ import Eselsohr.Store.SQLite.Internal.Transaction (WriteTx, decoded, execute, ex
 A stored permission becomes an unknown one if a damaged index lists it for another grant, or if @group_concat@ would skip it, convert it, or make two of it.
 The tenth row is one more than there are permissions, so a grant with more rows is malformed.
 -}
-grantColumns :: SQL.Query
+grantColumns :: SQL.Statement
 grantColumns =
     """
     id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time, additions_left, (

@@ -12,8 +12,9 @@ import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
 import Data.Text qualified as Text
 import Data.Time (getCurrentTime)
-import Database.SQLite.Simple qualified as SQL
+import Database (withConnection)
 import Eselsohr.Id (parseCollectionId)
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.SQLite.Bearer (newBearer)
 import Eselsohr.Store.SQLite.Codec (fromTimestamp)
 import Executable
@@ -49,7 +50,7 @@ serveTests =
             exchangeStatus page @?= 200
             forM_ ["first", "second"] $ \name ->
                 assertBool (Char8.unpack name <> " is missing") (("href=\"https://example.com/" <> name <> "\"") `ByteString.isInfixOf` exchangeBody page)
-            stored <- SQL.withConnection (storedPath directory owner) $ \connection ->
+            stored <- withConnection (storedPath directory owner) $ \connection ->
                 SQL.query_ connection "SELECT created_at FROM article ORDER BY url"
             let times = [before] <> map (fromTimestamp . SQL.fromOnly) stored <> [after]
             assertBool (show times) (length times == 4 && and (zipWith (<) times (drop 1 times)))

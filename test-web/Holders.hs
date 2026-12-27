@@ -74,12 +74,13 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time (UTCTime, getCurrentTime)
-import Database.SQLite.Simple (Connection, Only (..), Query (..), SQLData)
-import Database.SQLite.Simple qualified as SQL
+import Database (statement, withTransaction)
 import Eselsohr.Article (Article (..), Title, mkTitle, parseTags, renderTag, retag, tagList)
 import Eselsohr.Capability (GrantSnapshot (..), OneTime (..), Permission, Scope (..))
 import Eselsohr.Id (CollectionId, parseCapabilityId, renderArticleId, renderCapabilityId, renderCollectionId)
 import Eselsohr.Link (OpeningValue (..))
+import Eselsohr.SQLite (Connection, Only (..), Value)
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.SQLite.Bearer (bearerCollection, bearerHash, newBearer, parseBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec (ArticleRow (..), GrantRow (..), StoredArticle (..), StoredGrant (..), fromCapabilityBytes, toArticleRow, toGrantRow)
@@ -187,7 +188,7 @@ addLinks :: Holder -> [Link] -> IO [Holder]
 addLinks holder links = withDatabase holder $ \connection -> do
     [(bytes, depth)] <- SQL.query connection "SELECT id, depth FROM capability WHERE token_hash = ?" (Only (hashOf holder))
     parent <- requireRight (fromCapabilityBytes bytes)
-    SQL.withTransaction connection . forM links $ \link -> do
+    withTransaction connection . forM links $ \link -> do
         bearer <- random 32 >>= requireJust . newBearer collection
         identifier <- random 6 >>= requireJust . parseCapabilityId . ("123e4567-e89b-42d3-a456-" <>) . Text.pack . concatMap (printf "%02x") . ByteString.unpack
         let scope = maybe WholeCollection (OneArticle . articleId) (onlyFor link)
@@ -240,7 +241,7 @@ identifierOf = renderArticleId . articleId
 -- | Store the articles as new ones.
 store :: Holder -> [Article] -> IO ()
 store holder articles = withDatabase holder $ \connection ->
-    SQL.withTransaction connection . forM_ articles $ \added -> do
+    withTransaction connection . forM_ articles $ \added -> do
         row <- requireRight (toArticleRow (StoredArticle added 0))
         SQL.execute connection "INSERT INTO article (id, title, title_folded, url, state, created_at, revision) VALUES (?, ?, ?, ?, ?, ?, ?)" row
         SQL.executeMany connection "INSERT INTO article_tag (article_id, tag) VALUES (?, ?)" [(rowArticleId row, renderTag tag) | tag <- tagList (articleTags added)]
@@ -332,4 +333,4 @@ unchanged holder action = do
   where
     stored = withDatabase holder $ \connection -> do
         tables <- SQL.query_ connection "SELECT name FROM sqlite_schema WHERE type = 'table'"
-        forM tables $ \(Only table) -> (table,) <$> (SQL.query_ connection (Query ("SELECT * FROM " <> table)) :: IO [[SQLData]])
+        forM tables $ \(Only table) -> (table,) <$> (SQL.query_ connection (statement ("SELECT * FROM " <> table)) :: IO [[Value]])

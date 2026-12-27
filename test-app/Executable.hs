@@ -67,8 +67,9 @@ import Data.String (IsString (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8)
-import Database.SQLite.Simple qualified as SQL
+import Database (withConnection)
 import Eselsohr.Id (renderCollectionId)
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, parseBearer)
 import Eselsohr.Store.SQLite.Wait (Wait (..), requestWait)
 import System.Directory (createDirectory, doesFileExist, findExecutable, listDirectory)
@@ -215,18 +216,18 @@ backUp directory owner = do
 
 -- | The titles in the file of a collection or of a backup.
 titles :: FilePath -> IO [Text]
-titles file = SQL.withConnection file $ \connection -> map SQL.fromOnly <$> SQL.query_ connection "SELECT title FROM article"
+titles file = withConnection file $ \connection -> map SQL.fromOnly <$> SQL.query_ connection "SELECT title FROM article"
 
 ------------------------------------------------------------------------
 -- Changes of a file
 ------------------------------------------------------------------------
 
 -- | Change the file of a collection or of a backup, as another program or a damaged disk could. These are queries, because some statements return a row.
-change :: FilePath -> [SQL.Query] -> IO ()
-change file statements = SQL.withConnection file $ \connection ->
-    forM_ statements $ \statement -> SQL.query_ connection statement :: IO [[SQL.SQLData]]
+change :: FilePath -> [SQL.Statement] -> IO ()
+change file statements = withConnection file $ \connection ->
+    forM_ statements $ \statement -> SQL.query_ connection statement :: IO [[SQL.Value]]
 
-newerSchema, otherCollection, writeAheadLog, missingIndex, strayTag, withoutLinks :: [SQL.Query]
+newerSchema, otherCollection, writeAheadLog, missingIndex, strayTag, withoutLinks :: [SQL.Statement]
 newerSchema = ["PRAGMA user_version = 2"]
 -- The identifier is 'someCollection'.
 otherCollection = ["UPDATE collection_meta SET collection_id = x'123e4567e89b42d3a456426614174000'"]

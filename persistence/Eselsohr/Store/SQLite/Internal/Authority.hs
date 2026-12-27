@@ -33,11 +33,11 @@ import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Time (UTCTime)
-import Database.SQLite.Simple (Connection, Only (..))
-import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Authorization (Operation (..), PolicyError (..), decide)
 import Eselsohr.Capability
 import Eselsohr.Id (CapabilityId)
+import Eselsohr.SQLite (Connection, Only (..))
+import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Internal.GrantRows (grantColumns)
@@ -157,7 +157,7 @@ loadChain incomplete remaining grant = case grantParentId grant of
         NonEmpty.cons grant <$> loadChain incomplete (remaining - 1) ancestor
 
 -- | Load the grant whose column contains these bytes, with its permissions but without a check of its parents or its deadline.
-findGrant :: SQL.Query -> ByteString -> Tx mode tx (Maybe GrantSnapshot)
+findGrant :: SQL.Statement -> ByteString -> Tx mode tx (Maybe GrantSnapshot)
 findGrant column bytes = do
     rows <- query ("SELECT " <> grantColumns <> " FROM capability WHERE " <> column <> " = ? LIMIT 2") (Only bytes)
     case rows of

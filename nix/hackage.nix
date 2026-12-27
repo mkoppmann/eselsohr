@@ -2,28 +2,6 @@
 {
   index-state = "2026-12-23T23:49:41Z";
   packages = {
-    Only =
-      {
-        mkDerivation,
-        base,
-        deepseq,
-        lib,
-      }:
-      mkDerivation {
-        pname = "Only";
-        version = "0.1";
-        sha256 = "ab7aa193e8c257d3bda6b0b3c1cbcf74cdaa85ab08cb20c2dd62ba248c1ab265";
-        revision = "2";
-        editedCabalFile = "01rvhsm4gyvjpgakrj7nzlfb1bjhkkx87xj3hng2x00g3qc3s0y6";
-        libraryHaskellDepends = [
-          base
-          deepseq
-        ];
-        doHaddock = false;
-        doCheck = false;
-        description = "The 1-tuple type or single-value \"collection\"";
-        license = lib.licenses.bsd3;
-      };
     QuickCheck =
       {
         mkDerivation,
@@ -563,57 +541,6 @@
         doCheck = false;
         homepage = "https://github.com/blaze-builder/blaze-builder";
         description = "Efficient buffered output";
-        license = lib.licenses.bsd3;
-      };
-    blaze-textual =
-      {
-        mkDerivation,
-        base,
-        blaze-builder,
-        bytestring,
-        double-conversion,
-        ghc-prim,
-        integer-gmp,
-        lib,
-        old-locale,
-        QuickCheck,
-        test-framework,
-        test-framework-quickcheck2,
-        text,
-        vector,
-      }:
-      mkDerivation {
-        pname = "blaze-textual";
-        version = "0.2.3.1";
-        sha256 = "dd2acac978433e4001302190e530829707203febbc664966c3d347ecac5717b2";
-        configureFlags = [
-          "-f-developer"
-          "-f-integer-simple"
-          "-fnative"
-        ];
-        libraryHaskellDepends = [
-          base
-          blaze-builder
-          bytestring
-          ghc-prim
-          integer-gmp
-          old-locale
-          text
-          vector
-        ];
-        testHaskellDepends = [
-          base
-          blaze-builder
-          bytestring
-          double-conversion
-          QuickCheck
-          test-framework
-          test-framework-quickcheck2
-        ];
-        doHaddock = false;
-        doCheck = false;
-        homepage = "http://github.com/swamp-agr/blaze-textual";
-        description = "Fast rendering of common datatypes";
         license = lib.licenses.bsd3;
       };
     bluefin =
@@ -1411,51 +1338,6 @@
         doCheck = false;
         description = "A class for types with a default value (compatibility shim)";
         license = lib.meta.getLicenseFromSpdxId "BSD-3-Clause";
-      };
-    direct-sqlite =
-      {
-        mkDerivation,
-        base,
-        base16-bytestring,
-        bytestring,
-        directory,
-        HUnit,
-        lib,
-        temporary,
-        text,
-      }:
-      mkDerivation {
-        pname = "direct-sqlite";
-        version = "2.3.29";
-        sha256 = "5f2ace38a7a926363fe72b1ad882764d68333bba88709c0f8f036d26c9b4d0af";
-        configureFlags = [
-          "-f-dbstat"
-          "-f-fulltextsearch"
-          "-fhaveusleep"
-          "-fjson1"
-          "-f-mathfunctions"
-          "-f-systemlib"
-          "-f-urifilenames"
-        ];
-        libraryHaskellDepends = [
-          base
-          bytestring
-          text
-        ];
-        testHaskellDepends = [
-          base
-          base16-bytestring
-          bytestring
-          directory
-          HUnit
-          temporary
-          text
-        ];
-        doHaddock = false;
-        doCheck = false;
-        homepage = "https://github.com/IreneKnapp/direct-sqlite";
-        description = "Low-level binding to SQLite3. Includes UTF8 and BLOB support.";
-        license = lib.licenses.bsd3;
       };
     ech-config =
       {
@@ -2314,24 +2196,6 @@
         description = "URI manipulation";
         license = lib.licenses.bsd3;
       };
-    old-locale =
-      {
-        mkDerivation,
-        base,
-        lib,
-      }:
-      mkDerivation {
-        pname = "old-locale";
-        version = "1.0.0.7";
-        sha256 = "dbaf8bf6b888fb98845705079296a23c3f40ee2f449df7312f7f7f1de18d7b50";
-        revision = "2";
-        editedCabalFile = "04b9vn007hlvsrx4ksd3r8r3kbyaj2kvwxchdrmd4370qzi8p6gs";
-        libraryHaskellDepends = [ base ];
-        doHaddock = false;
-        doCheck = false;
-        description = "locale library";
-        license = lib.licenses.bsd3;
-      };
     optparse-applicative =
       {
         mkDerivation,
@@ -2854,60 +2718,6 @@
         doCheck = false;
         description = "Fast Splittable PRNG";
         license = lib.meta.getLicenseFromSpdxId "BSD-3-Clause";
-      };
-    sqlite-simple =
-      {
-        mkDerivation,
-        attoparsec,
-        base,
-        base16-bytestring,
-        blaze-builder,
-        blaze-textual,
-        bytestring,
-        containers,
-        direct-sqlite,
-        exceptions,
-        HUnit,
-        lib,
-        Only,
-        template-haskell,
-        text,
-        time,
-        transformers,
-      }:
-      mkDerivation {
-        pname = "sqlite-simple";
-        version = "0.4.19.0";
-        sha256 = "38727d16060909a2b65c15914ba58a68d88fe9919c547078e701e50635e9323a";
-        libraryHaskellDepends = [
-          attoparsec
-          base
-          blaze-builder
-          blaze-textual
-          bytestring
-          containers
-          direct-sqlite
-          exceptions
-          Only
-          template-haskell
-          text
-          time
-          transformers
-        ];
-        testHaskellDepends = [
-          base
-          base16-bytestring
-          bytestring
-          direct-sqlite
-          HUnit
-          text
-          time
-        ];
-        doHaddock = false;
-        doCheck = false;
-        homepage = "http://github.com/nurpax/sqlite-simple";
-        description = "Mid-Level SQLite client library";
-        license = lib.licenses.bsd3;
       };
     streaming-commons =
       {
@@ -3667,95 +3477,6 @@
         homepage = "https://github.com/HeinrichApfelmus/vault";
         description = "a persistent store for values of arbitrary types";
         license = lib.meta.getLicenseFromSpdxId "BSD-3-Clause";
-      };
-    vector =
-      {
-        mkDerivation,
-        base,
-        base-orphans,
-        deepseq,
-        doctest,
-        lib,
-        primitive,
-        QuickCheck,
-        random,
-        tasty,
-        tasty-bench,
-        tasty-hunit,
-        tasty-inspection-testing,
-        tasty-quickcheck,
-        template-haskell,
-        transformers,
-        vector-stream,
-      }:
-      mkDerivation {
-        pname = "vector";
-        version = "0.13.2.0";
-        sha256 = "28f203c786cbf8ac6dc3fea3378ec36f34173d505fb4a1dd60fc8418ad91c423";
-        revision = "5";
-        editedCabalFile = "0hk93sac2m7svblxkcy0k00x8zh5nl0gs55ki6ncwcgfh3jjvh9y";
-        configureFlags = [
-          "-fboundschecks"
-          "-f-internalchecks"
-          "-f-unsafechecks"
-          "-f-wall"
-        ];
-        libraryHaskellDepends = [
-          base
-          deepseq
-          primitive
-          random
-          tasty
-          vector-stream
-        ];
-        testHaskellDepends = [
-          base
-          base-orphans
-          doctest
-          primitive
-          QuickCheck
-          random
-          tasty
-          tasty-hunit
-          tasty-inspection-testing
-          tasty-quickcheck
-          template-haskell
-          transformers
-        ];
-        benchmarkHaskellDepends = [
-          base
-          random
-          tasty
-          tasty-bench
-        ];
-        doHaddock = false;
-        doCheck = false;
-        homepage = "https://github.com/haskell/vector";
-        description = "Efficient Arrays";
-        license = lib.meta.getLicenseFromSpdxId "BSD-3-Clause";
-      };
-    vector-stream =
-      {
-        mkDerivation,
-        base,
-        ghc-prim,
-        lib,
-      }:
-      mkDerivation {
-        pname = "vector-stream";
-        version = "0.1.0.1";
-        sha256 = "d0f507334bdea5431a2f07f525a97f29e76522c32210f5de6d5a2b4f1d42bf7c";
-        revision = "4";
-        editedCabalFile = "17i8x8vsnb853pagq4zsm6zfgv4zdxk8j1b42ylnj8f72ggycfs8";
-        libraryHaskellDepends = [
-          base
-          ghc-prim
-        ];
-        doHaddock = false;
-        doCheck = false;
-        homepage = "https://github.com/haskell/vector";
-        description = "Efficient Streams";
-        license = lib.licenses.bsd3;
       };
     wai =
       {
