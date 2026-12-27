@@ -20,8 +20,7 @@ After an invalid title or invalid tags, it keeps the submitted revision, so an a
 -}
 module Eselsohr.Web.Page
     ( Readable (..)
-    , PageExtras (..)
-    , plainPage
+    , Occasion (..)
     , renderBearerPage
     ) where
 
@@ -36,17 +35,17 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (defaultTimeLocale, formatTime)
 import Eselsohr.Article (Article (..), ArticleState (..), Tag, renderTag, renderTags, renderTitle, tagList)
-import Eselsohr.Capability (Permission (ReadArticles), Scope (..))
+import Eselsohr.Capability (Scope (..))
 import Eselsohr.Id (ArticleId, renderArticleId)
 import Eselsohr.Link (LinkScope (..))
 import Eselsohr.Listing (Filter (..), Limits (..), Listing (..), Sizes (..), View (..), listingPages, noLimits, renderSearchText, withNeighbors)
 import Eselsohr.Store (DescribedGrant (..), GrantSummary (..), Revised (..))
 import Eselsohr.Web.Address (articleAddress, articleAnchor, articlePlace, linksAddress, listAddress)
-import Eselsohr.Web.Form (AddInput (..), AddProblem (..), EditField (..), EditInput (..), EditProblem (..), LinkProblem (..), RejectedEdit (..), emptyAddInput, rejectedArticle, renderEdition, submittedText)
+import Eselsohr.Web.Form (AddField (..), AddInput (..), AddProblem (..), EditField (..), EditInput (..), EditProblem (..), LinkProblem (..), RejectedEdit (..), TitleRule (..), rejectedArticle, renderEdition, submittedText)
 import Eselsohr.Web.Html (ariaLabel, describedBy, document, hiddenField, invalidValue, pageLinks, pageTitle, unknownLanguage)
 import Eselsohr.Web.Offer
 import Eselsohr.Web.Route (Action (..), actionPath, bearerPath)
-import Eselsohr.Web.View (renderView, viewFields)
+import Eselsohr.Web.View (Notice (..), renderView, viewFields)
 import Eselsohr.Web.Wording (additionsLeft, expiration)
 import Eselsohr.WebUrl (renderWebUrl, urlHost)
 import Lucid
@@ -59,49 +58,43 @@ data Readable
     | ReadableCollection (Listing (Revised Article))
     | ReadableArticle (Maybe (Revised Article))
 
--- | Whether the title of a new article may stay empty, and what a submission led to: the notice about an addition or an opened link, or the values that were not applied.
-data PageExtras = PageExtras
-    { extrasTitleOptional :: Bool
-    , extrasSubmitted :: Bool
-    , extrasOpened :: Bool
-    , extrasInput :: AddInput
-    , extrasRejected :: Maybe RejectedEdit
-    , extrasLink :: Maybe LinkProblem
-    }
+-- | What led to the page of the bearer: a visit with the notices of its address, or a submission that changed nothing.
+data Occasion
+    = Visited [Notice]
+    | AdditionRejected AddInput AddProblem
+    | EditRejected RejectedEdit
+    | NoLinkCreated LinkProblem
 
-plainPage :: PageExtras
-plainPage = PageExtras False False False emptyAddInput Nothing Nothing
-
-renderBearerPage :: Text -> PageExtras -> DescribedGrant -> Readable -> LazyByteString
-renderBearerPage bearer extras (DescribedGrant instant grant) readable = renderBS . document title heading $ do
-    when (extrasSubmitted extras) $ p_ [class_ "notice"] (if canRead then "Your article was added." else "Your article was added, unless the collection already contained its URL. This link doesn’t show the articles.")
-    -- A bookmark can contain the address with this notice, so it is also true later.
-    when (extrasOpened extras) $ p_ [class_ "notice"] "Keep the address of this page, for example as a bookmark. It works for everyone who has it, but the one-time link no longer does."
-    mapM_ (p_ [class_ "error"] . linkProblemText) (extrasLink extras)
-    -- The listing for a rejected edit is the page of its article, unless this no longer exists.
-    forM_ (extrasRejected extras) $ \rejected -> case (find (concerns rejected) articles, rejected) of
-        (Nothing, _) -> p_ [class_ "error"] "The article you edited no longer exists."
-        (Just (Revised article _), StaleState _) -> staleState bearer (listingView <$> listing) article
-        (Just _, RejectedInput _ _) -> mempty
+renderBearerPage :: Text -> TitleRule -> Occasion -> DescribedGrant -> Readable -> LazyByteString
+renderBearerPage bearer titleRule occasion (DescribedGrant instant grant) readable = renderBS . document title heading $ do
+    case occasion of
+        Visited notices -> mapM_ (p_ [class_ "notice"] . noticeText (mayReadArticles grant)) notices
+        -- The form shows the problem.
+        AdditionRejected _ _ -> mempty
+        -- The listing for a rejected edit is the page of its article, unless this no longer exists.
+        EditRejected edit -> case (find (concerns edit) articles, edit) of
+            (Nothing, _) -> p_ [class_ "error"] "The article you edited no longer exists."
+            (Just (Revised article _), StaleState _) -> staleState bearer (listingView <$> listing) article
+            (Just _, RejectedInput _ _) -> mempty
+        NoLinkCreated problem -> p_ [class_ "error"] (linkProblemText problem)
     mapM_ (\deadline -> p_ [class_ "quiet"] ("This link " <> toHtml (expiration instant deadline) <> ".")) (summaryExpiresAt grant)
     when mayAdd $
         if isUsedUp grant
-            then usedUpLink (extrasInput extras)
-            else addForm bearer (extrasTitleOptional extras) (summaryAdditionsLeft grant) (extrasInput extras) listing
+            then usedUpLink (fst <$> addition)
+            else addForm bearer titleRule (summaryAdditionsLeft grant) addition listing
     when (mayShare grant (ownScope grant)) . div_ [class_ "actions"] $ do
         shareButton bearer grant (listingView <$> listing)
         -- A grant without the button needs no list, because it can create no links, or only for articles that this page doesn’t show.
         when (mayInspectLinks grant) (a_ [href_ (linksAddress bearer 1)] "Created links")
     case readable of
         ReadableCollection list -> do
-            collectionList bearer (extrasRejected extras) grant list
+            collectionList bearer rejected grant list
             when (mayDeleteCollection grant) (div_ [class_ "actions"] (a_ [href_ (actionPath bearer DeleteCollection)] "Delete this collection"))
-        ReadableArticle _ -> articleList (extrasRejected extras) grant (map (formsOn bearer,) articles)
+        ReadableArticle _ -> articleList rejected grant (map (formsOn bearer,) articles)
         NothingReadable -> case summaryScope grant of
             OneArticle _ identifier | mayDeleteArticle grant identifier -> unseenArticle bearer identifier
             _ -> unless mayAdd (p_ "This link offers no actions on this page.")
   where
-    canRead = ReadArticles `Set.member` summaryPermissions grant
     mayAdd = mayAddArticles grant
     listing = case readable of
         ReadableCollection list -> Just list
@@ -110,9 +103,23 @@ renderBearerPage bearer extras (DescribedGrant instant grant) readable = renderB
         NothingReadable -> []
         ReadableCollection list -> listingArticles list
         ReadableArticle article -> toList article
-    unsaved = isJust (extrasRejected extras) || isJust (extrasLink extras) || not (null (inputProblems (extrasInput extras)))
+    addition = case occasion of
+        AdditionRejected input problem -> Just (input, problem)
+        _ -> Nothing
+    rejected = case occasion of
+        EditRejected edit -> Just edit
+        _ -> Nothing
+    unsaved = case occasion of
+        Visited _ -> False
+        _ -> True
     heading = if coversCollection grant then "Collection" else "Article"
     title = (if unsaved then "Not saved: " else "") <> maybe heading listTitle listing
+
+-- A bookmark can contain the address with a notice, so it is also true later.
+noticeText :: Bool -> Notice -> Html ()
+noticeText canRead = \case
+    ArticleSubmitted -> if canRead then "Your article was added." else "Your article was added, unless the collection already contained its URL. This link doesn’t show the articles."
+    LinkOpened -> "Keep the address of this page, for example as a bookmark. It works for everyone who has it, but the one-time link no longer does."
 
 linkProblemText :: LinkProblem -> Html ()
 linkProblemText = \case
@@ -137,54 +144,56 @@ hiddenView view = forM_ (viewFields view) $ \(name, value) -> hiddenField name (
 ------------------------------------------------------------------------
 
 -- | The add form, folded unless it has a message or the holder sees no articles in the collection.
-addForm :: Text -> Bool -> Maybe Natural -> AddInput -> Maybe (Listing (Revised Article)) -> Html ()
-addForm bearer titleOptional remaining input listing
+addForm :: Text -> TitleRule -> Maybe Natural -> Maybe (AddInput, AddProblem) -> Maybe (Listing (Revised Article)) -> Html ()
+addForm bearer titleRule remaining rejected listing
     | maybe 0 listingTotal listing == 0 = section_ $ do
         h2_ "Add an article"
         form
-    | otherwise = details_ [open_ "" | not (null (inputProblems input))] $ do
+    | otherwise = details_ [open_ "" | isJust rejected] $ do
         summary_ "Add an article"
         form
   where
     form = form_ [method_ "post", action_ (actionPath bearer AddArticle <> foldMap (renderView . listingView) listing)] $ do
-        when (FullCollection `elem` inputProblems input) $ p_ [class_ "error"] (problemText FullCollection)
+        when (problem == Just FullCollection) $ p_ [class_ "error"] "This collection is full, so nothing was added. It accepts articles again once enough others have been deleted."
         mapM_ (p_ [id_ "additions-left"] . toHtml . additionsLeft) remaining
-        field "url-problem" [InvalidUrl, StoredUrl] ["additions-left" | isJust remaining] "URL" [type_ "url", name_ "url", required_ "", maxlength_ "8192", value_ (inputUrl input)]
-        if titleOptional
-            then do
-                field "title-problem" [InvalidTitle] ["title-hint"] "Title (optional)" title
+        textField "url-problem" urlProblem ["additions-left" | isJust remaining] "URL" [type_ "url", name_ "url", required_ "", maxlength_ "8192", value_ (foldMap inputUrl input)]
+        case titleRule of
+            TitleRequired -> titled [] "Title" [required_ ""]
+            TitleOptional -> do
+                titled ["title-hint"] "Title (optional)" []
                 p_ [id_ "title-hint", class_ "quiet"] "Leave this empty to use the title of the web page, which can take a few seconds to find. If there is none, the title is the URL."
-            else field "title-problem" [InvalidTitle] [] "Title" (required_ "" : title)
         button_ [class_ "main"] "Add"
-    title = titleField (inputTitle input)
-    field identifier problems = textField identifier (message <$> find (`elem` problems) (inputProblems input))
-    message problem = do
-        if titleOptional && problem == InvalidTitle
-            then "The title can have at most 500 characters once spaces are joined, and no control characters."
-            else problemText problem
-        when (problem == StoredUrl) (mapM_ (\(place, Revised article _) -> articleLink bearer place article) (listing >>= listingFound))
+    (input, problem) = (fst <$> rejected, snd <$> rejected)
+    invalid field = case problem of
+        Just (InvalidEntries fields) -> field `elem` fields
+        _ -> False
+    urlProblem
+        | invalid UrlEntry = Just "The URL must be a complete http or https address, such as https://example.org/article, without a user name or a port other than the default."
+        | problem == Just StoredUrl = Just $ do
+            "This collection already contains an article with this URL, so nothing was added. The article keeps its title."
+            forM_ (listing >>= listingFound) $ \(place, Revised article _) -> articleLink bearer place article
+        | otherwise = Nothing
+    titled context label attributes = textField "title-problem" titleProblem context label (attributes <> titleField (foldMap inputTitle input))
+    titleProblem
+        | invalid TitleEntry = Just (if titleRule == TitleOptional then "The title can have at most 500 characters once spaces are joined, and no control characters." else invalidTitle)
+        | otherwise = Nothing
 
 {- | What stands in place of the add form once no addition is left, with a rejected submission, so that the holder doesn’t lose it.
 Its texts stand in fields, because they could otherwise pass for text of the page, and someone else can have written them.
 -}
-usedUpLink :: AddInput -> Html ()
-usedUpLink (AddInput url title problems)
-    | null problems = p_ (toHtml (additionsLeft 0))
-    | otherwise = do
-        p_ [class_ "error"] (problemText UsedUpLink)
+usedUpLink :: Maybe AddInput -> Html ()
+usedUpLink = \case
+    Nothing -> p_ (toHtml (additionsLeft 0))
+    Just (AddInput url title) -> do
+        p_ [class_ "error"] "This link can’t add any more articles, so nothing was added now. If you clicked twice, the first click may have added your article. Someone else who has this link may also have used it up. Ask the person who sent you the link whether your article was added."
         submitted "The URL you submitted" url
         submitted "The title you submitted" title
   where
     submitted :: Html () -> Text -> Html ()
     submitted label text = unless (Text.null (Text.strip text)) $ label_ (label >> " " >> input_ ([readonly_ ""] <> unknownLanguage <> [value_ text]))
 
-problemText :: AddProblem -> Html ()
-problemText = \case
-    InvalidUrl -> "The URL must be a complete http or https address, such as https://example.org/article, without a user name or a port other than the default."
-    InvalidTitle -> "The title must contain text, at most 500 characters once spaces are joined, and no control characters."
-    StoredUrl -> "This collection already contains an article with this URL, so nothing was added. The article keeps its title."
-    FullCollection -> "This collection is full, so nothing was added. It accepts articles again once enough others have been deleted."
-    UsedUpLink -> "This link can’t add any more articles, so nothing was added now. If you clicked twice, the first click may have added your article. Someone else who has this link may also have used it up. Ask the person who sent you the link whether your article was added."
+invalidTitle :: Html ()
+invalidTitle = "The title must contain text, at most 500 characters once spaces are joined, and no control characters."
 
 ------------------------------------------------------------------------
 -- Listed articles
@@ -347,7 +356,7 @@ editForm action rejected grant heading (Revised article stored) = articleForm "e
     when stale $
         div_ [id_ "stale-edit", class_ "error"] "This article changed after you opened the page, so your edit was not saved. Submit the form again to replace what is shown above with the values below."
     when (mayChangeTitle grant identifier) $
-        field TitleField "edit-title-problem" (problemText InvalidTitle) "Title" (required_ "" : titleField (text TitleField (renderTitle (articleTitle article))))
+        field TitleField "edit-title-problem" invalidTitle "Title" (required_ "" : titleField (text TitleField (renderTitle (articleTitle article))))
     when (mayChangeTags grant identifier) $
         field TagsField "edit-tags-problem" "Separate the tags by commas: at most ten, each with at most 50 characters and no control characters." "Tags, separated by commas" (tagsField (text TagsField (renderTags (articleTags article))))
     submitButton "edition" (renderEdition identifier expected) [heading] [class_ "main"] "Save"

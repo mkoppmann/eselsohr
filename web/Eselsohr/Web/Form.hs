@@ -8,8 +8,9 @@ They return 'Nothing' for a field that isn’t UTF-8 text and for a malformed va
 module Eselsohr.Web.Form
     ( -- * Adding articles
       AddInput (..)
+    , TitleRule (..)
+    , AddField (..)
     , AddProblem (..)
-    , emptyAddInput
     , decodeAddForm
     , validateAdd
 
@@ -68,31 +69,34 @@ import Network.HTTP.Types (SimpleQuery, urlDecode)
 -- Adding articles
 ------------------------------------------------------------------------
 
-data AddProblem = InvalidUrl | InvalidTitle | StoredUrl | FullCollection | UsedUpLink
-    deriving stock (Eq, Show)
-
+-- | The submitted texts of a new article, of which a missing one counts as empty.
 data AddInput = AddInput
     { inputUrl :: Text
     , inputTitle :: Text
-    , inputProblems :: [AddProblem]
     }
     deriving stock (Eq, Show)
 
--- | The form before any submission.
-emptyAddInput :: AddInput
-emptyAddInput = AddInput "" "" []
+-- | Whether the title of a new article may stay empty, because the server can look for one.
+data TitleRule = TitleRequired | TitleOptional
+    deriving stock (Eq, Show)
 
--- | The URL and the title, of which a missing one counts as empty.
-decodeAddForm :: ByteString -> Maybe (Text, Text)
-decodeAddForm body = (,) <$> textField "url" body <*> textField "title" body
+data AddField = UrlEntry | TitleEntry
+    deriving stock (Eq, Show)
+
+-- | Why nothing was added: these entries are not valid, or the collection or the link doesn’t take the article.
+data AddProblem = InvalidEntries [AddField] | StoredUrl | FullCollection | UsedUpLink
+    deriving stock (Eq, Show)
+
+decodeAddForm :: ByteString -> Maybe AddInput
+decodeAddForm body = AddInput <$> textField "url" body <*> textField "title" body
 
 -- | The valid URL with the entered title, or with the given source of titles if there is one and no title was entered.
-validateAdd :: Maybe source -> Text -> Text -> Either [AddProblem] (WebUrl, Either source Title)
-validateAdd available url title = case (parseWebUrl (Text.strip url), chosen) of
+validateAdd :: Maybe source -> AddInput -> Either [AddField] (WebUrl, Either source Title)
+validateAdd titles (AddInput url title) = case (parseWebUrl (Text.strip url), chosen) of
     (Right validUrl, Right validTitle) -> Right (validUrl, validTitle)
-    (urlResult, titleResult) -> Left ([InvalidUrl | isLeft urlResult] <> [InvalidTitle | isLeft titleResult])
+    (urlResult, titleResult) -> Left ([UrlEntry | isLeft urlResult] <> [TitleEntry | isLeft titleResult])
   where
-    chosen = case (mkTitle title, available) of
+    chosen = case (mkTitle title, titles) of
         (Left EmptyTitle, Just source) -> Right (Left source)
         (entered, _) -> Right <$> entered
 

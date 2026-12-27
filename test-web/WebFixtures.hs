@@ -51,6 +51,7 @@ module WebFixtures
       -- * Pages
     , summaryOf
     , summaryAt
+    , plainPage
     , renderedPage
     , ownerPage
     , withUnchangedPage
@@ -97,8 +98,8 @@ import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Create (createCollection)
 import Eselsohr.Store.SQLite.Links (openLink)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, collectionPath, mkCollectionDirectory, withExistingCollection)
-import Eselsohr.Web.Form (AddInput (..), AddProblem (..), rejectedArticle)
-import Eselsohr.Web.Page (PageExtras (..), Readable (..), renderBearerPage)
+import Eselsohr.Web.Form (AddInput (..), AddProblem (..), TitleRule (..), rejectedArticle)
+import Eselsohr.Web.Page (Occasion (..), Readable (..), renderBearerPage)
 import Eselsohr.Web.Server qualified as Server
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)
 import GHC.IO.Handle (hDuplicate, hDuplicateTo)
@@ -415,21 +416,25 @@ summaryAt depth permissions scope deadline = summarize (GrantSnapshot identifier
   where
     identifier = valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174001")
 
-{- | The page of the bearer @token@ with this grant, whose scope contains the articles.
+-- | The page without a notice or a rejected submission, on which a new article needs a title.
+plainPage :: (TitleRule, Occasion)
+plainPage = (TitleRequired, Visited [])
+
+{- | The page of the bearer @token@ with this grant, whose scope contains the articles, for a rule about the title of a new article and for an occasion.
 Like the handler, it lists the page of a rejected edit’s article instead of the view, and names the article of a stored URL.
 -}
-renderedPage :: PageExtras -> View -> GrantSummary -> [Revised Article] -> ByteString
-renderedPage extras view grant articles = LazyByteString.toStrict (renderBearerPage "token" extras (DescribedGrant (day 0) grant) readable)
+renderedPage :: (TitleRule, Occasion) -> View -> GrantSummary -> [Revised Article] -> ByteString
+renderedPage (titleRule, occasion) view grant articles = LazyByteString.toStrict (renderBearerPage "token" titleRule occasion (DescribedGrant (day 0) grant) readable)
   where
     readable
         | ReadArticles `Set.notMember` summaryPermissions grant = NothingReadable
         | otherwise = case summaryScope grant of
             WholeCollection _ -> ReadableCollection (listingOf revisedValue articles view focus)
             OneArticle _ identifier -> ReadableArticle (find ((== identifier) . articleId . revisedValue) articles)
-    focus
-        | Just rejected <- extrasRejected extras = Just (ShowArticle (rejectedArticle rejected))
-        | StoredUrl `elem` inputProblems (extrasInput extras) = Just (FindUrl (valid (parseWebUrl (Text.strip (inputUrl (extrasInput extras))))))
-        | otherwise = Nothing
+    focus = case occasion of
+        EditRejected edit -> Just (ShowArticle (rejectedArticle edit))
+        AdditionRejected input StoredUrl -> Just (FindUrl (valid (parseWebUrl (Text.strip (inputUrl input)))))
+        _ -> Nothing
 
 ownerPage :: CollectionHost -> Collection -> IO ByteString
 ownerPage host owner = exchangeBody <$> answerOf host (pageRequest (ownerToken owner)){queryString = [("all", Nothing)]}

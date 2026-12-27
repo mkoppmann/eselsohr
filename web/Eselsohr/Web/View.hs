@@ -16,7 +16,14 @@ module Eselsohr.Web.View
     ( parseView
     , renderView
     , viewFields
+
+      -- * After a redirect
+    , Notice (..)
+    , parseNotices
     , renderAdded
+    , renderOpened
+
+      -- * The page with the forms for links
     , parseShared
     , renderShared
     ) where
@@ -25,6 +32,7 @@ import Control.Monad (join)
 import Data.ByteString (ByteString)
 import Data.ByteString.Char8 qualified as Char8
 import Data.Char (digitToInt, isDigit)
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeLatin1, decodeUtf8')
@@ -49,9 +57,20 @@ parsePage text
 renderView :: View -> Text
 renderView = render . viewFields
 
--- | The query of the first page of a list without limits, where a new article is, with the notice after an addition.
+-- | What the page of the bearer tells after a redirect to it.
+data Notice = ArticleSubmitted | LinkOpened
+    deriving stock (Eq, Show)
+
+parseNotices :: Query -> [Notice]
+parseNotices query = [notice | (name, notice) <- [("added", ArticleSubmitted), ("opened", LinkOpened)], isJust (lookup name query)]
+
+-- | The query of the first page of a list without limits, where a new article is, with its notice.
 renderAdded :: Filter -> Text
 renderAdded chosen = render (viewFields (unlimited chosen 1) <> [("added", Nothing)])
+
+-- | The query of the first page after the opening of a one-time link.
+renderOpened :: Text
+renderOpened = render [("opened", Nothing)]
 
 -- | The article that the page with the forms for links is about, with 'Nothing' inside for a malformed identifier.
 parseShared :: Query -> Maybe (Maybe ArticleId)
