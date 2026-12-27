@@ -24,7 +24,7 @@ import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Grants (describeGrant)
-import Eselsohr.Store.SQLite.Holder (Holder (..))
+import Eselsohr.Store.SQLite.Holder (newHolder)
 import GHC.Stack (HasCallStack)
 import SqliteFixtures
 import Test.Tasty (TestTree, localOption, testGroup)
@@ -240,7 +240,7 @@ bearerFor = requireJust . parseBearer
 present :: Connection -> Text -> IO (Either StoreError GrantSummary)
 present connection token = do
     bearer <- bearerFor token
-    describeGrant (Holder connection bearer (pure (fromTimestamp 0))) >>= traverse requireUsable
+    describeGrant (newHolder connection bearer (pure (fromTimestamp 0))) >>= traverse requireUsable
 
 withBearerDatabase :: CollectionId -> ByteString -> (Connection -> IO a) -> IO a
 withBearerDatabase owner digest use = withEmptyDatabaseFor owner $ \_ _ connection -> do

@@ -13,12 +13,13 @@ import Control.Monad (forM_)
 import Data.Either (isLeft, isRight)
 import Data.Foldable (toList)
 import Data.List (subsequences)
-import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (isNothing, maybeToList)
+import Data.Maybe (isNothing, mapMaybe, maybeToList)
 import Data.Set qualified as Set
 import Data.Time (UTCTime, addUTCTime, nominalDay)
 import Data.Tree (Tree (..))
+import Eselsohr.Article (ArticleState (..), Change (..), mkTitle, noTags)
 import Eselsohr.Authorization
 import Eselsohr.Capability
 import Eselsohr.Id (CapabilityId)
@@ -74,10 +75,9 @@ mayPerform (actor :| above) operation = case operation of
     _ | unopened -> False
     ReadArticlesIn scope -> has ReadArticles && inside scope
     AddArticle -> has AddArticles && inside WholeCollection
-    RenameArticle article -> has ReadArticles && has ChangeTitles && inside (OneArticle article)
-    TagArticle article -> has ReadArticles && has ChangeTags && inside (OneArticle article)
-    ChangeArticleReadState article -> has ReadArticles && has ChangeReadState && inside (OneArticle article)
+    EditArticle article changes -> has ReadArticles && all changing changes && inside (OneArticle article)
     DeleteArticle article -> has DeleteArticles && inside (OneArticle article)
+    IssueChildren -> has Delegate
     IssueChild child -> has Delegate && all passesOn (grantPermissions child)
     InspectDescendants -> has Delegate && has InspectLinks
     RevokeDescendants -> has Delegate && has RevokeLinks
@@ -88,6 +88,10 @@ mayPerform (actor :| above) operation = case operation of
     owner = null above
     unopened = grantOneTime actor == Just Unopened
     has permission = permission `Set.member` grantPermissions actor
+    changing = \case
+        NewTitle _ -> has ChangeTitles
+        NewTags _ -> has ChangeTags
+        NewReadState _ -> has ChangeReadState
     passesOn permission = has permission && (permission /= AddArticles || isNothing (grantAdditionsLeft actor))
     inside scope = scope == grantScope actor || (grantScope actor == WholeCollection && scope `elem` [OneArticle articleA, OneArticle articleB])
 
@@ -105,6 +109,7 @@ issuanceTests =
                 permitted operation = [allows now path (operation actor) | path@(actor :| _) <- paths]
             map grantDepth actors @?= [4, 3, 2, 1, 0]
             permitted (\actor -> IssueChild (childOf actor unused Set.empty (at 1))) @?= [False, True, True, True, True]
+            permitted (const IssueChildren) @?= [False, True, True, True, True]
             permitted (const InspectDescendants) @?= [False, True, True, True, True]
             permitted (const RevokeDescendants) @?= [False, True, True, True, True]
             map effectivePermissions actors @?= [withoutLinks, everyPermission, everyPermission, everyPermission, everyPermission]
@@ -300,11 +305,15 @@ operationsOf path@(actor :| _) =
 -- | The operations that mean the same for each grant.
 operationsWithoutLink :: [Operation]
 operationsWithoutLink =
-    [DescribeOwnGrant, InspectDescendants, RevokeDescendants, ReadArticlesIn WholeCollection, AddArticle, DeleteCollection]
+    [DescribeOwnGrant, IssueChildren, InspectDescendants, RevokeDescendants, ReadArticlesIn WholeCollection, AddArticle, DeleteCollection]
         <> concat
-            [ [ReadArticlesIn (OneArticle article), RenameArticle article, TagArticle article, ChangeArticleReadState article, DeleteArticle article]
+            [ [ReadArticlesIn (OneArticle article), DeleteArticle article] <> map (EditArticle article) edits
             | article <- [articleA, articleB]
             ]
+
+-- | Each combination of changes.
+edits :: [NonEmpty Change]
+edits = mapMaybe nonEmpty (subsequences [NewTitle (valid (mkTitle "New")), NewTags noTags, NewReadState Read])
 
 managementOf :: NonEmpty GrantSnapshot -> [Operation]
 managementOf path = [InspectLink path, RevokeLink path]

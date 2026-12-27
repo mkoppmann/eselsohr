@@ -43,7 +43,7 @@ After routing, the code that answers a GET or HEAD request MUST NOT receive a ca
 
 ### Requirement: Narrow exports
 A module SHALL export only what other modules or tests use.
-Opened directories, hosts, parsed bearers, and checked requests MUST be opaque to application and web code, because their origin matters.
+Opened directories, hosts, and parsed bearers MUST be opaque to application and web code, because their origin matters.
 The constructor that combines the host’s directory, clock, random generator, and quota belongs in a separate module, which application and web code MUST NOT import.
 
 #### Scenario: Web code wants another directory

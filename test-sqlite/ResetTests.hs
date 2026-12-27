@@ -23,7 +23,7 @@ import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, rende
 import Eselsohr.Store.SQLite.Codec (StoredGrant (..))
 import Eselsohr.Store.SQLite.Delete (deleteCollection)
 import Eselsohr.Store.SQLite.Grants (describeGrant)
-import Eselsohr.Store.SQLite.Holder (Holder (..))
+import Eselsohr.Store.SQLite.Holder (newHolder)
 import Eselsohr.Store.SQLite.Open (OpenError (..))
 import Eselsohr.Store.SQLite.Reset
 import LinkTree
@@ -53,15 +53,15 @@ resultTests =
             forM_ [1, 5] $ \number -> forM_ (("deletion", deleteCollection) : everyRead <> everyWrite) $ \(name, operation) -> do
                 result <- operation (holderOf stored number)
                 (number, name, result) @?= (number, name, Left StoreDenied)
-            grant <- describeGrant (Holder stored bearer (pure instant)) >>= requireRight >>= requireUsable
+            grant <- describeGrant (newHolder stored bearer (pure instant)) >>= requireRight >>= requireUsable
             (summaryPermissions grant, summaryScope grant, summaryExpiresAt grant) @?= (everyPermission, WholeCollection, Nothing)
-            deleteCollection (Holder stored bearer (pure instant)) >>= (@?= Right ())
+            deleteCollection (newHolder stored bearer (pure instant)) >>= (@?= Right ())
         , testCase "another reset ends the link of the one before" . withStored $ \root stored -> do
             let generator byte count = pure (ByteString.replicate count byte)
             first' <- resetOwner (generator 1) (waitFor 0) root collection >>= requireRight
             second <- resetOwner (generator 2) (waitFor 0) root collection >>= requireRight
             assertReplaced stored second
-            describeGrant (Holder stored first' (pure instant)) >>= (@?= Left StoreDenied) . void
+            describeGrant (newHolder stored first' (pure instant)) >>= (@?= Left StoreDenied) . void
         , testCase "the file contains the hash of the new bearer, but neither its secret nor the previous hashes and names" . withStored $ \root _ -> do
             let path = pathIn root
                 previous = map storedTokenHash (toList grantTree) <> map encodeUtf8 ["Tablet", "Contributor"]

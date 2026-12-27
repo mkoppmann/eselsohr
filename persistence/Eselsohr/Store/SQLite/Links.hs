@@ -5,8 +5,7 @@ Description : Protected issuance of links and opening of one-time links
 'issueLink' returns the bearer of the new link, which exists nowhere else, because storage keeps only its hash.
 Whoever predicts the bytes of the generator knows the secret, so outside of tests the generator must be the one of the operating system.
 
-The caller chooses only what a t'LinkRequest' contains.
-The operation policy decides about the whole chain with the proposed child, and the t'IssuanceRequest' seals this child and its bearer, so 'writeLink' stores exactly the grant that was checked.
+The caller chooses only what a t'LinkRequest' contains, and the operation policy decides about the whole chain with the proposed child.
 The deadline is based on the sampled time without its fraction of a microsecond, which storage can’t represent, and the result contains the same time.
 
 Expired links and the owner link count against the t'LinkLimits', and the owner has a higher limit, so no other holder can keep the owner from issuing links.
@@ -28,18 +27,16 @@ module Eselsohr.Store.SQLite.Links
 
 import Data.ByteString (ByteString)
 import Data.Text (Text)
-import Data.Time (UTCTime)
 import Database.SQLite.Simple (Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Authorization (Operation (..))
-import Eselsohr.Capability (GrantSnapshot (..), Scope (..))
-import Eselsohr.Id (CapabilityId)
+import Eselsohr.Capability (GrantSnapshot (..), Scope (..), actingGrant, chainCheckedAt)
 import Eselsohr.Link (LinkRequest (..), OpeningValue, proposeChild, renderLinkName)
 import Eselsohr.Store (IssueResult (..), IssuedLink (..), summarize)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, bearerHash, openedBearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec (StoredGrant (..), fromCapabilityBytes, toArticleBytes, toCapabilityBytes, toGrantRow, wholeMicroseconds)
 import Eselsohr.Store.SQLite.Holder (Holder (..))
-import Eselsohr.Store.SQLite.Internal.Authority (authorize, authorizeAt, authorizeChild)
+import Eselsohr.Store.SQLite.Internal.Authority (permit, readAs, writeAs)
 import Eselsohr.Store.SQLite.Internal.GrantRows (insertGrantRows)
 import Eselsohr.Store.SQLite.Internal.Random (randomBearer, randomId)
 import Eselsohr.Store.SQLite.Internal.Transaction
@@ -58,84 +55,63 @@ data LinkLimits = LinkLimits
 linkLimits :: LinkLimits
 linkLimits = LinkLimits{ownerLimit = 1000, holderLimit = 900}
 
-type role IssuanceRequest nominal
-
--- | The checked child with the hash of its bearer, this bearer, and the time on which the deadline is based.
-data IssuanceRequest tx = IssuanceRequest StoredGrant Bearer UTCTime
-
 issueLink :: Holder -> LinkLimits -> (Int -> IO ByteString) -> LinkRequest -> IO (Either StoreError IssueResult)
 issueLink holder limits randomBytes request =
-    runWriteTransaction holder $ do
-        issuance <- checkIssuance randomBytes request
-        full <- isFull limits issuance
-        if full then pure LinkLimitReached else writeLink issuance
+    writeAs holder IssueChildren $ \chain -> do
+        identifier <- liftTxIO (randomId fromCapabilityBytes randomBytes)
+        let instant = wholeMicroseconds (chainCheckedAt chain)
+            child = proposeChild instant (actingGrant chain) identifier request
+        permit chain (IssueChild child)
 
-checkIssuance :: (Int -> IO ByteString) -> LinkRequest -> WriteTx tx (IssuanceRequest tx)
-checkIssuance randomBytes request = do
-    bearer <- askBearer
-    identifier <- liftTxIO (randomId fromCapabilityBytes randomBytes)
-    (child, instant) <- authorizeChild $ \sampled acting -> proposeChild (wholeMicroseconds sampled) acting identifier request
+        refusal limits child >>= \case
+            Just refused -> pure refused
+            Nothing -> do
+                issued <- liftTxIO (randomBearer (bearerCollection (holderBearer holder)) randomBytes)
+                row <- decoded (toGrantRow (StoredGrant child (bearerHash issued) (renderLinkName <$> requestedName request)))
+                writing (`insertGrantRows` row)
+                pure . Issued $ IssuedLink (renderBearer issued) instant (summarize child)
 
-    issued <- liftTxIO (randomBearer (bearerCollection bearer) randomBytes)
-    pure (IssuanceRequest (StoredGrant child (bearerHash issued) (renderLinkName <$> requestedName request)) issued (wholeMicroseconds instant))
+-- | The result for a link that is allowed but can’t be stored.
+refusal :: LinkLimits -> GrantSnapshot -> Tx mode (Maybe IssueResult)
+refusal limits child =
+    isFull limits child >>= \case
+        True -> pure (Just LinkLimitReached)
+        False -> do
+            exists <- scopeExists (grantScope child)
+            pure (if exists then Nothing else Just ArticleMissing)
 
-isFull :: LinkLimits -> IssuanceRequest tx -> WriteTx tx Bool
-isFull limits (IssuanceRequest child _ _) = do
+isFull :: LinkLimits -> GrantSnapshot -> Tx mode Bool
+isFull limits child = do
     counts <- reading (`SQL.query_` "SELECT count(*) FROM capability")
     checked $ case counts of
         [Only count] -> Right (count >= toInteger limit)
         _ -> Left StoreCorrupt
   where
     -- Only the owner link is at depth zero, so only its children are at depth one.
-    limit = if grantDepth (storedGrant child) == 1 then ownerLimit limits else holderLimit limits
+    limit = if grantDepth child == 1 then ownerLimit limits else holderLimit limits
 
-writeLink :: IssuanceRequest tx -> WriteTx tx IssueResult
-writeLink (IssuanceRequest child issued instant) = do
-    exists <- scopeExists (grantScope grant)
-    if exists
-        then do
-            row <- decoded (toGrantRow child)
-            writing (`insertGrantRows` row)
-            pure . Issued $ IssuedLink (renderBearer issued) instant (summarize grant)
-        else pure ArticleMissing
-  where
-    grant = storedGrant child
-
-scopeExists :: Scope -> WriteTx tx Bool
+scopeExists :: Scope -> Tx mode Bool
 scopeExists = \case
     WholeCollection -> pure True
     OneArticle article -> do
-        rows <- reading (\connection -> SQL.query connection "SELECT 1 FROM article WHERE id = ? LIMIT 1" (Only (toArticleBytes article))) :: WriteTx tx [Only Int]
+        rows <- reading (\connection -> SQL.query connection "SELECT 1 FROM article WHERE id = ? LIMIT 1" (Only (toArticleBytes article))) :: Tx mode [Only Int]
         pure (not (null rows))
 
 ------------------------------------------------------------------------
 -- Opening one-time links
 ------------------------------------------------------------------------
 
-type role OpeningRequest nominal
-
--- | The grant that may be opened, and the bearer that it gets.
-data OpeningRequest tx = OpeningRequest CapabilityId Bearer
-
 openLink :: Holder -> OpeningValue -> IO (Either StoreError Text)
 openLink holder value =
-    runWriteTransaction holder $ checkOpening value >>= writeOpening
-
-checkOpening :: OpeningValue -> WriteTx tx (OpeningRequest tx)
-checkOpening value = do
-    bearer <- askBearer
-    (actor, _) <- authorizeAt OpenOwnGrant
-    OpeningRequest (grantId actor) <$> checked (openedBy value bearer)
-
-writeOpening :: OpeningRequest tx -> WriteTx tx Text
-writeOpening (OpeningRequest target opened) = do
-    updateRow "UPDATE capability SET token_hash = ?, one_time = 'opened' WHERE id = ?" (bearerHash opened, toCapabilityBytes target)
-    pure (renderBearer opened)
+    writeAs holder OpenOwnGrant $ \chain -> do
+        opened <- checked (openedBy value (holderBearer holder))
+        updateRow "UPDATE capability SET token_hash = ?, one_time = 'opened' WHERE id = ?" (bearerHash opened, toCapabilityBytes (grantId (actingGrant chain)))
+        pure (renderBearer opened)
 
 openedLink :: Holder -> OpeningValue -> IO (Either StoreError Text)
 openedLink holder value = case openedBy value (holderBearer holder) of
     Left err -> pure (Left err)
-    Right opened -> runReadTransaction holder{holderBearer = opened} (renderBearer opened <$ authorize DescribeOwnGrant)
+    Right opened -> readAs holder{holderBearer = opened} DescribeOwnGrant (\_ -> pure (renderBearer opened))
 
 -- | A value from a form always has the right number of bytes.
 openedBy :: OpeningValue -> Bearer -> Either StoreError Bearer

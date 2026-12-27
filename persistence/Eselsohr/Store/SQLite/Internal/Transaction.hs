@@ -2,7 +2,7 @@
 Module      : Eselsohr.Store.SQLite.Internal.Transaction
 Description : Read and write transaction actions and runners
 
-The type of an action says whether it may write and binds it to the transaction in which it can run.
+The type of an action says whether it may write.
 Only 'reading' and 'writing' reach the connection, and only a t'WriteTx' can use 'writing', because a t'ReadTx' lacks the settings that make a write durable and overwrite deleted content.
 The function that 'reading' gets must change nothing and not return the connection, which nothing checks.
 
@@ -27,8 +27,6 @@ module Eselsohr.Store.SQLite.Internal.Transaction
     , runOperatorTransaction
 
       -- * Transaction actions
-    , askBearer
-    , sampleClock
     , reading
     , writing
     , updateRow
@@ -42,14 +40,11 @@ import Control.Monad (ap, join, unless, void, when)
 import Data.Bifunctor (first)
 import Data.Int (Int64)
 import Data.Text (Text)
-import Data.Time (UTCTime)
 import Database.SQLite.Simple (Connection (..), Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Database.SQLite3 qualified as SQLite
 import Database.SQLite3.Direct qualified as Direct
-import Eselsohr.Store.SQLite.Bearer (Bearer)
 import Eselsohr.Store.SQLite.Codec (CodecError, catchConversionErrors)
-import Eselsohr.Store.SQLite.Holder (Holder (..))
 import Eselsohr.Store.SQLite.Internal.Steps (inOrder)
 import Eselsohr.Store.SQLite.Wait (Wait, requestWait, whileBlocked)
 
@@ -69,46 +64,42 @@ data StoreError
 
 data TxMode = ReadMode | WriteMode
 
-type role Tx nominal nominal representational
-newtype Tx (mode :: TxMode) tx a = Tx (Holder -> IO (Either StoreError a))
+type role Tx nominal representational
+newtype Tx (mode :: TxMode) a = Tx (Connection -> IO (Either StoreError a))
 
-type ReadTx tx = Tx ReadMode tx
-type WriteTx tx = Tx WriteMode tx
+type ReadTx = Tx ReadMode
+type WriteTx = Tx WriteMode
 
-instance Functor (Tx mode tx) where
+instance Functor (Tx mode) where
     fmap f (Tx action) = Tx (fmap (fmap f) . action)
 
-instance Applicative (Tx mode tx) where
+instance Applicative (Tx mode) where
     pure value = Tx (\_ -> pure (Right value))
     (<*>) = ap
 
-instance Monad (Tx mode tx) where
-    Tx action >>= next = Tx $ \holder -> do
-        result <- action holder
+instance Monad (Tx mode) where
+    Tx action >>= next = Tx $ \connection -> do
+        result <- action connection
         case result of
             Left err -> pure (Left err)
             Right value -> case next value of
-                Tx following -> following holder
+                Tx following -> following connection
 
 ------------------------------------------------------------------------
 -- Running transactions
 ------------------------------------------------------------------------
 
-runReadTransaction :: Holder -> (forall tx. ReadTx tx a) -> IO (Either StoreError a)
-runReadTransaction = runPresented ReadMode
+runReadTransaction :: Connection -> ReadTx a -> IO (Either StoreError a)
+runReadTransaction connection (Tx action) = runTransaction ReadMode requestWait connection (action connection)
 
-runWriteTransaction :: Holder -> (forall tx. WriteTx tx a) -> IO (Either StoreError a)
-runWriteTransaction = runPresented WriteMode
+runWriteTransaction :: Connection -> WriteTx a -> IO (Either StoreError a)
+runWriteTransaction connection (Tx action) = runTransaction WriteMode requestWait connection (action connection)
 
 {- | Write for a command of the operator, which nothing authorizes.
 Only the start waits this long, because a waiting commit keeps out new reads.
 -}
 runOperatorTransaction :: Wait -> Connection -> IO (Either StoreError a) -> IO (Either StoreError a)
 runOperatorTransaction = runTransaction WriteMode
-
-runPresented :: TxMode -> Holder -> (forall tx. Tx mode tx a) -> IO (Either StoreError a)
-runPresented mode holder action = case action of
-    Tx perform -> runTransaction mode requestWait (holderConnection holder) (perform holder)
 
 runTransaction :: TxMode -> Wait -> Connection -> IO (Either StoreError a) -> IO (Either StoreError a)
 runTransaction mode wait connection action = mask $ \restore -> do
@@ -198,31 +189,24 @@ storeCheck action =
 -- Transaction actions
 ------------------------------------------------------------------------
 
--- | The bearer for which the transaction runs.
-askBearer :: Tx mode tx Bearer
-askBearer = Tx (pure . Right . holderBearer)
+reading :: (Connection -> IO a) -> Tx mode a
+reading query = Tx (fmap Right . query)
 
-sampleClock :: Tx mode tx UTCTime
-sampleClock = Tx (fmap Right . holderClock)
-
-reading :: (Connection -> IO a) -> Tx mode tx a
-reading query = Tx (fmap Right . query . holderConnection)
-
-writing :: (Connection -> IO a) -> WriteTx tx a
+writing :: (Connection -> IO a) -> WriteTx a
 writing = reading
 
 -- | Update one row that the transaction has read before, so any other number of changed rows is corruption.
-updateRow :: (SQL.ToRow parameters) => SQL.Query -> parameters -> WriteTx tx ()
+updateRow :: (SQL.ToRow parameters) => SQL.Query -> parameters -> WriteTx ()
 updateRow statement parameters = do
     count <- writing $ \connection -> SQL.execute connection statement parameters >> SQL.changes connection
     checked $ unless (count == 1) (Left StoreCorrupt)
 
--- | Run an action that has nothing to do with the database, such as a generator.
-liftTxIO :: IO a -> Tx mode tx a
+-- | Run an action that has nothing to do with the database, such as the clock or a generator.
+liftTxIO :: IO a -> Tx mode a
 liftTxIO action = Tx (\_ -> Right <$> action)
 
-checked :: Either StoreError a -> Tx mode tx a
+checked :: Either StoreError a -> Tx mode a
 checked result = Tx (\_ -> pure result)
 
-decoded :: Either CodecError a -> Tx mode tx a
+decoded :: Either CodecError a -> Tx mode a
 decoded = checked . first (const StoreCorrupt)

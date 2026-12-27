@@ -50,8 +50,8 @@ Neither permission allows reading articles.
 - **THEN** the decision denies the request
 
 ### Requirement: Whether links can be managed
-Without a target, the policy SHALL decide whether a grant can inspect links at all, and whether it can revoke them.
-It denies both to a grant without Delegate or at depth four, which can have no links below it, and each to one without its permission.
+Without a target, the policy SHALL decide whether a grant can issue, inspect, or revoke links at all.
+It denies all three to a grant without Delegate or at depth four, which can have no links below it, and inspecting and revoking also to one without the permission for it.
 A missing permission MUST be denied before the path is looked at, so the denial reveals nothing about it.
 
 #### Scenario: A path without the permission

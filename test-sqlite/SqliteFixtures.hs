@@ -66,7 +66,6 @@ module SqliteFixtures
     , assertAutocommit
     , assertEmpty
     , CallbackFailure (..)
-    , failingOnSecondUse
     , unexpectedCallback
 
       -- * Blocked operations
@@ -85,7 +84,7 @@ import Bluefin.Eff (Eff, type (<:))
 import Bluefin.IO (effIO, runEff)
 import Control.Concurrent (ThreadId, forkFinally, isEmptyMVar, killThread, newEmptyMVar, putMVar, takeMVar, threadDelay, yield)
 import Control.Exception (AsyncException (..), Exception (..), IOException, bracket, bracket_, throwIO, try)
-import Control.Monad (forM_, forever, unless, when)
+import Control.Monad (forM_, forever, unless)
 import Data.ByteString qualified as ByteString
 import Data.IORef (atomicModifyIORef', newIORef)
 import Data.Int (Int64)
@@ -329,15 +328,6 @@ instance Exception CallbackFailure
 
 unexpectedCallback :: (HasCallStack) => Connection -> IO ()
 unexpectedCallback _ = assertFailure "callback ran"
-
--- | A clock that also runs the action when it is used for the second time.
-failingOnSecondUse :: UTCTime -> IO () -> IO (IO UTCTime)
-failingOnSecondUse instant action = do
-    uses <- newIORef (0 :: Int)
-    pure $ do
-        use <- atomicModifyIORef' uses (\count -> (count + 1, count + 1))
-        when (use == 2) action
-        pure instant
 
 ------------------------------------------------------------------------
 -- Blocked operations

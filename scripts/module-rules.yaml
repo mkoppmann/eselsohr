@@ -82,6 +82,22 @@
     within: *adapters
     message: Only the executable and the adapters may use unrestricted IO.
 
+  - name: [holderConnection, runReadTransaction, runWriteTransaction]
+    within: [Eselsohr.Store.SQLite.Holder, Eselsohr.Store.SQLite.Internal.Authority, Eselsohr.Store.SQLite.Internal.Transaction]
+    message: Every transaction for a holder starts with a decision.
+
+  - name: runOperatorTransaction
+    within: [Eselsohr.Store.SQLite.Create, Eselsohr.Store.SQLite.Internal.Transaction, Eselsohr.Store.SQLite.Reset]
+    message: Only commands of the operator change a collection without a decision.
+
+  - name: [allArticles, resetOwner]
+    within: [Main, Eselsohr.Store.SQLite.Export, Eselsohr.Store.SQLite.Reset]
+    message: Only commands of the operator work without a bearer.
+
+  - name: getField
+    within: []
+    message: No module may hide the use of a field from the check of the module rules.
+
   - name: oneWayCoercibleTrustMe
     within: []
     message: No module may bypass the scope of a capability.
@@ -166,6 +182,9 @@
   - name: CPP
     within: []
     message: No module may hide code from the check of the module rules.
+  - name: OverloadedRecordDot
+    within: []
+    message: No module may hide the use of a field from the check of the module rules.
   - name: ForeignFunctionInterface
     within: []
     message: Pure code must not hide effects.

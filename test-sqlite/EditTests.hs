@@ -93,14 +93,6 @@ permissionTests =
             withoutForeignKeys connection (SQL.execute_ connection "DROP TABLE article")
             forM_ [-1, 0, 1, lastRevision + 1] $ editArticle holder articleIdentifier (NewReadState Read :| []) >=> (@?= Left StoreDenied)
             editArticle holder articleIdentifier (NewTitle newTitle :| []) 0 >>= (@?= Left StoreFault)
-        , testCase "a checked request keeps its article, changes, and revision after another check" . withBoth $ \connection owner -> do
-            result <- runWriteTransaction owner $ do
-                first <- checkEdit articleIdentifier (NewTitle newTitle :| []) 0
-                second <- checkEdit otherIdentifier (NewTags noTags :| []) 7
-                stale <- checkEdit otherIdentifier (NewTitle newTitle :| []) 6
-                (,,) <$> writeEdit first <*> writeEdit second <*> writeEdit stale
-            result @?= Right (Edited, Edited, EditConflict)
-            storedArticles connection >>= assertSame [StoredArticle (rename newTitle (storedArticle articleFixture)) 1, StoredArticle (retag noTags (storedArticle otherArticle)) 8]
         ]
 
 ------------------------------------------------------------------------

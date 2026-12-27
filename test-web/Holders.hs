@@ -207,7 +207,7 @@ removeLink holder = withDatabase holder $ \connection -> SQL.execute connection 
 -- | The same person after opening a one-time link.
 openLink :: Holder -> IO Holder
 openLink holder = do
-    opened <- withDatabase holder $ \connection -> Links.openLink (SQLite.Holder connection (valid (parseBearer (bearerOf holder))) getCurrentTime) (OpeningValue (ByteString.replicate 32 1))
+    opened <- withDatabase holder $ \connection -> Links.openLink (SQLite.newHolder connection (valid (parseBearer (bearerOf holder))) getCurrentTime) (OpeningValue (ByteString.replicate 32 1))
     (\bearer -> holder{bearerOf = bearer}) <$> requireRight opened
 
 -- | The identifier of the holder’s link, by which the holders of the links above it name it.

@@ -65,7 +65,7 @@ import Eselsohr.Store.SQLite.Bearer (Bearer, bearerHash, newBearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Descendants (listLinks, revokeLink)
 import Eselsohr.Store.SQLite.Grants (describeGrant)
-import Eselsohr.Store.SQLite.Holder (Holder (..))
+import Eselsohr.Store.SQLite.Holder (Holder (..), newHolder)
 import Eselsohr.Store.SQLite.Links (issueLink, linkLimits)
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)
 import SqliteFixtures
@@ -188,7 +188,7 @@ storedGrants connection = SQL.query_ connection (selectGrants <> " ORDER BY rowi
 
 -- | The holder of a link, whose clock shows 'instant'.
 holderOf :: Connection -> Int -> Holder
-holderOf connection number = Holder connection (bearerOf number) (pure instant)
+holderOf connection number = newHolder connection (bearerOf number) (pure instant)
 
 -- | The holder whose clock also runs an action, which is then inside the transaction of an operation.
 pausedBy :: Holder -> IO () -> Holder

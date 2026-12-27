@@ -8,7 +8,7 @@ Describing the acting grant to its holder requires no permission.
 An unopened grant can only describe and open itself, whatever it holds, and no other grant can open it.
 A grant with limited additions may add an article even if none is left, so whoever stores it has to check the number.
 Links below the acting grant can be inspected and revoked even after they have expired, but only if their chain is valid otherwise and contains exactly the one of the acting grant.
-'InspectDescendants' and 'RevokeDescendants' ask whether the acting grant can do this with any link at all, which a caller has to know before it looks for one.
+'IssueChildren', 'InspectDescendants', and 'RevokeDescendants' ask whether the acting grant can do this with any link at all, which a caller has to know before it creates or looks for one.
 -}
 module Eselsohr.Authorization
     ( Operation (..)
@@ -21,12 +21,13 @@ import Control.Monad (void)
 import Data.Bifunctor (first)
 import Data.Foldable (toList)
 import Data.List (isSuffixOf)
-import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isNothing)
 import Data.Set qualified as Set
 import Data.Tree (Tree (..))
+import Eselsohr.Article (Change (..))
 import Eselsohr.Capability
 import Eselsohr.Id (ArticleId)
 
@@ -35,10 +36,9 @@ data Operation
     | OpenOwnGrant
     | ReadArticlesIn Scope
     | AddArticle
-    | RenameArticle ArticleId
-    | TagArticle ArticleId
-    | ChangeArticleReadState ArticleId
+    | EditArticle ArticleId (NonEmpty Change)
     | DeleteArticle ArticleId
+    | IssueChildren
     | IssueChild GrantSnapshot
     | InspectDescendants
     | RevokeDescendants
@@ -61,10 +61,9 @@ decide chain operation = case operation of
     _ | isUnopened actor -> Left OperationDenied
     ReadArticlesIn scope -> require [ReadArticles] scope
     AddArticle -> require [AddArticles] WholeCollection
-    RenameArticle article -> require [ReadArticles, ChangeTitles] (OneArticle article)
-    TagArticle article -> require [ReadArticles, ChangeTags] (OneArticle article)
-    ChangeArticleReadState article -> require [ReadArticles, ChangeReadState] (OneArticle article)
+    EditArticle article changes -> require (ReadArticles : map needed (toList changes)) (OneArticle article)
     DeleteArticle article -> require [DeleteArticles] (OneArticle article)
+    IssueChildren -> allow (Delegate `Set.member` effectivePermissions actor)
     IssueChild child -> do
         allow (has Delegate && grantOneTime child /= Just Opened)
         void . first ChildChainRejected $ validateChain (chainCheckedAt chain) (NonEmpty.cons child path)
@@ -74,9 +73,14 @@ decide chain operation = case operation of
     RevokeLink link -> manage RevokeLinks link
     DeleteCollection -> allow (isNothing (grantParentId actor))
   where
-    path@(actor :| _) = chainGrants chain
+    path = chainGrants chain
+    actor = actingGrant chain
     has permission = permission `Set.member` grantPermissions actor
     require permissions scope = allow (all has permissions && scopeSubsetOf scope (grantScope actor))
+    needed = \case
+        NewTitle _ -> ChangeTitles
+        NewTags _ -> ChangeTags
+        NewReadState _ -> ChangeReadState
     manage permission link = do
         allow (has permission)
         first TargetChainRejected (validateGrantStructure link)

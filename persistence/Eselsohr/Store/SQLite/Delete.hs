@@ -13,23 +13,12 @@ module Eselsohr.Store.SQLite.Delete (deleteCollection) where
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Authorization (Operation (..))
 import Eselsohr.Store.SQLite.Holder (Holder)
-import Eselsohr.Store.SQLite.Internal.Authority (authorize)
+import Eselsohr.Store.SQLite.Internal.Authority (writeAs)
 import Eselsohr.Store.SQLite.Internal.GrantRows (deleteGrantRows)
 import Eselsohr.Store.SQLite.Internal.Transaction
 
-type role DeletionRequest nominal
-
-data DeletionRequest tx = DeletionRequest
-
 deleteCollection :: Holder -> IO (Either StoreError ())
-deleteCollection holder =
-    runWriteTransaction holder $ checkDeletion >>= removeContents
-
-checkDeletion :: WriteTx tx (DeletionRequest tx)
-checkDeletion = DeletionRequest <$ authorize DeleteCollection
-
--- | The rows that refer to others come first.
-removeContents :: DeletionRequest tx -> WriteTx tx ()
-removeContents DeletionRequest = writing $ \connection -> do
-    deleteGrantRows connection
-    mapM_ (SQL.execute_ connection) ["DELETE FROM article_tag", "DELETE FROM article"]
+deleteCollection holder = writeAs holder DeleteCollection $ \_ -> do
+    -- The rows that refer to others come first.
+    writing deleteGrantRows
+    writing $ \connection -> mapM_ (SQL.execute_ connection) ["DELETE FROM article_tag", "DELETE FROM article"]

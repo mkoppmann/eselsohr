@@ -33,6 +33,7 @@ module Eselsohr.Capability
       -- * Grant chains
     , ValidChain
     , chainGrants
+    , actingGrant
     , chainCheckedAt
     , ChainError (..)
     , AttenuationError (..)
@@ -169,6 +170,10 @@ data ValidChain = ValidChain UTCTime (NonEmpty GrantSnapshot)
 -- | The checked grants from the requested grant back to the root.
 chainGrants :: ValidChain -> NonEmpty GrantSnapshot
 chainGrants (ValidChain _ grants) = grants
+
+-- | The requested grant itself.
+actingGrant :: ValidChain -> GrantSnapshot
+actingGrant = NonEmpty.head . chainGrants
 
 chainCheckedAt :: ValidChain -> UTCTime
 chainCheckedAt (ValidChain instant _) = instant

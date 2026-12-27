@@ -25,12 +25,12 @@ import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer (bearerHash, parseBearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Grants (describeGrant)
-import Eselsohr.Store.SQLite.Holder (Holder (..))
+import Eselsohr.Store.SQLite.Holder (Holder (..), newHolder)
 import Eselsohr.Store.SQLite.Links
 import LinkTree
 import SqliteFixtures
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (assertBool, testCase, (@?=))
+import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 
 linkTests :: TestTree
 linkTests = testGroup "Issuance of a link" [storedTests, boundTests, refusalTests, failureTests]
@@ -56,7 +56,7 @@ storedTests =
 
                     bearer <- requireJust (parseBearer text)
                     describeGrant owner{holderBearer = bearer} >>= (@?= Right (UsableGrant (DescribedGrant instant grant)))
-                    describeGrant (Holder connection bearer (pure (daysAfter 7 instant))) >>= (@?= Left StoreDenied)
+                    describeGrant (newHolder connection bearer (pure (daysAfter 7 instant))) >>= (@?= Left StoreDenied)
 
                     added <- filter (`notElem` before) <$> storedGrants connection
                     [(grantParentId grant', grantDepth grant', name, hash) | StoredGrant grant' hash name <- added] @?= [(Just (identifierOf 1), 1, renderLinkName <$> requestedName request, bearerHash bearer)]
@@ -163,6 +163,9 @@ refusalTests =
             holder <- linkWith connection [AddArticles, Delegate] WholeCollection
             forM_ [LinkLimits 0 0, linkLimits] $ \limits -> forM_ [articleIdentifier, newIdentifier] $ \article ->
                 issueLink holder limits fixedBytes readRequest{requestedScope = OneArticle article} >>= assertLeft StoreDenied
+        , testCase "a link that can’t issue any link draws no random bytes" . withBoth $ \connection _ -> do
+            holder <- linkWith connection (without Delegate) WholeCollection
+            issueLink holder linkLimits (\_ -> assertFailure "bytes were drawn") readRequest >>= assertLeft StoreDenied
         , testCase "a link to a missing article is not stored" . withBoth $ \connection owner -> do
             holder <- linkWith connection [minBound .. maxBound] WholeCollection
             withAnother connection $ \observer -> do

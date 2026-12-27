@@ -21,19 +21,19 @@ The number of rows that it loads for this MUST be bounded, whatever is stored, a
 - **WHEN** the deadline of any ancestor is at or before the time of the operation
 - **THEN** the operation is denied
 
-### Requirement: Sealed requests
-The authorization SHALL seal the target and the values of the operation in a private request, such as the article, the new title, and the expected revision of an edit, and execution takes them only from there.
-A sealed request MUST only be executable in the transaction that checked it, and a read transaction can’t execute writes.
-No other component gets the context of a transaction or a way to run a single action outside of it.
-A seal doesn’t prove that a request is executed only once.
+### Requirement: Decision before the action
+A transaction for a bearer SHALL only start with a named operation, and run its action only once the policy has allowed this operation.
+If it concerns a link that the transaction first has to load or propose, a second decision about this link MUST follow before any write.
+A read transaction offers no action for a write, and no other component can run a single action outside of a transaction.
+The types don’t prove that an action does what its operation names, so reviews have to compare the two.
 
-#### Scenario: Execute exactly the checked request
-- **WHEN** a title change is authorized, and another request is checked in the same transaction
-- **THEN** executing the first one still uses its own article, title, and expected revision
+#### Scenario: Denied operation
+- **WHEN** the policy denies the operation with which a transaction starts
+- **THEN** no part of its action runs, so the denial reveals nothing about articles or other links
 
-#### Scenario: Forge or move a request
-- **WHEN** code outside the authorization constructs a sealed request or uses one from another transaction
-- **THEN** it does not compile
+#### Scenario: Transaction without a decision
+- **WHEN** another module runs such a transaction or takes the connection out of what an operation gets about its bearer
+- **THEN** the lint check fails
 
 ### Requirement: Reading articles
 Reading an article SHALL return it with its revision, or nothing if the collection does not store it.
@@ -51,7 +51,7 @@ Beyond its types and text encoding, a result is validated after the transaction 
 - **THEN** the read succeeds
 
 ### Requirement: Limited lists
-A sealed request MAY limit a list to a tag, to a text in the title or the first 500 characters of the URL, or to both.
+A holder MAY limit a list to a tag, to a text in the title or the first 500 characters of the URL, or to both.
 The comparison SHALL ignore case by Unicode’s case folding, but composed and decomposed letters differ, and so do a character and its percent encoding.
 Only the first 100 code points of the text count, with whitespace normalized like in a title, and a text that shows nothing or that no title can contain limits nothing.
 No character of the tag or the text has a special meaning.

@@ -47,7 +47,7 @@ import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, parseBearer)
 import Eselsohr.Store.SQLite.Delete qualified as Delete
 import Eselsohr.Store.SQLite.Descendants qualified as Descendants
 import Eselsohr.Store.SQLite.Grants qualified as Grants
-import Eselsohr.Store.SQLite.Holder (Holder (..))
+import Eselsohr.Store.SQLite.Holder (Holder, newHolder)
 import Eselsohr.Store.SQLite.Links qualified as Links
 import Eselsohr.Store.SQLite.Open (Connection, OpenError, withExistingCollection)
 import Eselsohr.Store.SQLite.Open qualified as Open
@@ -118,7 +118,7 @@ bound io host bearer =
     operation = operationAs Further
 
     operationAs :: Step -> (Holder -> IO (Either StoreError a)) -> Eff es (Either Failure a)
-    operationAs step use = operationResult <$> opened step (\connection -> use (Holder connection bearer (hostClock host)))
+    operationAs step use = operationResult <$> opened step (\connection -> use (newHolder connection bearer (hostClock host)))
 
     opened :: Step -> (Connection -> IO a) -> Eff es (Either OpenError a)
     opened step use = effIO io $ do

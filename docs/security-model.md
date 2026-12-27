@@ -54,10 +54,11 @@ Everything that a link can do is an operation, such as adding an article or list
 1. Check that the file is the one of the collection in the bearer, find the grant by the hash, and load its ancestors up to the owner’s grant.
 2. Check that none of them has expired, and that none permits more than its parent.
 3. Decide whether the grant permits this operation on this article or collection.
-4. Seal the checked values in a request, whose type allows only this transaction to execute it.
-5. Execute the request.
+4. Execute the operation.
 
-[`Authority`](../persistence/Eselsohr/Store/SQLite/Internal/Authority.hs) contains the first three steps, and for example [`Articles`](../persistence/Eselsohr/Store/SQLite/Articles.hs) the others.
+[`Authority`](../persistence/Eselsohr/Store/SQLite/Internal/Authority.hs) contains the first three steps, and for example [`Articles`](../persistence/Eselsohr/Store/SQLite/Articles.hs) the last one.
+Only `Authority` starts such a transaction, so no operation can leave the first three out.
+Creating or revoking a link needs a second decision, about this link, because the transaction first has to put it together or find it.
 All steps see the same state, so nothing changes between the check and the execution.
 The next operation checks the link again, so a revoked one can only finish what it has already begun.
 The web interface also asks in advance what a link permits, for example to leave out forms, but this answer never replaces the check.

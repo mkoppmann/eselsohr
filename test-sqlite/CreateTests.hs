@@ -108,6 +108,9 @@ createTests =
         , testCase "a collection without an owner doesn’t get one" . withDatabase $ \connection -> do
             storeCollection connection collection (validRoot collection) >>= (@?= Left StoreFault)
             grantRows connection >>= (@?= ([], [Only 0]))
+        , testCase "an exception after the installation of the schema undoes it and propagates" . withEmptyDatabase $ \_ _ connection -> do
+            try (storeCollection connection collection (validRoot collection){storedTokenHash = throw CallbackFailure}) >>= (@?= Left CallbackFailure)
+            assertEmpty connection
         , testCase "a full disk stores nothing, and a retry succeeds" . withEmptyDatabase $ \_ _ connection -> do
             SQL.query_ connection "PRAGMA max_page_count = 3" >>= (@?= [Only (3 :: Int)])
             storeCollection connection collection (validRoot collection) >>= (@?= Left StoreFault)

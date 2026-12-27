@@ -31,6 +31,10 @@ ID-only equality also weakens naive persistence round-trip assertions.
 
 ### D3: exact-payload sealing behind named operations
 
+Replaced in December 2026: a transaction for a bearer starts with the decision about a named operation, and its action runs only afterward.
+Nobody can forget this decision, and each operation needs one function instead of a type, a check, and an execution.
+In return, a review instead of a type ensures that an operation executes what was checked.
+
 | Choice | Alternatives | Recommendation and cost |
 | --- | --- | --- |
 | Authorization gate | Named operations with private checks; generic sealed actions; operation-specific sealed requests behind named operations | D3 selects the last: store the complete inputs in a private request that executes only in the transaction that checked them. Keeping constructors private and preventing execution in another transaction add implementation and verification work. |

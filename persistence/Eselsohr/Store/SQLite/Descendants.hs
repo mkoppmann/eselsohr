@@ -17,16 +17,12 @@ The policy decides with the path of the link that the same transaction loads.
 A link that no longer exists gives the same result as one that was revoked, so that a repeated request doesn’t look like a denial.
 -}
 module Eselsohr.Store.SQLite.Descendants
-    ( -- * Listing links
-      listLinks
-
-      -- * Revoking links
+    ( listLinks
     , revokeLink
     ) where
 
 import Data.Bifunctor (first)
 import Data.Either (isRight)
-import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Database.SQLite.Simple (Only (..), (:.) (..))
 import Database.SQLite.Simple qualified as SQL
@@ -36,7 +32,7 @@ import Eselsohr.Id (CapabilityId)
 import Eselsohr.Store (GrantSummary (..), LinkList (..), LinkTarget (..), ListedLink (..), summarize)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Holder (Holder)
-import Eselsohr.Store.SQLite.Internal.Authority (authorizeChain, authorizeRevocation)
+import Eselsohr.Store.SQLite.Internal.Authority (loadPath, permit, readAs, writeAs)
 import Eselsohr.Store.SQLite.Internal.GrantRows (grantColumns)
 import Eselsohr.Store.SQLite.Internal.Transaction
 
@@ -44,31 +40,19 @@ import Eselsohr.Store.SQLite.Internal.Transaction
 -- Listing links
 ------------------------------------------------------------------------
 
-type role InspectionRequest nominal
-
--- | The checked chain of the presented grant, and whether it may read the articles that the links below it reach.
-data InspectionRequest tx = InspectionRequest ValidChain Bool
-
 -- | A grant, and the title of its article if this may be read.
 type LinkRow = GrantRow :. Only (Maybe Text)
 
 listLinks :: Holder -> IO (Either StoreError LinkList)
 listLinks holder =
-    (>>= uncurry describeLinks) <$> runReadTransaction holder (checkInspection >>= selectLinks)
-
-checkInspection :: ReadTx tx (InspectionRequest tx)
-checkInspection = do
-    chain <- authorizeChain InspectDescendants
-    let readScope = ReadArticlesIn (grantScope (NonEmpty.head (chainGrants chain)))
-    pure (InspectionRequest chain (isRight (decide chain readScope)))
+    (>>= uncurry describeLinks) <$> readAs holder InspectDescendants (\chain -> (chain,) <$> selectLinks chain)
 
 -- | SQLite never reorders a CROSS JOIN, while it would otherwise walk through all grants of the collection, whose number a holder could then estimate from the time.
-selectLinks :: InspectionRequest tx -> ReadTx tx (ValidChain, [LinkRow])
-selectLinks (InspectionRequest chain mayRead) = do
-    let presented = toCapabilityBytes (grantId (NonEmpty.head (chainGrants chain)))
-    rows <- reading $ \connection -> SQL.query connection statement (presented, mayRead)
-    pure (chain, rows)
+selectLinks :: ValidChain -> ReadTx [LinkRow]
+selectLinks chain = reading $ \connection -> SQL.query connection statement (toCapabilityBytes (grantId acting), mayRead)
   where
+    acting = actingGrant chain
+    mayRead = isRight (decide chain (ReadArticlesIn (grantScope acting)))
     statement =
         "WITH RECURSIVE below (link) AS (SELECT id FROM capability WHERE parent_id = ? UNION SELECT id FROM below JOIN capability ON parent_id = link)"
             <> (" SELECT " <> grantColumns <> ", CASE WHEN ? THEN (SELECT title FROM article WHERE article.id = scope_article_id) END")
@@ -108,17 +92,11 @@ describeLink (row :. Only title) = do
 -- Revoking links
 ------------------------------------------------------------------------
 
-type role RevocationRequest nominal
-newtype RevocationRequest tx = RevocationRequest CapabilityId
-
 revokeLink :: Holder -> CapabilityId -> IO (Either StoreError ())
-revokeLink holder target =
-    runWriteTransaction holder $ checkRevocation target >>= mapM_ removeLink
-
-checkRevocation :: CapabilityId -> WriteTx tx (Maybe (RevocationRequest tx))
-checkRevocation target = (RevocationRequest target <$) <$> authorizeRevocation target
+revokeLink holder target = writeAs holder RevokeDescendants $ \chain ->
+    loadPath target >>= mapM_ (\path -> permit chain (RevokeLink path) >> removeLink target)
 
 -- | The schema deletes everything below the link.
-removeLink :: RevocationRequest tx -> WriteTx tx ()
-removeLink (RevocationRequest target) =
+removeLink :: CapabilityId -> WriteTx ()
+removeLink target =
     writing $ \connection -> SQL.execute connection "DELETE FROM capability WHERE id = ?" (Only (toCapabilityBytes target))

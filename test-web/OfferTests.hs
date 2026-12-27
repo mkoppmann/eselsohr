@@ -13,6 +13,7 @@ import Data.List (subsequences)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (isNothing)
 import Data.Set qualified as Set
+import Eselsohr.Article (ArticleState (..), Change (..), mkTitle, noTags)
 import Eselsohr.Authorization (Operation (..), decide)
 import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Scope (..), validateChain)
 import Eselsohr.Id (ArticleId, CapabilityId, parseArticleId, parseCapabilityId)
@@ -31,7 +32,7 @@ offerTests =
             forEveryGrant $ \grant permitted -> do
                 let offers = summarize grant
                     about = [(mayAddArticles, AddArticle), (mayInspectLinks, InspectDescendants), (mayRevokeLinks, RevokeDescendants)]
-                    onArticle = [(mayChangeTitle, RenameArticle), (mayChangeTags, TagArticle), (mayChangeReadState, ChangeArticleReadState), (mayDeleteArticle, DeleteArticle)]
+                    onArticle = (mayDeleteArticle, DeleteArticle) : zip [mayChangeTitle, mayChangeTags, mayChangeReadState] edits
                 assertEqual (show grant) [permitted operation | (_, operation) <- about] [offered offers | (offered, _) <- about]
                 forM_ [article, otherArticle] $ \target ->
                     assertEqual (show grant) [permitted (operation target) | (_, operation) <- onArticle] [offered offers target | (offered, _) <- onArticle]
@@ -39,7 +40,7 @@ offerTests =
             forEveryGrant $ \grant permitted -> do
                 let link = GrantSnapshot linkId (Just (grantId grant)) (grantScope grant) Set.empty (Just (day 1)) 2 Nothing Nothing
                     -- A grant with a limit can’t pass on AddArticles.
-                    something = ReadArticlesIn (grantScope grant) : [AddArticle | isNothing (grantAdditionsLeft grant)] <> [operation article | operation <- [RenameArticle, TagArticle, ChangeArticleReadState, DeleteArticle]]
+                    something = ReadArticlesIn (grantScope grant) : [AddArticle | isNothing (grantAdditionsLeft grant)] <> [operation article | operation <- DeleteArticle : edits]
                 assertEqual (show grant) (permitted (IssueChild link) && any permitted something) (mayIssueLinks (summarize grant))
         , testCase "a page has no form for links that could show nothing to do" $
             (\(depth, permissions, scope) -> mayShare (summaryAt depth (Set.fromList permissions) WholeCollection (Just (day 1))) scope)
@@ -62,6 +63,10 @@ forEveryGrant check =
         check grant (isRight . decide chain)
   where
     root = GrantSnapshot rootId Nothing WholeCollection (Set.fromList [minBound .. maxBound]) Nothing 0 Nothing Nothing
+
+-- | One operation for each kind of change.
+edits :: [ArticleId -> Operation]
+edits = [\target -> EditArticle target (change :| []) | change <- [NewTitle (valid (mkTitle "New")), NewTags noTags, NewReadState Read]]
 
 rootId, heldId, linkId :: CapabilityId
 rootId = valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174004")
