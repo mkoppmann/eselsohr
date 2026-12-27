@@ -1,16 +1,16 @@
 {- |
-Module      : Eselsohr.Web.LinkPage
+Module      : Eselsohr.Web.NewLinkPage
 Description : The page that shows a new link
 
-'renderLinkPage' renders the only page that ever contains the URL of a new link.
+'renderNewLinkPage' renders the only page that ever contains the URL of a new link.
 It also shows the name of the link, what it permits, and whether it is a one-time link, so that a holder notices a wrong choice before passing it on.
 What it permits comes from the grant that the Store returned, whose deadline can be earlier than requested.
 
 A permission that allows nothing is missing in the list, and a sentence says so if reading would give it an effect.
 The name has a block of its own, since the effect of an unpaired control character in it ends only with a block.
 -}
-module Eselsohr.Web.LinkPage
-    ( renderLinkPage
+module Eselsohr.Web.NewLinkPage
+    ( renderNewLinkPage
     , permitted
     ) where
 
@@ -28,8 +28,8 @@ import Lucid
 import Numeric.Natural (Natural)
 
 -- | The page with the address of the holder’s own page and the URL of the new link.
-renderLinkPage :: Text -> Text -> LinkRequest -> IssuedLink -> LazyByteString
-renderLinkPage back url request (IssuedLink _ instant granted) = renderBS . document heading heading $ do
+renderNewLinkPage :: Text -> Text -> LinkRequest -> IssuedLink -> LazyByteString
+renderNewLinkPage back url request (IssuedLink _ instant granted) = renderBS . document heading heading $ do
     div_ [class_ "notice"] $ do
         "Copy this link now. Eselsohr doesn’t store it and can’t show it again."
         when oneTime " Only the first person who opens it gets access, so don’t try it out here."

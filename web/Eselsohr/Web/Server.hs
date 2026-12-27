@@ -49,7 +49,7 @@ import Eselsohr.Config (Config (..), Listener (..), PublicOrigin, renderPublicOr
 import Eselsohr.Fetch (PublicWeb)
 import Eselsohr.Store.Runtime (CollectionHost, withHost)
 import Eselsohr.Web.Answer (answer, pageResponse)
-import Eselsohr.Web.Html (Page (..))
+import Eselsohr.Web.FixedPage (FixedPage (..))
 import Eselsohr.Web.Style (styleSource)
 import Eselsohr.Web.SystemdSocket (systemdSocket)
 import Eselsohr.Web.UnixSocket (withUnixSocket)

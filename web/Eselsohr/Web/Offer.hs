@@ -29,7 +29,7 @@ module Eselsohr.Web.Offer
       -- * What a link can do
     , Subject (..)
     , subjectOf
-    , effective
+    , useful
     , aboutLinks
 
       -- * The collection
@@ -92,7 +92,7 @@ Useless links would only use up the places of others.
 'summaryIssuable' already leaves AddArticles out if the additions of the grant are limited.
 -}
 mayIssueLinks :: GrantSummary -> Bool
-mayIssueLinks grant = not . Set.null $ effective (subjectOf (ownScope grant)) Nothing (summaryIssuable grant)
+mayIssueLinks grant = not . Set.null $ useful (subjectOf (ownScope grant)) Nothing (summaryIssuable grant)
 
 -- | A description leaves InspectLinks out for a grant that can have no links below it.
 mayInspectLinks :: GrantSummary -> Bool
@@ -106,7 +106,7 @@ mayRevokeLinks grant = RevokeLinks `Set.member` summaryPermissions grant
 A link to the collection without ReadArticles shows no article that could be deleted.
 -}
 shareable :: GrantSummary -> LinkScope -> Permissions
-shareable grant scope = effective subject Nothing (if deletable then issuable else Set.delete DeleteArticles issuable)
+shareable grant scope = useful subject Nothing (if deletable then issuable else Set.delete DeleteArticles issuable)
   where
     issuable = summaryIssuable grant
     subject = subjectOf scope
@@ -138,8 +138,8 @@ subjectOf = \case
 Those about links are missing if the further links could do nothing, for example because they can’t add articles below a link with a limit.
 DeleteArticles always stays, because a request with an identifier from another link succeeds without ReadArticles.
 -}
-effective :: Subject -> Maybe Natural -> Permissions -> Permissions
-effective subject additions permissions
+useful :: Subject -> Maybe Natural -> Permissions -> Permissions
+useful subject additions permissions
     | Set.null passedOn = onArticles
     | otherwise = remaining
   where

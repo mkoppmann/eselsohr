@@ -122,13 +122,14 @@ library web
     exposed-modules:
         Eselsohr.Config
         Eselsohr.Web.Answer
+        Eselsohr.Web.BearerPage
         Eselsohr.Web.DeletionPage
+        Eselsohr.Web.FixedPage
         Eselsohr.Web.Form
         Eselsohr.Web.Html
         Eselsohr.Web.LinksPage
         Eselsohr.Web.Offer
         Eselsohr.Web.OpeningPage
-        Eselsohr.Web.Page
         Eselsohr.Web.Route
         Eselsohr.Web.Server
         Eselsohr.Web.SharePage
@@ -138,9 +139,12 @@ library web
         Eselsohr.Web.View
         Eselsohr.Web.Wording
     other-modules:
+        Eselsohr.Web.AddForm
         Eselsohr.Web.Address
+        Eselsohr.Web.ArticleItems
+        Eselsohr.Web.ArticleLists
         Eselsohr.Web.Handler
-        Eselsohr.Web.LinkPage
+        Eselsohr.Web.NewLinkPage
     hs-source-dirs:   web
     build-depends:
         base64-bytestring,

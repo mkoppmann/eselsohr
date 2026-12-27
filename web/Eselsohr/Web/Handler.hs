@@ -52,9 +52,9 @@ import Eselsohr.Id (ArticleId, CapabilityId)
 import Eselsohr.Link (LinkRequest, LinkScope (..), OpeningValue)
 import Eselsohr.Listing (Focus (..), Listing (..), View)
 import Eselsohr.Store
+import Eselsohr.Web.BearerPage (Occasion (..), Readable (..))
 import Eselsohr.Web.Form (AddInput, AddProblem (..), EditField (..), EditInput (..), EditProblem (..), LinkProblem (..), RejectedEdit (..), StateInput (..), rejectedArticle, validateAdd, validateEdit)
 import Eselsohr.Web.Offer
-import Eselsohr.Web.Page (Occasion (..), Readable (..))
 import Eselsohr.Web.SharePage (Shared (..))
 
 -- | The content of a page, or what the page of a one-time link needs that nobody has opened.

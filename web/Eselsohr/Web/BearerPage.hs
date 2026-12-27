@@ -1,0 +1,122 @@
+{- |
+Module      : Eselsohr.Web.BearerPage
+Description : The page of a presented bearer
+
+'renderBearerPage' shows only what the grant permits, as "Eselsohr.Web.Offer" decides.
+With DeleteArticles but without ReadArticles, a grant limited to one article sees only a form to delete it, while one for the whole collection sees none, because its page can’t name an article.
+-}
+module Eselsohr.Web.BearerPage
+    ( Readable (..)
+    , Occasion (..)
+    , renderBearerPage
+    ) where
+
+import Control.Monad (unless, when)
+import Data.ByteString.Lazy (LazyByteString)
+import Data.Foldable (toList)
+import Data.List (find)
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Eselsohr.Article (Article (..))
+import Eselsohr.Capability (Scope (..))
+import Eselsohr.Listing (Listing (..), View)
+import Eselsohr.Store (DescribedGrant (..), GrantSummary (..), Revised (..))
+import Eselsohr.Web.AddForm (addForm, usedUpLink)
+import Eselsohr.Web.Address (linksAddress)
+import Eselsohr.Web.ArticleItems (articleItems, articleLink, formsOn, stateText, unseenArticle)
+import Eselsohr.Web.ArticleLists (articleLists, listTitle)
+import Eselsohr.Web.Form (AddInput (..), AddProblem, LinkProblem (..), RejectedEdit (..), TitleRule, rejectedArticle)
+import Eselsohr.Web.Html (document, hiddenView)
+import Eselsohr.Web.Offer (coversCollection, isUsedUp, mayAddArticles, mayDeleteArticle, mayDeleteCollection, mayInspectLinks, mayReadArticles, mayShare, ownScope)
+import Eselsohr.Web.Route (Action (..), actionPath)
+import Eselsohr.Web.View (Notice (..))
+import Eselsohr.Web.Wording (expiration)
+import Lucid
+
+data Readable
+    = -- | The grant has no ReadArticles.
+      NothingReadable
+    | ReadableCollection (Listing (Revised Article))
+    | ReadableArticle (Maybe (Revised Article))
+
+-- | What led to the page of the bearer: a visit with the notices of its address, or a submission that changed nothing.
+data Occasion
+    = Visited [Notice]
+    | AdditionRejected AddInput AddProblem
+    | EditRejected RejectedEdit
+    | NoLinkCreated LinkProblem
+
+renderBearerPage :: Text -> TitleRule -> Occasion -> DescribedGrant -> Readable -> LazyByteString
+renderBearerPage bearer titleRule occasion (DescribedGrant instant grant) readable = renderBS . document title heading $ do
+    case occasion of
+        Visited notices -> mapM_ (p_ [class_ "notice"] . noticeText (mayReadArticles grant)) notices
+        -- The form shows the problem.
+        AdditionRejected _ _ -> mempty
+        -- The listing for a rejected edit is the page of its article, unless this no longer exists.
+        EditRejected edit -> case (find (concerns edit) articles, edit) of
+            (Nothing, _) -> p_ [class_ "error"] "The article you edited no longer exists."
+            (Just (Revised article _), StaleState _) -> staleState bearer (listingView <$> listing) article
+            (Just _, RejectedInput _ _) -> mempty
+        NoLinkCreated problem -> p_ [class_ "error"] (linkProblemText problem)
+    mapM_ (\deadline -> p_ [class_ "quiet"] ("This link " <> toHtml (expiration instant deadline) <> ".")) (summaryExpiresAt grant)
+    when mayAdd $
+        if isUsedUp grant
+            then usedUpLink (fst <$> addition)
+            else addForm bearer titleRule (summaryAdditionsLeft grant) addition listing
+    when (mayShare grant (ownScope grant)) . div_ [class_ "actions"] $ do
+        shareButton bearer grant (listingView <$> listing)
+        -- A grant without the button needs no list, because it can create no links, or only for articles that this page doesn’t show.
+        when (mayInspectLinks grant) (a_ [href_ (linksAddress bearer 1)] "Created links")
+    case readable of
+        ReadableCollection list -> do
+            articleLists bearer rejected grant list
+            when (mayDeleteCollection grant) (div_ [class_ "actions"] (a_ [href_ (actionPath bearer DeleteCollection)] "Delete this collection"))
+        ReadableArticle _ -> articleItems rejected grant (map (formsOn bearer,) articles)
+        NothingReadable -> case summaryScope grant of
+            OneArticle _ identifier | mayDeleteArticle grant identifier -> unseenArticle bearer identifier
+            _ -> unless mayAdd (p_ "This link offers no actions on this page.")
+  where
+    mayAdd = mayAddArticles grant
+    listing = case readable of
+        ReadableCollection list -> Just list
+        _ -> Nothing
+    articles = case readable of
+        NothingReadable -> []
+        ReadableCollection list -> listingArticles list
+        ReadableArticle article -> toList article
+    addition = case occasion of
+        AdditionRejected input problem -> Just (input, problem)
+        _ -> Nothing
+    rejected = case occasion of
+        EditRejected edit -> Just edit
+        _ -> Nothing
+    unsaved = case occasion of
+        Visited _ -> False
+        _ -> True
+    heading = if coversCollection grant then "Collection" else "Article"
+    title = (if unsaved then "Not saved: " else "") <> maybe heading listTitle listing
+
+-- A bookmark can contain the address with a notice, so it is also true later.
+noticeText :: Bool -> Notice -> Html ()
+noticeText canRead = \case
+    ArticleSubmitted -> if canRead then "Your article was added." else "Your article was added, unless the collection already contained its URL. This link doesn’t show the articles."
+    LinkOpened -> "Keep the address of this page, for example as a bookmark. It works for everyone who has it, but the one-time link no longer does."
+
+linkProblemText :: LinkProblem -> Html ()
+linkProblemText = \case
+    LinkArticleGone -> "The article for the new link no longer exists, so no link was created."
+    NoPlaceForLink -> "This collection has no place for another link, so none was created. It accepts links again once enough others have been revoked. Expired links count too."
+
+staleState :: Text -> Maybe View -> Article -> Html ()
+staleState bearer view article = div_ [class_ "error"] $ do
+    "The article below changed after you opened the page, so your last change was not saved. It is now marked as " <> toHtml (Text.toLower (stateText (articleState article))) <> "."
+    mapM_ (\list -> articleLink bearer list article) view
+
+concerns :: RejectedEdit -> Revised Article -> Bool
+concerns rejected listed = rejectedArticle rejected == articleId (revisedValue listed)
+
+-- | The form for all buttons that open the page with the forms for links, because a link at each article would repeat the bearer.
+shareButton :: Text -> GrantSummary -> Maybe View -> Html ()
+shareButton bearer grant view = form_ [id_ "share", method_ "get", action_ (actionPath bearer IssueLink)] $ do
+    mapM_ hiddenView view
+    button_ (if coversCollection grant then "Share this collection" else "Share this article")

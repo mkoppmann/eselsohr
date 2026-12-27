@@ -20,7 +20,7 @@ import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
-import Eselsohr.Web.Html (renderPage)
+import Eselsohr.Web.FixedPage (renderFixedPage)
 import Eselsohr.Web.Server (securityHeaders)
 import Eselsohr.Web.Style
 import Test.Tasty (TestTree, testGroup)
@@ -68,7 +68,7 @@ styleTests =
                 assertMissing html "style="
         ]
   where
-    fixedPages = map (LazyByteString.toStrict . renderPage) [minBound .. maxBound]
+    fixedPages = map (LazyByteString.toStrict . renderFixedPage) [minBound .. maxBound]
     light = declarationsOf ":root"
     dark = declarationsOf "@media (prefers-color-scheme: dark) { :root"
     declarationsOf selector = fromMaybe [] (lookup selector rules)
