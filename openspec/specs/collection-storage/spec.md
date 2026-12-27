@@ -96,15 +96,19 @@ Reading an article doesn’t compare them, because a wrong folded title only cha
 - **WHEN** an article is stored with the title `Über Straßen`
 - **THEN** the folded title is `über strassen`, and reading the article returns `Über Straßen`
 
-### Requirement: Bundled SQLite engine
-The application SHALL link the SQLite engine that is bundled with its dependencies, at least version 3.45.0, so that deployment needs no SQLite library of the system.
-The engine MUST be built without full-text search, the `dbstat` table, and URI filenames, since Eselsohr uses none of them.
+### Requirement: SQLite of the system
+The application SHALL link the shared SQLite library of the system, so that updates of the system also fix its weaknesses.
+With a version before 3.44, the server and every command MUST stop at the start and name the version that they need.
+A file with a virtual table, such as one for full-text search, MUST NOT be opened, even if the library supports it.
 The text of every SQL statement is fixed in the source, and values only reach SQLite as parameters.
-SQLite fixes arrive only through an update of the dependency and a rebuild.
 
-#### Scenario: Inspect the linked libraries
-- **WHEN** `ldd` on Linux or `otool -L` on macOS inspects the SQLite test executable
-- **THEN** it lists no SQLite shared library
+#### Scenario: A table for full-text search
+- **WHEN** the file of a collection contains a virtual table of the module `fts5`
+- **THEN** opening it fails before anything reads a table
+
+#### Scenario: An old library
+- **WHEN** the system contains SQLite 3.40, and somebody starts the server
+- **THEN** it stops before it opens a collection, with a message that names SQLite 3.44
 
 ### Requirement: Constraints for one-time and limited grants
 The schema SHALL reject an unknown state of a one-time grant, a negative number of additions, and a root that is one-time or has a number of additions.

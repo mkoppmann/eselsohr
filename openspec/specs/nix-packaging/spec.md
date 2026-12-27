@@ -19,7 +19,7 @@ It MUST be possible to evaluate the package for one platform on another without 
 
 ### Requirement: Same dependencies as Cabal
 The flake SHALL build Eselsohr with the versions and flags in `cabal.project.freeze`, from the unpatched sources on Hackage, and with the version bounds of every package.
-GHC, the packages that come with it, and the C libraries apart from the bundled SQLite come from nixpkgs instead, and the comparison with the Haskell advisories doesn’t cover them.
+GHC, the packages that come with it, and the C libraries, such as SQLite, come from nixpkgs instead, and the comparison with the Haskell advisories doesn’t cover them.
 The checks of the flake MUST fail if a version or flag differs, or if `cabal.project` contains a setting that Nix would ignore.
 
 #### Scenario: A pin changes without its Nix expression

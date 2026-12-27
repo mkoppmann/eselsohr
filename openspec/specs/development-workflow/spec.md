@@ -28,7 +28,7 @@ Pinning makes builds repeatable, but it establishes no trust in the dependencies
 - **THEN** they succeed with the same versions
 
 ### Requirement: Comparison with security advisories
-Every night, a workflow SHALL compare the versions of the freeze file, GHC, and Cabal with the advisories of the Haskell Security Response Team, and the SQLite source in `direct-sqlite` with those of Debian.
+Every night, a workflow SHALL compare the versions of the freeze file, GHC, and Cabal with the advisories of the Haskell Security Response Team.
 It MUST fail if one of them is affected, unless `scripts/osv-scanner.toml` names this single advisory and says why it does not matter here.
 It also runs for a pull request that changes these versions.
 
@@ -36,17 +36,9 @@ It also runs for a pull request that changes these versions.
 - **WHEN** an advisory applies to a pinned version and `scripts/osv-scanner.toml` does not name it
 - **THEN** the run fails and shows the advisory, the package, and the fixed version if there is one
 
-### Requirement: Reviewed advisories of SQLite
-Only for SQLite, which sometimes gets dozens of advisories in a month, `scripts/osv-scanner.toml` SHALL ignore all of them for the reviewed version until a date.
-From this date on, the check MUST fail until someone has reviewed the newer ones.
-
-#### Scenario: The review has expired
-- **WHEN** the date is reached, or the pinned `direct-sqlite` contains another version of SQLite that has advisories
-- **THEN** the run fails and lists the advisories for this version
-
 ### Requirement: Limits of the advisories
-The comparison MUST fail if it does not read every version of the freeze file, or does not report the known advisories for old versions of Warp, GHC, Cabal, and SQLite, since a scan that reads nothing also finds nothing.
-It misses defects in other C code that a package contains, unless an advisory names the package, those of SQLite that Debian fixed with a patch in a version older than the bundled one, and single advisories that are missing in the download.
+The comparison MUST fail if it does not read every version of the freeze file, or does not report the known advisories for old versions of Warp, GHC, and Cabal, since a scan that reads nothing also finds nothing.
+It misses defects in C code, unless an advisory names the package that contains it, those in libraries of the system, such as SQLite, and single advisories that are missing in the download.
 
 #### Scenario: Nothing to compare
 - **WHEN** the check can’t read the freeze file or load the advisories
