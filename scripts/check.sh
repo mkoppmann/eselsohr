@@ -115,7 +115,8 @@ restore_copy() {
 
 build() {
     enter_copy
-    cabal build all
+    # Without all:tests, Cabal builds some suites while others already run, and load can exceed their time limits.
+    cabal build all all:tests
     cabal test all --test-show-details=direct
     cabal run -v0 eselsohr -- --version
 }
