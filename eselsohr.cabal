@@ -198,7 +198,6 @@ executable eselsohr
     other-modules:
         Messages
     build-depends:
-        bluefin,
         bytestring,
         crypton ^>=2.3.6,
         crypton-x509-store,

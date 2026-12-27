@@ -15,7 +15,6 @@ A problem with one collection doesn’t stop @backup-all@ or @cleanup@, but lead
 -}
 module Main (main) where
 
-import Bluefin.IO (effIO, runEff)
 import Control.Concurrent (forkIO, newEmptyMVar, readMVar, threadDelay, tryPutMVar)
 import Control.Exception (IOException, try)
 import Control.Monad (forM_, unless, void, when)
@@ -40,10 +39,10 @@ import Eselsohr.Store.Runtime.Turns (newTurns)
 import Eselsohr.Store.SQLite.Backup (withBackup)
 import Eselsohr.Store.SQLite.BackupDirectory (backUpAll)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, renderBearer)
-import Eselsohr.Store.SQLite.Cleanup (CleanupError (..), cleanUp)
+import Eselsohr.Store.SQLite.Cleanup (cleanUp)
 import Eselsohr.Store.SQLite.Create (createCollection)
 import Eselsohr.Store.SQLite.Export (allArticles)
-import Eselsohr.Store.SQLite.Lock (ExclusiveLock, LockError, holdExclusiveLock, holdSharedLock)
+import Eselsohr.Store.SQLite.Lock (ExclusiveLock, holdExclusiveLock, holdSharedLock)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, mkCollectionDirectory)
 import Eselsohr.Store.SQLite.Reset (resetOwner)
 import Eselsohr.Store.SQLite.Restore (restoreCollection)
@@ -71,19 +70,17 @@ main = do
     args <- map (Argument . OsString) <$> getArgs
     case args of
         ["--version"] -> putStrLn ("eselsohr " ++ version)
-        ["serve"] -> awaitingStop >>= withSharedLock . serve
-        ["create-collection"] -> withCollections createOwnerUrl
-        ["backup", Argument identifier] -> withIdentifier identifier backup
-        ["backup-all", Argument directory] | not ("-" `Text.isPrefixOf` settingText directory) -> withCollections (const (backupAll 30 directory))
-        ["backup-all", "--days", Argument days, Argument directory] -> case parsePositive (settingText days) of
-            Nothing -> failWith "The number of days has to be a positive whole number, such as 30."
-            Just number -> withCollections (const (backupAll number directory))
-        ["export", Argument identifier] -> withIdentifier identifier (withCollections . const . writeExport)
-        ["reset-owner", Argument identifier] -> withIdentifier identifier (withCollections . resetOwnerUrl)
+        ["serve"] -> serve
+        ["create-collection"] -> createOwnerUrl
+        ["backup", Argument identifier] -> collectionNamed identifier >>= backup
+        ["backup-all", Argument directory] | not ("-" `Text.isPrefixOf` settingText directory) -> backupAll 30 directory
+        ["backup-all", "--days", Argument days, Argument directory] -> numberOfDays days >>= (`backupAll` directory)
+        ["export", Argument identifier] -> collectionNamed identifier >>= export
+        ["reset-owner", Argument identifier] -> collectionNamed identifier >>= resetOwnerUrl
         ["restore"] -> restore Nothing
-        ["restore", "--replace", Argument identifier] -> withIdentifier identifier (restore . Just)
-        ["cleanup"] -> withCollectionsAlone (const (cleanup Nothing))
-        ["cleanup", "--backups", Argument directory] -> withCollectionsAlone (const (cleanup (Just directory)))
+        ["restore", "--replace", Argument identifier] -> collectionNamed identifier >>= restore . Just
+        ["cleanup"] -> cleanup Nothing
+        ["cleanup", "--backups", Argument directory] -> cleanup (Just directory)
         _ -> do
             hPutStrLn stderr "Usage: eselsohr serve | eselsohr create-collection | eselsohr backup COLLECTION | eselsohr backup-all [--days DAYS] DIRECTORY | eselsohr export COLLECTION | eselsohr reset-owner COLLECTION | eselsohr restore [--replace COLLECTION] | eselsohr cleanup [--backups DIRECTORY] | eselsohr --version"
             exitFailure
@@ -130,48 +127,43 @@ requireInput = do
         Right file | fileMode file .&. fileTypeModes /= 0 -> pure ()
         _ -> failWith "Standard input is closed, so nothing was done."
 
-withCollections :: (Config -> CollectionDirectory -> IO ()) -> IO ()
-withCollections run = withSharedLock (\config (directory, _) -> run config directory)
+collectionNamed :: OsString -> IO CollectionId
+collectionNamed = orStop (const "The collection has to be named by its identifier, which is the name of its file without .sqlite.") . parseCollectionId . settingText
 
-withSharedLock :: (Config -> (CollectionDirectory, IO Bool) -> IO ()) -> IO ()
-withSharedLock =
-    withLock
-        "Another command of Eselsohr is replacing or removing collections. Try again when it has ended."
-        (\directory -> fmap (directory,) <$> holdSharedLock directory)
+numberOfDays :: OsString -> IO Natural
+numberOfDays = maybe (failWith "The number of days has to be a positive whole number, such as 30.") pure . parsePositive . settingText
 
-withCollectionsAlone :: (Config -> ExclusiveLock -> IO ()) -> IO ()
-withCollectionsAlone = withLock "Eselsohr or one of its commands is using the collections. Stop it and try again." holdExclusiveLock
+-- | Until the process ends, no other command replaces or removes a collection. The last value tells whether the lock still belongs to this directory.
+shareCollections :: IO (Config, CollectionDirectory, IO Bool)
+shareCollections = do
+    (config, directory) <- openCollections
+    inPlace <- holdSharedLock directory >>= orStop sharingFailure
+    pure (config, directory, inPlace)
 
-withLock :: Text -> (CollectionDirectory -> IO (Either LockError lock)) -> (Config -> lock -> IO ()) -> IO ()
-withLock held hold run = withConfig $ \config -> do
-    opened <- mkCollectionDirectory (collectionsDirectory config)
-    case opened of
-        Left _ -> failWith "The collections directory cannot be opened."
-        Right directory -> do
-            locked <- hold directory
-            case locked of
-                Left err -> failWith (lockFailure held err)
-                Right lock -> run config lock
+-- | Until the process ends, nothing else of Eselsohr uses the collections.
+takeCollections :: IO ExclusiveLock
+takeCollections = do
+    (_, directory) <- openCollections
+    holdExclusiveLock directory >>= orStop takingFailure
 
-withConfig :: (Config -> IO ()) -> IO ()
-withConfig run = do
+openCollections :: IO (Config, CollectionDirectory)
+openCollections = do
     variables <- ownVariables . map OsString <$> getEnvironmentPrim
-    loaded <- runEff $ \io -> loadConfig variables (effIO io . doesDirectoryExist)
-    case loaded of
-        Left err -> failWith (renderConfigError err)
-        Right config -> run config
-
-withIdentifier :: OsString -> (CollectionId -> IO ()) -> IO ()
-withIdentifier argument run = case parseCollectionId (settingText argument) of
-    Left _ -> failWith "The collection has to be named by its identifier, which is the name of its file without .sqlite."
-    Right collection -> run collection
+    config <- loadConfig variables doesDirectoryExist >>= orStop renderConfigError
+    directory <- mkCollectionDirectory (collectionsDirectory config) >>= orStop (const "The collections directory cannot be opened.")
+    pure (config, directory)
 
 -- | How many seconds a command waits for a blocked collection, longer than a request, because a missing backup is worse than a late one.
 patience :: Double
 patience = 10
 
-failWith :: Text -> IO ()
+-- | End the command with a failing exit status.
+failWith :: Text -> IO a
 failWith message = Server.writeMessage stderr message >> exitFailure
+
+-- | The result, unless the message about an error ends the command.
+orStop :: (err -> Text) -> Either err a -> IO a
+orStop message = either (failWith . message) pure
 
 ------------------------------------------------------------------------
 -- Serving requests
@@ -188,19 +180,18 @@ awaitingStop = do
     _ <- forkIO (readMVar stopped >> threadDelay 9000000 >> exitImmediately ExitSuccess)
     pure (readMVar stopped)
 
-serve :: IO () -> Config -> (CollectionDirectory, IO Bool) -> IO ()
-serve awaitStop config (directory, inPlace) = do
+serve :: IO ()
+serve = do
+    awaitStop <- awaitingStop
+    (config, directory, inPlace) <- shareCollections
     served <- try @IOException $ do
         connector <- openWeb (publicHost (configPublicOrigin config))
         -- Requests with one link then use up to about 50 of the 200 connections, and those with several links of a collection 100.
         -- The slowest page takes about 0.2 seconds, so a wait of 5 is enough for many of them.
         turns <- newTurns 100 5000000
-        Server.serve lookupEnv config (collections turns) (flip publicWeb <$> connector) (Server.writeMessage stderr) awaitStop
-    case served of
-        Left err -> failWith ("The server stopped: " <> Text.pack (show err))
-        Right () -> pure ()
-  where
-    collections = CollectionHost directory inPlace getCurrentTime getEntropy (configQuota config)
+        let host = CollectionHost directory inPlace getCurrentTime getEntropy (configQuota config) turns
+        Server.serve lookupEnv config host (flip publicWeb <$> connector) (Server.writeMessage stderr) awaitStop
+    orStop (\err -> "The server stopped: " <> Text.pack (show err)) served
 
 {- | The connector to public websites, or 'Nothing' without a certificate of an authority.
 Nearly all fetches would fail then, because almost every website uses TLS, so the add form asks for a title instead.
@@ -218,38 +209,32 @@ openWeb own = do
 -- Creating a collection and resetting its owner
 ------------------------------------------------------------------------
 
-createOwnerUrl :: Config -> CollectionDirectory -> IO ()
-createOwnerUrl config directory = do
-    created <- createCollection getEntropy directory
-    case created of
-        Left err -> failWith (creationFailure err)
-        Right bearer -> do
-            let collection = renderCollectionId (bearerCollection bearer)
-            showOwnerUrl
-                (configPublicOrigin config)
-                bearer
-                ("Created collection " <> collection <> ". Its owner link grants full access to it and cannot be shown again:")
-                ("The owner link could not be printed. Reset the owner of collection " <> collection <> " to get another link.")
+createOwnerUrl :: IO ()
+createOwnerUrl = do
+    (config, directory, _) <- shareCollections
+    bearer <- createCollection getEntropy directory >>= orStop creationFailure
+    let collection = renderCollectionId (bearerCollection bearer)
+    showOwnerUrl
+        (configPublicOrigin config)
+        bearer
+        ("Created collection " <> collection <> ". Its owner link grants full access to it and cannot be shown again:")
+        ("The owner link could not be printed. Reset the owner of collection " <> collection <> " to get another link.")
 
-resetOwnerUrl :: CollectionId -> Config -> CollectionDirectory -> IO ()
-resetOwnerUrl collection config directory = do
-    reset <- resetOwner getEntropy patience directory collection
-    case reset of
-        Left err -> failWith (resetFailure err)
-        Right bearer ->
-            showOwnerUrl
-                (configPublicOrigin config)
-                bearer
-                ("All previous links to collection " <> renderCollectionId collection <> " have ended. Its new owner link grants full access to it and cannot be shown again:")
-                ("The new owner link could not be printed, and all previous links to collection " <> renderCollectionId collection <> " have ended. Run the command again to get another link.")
+resetOwnerUrl :: CollectionId -> IO ()
+resetOwnerUrl collection = do
+    (config, directory, _) <- shareCollections
+    bearer <- resetOwner getEntropy patience directory collection >>= orStop resetFailure
+    showOwnerUrl
+        (configPublicOrigin config)
+        bearer
+        ("All previous links to collection " <> renderCollectionId collection <> " have ended. Its new owner link grants full access to it and cannot be shown again:")
+        ("The new owner link could not be printed, and all previous links to collection " <> renderCollectionId collection <> " have ended. Run the command again to get another link.")
 
 -- | Print the owner URL after the introduction, or stop with the last message. The flush is explicit, because GHC ignores its failure at the end of the process.
 showOwnerUrl :: PublicOrigin -> Bearer -> Text -> Text -> IO ()
-showOwnerUrl origin bearer introduction failure = do
-    printed <- try @IOException (Text.putStr (Text.unlines [introduction, "", bearerUrl origin (renderBearer bearer)]) >> hFlush stdout)
-    case printed of
-        Left _ -> failWith failure
-        Right () -> pure ()
+showOwnerUrl origin bearer introduction failure =
+    try @IOException (Text.putStr (Text.unlines [introduction, "", bearerUrl origin (renderBearer bearer)]) >> hFlush stdout)
+        >>= orStop (const failure)
 
 ------------------------------------------------------------------------
 -- Copying collections
@@ -259,37 +244,28 @@ backup :: CollectionId -> IO ()
 backup collection = do
     terminal <- hIsTerminalDevice stdout
     when terminal (failWith "A backup is not text. Redirect it to a file or a pipe.")
-    withCollections (const (writeBackup collection))
+    (_, directory, _) <- shareCollections
+    written <- withBackup patience directory collection (\copy -> try @IOException (Lazy.hGetContents copy >>= writeOutput))
+    orStop backupFailure written >>= orStop (const "The backup could not be written completely. Delete what was written.")
 
-writeBackup :: CollectionId -> CollectionDirectory -> IO ()
-writeBackup collection directory = do
-    written <- withBackup patience directory collection $ \copy ->
-        try @IOException (Lazy.hGetContents copy >>= writeOutput)
-    case written of
-        Left err -> failWith ("No backup was written. " <> backupFailure err)
-        Right (Left _) -> failWith "The backup could not be written completely. Delete what was written."
-        Right (Right ()) -> pure ()
-
-backupAll :: Natural -> OsPath -> CollectionDirectory -> IO ()
-backupAll days target directory = do
+backupAll :: Natural -> OsPath -> IO ()
+backupAll days target = do
+    (_, directory, _) <- shareCollections
     -- Another directory that takes this place meanwhile could lack the new backups, and would then lose old ones.
-    entered <- try @IOException (setCurrentDirectory target)
-    finished <- either (const (pure Nothing)) (const (backUpAll getCurrentTime patience days directory (unsafeEncodeUtf "."))) entered
-    case finished of
-        Nothing -> failWith "Nothing was backed up, because the directory for the backups or the one of the collections cannot be read."
-        Just [] -> pure ()
-        Just problems -> mapM_ (Server.writeMessage stderr . uncurry storingFailure) problems >> exitFailure
+    try @IOException (setCurrentDirectory target) >>= orStop (const unreadable)
+    finished <- backUpAll getCurrentTime patience days directory (unsafeEncodeUtf ".")
+    problems <- maybe (failWith unreadable) pure finished
+    mapM_ (Server.writeMessage stderr . uncurry storingFailure) problems
+    unless (null problems) exitFailure
+  where
+    unreadable = "Nothing was backed up, because the directory for the backups or the one of the collections cannot be read."
 
-writeExport :: CollectionId -> CollectionDirectory -> IO ()
-writeExport collection directory = do
-    exported <- allArticles patience directory collection
-    case exported of
-        Left err -> failWith ("Nothing was exported. " <> exportFailure err)
-        Right articles -> do
-            written <- try @IOException (writeOutput (renderBookmarkFile articles))
-            case written of
-                Left _ -> failWith "The articles could not be written completely. Delete what was written."
-                Right () -> pure ()
+export :: CollectionId -> IO ()
+export collection = do
+    (_, directory, _) <- shareCollections
+    articles <- allArticles patience directory collection >>= orStop exportFailure
+    try @IOException (writeOutput (renderBookmarkFile articles))
+        >>= orStop (const "The articles could not be written completely. Delete what was written.")
 
 -- | Write to standard output and close it, because some file systems report only then that something is missing, and GHC would ignore it at the end of the process.
 writeOutput :: Lazy.ByteString -> IO ()
@@ -304,24 +280,19 @@ restore replaced = do
     requireInput
     terminal <- hIsTerminalDevice stdin
     when terminal (failWith "A backup is not text. Redirect it from a file or a pipe.")
-    withCollectionsAlone $ \_ lock -> do
-        restored <- restoreCollection lock replaced stdin
-        case restored of
-            Left err -> failWith (restoreFailure err)
-            Right collection -> do
-                -- The restore succeeded, even if nobody can read this.
-                void . try @IOException $ Server.writeMessage stdout ("Restored collection " <> renderCollectionId collection <> ".") >> hFlush stdout
+    lock <- takeCollections
+    collection <- restoreCollection lock replaced stdin >>= orStop restoreFailure
+    report ["Restored collection " <> renderCollectionId collection <> "."]
 
-cleanup :: Maybe OsPath -> ExclusiveLock -> IO ()
-cleanup backups lock = do
-    finished <- cleanUp lock backups
-    case finished of
-        Left NoBackups -> failWith "Nothing was removed, because the directory with the backups cannot be read."
-        Left NoCollections -> failWith "No collection was removed, because the collections directory cannot be read or changed, or the file restore.tmp in it cannot be removed."
-        Right results -> do
-            -- The files are gone, even if nobody can read this.
-            let messages = [cleanedMessage collection cleaned | (collection, Right cleaned) <- results] <> ["There are no files of deleted collections." | null results]
-            void . try @IOException $ mapM_ (Server.writeMessage stdout) messages >> hFlush stdout
-            let problems = [(collection, problem) | (collection, Left problem) <- results]
-            mapM_ (Server.writeMessage stderr . uncurry cleanupFailure) problems
-            unless (null problems) exitFailure
+cleanup :: Maybe OsPath -> IO ()
+cleanup backups = do
+    lock <- takeCollections
+    results <- cleanUp lock backups >>= orStop cleanupFailure
+    report $ [cleanedMessage collection cleaned | (collection, Right cleaned) <- results] <> ["There are no files of deleted collections." | null results]
+    let problems = [(collection, problem) | (collection, Left problem) <- results]
+    mapM_ (Server.writeMessage stderr . uncurry unusableMessage) problems
+    unless (null problems) exitFailure
+
+-- | Print what has happened to the files, which is no failure if nobody can read it.
+report :: [Text] -> IO ()
+report messages = void . try @IOException $ mapM_ (Server.writeMessage stdout) messages >> hFlush stdout
