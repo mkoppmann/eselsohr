@@ -3,7 +3,7 @@ Module      : LockTests
 Description : Tests of the lock of the collections directory within one process
 
 The tests cover locks within one process, where GHC also takes part in the decision.
-Those between processes are tested in @ExecutableTests@ of the web suite.
+Those between processes are tested in @test-app@.
 -}
 module LockTests (lockTests) where
 

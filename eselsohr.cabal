@@ -221,12 +221,16 @@ library test-support
         Assertions
         ListingModel
         Paths
+        RawHttp
         Suite
     hs-source-dirs:   test-support
     build-depends:
+        bytestring,
+        case-insensitive ^>=1.2.1.0,
         containers,
         eselsohr,
         filepath,
+        network,
         tasty ^>=1.5.4,
         tasty-hunit ^>=0.10.2,
         text
@@ -370,7 +374,6 @@ test-suite eselsohr-web-test
         DeletionFormTests
         DeletionPageTests
         EditFormTests
-        ExecutableTests
         Faults
         FlowTests
         FormTests
@@ -382,7 +385,6 @@ test-suite eselsohr-web-test
         NewLinkPageTests
         OfferTests
         OpeningPageTests
-        RawHttp
         RenderedPages
         RouteTests
         ServerTests
@@ -393,12 +395,10 @@ test-suite eselsohr-web-test
         ViewTests
         WebFixtures
         WordingTests
-    build-tool-depends: eselsohr:eselsohr
     build-depends:
         base64-bytestring,
         bluefin,
         bytestring,
-        case-insensitive ^>=1.2.1.0,
         containers,
         cryptohash-sha256,
         crypton,
@@ -411,7 +411,6 @@ test-suite eselsohr-web-test
         filepath,
         http-types,
         network,
-        process ^>=1.6.30.0,
         sqlite-simple,
         tasty,
         tasty-hunit,
@@ -421,4 +420,44 @@ test-suite eselsohr-web-test
         time,
         unix,
         wai,
+        warp
+
+test-suite eselsohr-app-test
+    import:             shared
+    type:               exitcode-stdio-1.0
+    main-is:            Main.hs
+    hs-source-dirs:     test-app
+    ghc-options:        -threaded
+    other-modules:
+        BackupTests
+        CleanupTests
+        CommandTests
+        CreationTests
+        Executable
+        ExportTests
+        LockTests
+        ResetTests
+        RestoreTests
+        RunningServer
+        ServeTests
+        StopTests
+        StoredBackupTests
+    build-tool-depends: eselsohr:eselsohr
+    build-depends:
+        base64-bytestring,
+        bytestring,
+        directory,
+        eselsohr,
+        eselsohr:persistence,
+        eselsohr:test-support,
+        filepath,
+        network,
+        process ^>=1.6.30.0,
+        sqlite-simple,
+        tasty,
+        tasty-hunit,
+        temporary,
+        text,
+        time,
+        unix,
         warp
