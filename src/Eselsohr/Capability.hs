@@ -2,7 +2,7 @@
 Module      : Eselsohr.Capability
 Description : Grant permissions, delegation limits, and ancestry validation
 
-'attenuates' checks the delegation limits between one parent and its child, and 'validateChain' a whole path from a grant to its root, including every expiration.
+'validateChain' checks the path from a grant to its root: every grant passes on at most what it has itself, and none has expired.
 'validateGrantStructure' checks the same path but allows expired grants, because the management of links needs them.
 
 A grant can hold permissions that it can’t use: Delegate, InspectLinks, and RevokeLinks are about the links below a grant, and a grant without Delegate or at the last depth has none.
@@ -15,36 +15,38 @@ module Eselsohr.Capability
     ( -- * Permissions and scopes
       Permission (..)
     , Permissions
+    , allPermissions
     , Scope (..)
     , scopeCollection
-    , permissionsSubsetOf
     , scopeSubsetOf
 
       -- * Delegation
     , GrantSnapshot (..)
     , OneTime (..)
     , isUnopened
-    , AttenuationError (..)
     , maxDelegationDepth
     , maxAdditions
+    , rootGrant
     , hasValidShape
-    , attenuates
     , effectivePermissions
     , issuablePermissions
 
       -- * Grant chains
     , ValidChain
-    , ChainError (..)
-    , validateChain
-    , validateGrantStructure
     , chainGrants
     , chainCheckedAt
+    , ChainError (..)
+    , AttenuationError (..)
+    , validateChain
+    , validateGrantStructure
     ) where
 
+import Control.Monad (zipWithM_)
 import Data.Bifunctor (first)
+import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (isJust, isNothing)
+import Data.Maybe (isJust)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Time (UTCTime)
@@ -67,8 +69,10 @@ data Permission
     | RevokeLinks
     deriving stock (Eq, Ord, Enum, Bounded, Show)
 
--- The order of permissions has no meaning, so use 'permissionsSubsetOf' to compare them.
 type Permissions = Set Permission
+
+allPermissions :: Permissions
+allPermissions = Set.fromList [minBound .. maxBound]
 
 data Scope
     = WholeCollection CollectionId
@@ -79,9 +83,6 @@ scopeCollection :: Scope -> CollectionId
 scopeCollection = \case
     WholeCollection collection -> collection
     OneArticle collection _ -> collection
-
-permissionsSubsetOf :: Permissions -> Permissions -> Bool
-permissionsSubsetOf = Set.isSubsetOf
 
 scopeSubsetOf :: Scope -> Scope -> Bool
 scopeSubsetOf (WholeCollection candidate) (WholeCollection parent) = candidate == parent
@@ -116,80 +117,36 @@ data OneTime = Unopened | Opened
 isUnopened :: GrantSnapshot -> Bool
 isUnopened grant = grantOneTime grant == Just Unopened
 
--- | Reasons to reject an edge, in the order in which they are checked.
-data AttenuationError
-    = InvalidParent
-    | ParentExpired
-    | ParentUnopened
-    | DelegateRequired
-    | DepthExhausted
-    | InvalidChild
-    | ChildExpired
-    | ParentMismatch
-    | DepthMismatch
-    | ScopeWidened
-    | PermissionsIncreased
-    | ChildOutlivesParent
-    deriving stock (Eq, Show)
-
 maxDelegationDepth :: Int
 maxDelegationDepth = 4
 
 maxAdditions :: Natural
 maxAdditions = 1000
 
-attenuates :: UTCTime -> GrantSnapshot -> GrantSnapshot -> Either AttenuationError ()
-attenuates instant = attenuatesWith (CheckExpiry instant)
-
-data ExpiryCheck = CheckExpiry UTCTime | AllowExpired
-
-isExpired :: ExpiryCheck -> Maybe UTCTime -> Bool
-isExpired (CheckExpiry instant) deadline = maybe False (<= instant) deadline
-isExpired AllowExpired _ = False
-
-attenuatesWith :: ExpiryCheck -> GrantSnapshot -> GrantSnapshot -> Either AttenuationError ()
-attenuatesWith expiry parent child
-    | not (hasValidShape parent) = Left InvalidParent
-    | isExpired expiry (grantExpiresAt parent) = Left ParentExpired
-    | isUnopened parent = Left ParentUnopened
-    | Delegate `Set.notMember` grantPermissions parent = Left DelegateRequired
-    | grantDepth parent == maxDelegationDepth = Left DepthExhausted
-    | not (validChildShape child) = Left InvalidChild
-    | isExpired expiry (grantExpiresAt child) = Left ChildExpired
-    | grantParentId child /= Just (grantId parent) || grantId child == grantId parent = Left ParentMismatch
-    | grantDepth child /= grantDepth parent + 1 = Left DepthMismatch
-    | not (scopeSubsetOf (grantScope child) (grantScope parent)) = Left ScopeWidened
-    | not (permissionsSubsetOf (grantPermissions child) (delegablePermissions parent)) = Left PermissionsIncreased
-    | Just parentDeadline <- grantExpiresAt parent
-    , Just childDeadline <- grantExpiresAt child
-    , childDeadline > parentDeadline =
-        Left ChildOutlivesParent
-    | otherwise = Right ()
+-- | The grant of the owner, the only one without a parent.
+rootGrant :: CapabilityId -> CollectionId -> GrantSnapshot
+rootGrant identifier collection =
+    GrantSnapshot
+        { grantId = identifier
+        , grantParentId = Nothing
+        , grantScope = WholeCollection collection
+        , grantPermissions = allPermissions
+        , grantExpiresAt = Nothing
+        , grantDepth = 0
+        , grantOneTime = Nothing
+        , grantAdditionsLeft = Nothing
+        }
 
 -- | Whether the fields of a grant fit together, so far as this can be told without its parent.
 hasValidShape :: GrantSnapshot -> Bool
 hasValidShape grant = case grantParentId grant of
-    Nothing -> validRootShape grant
-    Just _ -> validChildShape grant
-
-validRootShape :: GrantSnapshot -> Bool
-validRootShape grant = case (grantParentId grant, grantScope grant) of
-    (Nothing, WholeCollection _) ->
-        grantDepth grant == 0
-            && isNothing (grantExpiresAt grant)
-            && isNothing (grantOneTime grant)
-            && isNothing (grantAdditionsLeft grant)
-            && grantPermissions grant == Set.fromList [minBound .. maxBound]
-    _ -> False
-
-validChildShape :: GrantSnapshot -> Bool
-validChildShape grant = case (grantParentId grant, grantExpiresAt grant) of
-    (Just parent, Just _) ->
+    Nothing -> grant == rootGrant (grantId grant) (scopeCollection (grantScope grant))
+    Just parent ->
         parent /= grantId grant
+            && isJust (grantExpiresAt grant)
             && grantDepth grant >= 1
             && grantDepth grant <= maxDelegationDepth
             && maybe True validAdditions (grantAdditionsLeft grant)
-    _ -> False
   where
     validAdditions left = left <= maxAdditions && AddArticles `Set.member` grantPermissions grant
 
@@ -220,18 +177,6 @@ issuablePermissions grant
 data ValidChain = ValidChain UTCTime (NonEmpty GrantSnapshot)
     deriving stock (Eq, Show)
 
--- | Reasons to reject a chain, in the order in which they are checked. The edges are checked from the root to the requested grant.
-data ChainError
-    = EmptyChain
-    | ChainTooLong
-    | RequestedGrantMismatch
-    | CollectionMismatch
-    | RepeatedGrantId
-    | MissingRoot
-    | InvalidRoot
-    | InvalidEdge AttenuationError
-    deriving stock (Eq, Show)
-
 -- | The checked grants from the requested grant back to the root.
 chainGrants :: ValidChain -> NonEmpty GrantSnapshot
 chainGrants (ValidChain _ grants) = grants
@@ -239,33 +184,56 @@ chainGrants (ValidChain _ grants) = grants
 chainCheckedAt :: ValidChain -> UTCTime
 chainCheckedAt (ValidChain instant _) = instant
 
-validateChain :: UTCTime -> CollectionId -> CapabilityId -> [GrantSnapshot] -> Either ChainError ValidChain
-validateChain instant collection requested snapshots =
-    ValidChain instant <$> checkGrantChain (CheckExpiry instant) collection requested snapshots
+-- | Reasons to reject the path from a grant to its root, in the order in which they are checked. The edges are checked from the root to the grant.
+data ChainError
+    = ChainTooLong
+    | CollectionMismatch
+    | RepeatedGrantId
+    | InvalidRoot
+    | InvalidEdge AttenuationError
+    deriving stock (Eq, Show)
 
-validateGrantStructure :: CollectionId -> CapabilityId -> [GrantSnapshot] -> Either ChainError (NonEmpty GrantSnapshot)
-validateGrantStructure = checkGrantChain AllowExpired
+-- | Reasons to reject a child under its parent, in the order in which they are checked. The parent is the root or has passed them before.
+data AttenuationError
+    = ParentUnopened
+    | DelegateRequired
+    | InvalidChild
+    | ChildExpired
+    | ParentMismatch
+    | DepthMismatch
+    | ScopeWidened
+    | PermissionsIncreased
+    | ChildOutlivesParent
+    deriving stock (Eq, Show)
 
-checkGrantChain :: ExpiryCheck -> CollectionId -> CapabilityId -> [GrantSnapshot] -> Either ChainError (NonEmpty GrantSnapshot)
-checkGrantChain expiry collection requested snapshots =
-    case splitAt (maxDelegationDepth + 1) snapshots of
-        (_, _ : _) -> Left ChainTooLong
-        ([], []) -> Left EmptyChain
-        (leaf : ancestors, []) -> checkBounded (leaf :| ancestors)
+validateChain :: UTCTime -> CollectionId -> NonEmpty GrantSnapshot -> Either ChainError ValidChain
+validateChain instant collection path = ValidChain instant path <$ checkPath (Just instant) collection path
+
+-- | The same checks for the path of a grant that is only managed and may have expired, so they give no t'ValidChain'.
+validateGrantStructure :: CollectionId -> NonEmpty GrantSnapshot -> Either ChainError ()
+validateGrantStructure = checkPath Nothing
+
+-- | Without a time, no grant counts as expired.
+checkPath :: Maybe UTCTime -> CollectionId -> NonEmpty GrantSnapshot -> Either ChainError ()
+checkPath now collection path
+    | not (null (NonEmpty.drop (maxDelegationDepth + 1) path)) = Left ChainTooLong
+    | any ((/= collection) . scopeCollection . grantScope) path = Left CollectionMismatch
+    | Set.size (Set.fromList (toList identifiers)) /= NonEmpty.length path = Left RepeatedGrantId
+    | root /= rootGrant (grantId root) collection = Left InvalidRoot
+    | otherwise = first InvalidEdge (zipWithM_ (checkEdge now) (toList fromRoot) (NonEmpty.tail fromRoot))
   where
-    checkBounded grants@(leaf :| _)
-        | grantId leaf /= requested = Left RequestedGrantMismatch
-        | not (all (\grant -> scopeSubsetOf (grantScope grant) (WholeCollection collection)) grants) = Left CollectionMismatch
-        | Set.size (Set.fromList (NonEmpty.toList identifiers)) /= NonEmpty.length grants = Left RepeatedGrantId
-        | isJust (grantParentId root) = Left MissingRoot
-        | not (validRootShape root) = Left InvalidRoot
-        | otherwise = do
-            checkEdges . reverse $ NonEmpty.toList grants
-            Right grants
-      where
-        root = NonEmpty.last grants
-        identifiers = grantId <$> grants
-    checkEdges (parent : child : rest) = do
-        first InvalidEdge $ attenuatesWith expiry parent child
-        checkEdges (child : rest)
-    checkEdges _ = Right ()
+    identifiers = grantId <$> path
+    fromRoot@(root :| _) = NonEmpty.reverse path
+
+checkEdge :: Maybe UTCTime -> GrantSnapshot -> GrantSnapshot -> Either AttenuationError ()
+checkEdge now parent child
+    | isUnopened parent = Left ParentUnopened
+    | Delegate `Set.notMember` grantPermissions parent = Left DelegateRequired
+    | not (hasValidShape child) = Left InvalidChild
+    | Just deadline <- grantExpiresAt child, Just instant <- now, deadline <= instant = Left ChildExpired
+    | grantParentId child /= Just (grantId parent) = Left ParentMismatch
+    | grantDepth child /= grantDepth parent + 1 = Left DepthMismatch
+    | not (scopeSubsetOf (grantScope child) (grantScope parent)) = Left ScopeWidened
+    | not (grantPermissions child `Set.isSubsetOf` delegablePermissions parent) = Left PermissionsIncreased
+    | Just deadline <- grantExpiresAt child, Just latest <- grantExpiresAt parent, deadline > latest = Left ChildOutlivesParent
+    | otherwise = Right ()

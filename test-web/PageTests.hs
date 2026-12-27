@@ -243,9 +243,9 @@ pageTests =
 
 -- | Whether the policy permits an operation to a child of the root grant.
 permittedBy :: GrantSnapshot -> Operation -> Bool
-permittedBy child operation = isRight (decide (day 0) chain operation)
+permittedBy child operation = isRight (decide chain operation)
   where
-    chain = valid (validateChain (day 0) collection (grantId child) [child, root])
+    chain = valid (validateChain (day 0) collection (child :| [root]))
     root = GrantSnapshot (valid (parseCapabilityId "123e4567-e89b-42d3-a456-426614174004")) Nothing (WholeCollection collection) (Set.fromList [minBound .. maxBound]) Nothing 0 Nothing Nothing
 
 delegated :: Permissions -> Scope -> Maybe Natural -> GrantSnapshot

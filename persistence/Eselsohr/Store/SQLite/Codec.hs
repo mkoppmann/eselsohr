@@ -211,7 +211,17 @@ fromGrantRows collection GrantRow{..} rows = do
     additions <- traverse (maybe (Left InvalidValue) Right . toIntegralSized) rowAdditionsLeft
 
     let permissionSet = Set.fromList permissions
-        grant = GrantSnapshot identifier parent scope permissionSet (fromTimestamp <$> rowExpiresAt) (fromIntegral rowDepth) oneTime additions
+        grant =
+            GrantSnapshot
+                { grantId = identifier
+                , grantParentId = parent
+                , grantScope = scope
+                , grantPermissions = permissionSet
+                , grantExpiresAt = fromTimestamp <$> rowExpiresAt
+                , grantDepth = fromIntegral rowDepth
+                , grantOneTime = oneTime
+                , grantAdditionsLeft = additions
+                }
     unless (Set.size permissionSet == length permissions && hasValidShape grant) (Left InvalidValue)
     pure (StoredGrant grant rowTokenHash rowPetname)
   where

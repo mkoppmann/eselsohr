@@ -22,12 +22,13 @@ An edit needs ReadArticles, because its response shows the article, and ChangeTi
 - **WHEN** a grant for one collection requests an operation on the same article identifier in another collection
 - **THEN** the decision denies it
 
-### Requirement: The actor is checked at decision time
-Every decision SHALL first validate the acting chain again at the supplied time.
+### Requirement: Only validated chains act
+The acting grant SHALL be supplied as a validated chain, and every decision applies to the time at which this chain was validated.
+A transaction therefore validates the chain itself before it decides, and never takes one from an earlier transaction.
 
-#### Scenario: The actor expired after validation
-- **WHEN** a chain that was validated earlier is decided at or after the expiration of the acting grant
-- **THEN** the decision denies every operation
+#### Scenario: The actor has expired
+- **WHEN** the acting grant expires at or before the time of the transaction
+- **THEN** there is no chain with which anything could be decided
 
 ### Requirement: Issuing a child
 Issuance SHALL require Delegate and a valid chain with the proposed child in front.
@@ -39,7 +40,7 @@ Whether the article exists and whether another grant has the identifier is left 
 - **THEN** the decision denies it
 
 ### Requirement: Managing descendant links
-Inspecting a link SHALL require InspectLinks and revoking it RevokeLinks, and both only reach descendants of the acting grant, except that the root may inspect itself.
+Inspecting a link SHALL require InspectLinks and revoking it RevokeLinks, and both only reach descendants of the acting grant, which excludes the grant itself.
 The path from the target to the root MUST contain the acting grant and all its ancestors with identical fields.
 The target and the grants between may have expired, but not the acting grant.
 Neither permission allows reading articles.
@@ -78,7 +79,7 @@ An ancestor MUST be allowed everything that its descendant is allowed, except op
 - **THEN** each of its ancestors is allowed it too
 
 ### Requirement: Policy inputs are not authority
-A decision SHALL depend only on the supplied grants and time, and MUST NOT be treated as authorization on its own.
+A decision SHALL depend only on the supplied chain and operation, and MUST NOT be treated as authorization on its own.
 It can’t tell a revoked grant from a stored one, so callers load every grant except a proposed child in the current transaction.
 Errors contain no submitted grants, identifiers, or article values.
 

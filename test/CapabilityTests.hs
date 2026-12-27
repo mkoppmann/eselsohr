@@ -12,11 +12,9 @@ import Data.Either (isRight)
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (listToMaybe)
 import Data.Set qualified as Set
 import Data.Time (addUTCTime)
 import Eselsohr.Capability
-import Eselsohr.Id (CapabilityId)
 import GHC.Stack (HasCallStack)
 import Grants
 import System.Timeout (timeout)
@@ -40,10 +38,7 @@ pathTests =
                 accepted (toList path)
                 map hasValidShape (toList path) @?= (True <$ toList path)
         , testCase "the time of the validation is kept" $
-            (chainCheckedAt <$> validateChain now collectionA (grantId root) [root]) @?= Right now
-        , testCase "no path, or one of another grant" $ do
-            validateChain now collectionA (grantId root) [] @?= Left EmptyChain
-            validateChain now collectionA (grantId root) [depth1, root] @?= Left RequestedGrantMismatch
+            (chainCheckedAt <$> validateChain now collectionA (root :| [])) @?= Right now
         , testCase "a path that is too long is rejected without a look at its grants" $
             forM_ [[depth4, depth3, depth2, depth1, root, root], repeat root, replicate 6 (error "a grant was evaluated") <> error "the rest was evaluated"] $ \long ->
                 timeout 1000000 (rejected ChainTooLong long) >>= (@?= Just ())
@@ -56,12 +51,12 @@ pathTests =
         , testCase "a missing, misplaced, or additional ancestor" $ do
             forM_ [1 .. 3] $ \depth ->
                 rejected (InvalidEdge ParentMismatch) (filter ((/= depth) . grantDepth) (toList deepestPath))
-            rejected MissingRoot [depth4, depth3, depth2, depth1]
+            rejected InvalidRoot [depth4, depth3, depth2, depth1]
             rejected (InvalidEdge ParentMismatch) [depth4, depth3, depth1, depth2, root]
-            rejected (InvalidEdge InvalidChild) [root{grantId = grantId depth1}, root]
+            rejected (InvalidEdge ParentMismatch) [root{grantId = grantId depth1}, root]
         , testCase "a cycle" $ do
-            rejected MissingRoot [depth4{grantParentId = Just (grantId depth4)}]
-            rejected MissingRoot [depth4, depth3{grantParentId = Just (grantId depth4)}]
+            rejected InvalidRoot [depth4{grantParentId = Just (grantId depth4)}]
+            rejected InvalidRoot [depth4, depth3{grantParentId = Just (grantId depth4)}]
             rejected (InvalidEdge ParentMismatch) [depth4, depth3, depth2, depth1{grantParentId = Just (grantId depth4)}, root]
         ]
 
@@ -164,10 +159,10 @@ generatedTests =
             [ conjoin
                 [ (chainGrants <$> validateAt instant) === Right path
                 , maybe (property True) (\deadline -> map (isRight . validateAt) [addUTCTime (-picosecond) deadline, deadline] === [True, False]) (grantExpiresAt grant)
-                , validateGrantStructure collectionA (grantId grant) (toList path) === Right path
+                , validateGrantStructure collectionA path === Right ()
                 ]
             | path@(grant :| _) <- treePaths tree
-            , let validateAt time = validateChain time collectionA (grantId grant) (toList path)
+            , let validateAt time = validateChain time collectionA path
             ]
 
 ------------------------------------------------------------------------
@@ -181,7 +176,7 @@ changed depth change = [if grantDepth grant == depth then change grant else gran
 accepted :: (HasCallStack) => [GrantSnapshot] -> Assertion
 accepted path = do
     (toList . chainGrants <$> used path) @?= Right path
-    (toList <$> managed path) @?= Right path
+    managed path @?= Right ()
 
 rejected :: (HasCallStack) => ChainError -> [GrantSnapshot] -> Assertion
 rejected problem path = do
@@ -191,13 +186,10 @@ rejected problem path = do
 onlyManageable :: (HasCallStack) => [GrantSnapshot] -> Assertion
 onlyManageable path = do
     used path @?= Left (InvalidEdge ChildExpired)
-    (toList <$> managed path) @?= Right path
+    managed path @?= Right ()
 
 used :: [GrantSnapshot] -> Either ChainError ValidChain
-used path = validateChain now collectionA (requested path) path
+used = validateChain now collectionA . NonEmpty.fromList
 
-managed :: [GrantSnapshot] -> Either ChainError (NonEmpty GrantSnapshot)
-managed path = validateGrantStructure collectionA (requested path) path
-
-requested :: [GrantSnapshot] -> CapabilityId
-requested = maybe (error "a path without grants") grantId . listToMaybe
+managed :: [GrantSnapshot] -> Either ChainError ()
+managed = validateGrantStructure collectionA . NonEmpty.fromList

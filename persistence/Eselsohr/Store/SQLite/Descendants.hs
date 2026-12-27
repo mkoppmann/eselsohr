@@ -63,7 +63,7 @@ checkInspection :: ReadTx tx (InspectionRequest tx)
 checkInspection = do
     chain <- authorizeChain InspectDescendants
     let readScope = ReadArticlesIn (grantScope (NonEmpty.head (chainGrants chain)))
-    pure (InspectionRequest chain (isRight (decide (chainCheckedAt chain) chain readScope)))
+    pure (InspectionRequest chain (isRight (decide chain readScope)))
 
 -- | SQLite never reorders a CROSS JOIN, while it would otherwise walk through all grants of the collection, whose number a holder could then estimate from the time.
 selectLinks :: InspectionRequest tx -> ReadTx tx (ValidChain, [LinkRow])
@@ -103,7 +103,7 @@ revokeLink connection bearer clock target =
     runWriteTransaction connection bearer clock $ checkRevocation target >>= mapM_ removeLink
 
 checkRevocation :: CapabilityId -> WriteTx tx (Maybe (RevocationRequest tx))
-checkRevocation = fmap (fmap (RevocationRequest . grantId)) . authorizeRevocation
+checkRevocation target = (RevocationRequest target <$) <$> authorizeRevocation target
 
 -- | The schema deletes everything below the link.
 removeLink :: RevocationRequest tx -> WriteTx tx ()
