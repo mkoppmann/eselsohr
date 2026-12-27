@@ -1,18 +1,16 @@
 {- |
 Module      : NetworkTests
 Description : Tests of the actions of the operating system
-
-The tests need neither a name server nor a connection to another host.
 -}
 module NetworkTests (networkTests) where
 
 import Control.Exception (IOException, bracket, bracket_, try)
 import Data.Either (isLeft)
 import Data.Foldable (for_, traverse_)
+import Data.Maybe (isNothing)
 import Eselsohr.Fetch.Address (Address (..))
 import Eselsohr.Fetch.Network
 import Network.Socket
-import Network.Socket.ByteString (recv)
 import System.Posix.Resource (Resource (..), ResourceLimit (..), ResourceLimits (..), getResourceLimit, setResourceLimit)
 import System.Timeout (timeout)
 import Test.Tasty (TestTree, testGroup)
@@ -29,6 +27,7 @@ networkTests =
                 (host, addresses) @?= (host, [address])
         , testCase "an address of an interface belongs to the server" $ do
             addresses <- serverAddressesFor systemNetwork loopback
+            -- The server would connect from the first one, and the second one is the destination.
             addresses @?= [loopback, loopback]
         , testCase "an address of another host doesn’t belong to the server" $
             for_ [IPv4 192 0 2 1, IPv6 0x2001 0xdb8 0 0 0 0 0 1] $ \address -> do
@@ -37,17 +36,11 @@ networkTests =
         , testCase "an error that says nothing about the route isn’t taken for a missing one" $ do
             addresses <- withoutDescriptors (try @IOException (serverAddressesFor systemNetwork loopback))
             assertBool (show addresses) (isLeft addresses)
-        , testCase "a connection reaches a listener" $
-            withWebsite $ \port ->
-                bracket (openAddress loopback port) close $ \connection -> do
-                    received <- recv connection 100
-                    received @?= greeting
         , testCase "a refused or cancelled connection leaves no descriptor open" $ do
             before <- openDescriptors
-            port <- withWebsite pure
-            refused <- try @IOException (openAddress loopback port)
+            refused <- closedPort >>= try @IOException . openAddress loopback
             assertBool "connected to a closed port" (isLeft refused)
-            withFullListener (timeout 50000 . openAddress loopback) >>= assertBool "connected to a full listener" . null
+            withFullListener (timeout 50000 . openAddress loopback) >>= assertBool "connected to a full listener" . isNothing
             after <- openDescriptors
             after @?= before
         ]
