@@ -32,8 +32,14 @@ grantColumns =
 -- | Insert a grant with its permissions.
 insertGrantRows :: Connection -> GrantRow -> IO ()
 insertGrantRows connection row = do
-    SQL.execute connection "INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time, additions_left) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)" row
+    SQL.execute connection grant row
     SQL.executeMany connection "INSERT INTO capability_permission (capability_id, permission) VALUES (?, ?)" [(rowGrantId row, permission) | permission <- rowPermissions row]
+  where
+    grant =
+        """
+        INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time, additions_left)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """
 
 {- | Delete all rows of both tables, because following the references of the owner’s grant could leave malformed rows behind.
 The permissions come first, because they refer to the grants.

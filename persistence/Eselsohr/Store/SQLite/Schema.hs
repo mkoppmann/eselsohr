@@ -1,3 +1,5 @@
+{-# LANGUAGE MultilineStrings #-}
+
 {- |
 Module      : Eselsohr.Store.SQLite.Schema
 Description : Installing and checking the schema of a collection
@@ -22,6 +24,7 @@ module Eselsohr.Store.SQLite.Schema
 
 import Control.Monad (when)
 import Data.Int (Int64)
+import Data.Text qualified as Text
 import Database.SQLite.Simple (Connection, Only (..), SQLData)
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Id (CollectionId)
@@ -73,16 +76,48 @@ readObjects connection = do
 -- SQL schema
 ------------------------------------------------------------------------
 
+-- | SQLite stores the text of each statement, and 'hasKnownObjects' compares it, so the lines here are joined to the single one that every collection has.
 schema :: [SQL.Query]
 schema =
-    [ "CREATE TABLE collection_meta (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), collection_id BLOB NOT NULL UNIQUE CHECK (length(collection_id) = 16)) STRICT"
-    , "CREATE TABLE article (id BLOB PRIMARY KEY CHECK (length(id) = 16), title TEXT NOT NULL CHECK (length(title) > 0), title_folded TEXT NOT NULL CHECK (length(title_folded) > 0), url TEXT NOT NULL CHECK (length(url) > 0), state TEXT NOT NULL CHECK (state IN ('unread', 'read')), created_at INTEGER NOT NULL, revision INTEGER NOT NULL DEFAULT 0 CHECK (revision >= 0)) STRICT"
-    , "CREATE TABLE capability (id BLOB PRIMARY KEY CHECK (length(id) = 16), token_hash BLOB NOT NULL UNIQUE CHECK (length(token_hash) = 32), parent_id BLOB REFERENCES capability(id) ON DELETE CASCADE, scope_article_id BLOB REFERENCES article(id) ON DELETE CASCADE, expires_at INTEGER, depth INTEGER NOT NULL CHECK (depth BETWEEN 0 AND 4), petname TEXT, one_time TEXT CHECK (one_time IN ('unopened', 'opened')), additions_left INTEGER CHECK (additions_left >= 0), CHECK (parent_id IS NULL OR parent_id <> id), CHECK ((parent_id IS NULL AND depth = 0 AND expires_at IS NULL AND scope_article_id IS NULL AND one_time IS NULL AND additions_left IS NULL) OR (parent_id IS NOT NULL AND depth > 0 AND expires_at IS NOT NULL))) STRICT"
-    , "CREATE UNIQUE INDEX one_root ON capability((1)) WHERE parent_id IS NULL"
-    , "CREATE INDEX capability_parent ON capability(parent_id)"
-    , "CREATE INDEX capability_scope ON capability(scope_article_id)"
-    , "CREATE UNIQUE INDEX article_url ON article(url)"
-    , "CREATE TABLE article_tag (article_id BLOB NOT NULL REFERENCES article(id) ON DELETE CASCADE, tag TEXT NOT NULL CHECK (length(tag) > 0 AND instr(tag, ',') = 0), PRIMARY KEY (article_id, tag)) STRICT, WITHOUT ROWID"
-    , "CREATE INDEX article_tag_tag ON article_tag(tag)"
-    , "CREATE TABLE capability_permission (capability_id BLOB NOT NULL REFERENCES capability(id) ON DELETE CASCADE, permission TEXT NOT NULL CHECK (permission IN ('read', 'add', 'title', 'tags', 'state', 'delete', 'delegate', 'inspect', 'revoke')), PRIMARY KEY (capability_id, permission)) STRICT"
-    ]
+    map
+        (SQL.Query . Text.unwords . map Text.strip . Text.lines)
+        [ "CREATE TABLE collection_meta (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), collection_id BLOB NOT NULL UNIQUE CHECK (length(collection_id) = 16)) STRICT"
+        , """
+          CREATE TABLE article (id BLOB PRIMARY KEY CHECK (length(id) = 16),
+            title TEXT NOT NULL CHECK (length(title) > 0),
+            title_folded TEXT NOT NULL CHECK (length(title_folded) > 0),
+            url TEXT NOT NULL CHECK (length(url) > 0),
+            state TEXT NOT NULL CHECK (state IN ('unread', 'read')),
+            created_at INTEGER NOT NULL,
+            revision INTEGER NOT NULL DEFAULT 0 CHECK (revision >= 0)) STRICT
+          """
+        , """
+          CREATE TABLE capability (id BLOB PRIMARY KEY CHECK (length(id) = 16),
+            token_hash BLOB NOT NULL UNIQUE CHECK (length(token_hash) = 32),
+            parent_id BLOB REFERENCES capability(id) ON DELETE CASCADE,
+            scope_article_id BLOB REFERENCES article(id) ON DELETE CASCADE,
+            expires_at INTEGER,
+            depth INTEGER NOT NULL CHECK (depth BETWEEN 0 AND 4),
+            petname TEXT,
+            one_time TEXT CHECK (one_time IN ('unopened', 'opened')),
+            additions_left INTEGER CHECK (additions_left >= 0),
+            CHECK (parent_id IS NULL OR parent_id <> id),
+            CHECK ((parent_id IS NULL AND depth = 0 AND expires_at IS NULL AND scope_article_id IS NULL AND one_time IS NULL AND additions_left IS NULL)
+              OR (parent_id IS NOT NULL AND depth > 0 AND expires_at IS NOT NULL))) STRICT
+          """
+        , "CREATE UNIQUE INDEX one_root ON capability((1)) WHERE parent_id IS NULL"
+        , "CREATE INDEX capability_parent ON capability(parent_id)"
+        , "CREATE INDEX capability_scope ON capability(scope_article_id)"
+        , "CREATE UNIQUE INDEX article_url ON article(url)"
+        , """
+          CREATE TABLE article_tag (article_id BLOB NOT NULL REFERENCES article(id) ON DELETE CASCADE,
+            tag TEXT NOT NULL CHECK (length(tag) > 0 AND instr(tag, ',') = 0),
+            PRIMARY KEY (article_id, tag)) STRICT, WITHOUT ROWID
+          """
+        , "CREATE INDEX article_tag_tag ON article_tag(tag)"
+        , """
+          CREATE TABLE capability_permission (capability_id BLOB NOT NULL REFERENCES capability(id) ON DELETE CASCADE,
+            permission TEXT NOT NULL CHECK (permission IN ('read', 'add', 'title', 'tags', 'state', 'delete', 'delegate', 'inspect', 'revoke')),
+            PRIMARY KEY (capability_id, permission)) STRICT
+          """
+        ]

@@ -1,3 +1,5 @@
+{-# LANGUAGE MultilineStrings #-}
+
 {- |
 Module      : Eselsohr.Store.SQLite.Check
 Description : Checking a copy of a collection
@@ -144,8 +146,14 @@ The schema limits the depth, so this also excludes grants below each other and l
 -}
 checkDepths :: Connection -> IO (Either CopyError ())
 checkDepths connection = databaseCheck $ do
-    misplaced <- SQL.query_ connection "SELECT count(*) FROM main.capability AS child JOIN main.capability AS parent ON parent.id = child.parent_id WHERE child.depth <> parent.depth + 1"
+    misplaced <- SQL.query_ connection statement
     pure (unless (misplaced == [[SQLInteger 0]]) (Left MisplacedGrant))
+  where
+    statement =
+        """
+        SELECT count(*) FROM main.capability AS child JOIN main.capability AS parent ON parent.id = child.parent_id
+        WHERE child.depth <> parent.depth + 1
+        """
 
 databaseCheck :: IO (Either CopyError ()) -> IO (Either CopyError ())
 databaseCheck = handle (\(_ :: SQL.SQLError) -> pure (Left Damaged))
