@@ -362,14 +362,18 @@ test-suite eselsohr-web-test
     ghc-options:      -threaded
     other-modules:
         AdditionTests
+        ArticleForms
         BearerPageTests
         ConfigTests
+        DeletionFormTests
         DeletionPageTests
+        EditFormTests
         ExecutableTests
         FlowTests
         Holders
         LinkPageTests
         LinksPageTests
+        ListTests
         Markup
         OpeningPageTests
         PageTests

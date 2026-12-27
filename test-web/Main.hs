@@ -7,13 +7,16 @@ The suite runs one test at a time, whatever @-j@ says, because some tests redire
 module Main (main) where
 
 import AdditionTests (additionTests)
-import BearerPageTests (bearerPageTests, deletionFormTests, editFormTests, listTests)
+import BearerPageTests (bearerPageTests)
 import ConfigTests (configTests)
+import DeletionFormTests (deletionFormTests)
 import DeletionPageTests (deletionPageTests)
+import EditFormTests (editFormTests)
 import ExecutableTests (executableTests)
 import FlowTests (flowTests)
 import LinkPageTests (linkPageTests)
 import LinksPageTests (linksPageTests)
+import ListTests (listTests)
 import OpeningPageTests (openingPageTests)
 import PageTests (pageTests)
 import RouteTests (routeTests)

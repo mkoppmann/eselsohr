@@ -7,6 +7,7 @@ In 'titleTests', an action of the test takes the place of the website, and an ad
 -}
 module AdditionTests (additionTests) where
 
+import ArticleForms (edit, mark)
 import Control.Concurrent (forkIO, newEmptyMVar, putMVar, takeMVar)
 import Control.Monad (forM, forM_, zipWithM_)
 import Data.ByteString qualified as ByteString
@@ -296,16 +297,15 @@ titleTests =
             store owner [stored]
             holder <- addLink owner (permitting [ReadArticles, AddArticles, ChangeTitles, ChangeReadState])
             issuer <- addLink owner (permitting [ReadArticles, AddArticles, Delegate])
-            let edition = identifierOf stored <> ".9"
-                asHolder action server = action (server holder)
+            let asHolder action server = action (server holder)
                 pages =
                     [ (200, asHolder open)
                     , (200, asHolder (`openAt` "/link"))
                     , (200, asHolder (`openAt` "/links"))
                     , (200, asHolder (`openAt` "/delete-collection"))
                     , (409, \server -> submit (server holder) "add" [("url", storedUrl), ("title", "Again")])
-                    , (409, \server -> submit (server holder) "edit" [("edition", edition), ("title", "Stale")])
-                    , (409, \server -> submit (server holder) "state" [("read", edition)])
+                    , (409, \server -> submit (server holder) "edit" (edit stored "9" "Stale"))
+                    , (409, \server -> submit (server holder) "state" (mark stored "9" "read"))
                     , (409, \server -> submit (server issuer) "link" [("permission", "read"), ("scope", identifierOf (numberedArticle 9)), ("days", "7")])
                     ]
             forM_ pages $ \(status, page) -> forM_ [(withTitles (const (pure Nothing)), contains), (id, lacks)] $ \(server, containsOrLacks) -> do
