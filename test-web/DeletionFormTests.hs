@@ -32,15 +32,14 @@ deletionFormTests =
             forM_ ["edit", "state"] $ \kind -> (length (formOf kind after other), formOf kind after other) @?= (1, formOf kind before other)
             after `lacks` ["Target", "https://example.com/1", identifierOf target]
             unchanged owner (delete owner target >>= assertRedirect ("/b/" <> bearerOf owner))
-        , testCase "a holder of one article ends at the deletion notice, and its link no longer works" . forM_ [[DeleteArticles], [ReadArticles, DeleteArticles]] $ \chosen -> withOwner $ \unaware -> do
-            (owner, logged) <- logging unaware
+        , testCase "a holder of one article ends at the deletion notice, and its link no longer works" . forM_ [[DeleteArticles], [ReadArticles, DeleteArticles]] $ \chosen -> withOwner $ \owner -> do
             store owner [target, other]
             holder <- addLink owner (permitting chosen){onlyFor = Just target}
             page <- open holder
             fieldsOf (formOf "delete" page target) @?= [("article", identifierOf target)]
 
             delete holder target >>= assertRedirect "/deleted"
-            logged >>= (@?= [])
+            logged owner >>= (@?= [])
             open holder >>= assertDenied
             delete holder target >>= assertDenied
             open owner >>= (@?= ["Other"]) . articleTitles
@@ -86,14 +85,13 @@ deletionFormTests =
         , testCase "a malformed article is rejected" . withOwner $ \owner -> do
             store owner [target]
             unchanged owner . forM_ [[], [("article", "")], [("article", "not-an-article")]] $ submit owner "delete" >=> assertStatus 400
-        , testCase "a busy collection asks to try again, and a corrupt one causes a message that only names the collection" . withOwner $ \unaware -> do
-            (owner, logged) <- logging unaware
+        , testCase "a busy collection asks to try again, and a corrupt one causes a message that only names the collection" . withOwner $ \owner -> do
             store owner [target]
             unchanged owner . forM_ [holdExclusive, holdWriteLock] $ \hold -> hold owner (delete owner target) >>= assertBusy
-            logged >>= (@?= [])
+            logged owner >>= (@?= [])
             damage owner "DELETE FROM collection_meta"
             delete owner target >>= assertStatus 500
-            logged >>= (@?= [messageAbout owner "has corrupt data"])
+            logged owner >>= (@?= [messageAbout owner "has corrupt data"])
         , testCase "a deletion that can’t be written fails, but one of a missing article has nothing to write" . withOwner $ \owner -> do
             store owner [target]
             damage owner "CREATE TRIGGER reject_deletion BEFORE DELETE ON article BEGIN SELECT RAISE(ABORT, 'rejected'); END"

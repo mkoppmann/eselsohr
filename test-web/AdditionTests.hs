@@ -125,7 +125,7 @@ bodyTests =
             submitBody owner "add" (ByteString.replicate (160 * 1024 + 1) 0x61) >>= assertStatus 413
         , testCase "a form that is cut off on the connection stores nothing" . withOwner $ \owner -> do
             let form declared = request "POST" ("/b/" <> encodeUtf8 (bearerOf owner) <> "/add") ["Content-Length: " <> Char8.pack (show declared)] body
-            testWithApplicationSettings (serverSettings ignoreMessages defaultSettings) (pure (serverOf owner (hostOf owner))) $ \port -> do
+            testWithApplicationSettings (serverSettings ignoreMessages defaultSettings) (pure (serverOf owner)) $ \port -> do
                 unchanged owner (exchangeBytes (fromIntegral port) (form (ByteString.length body + 1)) >>= (@?= ""))
                 exchange (fromIntegral port) (form (ByteString.length body)) >>= (@?= 303) . exchangeStatus
         , testCase "a body without a declared length or with a different one stores nothing" . withOwner $ \owner ->

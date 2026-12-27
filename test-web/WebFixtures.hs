@@ -19,7 +19,7 @@ module WebFixtures
       -- * Requests
     , Exchange (..)
     , application
-    , applicationWithTitles
+    , applicationFinding
     , runApplication
     , formRequest
 
@@ -111,10 +111,13 @@ anchorOf = Text.takeWhileEnd (/= '-') . renderArticleId
 
 -- | The application of a server that can’t find titles.
 application :: (Text -> IO ()) -> CollectionHost -> Application
-application logMessage = Server.application testOrigin logMessage Nothing
+application = applicationFinding Nothing
 
-applicationWithTitles :: (WebUrl -> IO (Maybe Title)) -> CollectionHost -> Application
-applicationWithTitles find' = Server.application testOrigin ignoreMessages (Just (\io -> PublicWeb (effIO io . find')))
+-- | The application of a server that finds titles with this function, if there is one.
+applicationFinding :: Maybe (WebUrl -> IO (Maybe Title)) -> (Text -> IO ()) -> CollectionHost -> Application
+applicationFinding finding logMessage = Server.application testOrigin logMessage $ case finding of
+    Nothing -> Nothing
+    Just titleOf -> Just (\io -> PublicWeb (effIO io . titleOf))
 
 testOrigin :: PublicOrigin
 testOrigin = valid (parsePublicOrigin "https://eselsohr.example")

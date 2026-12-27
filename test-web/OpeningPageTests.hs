@@ -110,12 +110,11 @@ submissionTests =
             openWith 1 previous >>= assertDenied
         , testCase "a submission also succeeds if the same one opens the link meanwhile, or did so in spite of a fault" $
             -- The description samples the clock first, and the opening follows, which can’t write to a file that was replaced.
-            forM_ [1, 2] $ \transaction -> withUnopened $ \_ unaware -> do
-                (holder, logged) <- logging unaware
+            forM_ [1, 2] $ \transaction -> withUnopened $ \_ holder -> do
                 (expected, overtaken) <- overtakenAt transaction holder (openWith 1 holder) (openWith 1)
                 assertStatus 303 expected
                 assertSameResponse expected overtaken
-                logged >>= (@?= [])
+                logged holder >>= (@?= [])
         , testCase "a submission from another page that is overtaken is denied" . withUnopened $ \_ holder -> do
             (_, overtaken) <- overtakenAt 1 holder (openWith 1 holder) (openWith 2)
             assertDenied overtaken
@@ -152,20 +151,18 @@ failureTests :: TestTree
 failureTests =
     testGroup
         "Failures"
-        [ testCase "a busy collection advises to send the form again, which then opens the link" . forM_ [holdExclusive, holdWriteLock] $ \hold -> withUnopened $ \owner unaware -> do
-            (holder, logged) <- logging unaware
+        [ testCase "a busy collection advises to send the form again, which then opens the link" . forM_ [holdExclusive, holdWriteLock] $ \hold -> withUnopened $ \owner holder -> do
             busy <- hold owner (openWith 1 holder)
             assertBusy busy
             busy `contains` ["The collection is busy.", "let the browser send the form again"]
-            logged >>= (@?= [])
+            logged holder >>= (@?= [])
             openWith 1 holder >>= assertStatus 303
-        , testCase "an opening that can’t be written has the same advice and one message for the operator, and leaves the link unopened" . withUnopened $ \owner unaware -> do
-            (holder, logged) <- logging unaware
+        , testCase "an opening that can’t be written has the same advice and one message for the operator, and leaves the link unopened" . withUnopened $ \owner holder -> do
             damage owner "CREATE TRIGGER reject_opening BEFORE UPDATE ON capability BEGIN SELECT RAISE(ABORT, 'rejected'); END"
             failed <- openWith 1 holder
             assertStatus 500 failed
             failed `contains` ["let the browser send the form again"]
-            logged >>= (@?= [messageAbout owner "is unavailable"])
+            logged holder >>= (@?= [messageAbout owner "is unavailable"])
 
             damage owner "DROP TRIGGER reject_opening"
             open holder >>= valueOf >>= (@?= 64) . Text.length

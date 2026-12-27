@@ -321,18 +321,17 @@ sharedTests form =
                     (revision, exchangeStatus response) @?= (revision, status)
                 send owner (map (fmap (Text.replace (identifierOf target) "not-an-article")) (formEdit form target "0")) >>= assertStatus 400
                 send reader (formEdit form target "9223372036854775808") >>= assertDenied
-        , testCase "a busy collection asks to try again, and a corrupt one causes messages that only name the collection" . withOwner $ \unaware -> do
-            (owner, logged) <- logging unaware
+        , testCase "a busy collection asks to try again, and a corrupt one causes messages that only name the collection" . withOwner $ \owner -> do
             store owner [target, other]
             exhaustRevision owner other
             unchanged owner . forM_ [holdExclusive, holdWriteLock] $ \hold -> hold owner (send owner (formEdit form target "0")) >>= assertBusy
-            logged >>= (@?= [])
+            logged owner >>= (@?= [])
 
             send owner (formEdit form other "9223372036854775807") >>= assertStatus 500
             -- No stored title has spaces around it.
             damage owner "UPDATE article SET title = ' Target '"
             forM_ (editsOf target) $ send owner >=> assertStatus 500
-            logged >>= (@?= replicate (1 + length (editsOf target)) (messageAbout owner "has corrupt data"))
+            logged owner >>= (@?= replicate (1 + length (editsOf target)) (messageAbout owner "has corrupt data"))
         , testCase "a denied edit gets the same response beside a writer or a corrupt article" . withOwner $ \owner -> do
             store owner [target, other]
             let editing = permitting [ReadArticles, formPermission form]

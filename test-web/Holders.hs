@@ -3,7 +3,7 @@ Module      : Holders
 Description : People with a link, what they send to the server, and what they get back
 
 A t'Holder' uses a link on a server that runs in the process of the test and has real collections.
-The functions that prepare a collection write to its file without the program, so a test can begin with any links and articles.
+The functions that prepare a collection write to its file without the policy, so a test can begin with any links and articles.
 
 > withOwner $ \owner -> do
 >     reader <- addLink owner (permitting [ReadArticles]){until = day 3}
@@ -18,7 +18,7 @@ module Holders
     , at
     , withClock
     , withTitles
-    , logging
+    , serverOf
     , messageAbout
 
       -- * Links
@@ -103,22 +103,27 @@ data Holder = Holder
     { bearerOf :: Text
     , collectionOf :: CollectionId
     , hostOf :: CollectionHost
-    , serverOf :: CollectionHost -> Application
+    -- ^ The clock, the quota, and the directory of the server.
+    , titleFor :: Maybe (WebUrl -> IO (Maybe Title))
+    -- ^ How the server finds titles, if it can.
+    , logMessage :: Text -> IO ()
+    , logged :: IO [Text]
+    -- ^ The messages for the operator that the requests of the owner and of everyone with a link below have caused.
     }
 
 -- | The owner of the only collection.
 withOwner :: (Holder -> IO a) -> IO a
 withOwner use = withCollections $ \_ host -> newOwner host >>= use
 
--- | The owner of a new collection, on a server that logs nothing and finds no titles.
+-- | The owner of a new collection, on a server that can’t find titles.
 newOwner :: CollectionHost -> IO Holder
 newOwner host = do
     bearer <- createCollection (hostRandomBytes host) (hostDirectory host) >>= requireRight
-    pure (Holder (renderBearer bearer) (bearerCollection bearer) host (application ignoreMessages))
+    uncurry (Holder (renderBearer bearer) (bearerCollection bearer) host Nothing) <$> capturingMessages
 
 -- | The owner of another collection on the same server.
 anotherOwner :: Holder -> IO Holder
-anotherOwner holder = (\owner -> owner{serverOf = serverOf holder}) <$> newOwner (hostOf holder)
+anotherOwner = newOwner . hostOf
 
 -- | Someone who knows the identifier of the collection, but guesses the secret.
 stranger :: Holder -> Holder
@@ -133,13 +138,10 @@ withClock holder clock = holder{hostOf = (hostOf holder){hostClock = clock}}
 
 -- | The same person on a server that finds titles with this function.
 withTitles :: (WebUrl -> IO (Maybe Title)) -> Holder -> Holder
-withTitles find holder = holder{serverOf = applicationWithTitles find}
+withTitles find holder = holder{titleFor = Just find}
 
--- | The same person on a server whose messages for the operator the action returns.
-logging :: Holder -> IO (Holder, IO [Text])
-logging holder = do
-    (logMessage, logged) <- capturingMessages
-    pure (holder{serverOf = application logMessage}, logged)
+serverOf :: Holder -> Application
+serverOf holder = applicationFinding (titleFor holder) (logMessage holder) (hostOf holder)
 
 -- | A message for the operator about the collection, such as @messageAbout owner "is unavailable"@.
 messageAbout :: Holder -> Text -> Text
@@ -250,7 +252,7 @@ withDatabase holder use = withExistingCollection (hostDirectory (hostOf holder))
 -- Requests
 ------------------------------------------------------------------------
 
-open :: Holder -> IO Exchange
+open :: (HasCallStack) => Holder -> IO Exchange
 open holder = openAt holder ""
 
 {- | Open a page of the holder, whose address continues that of the link.
@@ -289,7 +291,7 @@ requestTo holder rest = defaultRequest{pathInfo = segments, queryString = query}
     (segments, query) = decodePath (encodeUtf8 ("/b/" <> bearerOf holder <> rest))
 
 respond :: Holder -> Request -> IO Exchange
-respond holder = runApplication (serverOf holder (hostOf holder))
+respond = runApplication . serverOf
 
 pageOf :: Exchange -> [Node]
 pageOf = parsePage . exchangeBody

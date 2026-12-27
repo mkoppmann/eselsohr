@@ -41,7 +41,7 @@ holderTests =
             page `contains` ["action=\"/b/" <> bearerOf owner <> "/add\""]
         , testCase "a real listener serves the owner page with every header, and HEAD without a body" . withOwner $ \owner -> do
             store owner [article 1 "Listed article"]
-            testWithApplicationSettings (serverSettings ignoreMessages defaultSettings) (pure (serverOf owner (hostOf owner))) $ \port -> do
+            testWithApplicationSettings (serverSettings ignoreMessages defaultSettings) (pure (serverOf owner)) $ \port -> do
                 let send method = exchange (fromIntegral port) (request method ("/b/" <> encodeUtf8 (bearerOf owner)) [] "")
                 page <- send "GET"
                 exchangeStatus page @?= 200
@@ -119,15 +119,13 @@ deniedTests =
             files <- listDirectory directory
             forM_ [owner{bearerOf = Text.replicate 1000 "A"}, elsewhere, stranger owner, expired, revoked] $ open >=> assertDenied
             listDirectory directory >>= (@?= files)
-        , testCase "a busy collection answers a valid and an unknown secret alike, without a message for the operator" . withOwner $ \unaware -> do
-            (owner, logged) <- logging unaware
+        , testCase "a busy collection answers a valid and an unknown secret alike, without a message for the operator" . withOwner $ \owner -> do
             [known, guessed] <- forM [owner, stranger owner] (holdExclusive owner . open)
             assertBusy known
             assertSameResponse known guessed
-            logged >>= (@?= [])
-        , testCase "a corrupt collection causes a message for the operator that only names the collection" . withOwner $ \unaware -> do
-            (owner, logged) <- logging unaware
+            logged owner >>= (@?= [])
+        , testCase "a corrupt collection causes a message for the operator that only names the collection" . withOwner $ \owner -> do
             storeCorrupt owner (numberedArticle 1)
             open owner >>= assertStatus 500
-            logged >>= (@?= [messageAbout owner "has corrupt data"])
+            logged owner >>= (@?= [messageAbout owner "has corrupt data"])
         ]
