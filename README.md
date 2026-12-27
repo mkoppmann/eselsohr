@@ -46,7 +46,8 @@ This limits mistakes, but doesn’t stop somebody who controls the whole process
 If you have [Nix](https://nixos.org/download/) with [Flakes](https://wiki.nixos.org/wiki/Flakes), these commands start Eselsohr on your own machine:
 
 ```shell
-export ESELSOHR_DATA_DIR=$HOME/eselsohr-data ESELSOHR_PUBLIC_ORIGIN=http://127.0.0.1:6979
+export ESELSOHR_DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/eselsohr"
+export ESELSOHR_PUBLIC_ORIGIN=http://127.0.0.1:6979
 mkdir -p "$ESELSOHR_DATA_DIR/collections"
 nix run github:mkoppmann/eselsohr -- create-collection
 nix run github:mkoppmann/eselsohr -- serve
