@@ -4,10 +4,7 @@ Description : Protected article read tests
 -}
 module ReadTests (readTests) where
 
-import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar)
-import Control.Exception (AsyncException (..), MaskingState (..), bracket, bracket_, fromException, getMaskingState, mask_, throwIO, try)
 import Control.Monad (forM_, void)
-import Data.Bifunctor (bimap)
 import Data.ByteString qualified as ByteString
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Set qualified as Set
@@ -15,7 +12,6 @@ import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Database.SQLite.Simple (Connection (..), Only (..))
 import Database.SQLite.Simple qualified as SQL
-import Database.SQLite3 qualified as SQLite
 import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Article (Article (..))
 import Eselsohr.Capability
@@ -28,10 +24,10 @@ import Eselsohr.Store.SQLite.Holder (Holder (..))
 import OwnedCollection
 import SqliteFixtures
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
+import Test.Tasty.HUnit (testCase, (@?=))
 
 readTests :: TestTree
-readTests = testGroup "Protected read" [authorityTests, storageTests, transactionTests]
+readTests = testGroup "Protected read" [authorityTests, storageTests]
 
 ------------------------------------------------------------------------
 -- Authority and sealed scope
@@ -59,22 +55,6 @@ authorityTests =
             assertAutocommit connection
             listAt connection bearer >>= assertLeft StoreDenied
             assertAutocommit connection
-        , testCase "each sealed article stays intact after checking another request" . withReadDatabase $ \_ connection bearer -> do
-            result <-
-                requireRight
-                    =<< runReadTransaction
-                        (Holder connection bearer (pure instant))
-                        ( do
-                            firstRequest <- checkRead articleIdentifier
-                            secondRequest <- checkRead (articleId (storedArticle secondArticle))
-
-                            firstResult <- selectArticle firstRequest
-                            secondResult <- selectArticle secondRequest
-                            pure (firstResult, secondResult)
-                        )
-
-            expected <- requireRight ((,) <$> toArticleRow articleFixture <*> toArticleRow secondArticle)
-            assertSame (bimap Just Just expected) result
         , testCase "unknown and add-only bearers deny before any article query" . withReadDatabase $ \_ connection _ -> do
             bearer <- bearerFor zeroToken
             SQL.execute_ connection "PRAGMA foreign_keys = OFF"
@@ -131,18 +111,6 @@ authorityTests =
                 bearer <- bearerFor zeroToken
                 await (listAt connection bearer) >>= assertLeft StoreDenied
                 assertAutocommit connection
-        , testCase "two files bind repeated article and grant IDs to their own bearer" . withReadDatabase $ \_ first firstBearer ->
-            withEmptyDatabaseFor otherCollection $ \_ _ second -> do
-                createSchema second otherCollection
-                let otherArticle = articleFixture{storedRevision = 19}
-                insertArticle second otherArticle
-                insertGrant second (ownerFixture otherDigest)
-                secondBearer <- bearerFor otherToken
-
-                readAt first firstBearer articleIdentifier >>= assertSame (Right (Just articleFixture))
-                readAt second secondBearer articleIdentifier >>= assertSame (Right (Just otherArticle))
-
-                listAt second firstBearer >>= assertLeft StoreCorrupt
         ]
 
 ------------------------------------------------------------------------
@@ -208,91 +176,6 @@ storageTests =
             SQL.execute_ connection "DROP TABLE article"
             listAt connection bearer >>= assertLeft StoreFault
             assertAutocommit connection
-        ]
-
-------------------------------------------------------------------------
--- Transaction lifetime
-------------------------------------------------------------------------
-
-transactionTests :: TestTree
-transactionTests =
-    testGroup
-        "Transaction lifetime"
-        [ testCase "an existing transaction and its writes are untouched" . withReadDatabase $ \_ connection bearer ->
-            bracket_ (SQL.execute_ connection "BEGIN") (SQL.execute_ connection "ROLLBACK") $ do
-                SQL.execute_ connection "UPDATE article SET revision = 42"
-                listAt connection bearer >>= assertLeft StoreTransactionActive
-                Direct.getAutoCommit (connectionHandle connection) >>= (@?= False)
-                SQL.query_ connection "SELECT DISTINCT revision FROM article" >>= (@?= [Only (42 :: Int)])
-        , testCase "changed connection settings are rejected without a transaction" $
-            forM_ ["PRAGMA foreign_keys = OFF", "PRAGMA trusted_schema = ON", "PRAGMA busy_timeout = 100", "PRAGMA journal_mode = OFF"] $ \setting -> withReadDatabase $ \_ connection bearer -> do
-                void (SQL.query_ connection setting :: IO [[SQLite.SQLData]])
-                listAt connection bearer >>= assertLeft StoreFault
-                assertAutocommit connection
-        , testCase "a read waits for another connection's commit and sees its changes" . withReadDatabase $ \path connection bearer ->
-            SQL.withConnection path $ \writer -> do
-                SQL.execute_ writer "BEGIN EXCLUSIVE"
-                SQL.execute_ writer "UPDATE article SET revision = 42"
-                blockedUntil (SQL.execute_ writer "COMMIT") (readAt connection bearer articleIdentifier)
-                    >>= assertSame (Right (Just articleFixture{storedRevision = 42}))
-                assertAutocommit connection
-        , testCase "a connection that has read nothing yet waits as well" . withReadDatabase $ \path connection bearer ->
-            void . requireRight
-                =<< withFileAt
-                    path
-                    ( \fresh -> do
-                        SQL.execute_ connection "BEGIN EXCLUSIVE"
-                        blockedUntil (SQL.execute_ connection "ROLLBACK") (readAt fresh bearer articleIdentifier) >>= assertSame (Right (Just articleFixture))
-                    )
-        , testCase "lasting exclusive contention returns Busy and retains no transaction" . withReadDatabase $ \path connection bearer -> do
-            SQL.withConnection path $ \holder -> bracket_ (SQL.execute_ holder "BEGIN EXCLUSIVE") (SQL.execute_ holder "ROLLBACK") $ do
-                await (listAt connection bearer) >>= assertLeft StoreBusy
-                assertAutocommit connection
-            readAt connection bearer articleIdentifier >>= assertSame (Right (Just articleFixture))
-        , testCase "authorization clock preserves caller masking state" . withReadDatabase $ \_ connection bearer -> do
-            let check expected = do
-                    let clock = getMaskingState >>= (@?= expected) >> pure instant
-                    result <- readWithClock clock connection bearer articleIdentifier
-                    assertSame (Right (Just articleFixture)) result
-                    assertAutocommit connection
-
-            check Unmasked
-            mask_ (check MaskedInterruptible)
-        , testCase "unexpected clock exceptions propagate after cleanup" . withReadDatabase $ \_ connection bearer -> do
-            result <- try @CallbackFailure (listWithClock (throwIO CallbackFailure) connection bearer)
-            case result of
-                Left CallbackFailure -> pure ()
-                Right _ -> assertFailure "unexpected exception was swallowed"
-            assertAutocommit connection
-        , testCase "cancellation during authorization releases the transaction" . withReadDatabase $ \path connection bearer -> do
-            entered <- newEmptyMVar
-            blocked <- newEmptyMVar @()
-            finished <- newEmptyMVar
-            let clock = putMVar entered () >> takeMVar blocked >> pure instant
-
-            bracket (forkFinally (listWithClock clock connection bearer) (putMVar finished)) killThread $ \worker -> do
-                await (takeMVar entered)
-                killThread worker
-
-                result <- await (takeMVar finished)
-                case result of
-                    Left exception -> fromException exception @?= Just ThreadKilled
-                    Right _ -> assertFailure "cancellation was swallowed"
-
-            assertAutocommit connection
-            requireRight =<< withFileAt path (`SQL.execute_` "UPDATE article SET revision = revision + 1")
-        , testCase "COMMIT Busy rolls back a controlled clock-side write" . withReadDatabase $ \path connection bearer -> do
-            requireRight
-                =<< withFileAt
-                    path
-                    ( \reader -> bracket_ (SQL.execute_ reader "BEGIN") (SQL.execute_ reader "ROLLBACK") $ do
-                        void (SQL.query_ reader "SELECT id FROM article" :: IO [Only ByteString.ByteString])
-                        let clock = SQL.execute_ connection "UPDATE article SET revision = 42" >> pure instant
-
-                        await (listWithClock clock connection bearer) >>= assertLeft StoreBusy
-                        assertAutocommit connection
-                    )
-            readAt connection bearer articleIdentifier >>= assertSame (Right (Just articleFixture))
         , testCase "a malformed article fails the read after its transaction has been committed" . withReadDatabase $ \_ connection bearer -> do
             SQL.execute connection "UPDATE article SET url = 'invalid' WHERE id = ?" . Only =<< requireRight (toArticleBytes articleIdentifier)
             -- Only a commit keeps this write, because a failure inside the transaction rolls it back.
@@ -302,50 +185,6 @@ transactionTests =
                 readMalformed >>= assertLeft StoreCorrupt
                 SQL.query_ connection "SELECT DISTINCT revision FROM article" >>= (@?= [Only (42 :: Int)])
                 assertAutocommit connection
-        , testCase "SQLite automatic rollback preserves the original fault" . withReadDatabase $ \_ connection bearer -> do
-            let clock = do
-                    SQL.execute_ connection "UPDATE article SET revision = 42"
-                    SQL.execute_ connection "INSERT OR ROLLBACK INTO article SELECT * FROM article"
-                    pure instant
-
-            listWithClock clock connection bearer >>= assertLeft StoreFault
-            assertAutocommit connection
-            readAt connection bearer articleIdentifier >>= assertSame (Right (Just articleFixture))
-        , testCase "a read finishes before a waiting revocation commits; the next read is denied" . withReadDatabase $ \path connection _ -> do
-            insertGrant connection readChild
-            bearer <- bearerFor zeroToken
-            entered <- newEmptyMVar
-            resume <- newEmptyMVar
-            finished <- newEmptyMVar
-            let clock = putMVar entered () >> takeMVar resume >> pure instant
-
-            bracket (forkFinally (readWithClock clock connection bearer articleIdentifier) (putMVar finished)) killThread $ \_ -> do
-                await (takeMVar entered)
-                requireRight
-                    =<< withFileAt
-                        path
-                        ( \writer -> do
-                            SQL.execute_ writer "BEGIN IMMEDIATE"
-                            SQL.execute_ writer "UPDATE article SET revision = 42"
-                            SQL.execute writer "DELETE FROM capability WHERE id = ?" . Only =<< requireRight (toCapabilityBytes childIdentifier)
-
-                            commit <- try @SQL.SQLError (SQL.execute_ writer "COMMIT")
-                            case commit of
-                                Left err -> SQL.sqlError err @?= SQLite.ErrorBusy
-                                Right () -> assertFailure "writer committed while the read transaction was active"
-
-                            putMVar resume ()
-                            result <- await (takeMVar finished)
-                            case result of
-                                Left exception -> throwIO exception
-                                Right articles -> assertSame (Right (Just articleFixture)) articles
-                            SQL.execute_ writer "COMMIT"
-                        )
-
-            readAt connection bearer articleIdentifier >>= assertLeft StoreDenied
-            owner <- bearerFor goldenToken
-            readAt connection owner articleIdentifier >>= assertSame (Right (Just articleFixture{storedRevision = 42}))
-            assertAutocommit connection
         ]
 
 ------------------------------------------------------------------------

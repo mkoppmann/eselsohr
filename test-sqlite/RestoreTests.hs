@@ -23,7 +23,7 @@ import Eselsohr.Store.SQLite.Descendants (revokeLink)
 import Eselsohr.Store.SQLite.Lock (ExclusiveLock, holdExclusiveLock)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, OpenError (..), withExistingCollection)
 import Eselsohr.Store.SQLite.Restore
-import LinkTree (grantTree, holderOf, identifierOf, someWrites, storedGrants)
+import LinkTree (everyWrite, grantTree, holderOf, identifierOf, storedGrants)
 import SqliteFixtures
 import System.Directory (copyFile, createDirectory, listDirectory)
 import System.FilePath ((</>))
@@ -82,7 +82,7 @@ resultTests =
                 assertPrivate (pathIn root)
         , testCase "a link that was revoked after the backup works again" . withStored $ \_ root stored -> do
             backup <- withBackup (waitFor 0) root collection ByteString.hGetContents >>= requireRight
-            let edit connection = sequence [write (holderOf connection 2) | ("edit", write) <- someWrites]
+            let edit connection = sequence [write (holderOf connection 2) | ("edit", write) <- everyWrite]
             revokeLink (holderOf stored 1) (identifierOf 2) >>= (@?= Right ())
             edit stored >>= (@?= [Left StoreDenied])
 

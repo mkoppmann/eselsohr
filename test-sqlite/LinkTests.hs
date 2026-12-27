@@ -4,13 +4,11 @@ Description : Protected link issuance tests
 -}
 module LinkTests (linkTests) where
 
-import Control.Concurrent (forkFinally, killThread, newEmptyMVar, putMVar, takeMVar)
-import Control.Exception (AsyncException (..), bracket, fromException, throwIO, try)
-import Control.Monad (forM_, unless, void)
+import Control.Monad (forM_, void, when)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Base64.URL qualified as Base64
-import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
+import Data.IORef (atomicModifyIORef', newIORef)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -18,25 +16,24 @@ import Data.Text.Encoding (encodeUtf8)
 import Data.Time (UTCTime, addUTCTime, nominalDay)
 import Database.SQLite.Simple (Connection (..), Only (..))
 import Database.SQLite.Simple qualified as SQL
-import Database.SQLite3.Direct qualified as Direct
 import Eselsohr.Capability
 import Eselsohr.Id (ArticleId, CapabilityId, parseArticleId, parseCapabilityId)
 import Eselsohr.Link
 import Eselsohr.Store (DescribedGrant (..), GrantDescription (..), GrantSummary (..), IssueResult (..), IssuedLink (..))
-import Eselsohr.Store.SQLite.Articles (StoreError (..), runWriteTransaction)
+import Eselsohr.Store.SQLite.Articles (StoreError (..))
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerHash, parseBearer)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Grants (describeGrant)
 import Eselsohr.Store.SQLite.Holder (Holder (..))
 import Eselsohr.Store.SQLite.Links
-import LinkTree (everyPermission, instant, named, otherIdentifier, storedGrants, withGrants)
+import LinkTree (everyPermission, instant, interleaved, named, otherIdentifier, storedGrants, withGrants)
 import OwnedCollection (bearerFor, goldenDigest, goldenToken, ownerFixture, zeroDigest, zeroToken)
 import SqliteFixtures
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, testCase, (@?=))
+import Test.Tasty.HUnit (Assertion, assertBool, testCase, (@?=))
 
 linkTests :: TestTree
-linkTests = testGroup "Protected issuance" [storedTests, boundTests, orderTests, limitTests, failureTests]
+linkTests = testGroup "Protected issuance" [storedTests, boundTests, limitTests, failureTests]
 
 ------------------------------------------------------------------------
 -- Stored links
@@ -82,12 +79,6 @@ storedTests =
             Base64.decodeUnpadded (encodedSecret text) @?= Right (ByteString.pack [0xe0 .. 0xff])
             generated <- requireRight (parseCapabilityId "d0d1d2d3-d4d5-46d7-98d9-dadbdcdddedf")
             storedGrants connection >>= (@?= [rootIdentifier, generated]) . map (grantId . storedGrant)
-        , testCase "two links with the same settings have different identifiers and secrets" . withLinkDatabase $ \_ connection owner -> do
-            randomBytes <- countingBytes
-            texts <- mapM (\_ -> issuedBearer <$> (issueLink (Holder connection owner (pure instant)) linkLimits randomBytes readRequest >>= requireIssued)) [1, 2 :: Int]
-            Set.size (Set.fromList (map encodedSecret texts)) @?= 2
-            grants <- storedGrants connection
-            Set.size (Set.fromList (map (grantId . storedGrant) grants)) @?= 3
         , testCase "neither the database file nor its journal contains the secret" . withLinkDatabase $ \path connection owner -> do
             IssuedLink text _ _ <- issue connection owner readRequest >>= requireIssued
             digest <- bearerHash <$> requireRight (parseBearer text)
@@ -166,65 +157,9 @@ boundTests =
 
             grant <- describeGrant (Holder connection fourth (pure instant)) >>= requireRight >>= requireUsable
             (summaryPermissions grant, summaryIssuable grant) @?= (Set.fromList [ReadArticles, AddArticles, ChangeTitles, ChangeTags, ChangeReadState, DeleteArticles], Set.empty)
-        , testCase "expired and revoked bearers issue nothing" . withLinkDatabase $ \_ connection _ -> do
-            holder <- installHolder connection everyPermission WholeCollection parentDeadline
-            issueLink (Holder connection holder (pure parentDeadline)) linkLimits fixedBytes readRequest >>= assertLeft StoreDenied
-            SQL.execute connection "DELETE FROM capability WHERE token_hash = ?" (Only zeroDigest)
-            issue connection holder readRequest >>= assertLeft StoreDenied
-            assertOnlyRoot connection
         ]
   where
     parentDeadline = daysAfter 3 instant
-
-------------------------------------------------------------------------
--- Order of the checks and other connections
-------------------------------------------------------------------------
-
-orderTests :: TestTree
-orderTests =
-    testGroup
-        "Order"
-        [ testCase "a link whose parent is revoked while its issuance waits for the write lock is denied" . withLinkDatabase $ \path connection _ -> do
-            parent <- installHolder connection everyPermission WholeCollection (daysAfter 30 instant)
-            holder <- issue connection parent readRequest{requestedPermissions = everyPermission} >>= requireIssued >>= requireRight . parseBearer . issuedBearer
-            SQL.withConnection path $ \writer -> do
-                SQL.execute_ writer "PRAGMA foreign_keys = ON"
-                SQL.execute_ writer "BEGIN IMMEDIATE"
-                SQL.execute writer "DELETE FROM capability WHERE token_hash = ?" (Only zeroDigest)
-                blockedUntil (commitWhileWaiting writer) (issue connection holder readRequest) >>= assertLeft StoreDenied
-            assertOnlyRoot connection
-        , testCase "a link that expires while its issuance waits for the write lock is denied" . withLinkDatabase $ \path connection _ -> do
-            holder <- installHolder connection everyPermission WholeCollection (daysAfter 30 instant)
-            before <- storedGrants connection
-            now <- newIORef instant
-            SQL.withConnection path $ \writer -> do
-                SQL.execute_ writer "BEGIN IMMEDIATE"
-                let release = writeIORef now (daysAfter 30 instant) >> SQL.execute_ writer "ROLLBACK"
-                blockedUntil release (issueLink (Holder connection holder (readIORef now)) linkLimits fixedBytes readRequest) >>= assertLeft StoreDenied
-            storedGrants connection >>= assertSame before
-        , testCase "a denied request learns neither the limit nor whether an article exists" . withLinkDatabase $ \_ connection _ -> do
-            holder <- installHolder connection (Set.fromList [AddArticles, Delegate]) WholeCollection (daysAfter 30 instant)
-            forM_ [LinkLimits 0 0, linkLimits] $ \limits -> forM_ [articleIdentifier, missingIdentifier] $ \article ->
-                issueLink (Holder connection holder (pure instant)) limits fixedBytes readRequest{requestedScope = OneArticle article} >>= assertLeft StoreDenied
-        , testCase "the clock is sampled once, and the generator runs inside the write transaction" . withLinkDatabase $ \_ connection owner -> do
-            samples <- newIORef ([] :: [(Text, Bool)])
-            let inside label = do
-                    autocommit <- Direct.getAutoCommit (connectionHandle connection)
-                    modifyIORef' samples ((label, autocommit) :)
-                randomBytes count = inside "generator" >> fixedBytes count
-            _ <- issueLink (Holder connection owner (inside "clock" >> pure instant)) linkLimits randomBytes readRequest >>= requireIssued
-            readIORef samples >>= (@?= [("generator", False), ("clock", False), ("generator", False)])
-        , testCase "a checked request keeps its child after another check" . withLinkDatabase $ \_ connection owner -> do
-            randomBytes <- countingBytes
-            result <- runWriteTransaction (Holder connection owner (pure instant)) $ do
-                request <- checkIssuance randomBytes readRequest
-                _ <- checkIssuance randomBytes readRequest{requestedPermissions = everyPermission, requestedLifetime = days 100}
-                writeLink request
-            IssuedLink text _ grant <- requireIssued result
-            grant @?= GrantSummary (Set.singleton ReadArticles) WholeCollection (Just (daysAfter 7 instant)) Set.empty Nothing
-            issued <- requireRight (parseBearer text)
-            describeGrant (Holder connection issued (pure instant)) >>= (@?= Right (UsableGrant (DescribedGrant instant grant)))
-        ]
 
 ------------------------------------------------------------------------
 -- Missing articles and the limit
@@ -234,7 +169,11 @@ limitTests :: TestTree
 limitTests =
     testGroup
         "Refused requests"
-        [ testCase "a link to a missing article is not stored" . withLinkDatabase $ \path connection owner -> do
+        [ testCase "a denied request learns neither the limit nor whether an article exists" . withLinkDatabase $ \_ connection _ -> do
+            holder <- installHolder connection (Set.fromList [AddArticles, Delegate]) WholeCollection (daysAfter 30 instant)
+            forM_ [LinkLimits 0 0, linkLimits] $ \limits -> forM_ [articleIdentifier, missingIdentifier] $ \article ->
+                issueLink (Holder connection holder (pure instant)) limits fixedBytes readRequest{requestedScope = OneArticle article} >>= assertLeft StoreDenied
+        , testCase "a link to a missing article is not stored" . withLinkDatabase $ \path connection owner -> do
             holder <- installHolder connection everyPermission WholeCollection (daysAfter 30 instant)
             SQL.withConnection path $ \observer -> do
                 before <- dataVersion observer
@@ -263,23 +202,14 @@ limitTests =
                 issueLink (Holder connection bearer (pure instant)) limits randomBytes readRequest >>= requireIssued
             storedGrants connection >>= (@?= 9) . length
         , testCase "only one of two connections gets the last place" . withLinkDatabase $ \path connection owner -> do
-            entered <- newEmptyMVar
-            release <- newEmptyMVar
-            finished <- newEmptyMVar
-            let holding count = do
-                    unless (count == 16) (putMVar entered () >> takeMVar release)
-                    fixedBytes count
-
-            bracket (forkFinally (issueLink (Holder connection owner (pure instant)) twoLinks holding readRequest) (putMVar finished)) killThread $ \_ -> do
-                await (takeMVar entered)
-                second <- withFileAt path $ \other ->
-                    blockedUntil (putMVar release ()) (issueLink (Holder other owner (pure instant)) twoLinks (fmap (ByteString.map (+ 1)) . fixedBytes) readRequest)
-                requireRight second >>= assertSame (Right LinkLimitReached)
-                await (takeMVar finished) >>= either throwIO (void . requireIssued)
+            let issueWith opened = issueLink (Holder opened owner (pure instant)) (LinkLimits 2 2)
+                holding hold count = when (count == 32) (void hold) >> fixedBytes count
+            result <- withFileAt path $ \other -> interleaved (\hold -> issueWith connection (holding hold) readRequest) (issueWith other fixedBytes readRequest)
+            (first', second) <- requireRight result
+            void (requireIssued first')
+            assertSame (Right LinkLimitReached) second
             storedGrants connection >>= (@?= 2) . length
         ]
-  where
-    twoLinks = LinkLimits 2 2
 
 ------------------------------------------------------------------------
 -- Failures
@@ -308,35 +238,7 @@ failureTests =
             forM_ [min 15, min 31, (+ 1)] $ \wrong ->
                 issueLink (Holder connection owner (pure instant)) linkLimits (fixedBytes . wrong) readRequest >>= assertLeft StoreFault
             assertOnlyRoot connection
-        , testCase "an exception after the insertion removes the link and its permissions" . withLinkDatabase $ \_ connection owner -> do
-            clock <- failingOnSecondUse instant (throwIO CallbackFailure)
-            result <- try @CallbackFailure (issueAndCheck connection owner clock)
-            either (@?= CallbackFailure) (const (assertFailure "the exception was not propagated")) result
-            assertOnlyRoot connection
-        , testCase "cancellation after the insertion removes the link and its permissions" . withLinkDatabase $ \_ connection owner -> do
-            entered <- newEmptyMVar
-            blocked <- newEmptyMVar
-            finished <- newEmptyMVar
-            clock <- failingOnSecondUse instant (putMVar entered () >> takeMVar blocked)
-            bracket (forkFinally (issueAndCheck connection owner clock) (putMVar finished)) killThread $ \worker -> do
-                await (takeMVar entered)
-                killThread worker
-                outcome <- await (takeMVar finished)
-                either ((@?= Just ThreadKilled) . fromException) (const (assertFailure "the issuance was not cancelled")) outcome
-            assertOnlyRoot connection
-        , testCase "a commit that a lasting read blocks stores nothing and returns no bearer" . withLinkDatabase $ \path connection owner -> do
-            SQL.withConnection path $ \reader -> do
-                SQL.execute_ reader "BEGIN DEFERRED"
-                storedGrants reader >>= (@?= 1) . length
-                await (issue connection owner readRequest) >>= assertLeft StoreBusy
-                SQL.execute_ reader "ROLLBACK"
-            assertOnlyRoot connection
         ]
-  where
-    -- The second check uses the clock again.
-    issueAndCheck connection owner clock = runWriteTransaction (Holder connection owner clock) $ do
-        issued <- checkIssuance fixedBytes readRequest >>= writeLink
-        issued <$ checkIssuance fixedBytes readRequest
 
 ------------------------------------------------------------------------
 -- Fixtures and database checks

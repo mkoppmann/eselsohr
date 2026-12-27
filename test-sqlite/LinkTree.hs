@@ -33,7 +33,6 @@ module LinkTree
     , NamedOperation
     , everyRead
     , everyWrite
-    , someWrites
     , newIdentifier
     , interleaved
     ) where
@@ -173,11 +172,13 @@ everyRead =
     , ("links", fmap void . listLinks)
     ]
 everyWrite =
-    someWrites
-        <> [ ("addition", \holder -> void <$> addArticle holder 5000 (pure newIdentifier) newUrl (articleTitle (storedArticle articleFixture)))
-           , ("read state", \holder -> void <$> editArticle holder otherIdentifier (NewReadState Read :| []) 0)
-           , ("article deletion", (`deleteArticle` otherIdentifier))
-           ]
+    [ ("edit", \holder -> void <$> editArticle holder articleIdentifier (NewTitle (articleTitle (storedArticle articleFixture)) :| [NewTags noTags]) 0)
+    , ("read state", \holder -> void <$> editArticle holder otherIdentifier (NewReadState Read :| []) 0)
+    , ("addition", \holder -> void <$> addArticle holder 5000 (pure newIdentifier) newUrl (articleTitle (storedArticle articleFixture)))
+    , ("issuance", \holder -> issueLink holder linkLimits fixedBytes readRequest{requestedScope = OneArticle articleIdentifier} >>= traverse (void . requireIssued . Right @StoreError))
+    , ("revocation of a missing link", (`revokeLink` identifierOf 8))
+    , ("article deletion", (`deleteArticle` articleIdentifier))
+    ]
 
 newIdentifier :: ArticleId
 newIdentifier = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174011")
@@ -185,15 +186,7 @@ newIdentifier = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174011")
 newUrl :: WebUrl
 newUrl = valid (parseWebUrl "https://example.com/new")
 
--- | An edit, an issuance, and the revocation of a missing link, for tests that need only some writes.
-someWrites :: [NamedOperation]
-someWrites =
-    [ ("edit", \holder -> void <$> editArticle holder articleIdentifier (NewTitle (articleTitle (storedArticle articleFixture)) :| [NewTags noTags]) 0)
-    , ("issuance", \holder -> issueLink holder linkLimits fixedBytes readRequest{requestedScope = OneArticle articleIdentifier} >>= traverse (void . requireIssued . Right @StoreError))
-    , ("revocation", (`revokeLink` identifierOf 8))
-    ]
-
--- | Hold the first operation at its clock, inside its transaction, until the second one waits for it.
+-- | Hold the first operation where it uses the given clock, inside its transaction, until the second one waits for it.
 interleaved :: (IO UTCTime -> IO a) -> IO b -> IO (a, b)
 interleaved first second = do
     entered <- newEmptyMVar

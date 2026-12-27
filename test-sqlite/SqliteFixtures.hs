@@ -64,6 +64,8 @@ module SqliteFixtures
       -- * Blocked operations
     , waitFor
     , blockedUntil
+    , cancelledAfter
+    , cancelledInside
     , commitWhileWaiting
     , awaitBlocked
     , awaitWaiting
@@ -72,8 +74,8 @@ module SqliteFixtures
 import Bluefin.Eff (Eff, type (<:))
 import Bluefin.IO (effIO, runEff)
 import Control.Concurrent (ThreadId, forkFinally, isEmptyMVar, killThread, newEmptyMVar, putMVar, takeMVar, threadDelay, yield)
-import Control.Exception (Exception, bracket, throwIO, try)
-import Control.Monad (forM_, unless, when)
+import Control.Exception (AsyncException (..), Exception (..), bracket, throwIO, try)
+import Control.Monad (forM_, forever, unless, when)
 import Data.ByteString qualified as ByteString
 import Data.IORef (atomicModifyIORef', newIORef)
 import Data.Int (Int64)
@@ -98,6 +100,7 @@ import Eselsohr.Store.SQLite.Open
 import Eselsohr.Store.SQLite.Schema (installSchema)
 import Eselsohr.WebUrl (parseWebUrl)
 import GHC.Conc (BlockReason (..), ThreadStatus (..), threadStatus)
+import GHC.Stack (HasCallStack)
 import Paths (filePath, osPath)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -246,35 +249,36 @@ withPresented (Visitor host bearer) use = runEff $ \io ->
 -- Assertions and failures
 ------------------------------------------------------------------------
 
-requireRight :: (Show e) => Either e a -> IO a
+requireRight :: (HasCallStack, Show e) => Either e a -> IO a
 requireRight = either (assertFailure . show) pure
 
-requireIssued :: (Show e) => Either e IssueResult -> IO IssuedLink
+requireIssued :: (HasCallStack, Show e) => Either e IssueResult -> IO IssuedLink
 requireIssued result =
     requireRight result >>= \case
         Issued link -> pure link
         ArticleMissing -> assertFailure "the article is missing"
         LinkLimitReached -> assertFailure "the limit is reached"
 
-requireUsable :: GrantDescription -> IO GrantSummary
+requireUsable :: (HasCallStack) => GrantDescription -> IO GrantSummary
 requireUsable = \case
     UsableGrant described -> pure (describedGrant described)
     UnopenedGrant _ -> assertFailure "nobody has opened the link"
 
-assertSame :: (Eq a) => a -> a -> Assertion
+-- | Stored articles and grants can’t be shown, so this doesn’t show any values.
+assertSame :: (HasCallStack, Eq a) => a -> a -> Assertion
 assertSame expected actual = assertBool "values differ" (expected == actual)
 
-assertLeft :: (Eq e, Show e) => e -> Either e a -> Assertion
+assertLeft :: (HasCallStack, Eq e, Show e) => e -> Either e a -> Assertion
 assertLeft expected = either (@?= expected) (const (assertFailure "unexpected success"))
 
-await :: IO a -> IO a
+await :: (HasCallStack) => IO a -> IO a
 await action = timeout 2000000 action >>= maybe (assertFailure "timed out") pure
 
-assertAutocommit :: Connection -> Assertion
+assertAutocommit :: (HasCallStack) => Connection -> Assertion
 assertAutocommit connection = Direct.getAutoCommit (connectionHandle connection) >>= (@?= True)
 
 -- | Nothing was stored, and no transaction is open.
-assertEmpty :: Connection -> Assertion
+assertEmpty :: (HasCallStack) => Connection -> Assertion
 assertEmpty connection = do
     assertAutocommit connection
     SQL.query_ connection "PRAGMA user_version" >>= (@?= [SQL.Only (0 :: Int)])
@@ -283,7 +287,7 @@ assertEmpty connection = do
 data CallbackFailure = CallbackFailure deriving stock (Eq, Show)
 instance Exception CallbackFailure
 
-unexpectedCallback :: Connection -> IO ()
+unexpectedCallback :: (HasCallStack) => Connection -> IO ()
 unexpectedCallback _ = assertFailure "callback ran"
 
 -- | A clock that also runs the action when it is used for the second time.
@@ -309,7 +313,7 @@ waitFor :: Double -> Wait
 waitFor seconds = commandWait{waitSeconds = seconds}
 
 -- | Start an action that another connection blocks, check that it waits, and return its result after the release.
-blockedUntil :: IO () -> IO a -> IO a
+blockedUntil :: (HasCallStack) => IO () -> IO a -> IO a
 blockedUntil release action = do
     finished <- newEmptyMVar
     bracket (forkFinally action (putMVar finished)) killThread $ \_ -> do
@@ -317,6 +321,21 @@ blockedUntil release action = do
         isEmptyMVar finished >>= assertBool "the action did not wait"
         release
         await (takeMVar finished) >>= either throwIO pure
+
+-- | Cancel an action once the other one has returned, and check that it ends because of this.
+cancelledAfter :: (HasCallStack) => IO () -> IO a -> Assertion
+cancelledAfter ready action = do
+    finished <- newEmptyMVar
+    bracket (forkFinally action (putMVar finished)) killThread $ \worker -> do
+        await ready
+        killThread worker
+        await (takeMVar finished) >>= either ((@?= Just ThreadKilled) . fromException) (const (assertFailure "the action was not cancelled"))
+
+-- | Supply an action that never returns, and cancel the other one there.
+cancelledInside :: (HasCallStack) => (IO b -> IO a) -> Assertion
+cancelledInside action = do
+    entered <- newEmptyMVar
+    cancelledAfter (takeMVar entered) (action (putMVar entered () >> forever (threadDelay 1000000)))
 
 {- | Commit while an action waits for the write lock of this connection.
 Each attempt of the waiting action briefly takes a read lock, and a commit that meets it fails unless it waits too.
@@ -327,7 +346,7 @@ commitWhileWaiting connection = do
     SQL.execute_ connection "COMMIT"
 
 -- | Wait until the connection can’t start to read because another one is about to commit or holds the database exclusively.
-awaitBlocked :: Connection -> IO ()
+awaitBlocked :: (HasCallStack) => Connection -> IO ()
 awaitBlocked connection = await go
   where
     go = do

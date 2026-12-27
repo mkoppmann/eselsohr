@@ -281,7 +281,6 @@ test-suite eselsohr-sqlite-test
         DescendantTests
         ExportTests
         FetchedAdditionTests
-        GrantTests
         LinkTests
         LinkTree
         ListingTests
@@ -296,6 +295,7 @@ test-suite eselsohr-sqlite-test
         SchemaTests
         SqliteFixtures
         TitleTests
+        TransactionTests
         TurnTests
     build-depends:
         base64-bytestring,

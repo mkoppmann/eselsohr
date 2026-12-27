@@ -7,14 +7,11 @@ The clock of the host runs inside the transaction, where cleanup tests throw and
 -}
 module RuntimeTests (runtimeTests) where
 
-import Bluefin.Eff (Eff, type (<:))
 import Bluefin.IO (runEff)
-import Control.Concurrent (forkFinally, forkIO, killThread, newEmptyMVar, putMVar, readMVar, takeMVar)
-import Control.Exception (AsyncException (..), bracket, bracket_, fromException, throwIO, try)
+import Control.Concurrent (forkIO, killThread, newEmptyMVar, putMVar, readMVar, takeMVar)
+import Control.Exception (bracket, bracket_, throwIO, try)
 import Control.Monad (forM_, replicateM, void, (>=>))
-import Crypto.Random.Entropy (getEntropy)
 import Data.ByteString qualified as ByteString
-import Data.Either (isRight)
 import Data.Foldable (toList)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef, writeIORef)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -36,9 +33,7 @@ import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.Runtime.Result
 import Eselsohr.Store.Runtime.Turns (newTurns)
 import Eselsohr.Store.SQLite.Articles (StoreError (..))
-import Eselsohr.Store.SQLite.Bearer (renderBearer)
 import Eselsohr.Store.SQLite.Codec (StoredArticle (..), StoredGrant (..), fromTimestamp, toCapabilityBytes)
-import Eselsohr.Store.SQLite.Create qualified as Create
 import Eselsohr.Store.SQLite.Open (OpenError)
 import Eselsohr.Store.SQLite.Open qualified as Open
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)
@@ -51,7 +46,7 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, testCase, (@?=))
 
 runtimeTests :: TestTree
-runtimeTests = testGroup "Store runtime" [translationTests, operationTests, presentedTests, applicationTests, cleanupTests]
+runtimeTests = testGroup "Store runtime" [translationTests, operationTests, presentedTests, cleanupTests]
 
 ------------------------------------------------------------------------
 -- Result translation
@@ -364,31 +359,37 @@ operationTests =
             createCollection replacement collection (ownerFixture goldenDigest) [retitled replacementTitle 3 articleFixture]
             renameFile replacement (collectionFile directory collection)
             listWith owner >>= assertSame (Right [revised (retitled replacementTitle 3 articleFixture)])
-        , testCase "the clock and the generator of the host are sampled inside each transaction" . withCollections $ \directory host -> do
-            let path = collectionFile directory collection
-            newTitle <- requireRight (mkTitle "Sampled")
-            url <- requireRight (parseWebUrl "https://example.com/sampled")
-
-            samples <- newIORef []
-            SQL.withConnection path $ \probe -> do
-                let sample = sampleLock probe samples
-                    sampled = host{hostClock = instant <$ sample, hostRandomBytes = \count -> sample >> fixedBytes count}
-                    owner = Visitor sampled goldenToken
+        , testCase "each operation uses the clock once and inside its transaction, like the generator for a new article or link" . withCollections $ \directory host ->
+            SQL.withConnection (collectionFile directory collection) $ \probe -> do
+                samples <- newIORef []
+                title <- requireRight (mkTitle "Sampled")
+                url <- requireRight (parseWebUrl "https://example.com/sampled")
+                let visitor = Visitor host{hostClock = instant <$ sampleLock probe samples, hostRandomBytes = \count -> sampleLock probe samples >> fixedBytes count}
+                    owner = visitor goldenToken
                     value = OpeningValue (ByteString.replicate 32 7)
-                listWith owner >>= assertSame (Right [revised articleFixture])
-                changeWith owner articleIdentifier newTitle (Revision 0) >>= (@?= Right Edited)
-                previewWith owner url >>= (@?= Right Accepted)
-                addWith owner url newTitle >>= (@?= Right Accepted)
-                sent <- Visitor sampled . issuedBearer <$> (issueWith owner readRequest{requestedOneTime = True} >>= requireIssued)
-                openWith sent value >>= assertBool "opening failed" . isRight
-                openedWith sent value >>= assertBool "repeating the opening failed" . isRight
-                inspectWith owner >>= assertBool "listing failed" . isRight
-                revokeWith owner childIdentifier >>= (@?= Right ())
-                deleteCollectionWith owner >>= (@?= Right ())
+                link <- visitor . issuedBearer <$> (issueWith (Visitor host{hostRandomBytes = pure . (`ByteString.replicate` 1)} goldenToken) readRequest{requestedOneTime = True} >>= requireIssued)
 
-            observed <- readIORef samples
-            length observed @?= 13
-            assertBool "a sample occurred outside a transaction" (and observed)
+                -- The numbers count the use of the clock and those of the generator.
+                forM_
+                    [ ("description", 1, void <$> withPresented owner (describeGrant . presentedGrant))
+                    , ("article", 1, void <$> readWith owner articleIdentifier)
+                    , ("list", 1, void <$> listWith owner)
+                    , ("edit", 1, void <$> withPresented owner (\presented -> editArticle (presentedWriter presented) articleIdentifier (NewTitle title :| [NewReadState Read]) (Revision 0)))
+                    , ("preview", 1, void <$> previewWith owner url)
+                    , ("addition", 2, void <$> addWith owner url title)
+                    , ("issuance", 3, void <$> issueWith owner readRequest)
+                    , ("opening", 1, void <$> openWith link value)
+                    , ("repeated opening", 1, void <$> openedWith link value)
+                    , ("links", 1, void <$> inspectWith owner)
+                    , ("revocation", 1, revokeWith owner childIdentifier)
+                    , ("article deletion", 1, deleteWith owner articleIdentifier)
+                    , ("deletion of the collection", 1, deleteCollectionWith owner)
+                    ]
+                    $ \(name, uses, operation) -> do
+                        writeIORef samples []
+                        result <- operation
+                        locked <- readIORef samples
+                        (name :: String, result, locked) @?= (name, Right (), replicate uses True)
         ]
 
 ------------------------------------------------------------------------
@@ -399,58 +400,13 @@ presentedTests :: TestTree
 presentedTests =
     testGroup
         "Presented bearers"
-        [ testCase "a created owner bearer reads its collection" . withHostDirectory $ \_ host -> do
-            owner <- requireRight =<< Create.createCollection getEntropy (hostDirectory host)
-            listWith (Visitor host (renderBearer owner)) >>= assertSame (Right [])
-        , testCase "malformed and oversized text yields no capabilities" . withHostDirectory $ \path host -> do
+        [ testCase "malformed and oversized text yields no capabilities" . withHostDirectory $ \path host -> do
             forM_ ["", "v2.", Text.dropEnd 1 goldenToken, goldenToken <> "A", Text.replicate 1000000 "A"] $ \text -> do
                 rejected <- runEff $ \io ->
                     withHost io host $ \collections -> pure (isNothing (present collections text))
                 assertBool (show (Text.take 80 text)) rejected
             listDirectory path >>= (@?= [])
         ]
-
-------------------------------------------------------------------------
--- Application functions
-------------------------------------------------------------------------
-
-applicationTests :: TestTree
-applicationTests =
-    testGroup
-        "Application functions"
-        [ testCase "a read and title change at the returned revision runs with the presented capabilities" . withCollections $ \_ host -> do
-            let owner = Visitor host goldenToken
-            newTitle <- requireRight (mkTitle "Retitled")
-            let expected = revised (retitled newTitle 1 articleFixture)
-
-            retitleWith owner articleIdentifier newTitle >>= (@?= Right (Just Edited))
-            listWith owner >>= assertSame (Right [expected])
-        , testCase "a missing article stops before the title change" . withCollections $ \_ host -> do
-            let owner = Visitor host goldenToken
-            missing <- requireRight (parseArticleId "123e4567-e89b-42d3-a456-426614174099")
-
-            retitleWith owner missing (articleTitle (storedArticle articleFixture)) >>= (@?= Right Nothing)
-        , testCase "a read-only route runs with only the reader under an owner bearer" . withCollections $ \_ host -> do
-            let owner = Visitor host goldenToken
-            withPresented owner (readOnlyRoute . presentedReader) >>= assertSame (Right [articleTitle (storedArticle articleFixture)])
-        ]
-
--- | A route that receives only the reader can’t write, whatever the bearer permits.
-readOnlyRoute :: (e <: es) => ArticleReader e -> Eff es (Either Failure [Title])
-readOnlyRoute reader = fmap (map (articleTitle . revisedValue) . listingArticles) <$> listArticles reader (unlimited Everything 1) Nothing
-
--- | Shaped like an application function, which receives only a reader and a writer.
-retitleArticle :: (e1 <: es, e2 <: es) => ArticleReader e1 -> ArticleWriter e2 -> ArticleId -> Title -> Eff es (Either Failure (Maybe EditResult))
-retitleArticle reader writer identifier title = do
-    stored <- readArticle reader identifier
-    case stored of
-        Left failure -> pure (Left failure)
-        Right Nothing -> pure (Right Nothing)
-        Right (Just (Revised _ current)) -> fmap Just <$> editArticle writer identifier (NewTitle title :| []) current
-
-retitleWith :: Visitor -> ArticleId -> Title -> IO (Either Failure (Maybe EditResult))
-retitleWith holder identifier title = withPresented holder $ \presented ->
-    retitleArticle (presentedReader presented) (presentedWriter presented) identifier title
 
 ------------------------------------------------------------------------
 -- Cleanup
@@ -464,27 +420,11 @@ cleanupTests =
             newTitle <- requireRight (mkTitle "Never stored")
             let failing = Visitor host{hostClock = throwIO CallbackFailure} goldenToken
 
-            result <- try @CallbackFailure (changeWith failing articleIdentifier newTitle (Revision 0))
-            case result of
-                Left exception -> exception @?= CallbackFailure
-                Right _ -> assertFailure "exception was swallowed"
+            try (changeWith failing articleIdentifier newTitle (Revision 0)) >>= (@?= Left CallbackFailure)
             assertUnchangedAndReleased directory host
         , testCase "cancellation inside a write transaction propagates after rollback" . withCollections $ \directory host -> do
             newTitle <- requireRight (mkTitle "Never stored")
-            entered <- newEmptyMVar
-            blocked <- newEmptyMVar @()
-            finished <- newEmptyMVar
-            let blocking = Visitor host{hostClock = putMVar entered () >> takeMVar blocked >> pure instant} goldenToken
-                action = changeWith blocking articleIdentifier newTitle (Revision 0)
-
-            bracket (forkFinally action (putMVar finished)) killThread $ \thread -> do
-                await (takeMVar entered)
-                killThread thread
-
-                outcome <- await (takeMVar finished)
-                case outcome of
-                    Left exception -> fromException exception @?= Just ThreadKilled
-                    Right _ -> assertFailure "cancellation was swallowed"
+            cancelledInside (\clock -> changeWith (Visitor host{hostClock = clock} goldenToken) articleIdentifier newTitle (Revision 0))
             assertUnchangedAndReleased directory host
         ]
 
