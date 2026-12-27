@@ -283,14 +283,15 @@ parseNumber text
 
 -- | Whether a checkbox of this name with the value @yes@ is checked, or 'Nothing' for another value or several.
 checkedField :: ByteString -> ByteString -> Maybe Bool
-checkedField name body = case [value | (found, value) <- formFields body, found == name] of
-    [] -> Just False
-    ["yes"] -> Just True
-    _ -> Nothing
+checkedField name body =
+    textFields name body >>= \case
+        [] -> Just False
+        ["yes"] -> Just True
+        _ -> Nothing
 
 -- | The first field of this name, empty when it is missing, or 'Nothing' when it isn’t UTF-8 text.
 textField :: ByteString -> ByteString -> Maybe Text
-textField name = maybe (Just "") (either (const Nothing) Just . decodeUtf8') . lookup name . formFields
+textField name = maybe (Just "") decodeText . lookup name . formFields
 
 -- | The only field of this name, or 'Nothing' when there is none, several, or one that isn’t UTF-8 text.
 singleField :: ByteString -> ByteString -> Maybe Text
@@ -301,7 +302,10 @@ singleField name body =
 
 -- | All fields of this name, or 'Nothing' when one isn’t UTF-8 text.
 textFields :: ByteString -> ByteString -> Maybe [Text]
-textFields name body = traverse (either (const Nothing) Just . decodeUtf8') [value | (found, value) <- formFields body, found == name]
+textFields name body = traverse decodeText [value | (found, value) <- formFields body, found == name]
+
+decodeText :: ByteString -> Maybe Text
+decodeText = either (const Nothing) Just . decodeUtf8'
 
 {- | The decoded names and values; 'Network.HTTP.Types.parseSimpleQuery' would also split the body at semicolons.
 Each lookup reads the body again, because the list of a body with many short fields takes far more memory than the body, and anyone can send one without a valid bearer.
