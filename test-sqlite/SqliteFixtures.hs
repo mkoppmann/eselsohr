@@ -62,6 +62,7 @@ module SqliteFixtures
     , unexpectedCallback
 
       -- * Blocked operations
+    , waitFor
     , blockedUntil
     , commitWhileWaiting
     , awaitBlocked
@@ -302,6 +303,10 @@ awaitWaiting :: ThreadId -> IO ()
 awaitWaiting thread = do
     status <- threadStatus thread
     unless (status == ThreadBlocked BlockedOnMVar) (yield >> awaitWaiting thread)
+
+-- | The wait of a command, but for this many seconds.
+waitFor :: Double -> Wait
+waitFor seconds = commandWait{waitSeconds = seconds}
 
 -- | Start an action that another connection blocks, check that it waits, and return its result after the release.
 blockedUntil :: IO () -> IO a -> IO a

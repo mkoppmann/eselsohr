@@ -43,7 +43,7 @@ import Eselsohr.Store.SQLite.Cleanup (cleanUp)
 import Eselsohr.Store.SQLite.Create (createCollection)
 import Eselsohr.Store.SQLite.Export (allArticles)
 import Eselsohr.Store.SQLite.Lock (ExclusiveLock, holdExclusiveLock, holdSharedLock)
-import Eselsohr.Store.SQLite.Open (CollectionDirectory, mkCollectionDirectory)
+import Eselsohr.Store.SQLite.Open (CollectionDirectory, commandWait, mkCollectionDirectory)
 import Eselsohr.Store.SQLite.Reset (resetOwner)
 import Eselsohr.Store.SQLite.Restore (restoreCollection)
 import Eselsohr.Version (version)
@@ -153,10 +153,6 @@ openCollections = do
     directory <- mkCollectionDirectory (collectionsDirectory config) >>= orStop (const "The collections directory cannot be opened.")
     pure (config, directory)
 
--- | How many seconds a command waits for a blocked collection, longer than a request, because a missing backup is worse than a late one.
-patience :: Double
-patience = 10
-
 -- | End the command with a failing exit status.
 failWith :: Text -> IO a
 failWith message = Server.writeMessage stderr message >> exitFailure
@@ -223,7 +219,7 @@ createOwnerUrl = do
 resetOwnerUrl :: CollectionId -> IO ()
 resetOwnerUrl collection = do
     (config, directory, _) <- shareCollections
-    bearer <- resetOwner getEntropy patience directory collection >>= orStop resetFailure
+    bearer <- resetOwner getEntropy commandWait directory collection >>= orStop resetFailure
     showOwnerUrl
         (configPublicOrigin config)
         bearer
@@ -245,7 +241,7 @@ backup collection = do
     terminal <- hIsTerminalDevice stdout
     when terminal (failWith "A backup is not text. Redirect it to a file or a pipe.")
     (_, directory, _) <- shareCollections
-    written <- withBackup patience directory collection (\copy -> try @IOException (Lazy.hGetContents copy >>= writeOutput))
+    written <- withBackup commandWait directory collection (\copy -> try @IOException (Lazy.hGetContents copy >>= writeOutput))
     orStop backupFailure written >>= orStop (const "The backup could not be written completely. Delete what was written.")
 
 backupAll :: Natural -> OsPath -> IO ()
@@ -253,7 +249,7 @@ backupAll days target = do
     (_, directory, _) <- shareCollections
     -- Another directory that takes this place meanwhile could lack the new backups, and would then lose old ones.
     try @IOException (setCurrentDirectory target) >>= orStop (const unreadable)
-    finished <- backUpAll getCurrentTime patience days directory (unsafeEncodeUtf ".")
+    finished <- backUpAll getCurrentTime commandWait days directory (unsafeEncodeUtf ".")
     problems <- maybe (failWith unreadable) pure finished
     mapM_ (Server.writeMessage stderr . uncurry storingFailure) problems
     unless (null problems) exitFailure
@@ -263,7 +259,7 @@ backupAll days target = do
 export :: CollectionId -> IO ()
 export collection = do
     (_, directory, _) <- shareCollections
-    articles <- allArticles patience directory collection >>= orStop exportFailure
+    articles <- allArticles commandWait directory collection >>= orStop exportFailure
     try @IOException (writeOutput (renderBookmarkFile articles))
         >>= orStop (const "The articles could not be written completely. Delete what was written.")
 

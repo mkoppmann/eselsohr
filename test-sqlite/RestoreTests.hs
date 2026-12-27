@@ -48,7 +48,7 @@ resultTests =
         [ testCase "it has every row of the backup, and its neighbor stays as it was" . withStored $ \directory root stored -> do
             fill stored
             expected <- rows stored
-            backup <- withBackup 0 root collection ByteString.hGetContents >>= requireRight
+            backup <- withBackup (waitFor 0) root collection ByteString.hGetContents >>= requireRight
             SQL.execute_ stored "DELETE FROM article WHERE rowid % 2 = 0"
             copyFile (pathIn root) (pathOf root otherCollection)
             setFileMode (pathIn root) 0o644
@@ -81,7 +81,7 @@ resultTests =
                 contents directory >>= assertSame [(pathIn root, backup)]
                 assertPrivate (pathIn root)
         , testCase "a link that was revoked after the backup works again" . withStored $ \_ root stored -> do
-            backup <- withBackup 0 root collection ByteString.hGetContents >>= requireRight
+            backup <- withBackup (waitFor 0) root collection ByteString.hGetContents >>= requireRight
             let edit connection = sequence [write (holderOf connection 2) | ("edit", write) <- someWrites]
             revokeLink (holderOf stored 1) (identifierOf 2) >>= (@?= Right ())
             edit stored >>= (@?= [Left StoreDenied])

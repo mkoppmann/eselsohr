@@ -96,7 +96,7 @@ This check doesn’t decode articles and grants, so it accepts malformed ones th
 - **THEN** the title, the URL, and the tags of this article are nowhere in the backup
 
 #### Scenario: Damaged collection
-- **WHEN** the operator backs up a collection that fails the integrity check, whose file lacks its last bytes, or whose owner deleted it
+- **WHEN** the operator backs up a collection that fails the integrity check, whose file is shorter or longer than its header says, or whose owner deleted it
 - **THEN** the command fails and writes nothing to standard output
 
 ### Requirement: Collection after a backup

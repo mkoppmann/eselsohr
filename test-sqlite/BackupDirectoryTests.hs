@@ -168,7 +168,7 @@ runTests =
             remaining target >>= (@?= map daysAgo [61, 0])
         , testCase "another number of days" . withCollections $ \root target -> do
             place target [daysAgo 4, daysAgo 3, daysAgo 1]
-            backUpAll (pure now) 0 2 root (osPath target) >>= (@?= Just [])
+            backUpAll (pure now) (waitFor 0) 2 root (osPath target) >>= (@?= Just [])
             remaining target >>= (@?= [daysAgo 3, daysAgo 1, daysAgo 0])
         , testCase "a damaged collection keeps all backups, and the other one gets a new one" . withCollections $ \root target -> do
             SQL.withConnection (pathOf root collection) $ \connection -> SQL.execute_ connection "CREATE VIEW additional AS SELECT * FROM article"
@@ -210,7 +210,7 @@ runTests =
             setModificationTime (pathOf root collection) (addUTCTime 5 now)
             place target [daysAgo 1]
             clock <- newIORef now
-            backUpAll (atomicModifyIORef' clock (\time -> (addUTCTime 10 time, time))) 0 days root (osPath target) >>= (@?= Just [])
+            backUpAll (atomicModifyIORef' clock (\time -> (addUTCTime 10 time, time))) (waitFor 0) days root (osPath target) >>= (@?= Just [])
             remaining target >>= (@?= [daysAgo 1])
         , testCase "the deletion of another collection, whose file has this name, keeps all backups" . withCollections $ \root target -> do
             deleted <- withFileAt (pathOf root collection) $ \connection -> deleteCollection (Holder connection (bearerOf 1) (pure now))
@@ -268,7 +268,7 @@ runTests =
             listDirectory target >>= (@?= [])
         ]
   where
-    runAt time root = backUpAll (pure time) 0 days root . osPath
+    runAt time root = backUpAll (pure time) (waitFor 0) days root . osPath
     place target files = forM_ files $ \file -> Char8.writeFile (target </> nameOf file) (Char8.pack (nameOf file))
     remaining target = sortOn begun . filter ((== collection) . backedUp) <$> backupsIn target
     remainingOf owner target = map begun . filter ((== owner) . backedUp) <$> backupsIn target

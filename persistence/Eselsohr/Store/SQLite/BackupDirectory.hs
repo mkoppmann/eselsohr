@@ -39,7 +39,7 @@ import Eselsohr.Id (CollectionId, parseCollectionId, renderCollectionId)
 import Eselsohr.Store.SQLite.Backup (BackupError (..), withSeparateBackup)
 import Eselsohr.Store.SQLite.Check (CopyError (..))
 import Eselsohr.Store.SQLite.Internal.Files (createPrivate, exists, fileName, nameText, pathStatus, removeFiles, synchronize, synchronizeDirectory)
-import Eselsohr.Store.SQLite.Open (CollectionDirectory, collectionPath, storedCollections)
+import Eselsohr.Store.SQLite.Open (CollectionDirectory, Wait, collectionPath, storedCollections)
 import Numeric.Natural (Natural)
 import System.Directory.OsPath (canonicalizePath, listDirectory, renameFile)
 import System.IO (Handle, hClose)
@@ -61,10 +61,10 @@ data BackupProblem
 
 {- | Back up all collections into the directory at the path, and delete those of their backups that nobody needs to go back this number of days.
 The result is 'Nothing' if one of the two directories can’t be read, and otherwise contains the collections with a problem, which doesn’t keep the others from being backed up.
-The seconds are those of 'withSeparateBackup' for each collection.
+It waits this long for each collection.
 -}
-backUpAll :: IO UTCTime -> Double -> Natural -> CollectionDirectory -> OsPath -> IO (Maybe [(CollectionId, BackupProblem)])
-backUpAll clock seconds days directory target = do
+backUpAll :: IO UTCTime -> Wait -> Natural -> CollectionDirectory -> OsPath -> IO (Maybe [(CollectionId, BackupProblem)])
+backUpAll clock wait days directory target = do
     stored <- storedCollections directory
     listed <- try @IOException ((,) <$> canonicalizePath target <*> backupFiles target)
     case (stored, listed) of
@@ -79,7 +79,7 @@ backUpAll clock seconds days directory target = do
         now <- clock
         let new = BackupFile collection now Complete
             earlier = filter ((== collection) . backedUp) files
-        stored <- withSeparateBackup temporary seconds directory collection (attempt FileNotWritten . storeFile (pathOf new) (pathOf new{completeness = Incomplete}))
+        stored <- withSeparateBackup temporary wait directory collection (attempt FileNotWritten . storeFile (pathOf new) (pathOf new{completeness = Incomplete}))
         -- The owner can delete the collection while this waits for it, so the clock before that is no measure.
         later <- clock
         case stored of
