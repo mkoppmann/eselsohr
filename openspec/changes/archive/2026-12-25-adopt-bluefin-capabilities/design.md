@@ -38,7 +38,7 @@ No module held top-level mutable state or used `unsafePerformIO`.
 
 ### Bluefin instead of effectful
 
-The author chose Bluefin, because its capabilities are ordinary values.
+The capabilities of Bluefin are ordinary values.
 A function receives the Store of one bearer as an argument, and passing on fewer or narrower values is how authority is reduced.
 `effectful` expresses the same restriction as a constraint, which the nearest handler of that type satisfies.
 
@@ -83,7 +83,6 @@ Test suites choose their own clocks, files, and generators.
 
 The storage adapter keeps `IO` and its transaction types inside, and receives the directory, the clock, and the random generator as arguments.
 Application code and the handling of a request use Bluefin capabilities.
-The author decided to continue with this boundary for now and may come back to it.
 
 The alternative is an adapter that also runs in `Eff`, with the connection and the transaction as capabilities.
 Its transaction types would have to stay either way, because they seal a checked request more strictly than Bluefin’s scopes do, see [below](#the-sealed-requests-of-d3-stay), and its rollback and cancellation are tested in their current form.

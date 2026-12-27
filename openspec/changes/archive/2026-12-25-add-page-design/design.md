@@ -97,7 +97,7 @@ The browser enforces it, and the server doesn’t check it, because it protects 
 ### Filter and page in the query
 
 `GET /b/<bearer>` lists the unread articles, and `GET /b/<bearer>?all&page=2` the second page of all articles.
-The author decided that a collection opens with its unread articles, as in Miniflux.
+A collection opens with its unread articles, as in Miniflux.
 This also holds for a link that is shared for reading, although the read state belongs to the article, so its holder doesn’t see at first what someone else has read.
 The link to all articles therefore always shows their number.
 

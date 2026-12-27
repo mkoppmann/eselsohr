@@ -142,12 +142,11 @@ With a limit of zero, the kernel would still pass them to a program that collect
 Dropping capabilities would change nothing, because the user has none and the image contains no program that could give it one.
 
 The image is tested by a script with Docker instead of a virtual machine, because this takes seconds, also without KVM, and works on the ARM runners too.
-The author doesn’t want it in a registry, and Eselsohr 2 has no release yet.
-Until then, it is of little use to someone who has Docker but not Nix.
+It isn’t in a registry, so it is of little use to someone who has Docker but not Nix.
 
 ## Risks / Trade-offs
 
-- [Users of the flake compile the dependencies themselves, for six minutes after each update] → Accepted by the author, because a public cache needs an account and a secret, and publishes binaries.
+- [Users of the flake compile the dependencies themselves, for six minutes after each update] → Accepted, because a public cache needs an account and a secret, and publishes binaries.
 - [A failure that only Nix shows reaches `rewrite` and stays until the next night] → `scripts/pull-request.sh list` shows failed nightly runs, and repairing them comes before other tasks.
 - [The generated files add work to each change of the pins] → One script writes them, and the check names what is missing.
 - [A setting in `cabal-v2.project` that isn’t a flag, such as an option for the C compiler, doesn’t reach Nix] → The check fails for a setting it doesn’t know.

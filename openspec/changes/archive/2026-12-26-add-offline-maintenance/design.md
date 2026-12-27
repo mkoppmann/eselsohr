@@ -116,7 +116,7 @@ Backups contain grant hashes and metadata; article-only exports deliberately exc
 ### Stored backups
 
 `eselsohr-v2 backup-all [--days DAYS] DIRECTORY` stores a backup of every collection in a directory and deletes the old ones.
-The author chose such a command instead of a script that each operator copies, and 30 days are the default.
+It takes the place of a script that each operator would copy, and 30 days are the default.
 
 For each collection, it copies the bytes of the file to a temporary one in this directory, under the same lock as a reader of SQLite, and checks and rebuilds the copy like `backup`.
 Then it creates `COLLECTION.TIME.tmp`, writes and synchronizes it, renames it to `COLLECTION.TIME.sqlite`, and synchronizes the directory.
@@ -277,7 +277,7 @@ By hand, it was also ended at each of its system calls, and each of those that r
 Offline migrations are agreed: a request never migrates a file, and a migration is a command of the operator.
 There is only one schema version, though, so a command would have nothing to migrate, and its tests would need an invented second version.
 Version 2 comes with the first change of the schema after somebody depends on stored collections.
-The author decided that the change that introduces it also adds the command.
+The change that introduces it also adds the command.
 Everything that has to exist before that is part of this change: the lock, which lets the migration notice an application of this version, the check of a copy, and the refusal of other versions.
 
 The migration then works like a restore and has the same contract after an interruption:
@@ -303,7 +303,7 @@ The operator makes a backup before the upgrade, because only this allows a retur
 
 `eselsohr-v2 export COLLECTION` writes the articles of one collection to standard output, while the application may use it.
 An export is for someone who moves to another program, so Eselsohr doesn’t read it back.
-The author chose its format, the HTML file with bookmarks that browsers exchange:
+Its format is the HTML file with bookmarks that browsers exchange:
 
 ```html
 <DT><H3>Unread</H3>
