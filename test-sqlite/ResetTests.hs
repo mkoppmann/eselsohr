@@ -91,8 +91,7 @@ resultTests =
                 , ["UPDATE capability SET parent_id = zeroblob(16) WHERE depth = 3", "INSERT INTO capability_permission (capability_id, permission) VALUES (zeroblob(16), 'read')"]
                 ]
             $ \damage -> withStored $ \_ root stored -> do
-                SQL.execute_ stored "PRAGMA foreign_keys = OFF"
-                mapM_ (SQL.execute_ stored) damage
+                withoutForeignKeys stored $ mapM_ (SQL.execute_ stored) damage
                 resetOwner fixedBytes (waitFor 0) root collection >>= requireReset >>= assertReplaced stored
         ]
 
@@ -111,7 +110,7 @@ orderTests =
                 requireReset reset >>= assertReplaced stored
         , testCase "writes that began before a reset finish, and it replaces the links that they stored" $
             forM_ everyWrite $ \(name, write) -> withStored $ \_ root stored -> do
-                (written, reset) <- interleaved (write . Holder stored (bearerOf 5)) (resetOwner fixedBytes (waitFor 1) root collection)
+                (written, reset) <- interleaved (write . pausedBy (holderOf stored 5)) (resetOwner fixedBytes (waitFor 1) root collection)
                 (name, written) @?= (name, Right ())
                 requireReset reset >>= assertReplaced stored
         , testCase "reads see the previous grants until the reset commits" . withStored $ \_ root stored -> do
@@ -127,7 +126,7 @@ orderTests =
         ]
   where
     -- The second use of the generator comes after the previous grants were deleted.
-    holding hold count = when (count == 32) (void hold) >> fixedBytes count
+    holding hold count = when (count == 32) hold >> fixedBytes count
 
 ------------------------------------------------------------------------
 -- Failures

@@ -269,7 +269,9 @@ test-suite eselsohr-sqlite-test
     hs-source-dirs:   test-sqlite
     ghc-options:      -threaded
     other-modules:
-        AddTests
+        AdditionTests
+        ArticleDeletionTests
+        AuthorityTests
         BackupDirectoryTests
         BackupTests
         BearerTests
@@ -279,6 +281,7 @@ test-suite eselsohr-sqlite-test
         CollectionDeletionTests
         CreateTests
         DescendantTests
+        EditTests
         ExportTests
         FetchedAdditionTests
         LinkTests
@@ -287,14 +290,12 @@ test-suite eselsohr-sqlite-test
         LockTests
         OneTimeLinkTests
         OpenTests
-        OwnedCollection
         ReadTests
         ResetTests
         RestoreTests
         RuntimeTests
         SchemaTests
         SqliteFixtures
-        TitleTests
         TransactionTests
         TurnTests
     build-depends:

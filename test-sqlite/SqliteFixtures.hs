@@ -28,6 +28,7 @@ module SqliteFixtures
     , directoryOf
     , pathOf
     , withFileAt
+    , databasePath
 
       -- * Database setup
     , collectionFile
@@ -35,6 +36,8 @@ module SqliteFixtures
     , withEmptyDatabase
     , withEmptyDatabaseFor
     , withDatabase
+    , withDatabaseOf
+    , withAnother
     , createSchema
     , insertArticle
     , selectArticles
@@ -42,6 +45,8 @@ module SqliteFixtures
     , dataVersion
     , insertGrant
     , insertGrants
+    , withoutForeignKeys
+    , replaceArticles
 
       -- * Presented bearers
     , Visitor (..)
@@ -64,6 +69,7 @@ module SqliteFixtures
       -- * Blocked operations
     , waitFor
     , blockedUntil
+    , interleaved
     , cancelledAfter
     , cancelledInside
     , commitWhileWaiting
@@ -74,7 +80,7 @@ module SqliteFixtures
 import Bluefin.Eff (Eff, type (<:))
 import Bluefin.IO (effIO, runEff)
 import Control.Concurrent (ThreadId, forkFinally, isEmptyMVar, killThread, newEmptyMVar, putMVar, takeMVar, threadDelay, yield)
-import Control.Exception (AsyncException (..), Exception (..), bracket, throwIO, try)
+import Control.Exception (AsyncException (..), Exception (..), bracket, bracket_, throwIO, try)
 import Control.Monad (forM_, forever, unless, when)
 import Data.ByteString qualified as ByteString
 import Data.IORef (atomicModifyIORef', newIORef)
@@ -166,6 +172,13 @@ pathOf root = filePath . collectionPath root
 withFileAt :: FilePath -> (Connection -> IO a) -> IO (Either OpenError a)
 withFileAt = withExistingFile . osPath
 
+-- | The path of the file that a connection has opened.
+databasePath :: Connection -> IO FilePath
+databasePath connection =
+    SQL.query_ connection "SELECT file FROM pragma_database_list WHERE name = 'main'" >>= \case
+        [SQL.Only path] -> pure path
+        _ -> assertFailure "the connection has no file"
+
 ------------------------------------------------------------------------
 -- Database setup
 ------------------------------------------------------------------------
@@ -191,9 +204,20 @@ withEmptyDatabaseFor owner use = withDirectory $ \directory root -> do
     requireRight =<< withFileAt path (use path root)
 
 withDatabase :: (Connection -> IO a) -> IO a
-withDatabase use = withEmptyDatabase $ \_ _ connection -> do
+withDatabase = withDatabaseOf (const (pure ()))
+
+-- | Supply a collection in which the first action has stored something. Until then, nothing waits for the disk.
+withDatabaseOf :: (Connection -> IO ()) -> (Connection -> IO a) -> IO a
+withDatabaseOf store use = withEmptyDatabase $ \_ _ connection -> do
+    SQL.execute_ connection "PRAGMA synchronous = OFF"
     createSchema connection collection
+    store connection
+    SQL.execute_ connection "PRAGMA synchronous = FULL"
     use connection
+
+-- | Open the file of a connection once more.
+withAnother :: (HasCallStack) => Connection -> (Connection -> IO a) -> IO a
+withAnother connection use = databasePath connection >>= (`withFileAt` use) >>= requireRight
 
 -- | Give an empty database the schema and the identity of a collection, but no grant.
 createSchema :: Connection -> CollectionId -> IO ()
@@ -229,6 +253,17 @@ insertGrants connection grants = do
     SQL.withSavepoint connection . forM_ rows $ \(row, permissions) -> do
         SQL.execute connection "INSERT INTO capability (id, token_hash, parent_id, scope_article_id, expires_at, depth, petname, one_time, additions_left) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)" row
         SQL.executeMany connection "INSERT INTO capability_permission (capability_id, permission) VALUES (?, ?)" permissions
+
+-- | Change tables in a way that their references to other tables forbid.
+withoutForeignKeys :: Connection -> IO a -> IO a
+withoutForeignKeys connection = bracket_ (SQL.execute_ connection "PRAGMA foreign_keys = OFF") (SQL.execute_ connection "PRAGMA foreign_keys = ON")
+
+-- | Replace the articles by the result of a query, in a table without constraints and indexes.
+replaceArticles :: Connection -> SQL.Query -> IO ()
+replaceArticles connection articles = withoutForeignKeys connection $ do
+    SQL.execute_ connection ("CREATE TABLE copy AS " <> articles)
+    SQL.execute_ connection "DROP TABLE article"
+    SQL.execute_ connection "ALTER TABLE copy RENAME TO article"
 
 ------------------------------------------------------------------------
 -- Presented bearers
@@ -321,6 +356,17 @@ blockedUntil release action = do
         isEmptyMVar finished >>= assertBool "the action did not wait"
         release
         await (takeMVar finished) >>= either throwIO pure
+
+-- | Hold the first action where it runs the given one, for example at the clock inside its transaction, until the second one waits for it.
+interleaved :: (HasCallStack) => (IO () -> IO a) -> IO b -> IO (a, b)
+interleaved first second = do
+    entered <- newEmptyMVar
+    release <- newEmptyMVar
+    finished <- newEmptyMVar
+    bracket (forkFinally (first (putMVar entered () >> takeMVar release)) (putMVar finished)) killThread $ \_ -> do
+        await (takeMVar entered)
+        result <- blockedUntil (putMVar release ()) second
+        (,result) <$> (await (takeMVar finished) >>= either throwIO pure)
 
 -- | Cancel an action once the other one has returned, and check that it ends because of this.
 cancelledAfter :: (HasCallStack) => IO () -> IO a -> Assertion

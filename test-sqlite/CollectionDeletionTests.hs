@@ -1,6 +1,6 @@
 {- |
 Module      : CollectionDeletionTests
-Description : Protected deletion tests of a whole collection
+Description : Tests of deleting a whole collection
 
 The tests try to delete the collection of 'grantTree' with the bearer of each of its grants.
 As a comparison, no other operation of the owner leaves a collection without its owner grant.
@@ -15,7 +15,6 @@ import Data.Foldable (toList)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text.Encoding (encodeUtf8)
-import Data.Tree (Tree (..))
 import Database.SQLite.Simple (Connection, Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Article (Article (..), renderTag, renderTitle, tagList)
@@ -24,7 +23,6 @@ import Eselsohr.Store.SQLite.Articles (StoreError (..), deleteArticle)
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Delete (deleteCollection)
 import Eselsohr.Store.SQLite.Descendants (revokeLink)
-import Eselsohr.Store.SQLite.Holder (Holder (..))
 import Eselsohr.WebUrl (renderWebUrl)
 import LinkTree
 import SqliteFixtures
@@ -32,7 +30,7 @@ import System.Directory (listDirectory)
 import System.FilePath (takeDirectory, takeFileName)
 import System.Posix.Files (fileID, getFileStatus)
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (Assertion, assertFailure, testCase, (@?=))
+import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, testCase, (@?=))
 
 collectionDeletionTests :: TestTree
 collectionDeletionTests = testGroup "Deletion of a collection" [resultTests, orderTests]
@@ -65,9 +63,7 @@ resultTests =
                         , ["INSERT INTO article_tag (article_id, tag) VALUES (zeroblob(16), ' Malformed ')"]
                         ]
                     $ \damage -> withTree $ \connection -> do
-                        SQL.execute_ connection "PRAGMA foreign_keys = OFF"
-                        mapM_ (SQL.execute_ connection) damage
-                        SQL.execute_ connection "PRAGMA foreign_keys = ON"
+                        withoutForeignKeys connection (mapM_ (SQL.execute_ connection) damage)
                         deleteCollection (holderOf connection 1) >>= (@?= Right ())
                         assertDeleted connection
                , testCase "every bearer is denied afterward, like an unknown one" . withTree $ \connection -> do
@@ -77,14 +73,14 @@ resultTests =
                             result <- operation (holderOf connection number)
                             (number, name, result) @?= (number, name, Left StoreDenied)
                     assertDeleted connection
-               , testCase "the file doesn’t contain the deleted values anymore" . withTreeFile $ \path connection -> do
+               , testCase "the file doesn’t contain the deleted values anymore" . withTree $ \connection -> do
                     let values =
                             concat
                                 [ map encodeUtf8 ([renderTitle (articleTitle article), foldText (renderTitle (articleTitle article)), renderWebUrl (articleUrl article)] <> map renderTag (tagList (articleTags article)))
                                 | StoredArticle article _ <- [articleFixture, otherArticle]
                                 ]
                                 <> map storedTokenHash (toList grantTree)
-                        contained = (\file -> map (`ByteString.isInfixOf` file) values) <$> ByteString.readFile path
+                        contained = (\file -> map (`ByteString.isInfixOf` file) values) <$> (databasePath connection >>= ByteString.readFile)
                     contained >>= (@?= map (const True) values)
                     deleteCollection (holderOf connection 1) >>= (@?= Right ())
                     contained >>= (@?= map (const False) values)
@@ -97,7 +93,7 @@ resultTests =
 
                     SQL.query_ connection "SELECT count(*) FROM article" >>= (@?= [Only (0 :: Int)])
                     remaining <- storedGrants connection
-                    assertSame True (rootLabel grantTree `elem` remaining)
+                    assertBool "the link of the owner is missing" (ownerLink `elem` remaining)
                ]
         )
 
@@ -110,38 +106,37 @@ orderTests =
     testGroup
         "Order with other operations"
         [ testCase "writes that wait for a deletion are denied" $
-            forM_ everyWrite $ \(name, write) -> withTreeFile $ \path connection -> do
-                result <- withFileAt path $ \other ->
-                    interleaved (deleteCollection . Holder connection (bearerOf 1)) (write (holderOf other 5))
-                (deleted, written) <- requireRight result
+            forM_ everyWrite $ \(name, write) -> withTree $ \connection -> do
+                (deleted, written) <- withAnother connection $ \other ->
+                    interleaved (deleteCollection . pausedBy (holderOf connection 1)) (write (holderOf other 5))
                 (name, deleted, written) @?= (name, Right (), Left StoreDenied)
                 assertDeleted connection
-        , testCase "a second deletion that waits for the first one is denied" . withTreeFile $ \path connection -> do
-            result <- withFileAt path $ \other ->
-                interleaved (deleteCollection . Holder connection (bearerOf 1)) (deleteCollection (holderOf other 1))
-            requireRight result >>= (@?= (Right (), Left StoreDenied))
+        , testCase "a second deletion that waits for the first one is denied" . withTree $ \connection -> do
+            result <- withAnother connection $ \other ->
+                interleaved (deleteCollection . pausedBy (holderOf connection 1)) (deleteCollection (holderOf other 1))
+            result @?= (Right (), Left StoreDenied)
             assertDeleted connection
         , testCase "reads that wait for a deletion are denied" $
-            forM_ everyRead $ \(name, readStored) -> withTreeFile $ \path connection ->
-                deletingWhileRead path connection $ \release finished -> do
-                    result <- withFileAt path $ \other -> do
+            forM_ everyRead $ \(name, readStored) -> withTree $ \connection ->
+                deletingWhileRead connection $ \release finished -> do
+                    result <- withAnother connection $ \other -> do
                         awaitBlocked other
                         blockedUntil release (readStored (holderOf other 5))
-                    (name, result) @?= (name, Right (Left StoreDenied))
+                    (name, result) @?= (name, Left StoreDenied)
                     finished >>= (@?= Right ())
         , testCase "operations that began before a deletion finish, and it deletes what they stored" $
-            forM_ (everyRead <> everyWrite) $ \(name, operation) -> withTreeFile $ \path connection -> do
-                result <- withFileAt path $ \other ->
-                    interleaved (operation . Holder other (bearerOf 5)) (deleteCollection (holderOf connection 1))
-                (finished, deleted) <- requireRight result
+            forM_ (everyRead <> everyWrite) $ \(name, operation) -> withTree $ \connection -> do
+                (finished, deleted) <- withAnother connection $ \other ->
+                    interleaved (operation . pausedBy (holderOf other 5)) (deleteCollection (holderOf connection 1))
                 (name, finished, deleted) @?= (name, Right (), Right ())
                 assertDeleted connection
-        , testCase "a connection that is open during a deletion keeps its file" . withTreeFile $ \path connection -> do
+        , testCase "a connection that is open during a deletion keeps its file" . withTree $ \connection -> do
+            path <- databasePath connection
             before <- fileID <$> getFileStatus path
-            SQL.withConnection path $ \idle -> do
+            withAnother connection $ \idle -> do
                 complete <- rowCounts idle
-                deletingWhileRead path connection $ \release finished -> do
-                    requireRight =<< withFileAt path awaitBlocked
+                deletingWhileRead connection $ \release finished -> do
+                    withAnother connection awaitBlocked
                     release
                     finished >>= (@?= Right ())
                 complete @?= completeCounts
@@ -154,8 +149,8 @@ orderTests =
 {- | Start a deletion whose commit has to wait for a transaction that has read every row.
 The first action ends this transaction, and the second one waits for the result of the deletion.
 -}
-deletingWhileRead :: FilePath -> Connection -> (IO () -> IO (Either StoreError ()) -> IO a) -> IO a
-deletingWhileRead path connection use = SQL.withConnection path $ \reader -> do
+deletingWhileRead :: Connection -> (IO () -> IO (Either StoreError ()) -> IO a) -> IO a
+deletingWhileRead connection use = withAnother connection $ \reader -> do
     finished <- newEmptyMVar
     SQL.execute_ reader "BEGIN DEFERRED"
     before <- rowCounts reader
@@ -186,6 +181,5 @@ assertDeleted connection = do
 assertComplete :: Connection -> Assertion
 assertComplete connection = do
     storedGrants connection >>= assertSame (toList grantTree)
-    articles <- SQL.query_ connection (selectArticles <> " ORDER BY rowid") >>= mapM (requireRight . fromArticleRow)
-    assertSame [articleFixture, otherArticle] articles
+    storedArticles connection >>= assertSame [articleFixture, otherArticle]
     assertAutocommit connection

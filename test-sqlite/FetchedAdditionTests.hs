@@ -11,23 +11,20 @@ module FetchedAdditionTests (fetchedAdditionTests) where
 import Bluefin.IO (IOE, effIO, runEff)
 import Control.Exception (throwIO, try)
 import Control.Monad (forM_, (>=>))
-import Data.ByteString qualified as ByteString
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Data.Tree (Tree (..))
 import Database.SQLite.Simple (Connection, Only (..))
 import Database.SQLite.Simple qualified as SQL
 import Eselsohr.Article (Article (..), Title, mkTitle, renderTitle, urlTitle)
 import Eselsohr.Capability
 import Eselsohr.Fetch (PublicWeb (..))
 import Eselsohr.Fetch.Addition (addWithFetchedTitle)
-import Eselsohr.Id (ArticleId, parseArticleId)
 import Eselsohr.Store (AddResult (..), Failure (..), StoreFault (..))
 import Eselsohr.Store.Runtime (Presented (..), present, withHost)
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.SQLite.Articles (addArticle)
-import Eselsohr.Store.SQLite.Bearer (Bearer, newBearer, renderBearer)
+import Eselsohr.Store.SQLite.Bearer (Bearer, renderBearer)
 import Eselsohr.Store.SQLite.Codec (StoredArticle (..))
 import Eselsohr.Store.SQLite.Delete (deleteCollection)
 import Eselsohr.Store.SQLite.Descendants (revokeLink)
@@ -60,9 +57,8 @@ requestTests =
                     outcome <- add host holder titled freshUrl
                     (permissions, outcome) @?= (permissions, (Left Denied, []))
         , testCase "an expired, a revoked, and an unknown link cause no request" . withHolder [AddArticles] whole $ \connection host -> do
-            elsewhere <- requireRight (newBearer otherCollection (ByteString.replicate 32 3))
             revoke 3 connection
-            forM_ [(host{hostClock = pure (later 90)}, bearerOf 2), (host, holder), (host, bearerOf 8), (host, elsewhere)] $ \(asked, bearer) ->
+            forM_ [(host{hostClock = pure (later 90)}, bearerOf 2), (host, holder), (host, bearerOf 8), (host, bearerIn otherCollection 3)] $ \(asked, bearer) ->
                 add asked bearer titled freshUrl >>= (@?= (Left Denied, []))
             add host (bearerOf 2) titled freshUrl >>= (@?= (Right Accepted, [renderWebUrl freshUrl]))
         , testCase "a full collection causes no request" $
@@ -85,12 +81,12 @@ requestTests =
                 add host holder titled storedUrl >>= (@?= (Right AlreadyStored, []))
                 assertArticles connection []
         , testCase "for any other holder, a stored URL is requested like a new one and stays as it is" $
-            forM_ [[AddArticles], filter (/= ReadArticles) [minBound .. maxBound]] $ \permissions -> withHolder permissions whole $ \connection host -> do
+            forM_ [[AddArticles], without ReadArticles] $ \permissions -> withHolder permissions whole $ \connection host -> do
                 forM_ [storedUrl, freshUrl] $ \url -> add host holder titled url >>= (@?= (Right Accepted, [renderWebUrl url]))
                 assertArticles connection [(freshUrl, fetchedTitle)]
         ]
   where
-    everythingElse = filter (/= AddArticles) [minBound .. maxBound]
+    everythingElse = without AddArticles
 
 ------------------------------------------------------------------------
 -- Events during the request
@@ -108,7 +104,7 @@ eventTests =
         , event "the last free place is taken" (\connection _ -> addByOwner connection otherUrl) (Right CollectionFull) (const [(otherUrl, ownTitle)])
         , testCase "the last addition is used" . withHolder [AddArticles] whole $ \connection host -> do
             limitTo 1 connection
-            let race = addArticle (Holder connection holder (pure instant)) 4 (pure otherNewIdentifier) otherUrl ownTitle >>= (@?= Right Accepted)
+            let race = addArticle (Holder connection holder (pure instant)) 4 (pure newIdentifier) otherUrl ownTitle >>= (@?= Right Accepted)
             add host{hostQuota = 4} holder (race >> titled) freshUrl >>= (@?= (Right LinkUsedUp, [renderWebUrl freshUrl]))
             assertArticles connection [(otherUrl, ownTitle)]
         , testCase "the collection is deleted" . withHolder [AddArticles] whole $ \connection host -> do
@@ -125,7 +121,7 @@ eventTests =
         add host{hostClock = readIORef now} holder (answer <$ act connection (writeIORef now (later 60))) freshUrl >>= (@?= (expected, [renderWebUrl freshUrl]))
         assertArticles connection (remaining title)
     added title = [(freshUrl, title)]
-    addByOwner connection url = addArticle (holderOf connection 1) 4 (pure otherNewIdentifier) url ownTitle >>= (@?= Right Accepted)
+    addByOwner connection url = addArticle (holderOf connection 1) 4 (pure newIdentifier) url ownTitle >>= (@?= Right Accepted)
 
 ------------------------------------------------------------------------
 -- Failures during the request
@@ -151,12 +147,13 @@ failureTests =
 Link 2 expires after 90 seconds, and link 3 after 60.
 -}
 withHolder :: [Permission] -> Scope -> (Connection -> CollectionHost -> IO a) -> IO a
-withHolder permissions scope use = withGrants grants $ \path connection -> do
+withHolder permissions scope use = withGrants grants $ \connection -> do
+    path <- databasePath connection
     directory <- requireRight =<< mkCollectionDirectory (osPath (takeDirectory path))
     host <- hostAt instant directory
     use connection host{hostQuota = 3}
   where
-    grants = [rootLabel grantTree, grantBelow 1 2 everyPermission whole 90 Nothing, grantBelow 2 3 (Set.fromList permissions) scope 60 Nothing]
+    grants = [ownerLink, grantBelow 1 2 everyPermission whole 90 Nothing, grantBelow 2 3 (Set.fromList permissions) scope 60 Nothing]
 
 holder :: Bearer
 holder = bearerOf 3
@@ -202,6 +199,3 @@ otherUrl = valid (parseWebUrl "https://example.com/elsewhere")
 fetchedTitle, ownTitle :: Title
 fetchedTitle = valid (mkTitle "The title of the page")
 ownTitle = valid (mkTitle "The title of the owner")
-
-otherNewIdentifier :: ArticleId
-otherNewIdentifier = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174099")

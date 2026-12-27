@@ -1,236 +1,76 @@
 {- |
 Module      : ReadTests
-Description : Protected article read tests
+Description : Tests of reading an article, and of reading malformed ones
 -}
 module ReadTests (readTests) where
 
-import Control.Monad (forM_, void)
-import Data.ByteString qualified as ByteString
-import Data.IORef (modifyIORef', newIORef, readIORef)
-import Data.Set qualified as Set
-import Data.Text qualified as Text
-import Data.Time (UTCTime)
-import Database.SQLite.Simple (Connection (..), Only (..))
+import Control.Monad (forM_, void, (>=>))
+import Data.Foldable (for_)
+import Database.SQLite.Simple (Only (..))
 import Database.SQLite.Simple qualified as SQL
-import Database.SQLite3.Direct qualified as Direct
-import Eselsohr.Article (Article (..))
 import Eselsohr.Capability
-import Eselsohr.Id
-import Eselsohr.Listing (Filter (..), Listing (..), unlimited)
+import Eselsohr.Listing (Filter (..), unlimited)
 import Eselsohr.Store.SQLite.Articles
-import Eselsohr.Store.SQLite.Bearer (Bearer)
-import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Holder (Holder (..))
-import OwnedCollection
+import LinkTree
 import SqliteFixtures
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
 
 readTests :: TestTree
-readTests = testGroup "Protected read" [authorityTests, storageTests]
-
-------------------------------------------------------------------------
--- Authority and sealed scope
-------------------------------------------------------------------------
-
-authorityTests :: TestTree
-authorityTests =
+readTests =
     testGroup
-        "Authority and sealed scope"
-        [ testCase "named owner operation returns articles with unchanged revisions" . withReadDatabase $ \_ connection bearer -> do
-            listAt connection bearer >>= assertSame (Right [articleFixture, secondArticle])
-            readAt connection bearer articleIdentifier >>= assertSame (Right (Just articleFixture))
-            assertAutocommit connection
-        , testCase "authorized missing articles and empty collections return nothing" . withReadDatabase $ \_ connection bearer -> do
-            missing <- requireRight (parseArticleId "123e4567-e89b-42d3-a456-426614174099")
-            readAt connection bearer missing >>= assertSame (Right Nothing)
-
-            SQL.execute_ connection "DELETE FROM article"
-            listAt connection bearer >>= assertSame (Right [])
-        , testCase "a child reads exactly its article and no list" . withReadDatabase $ \_ connection _ -> do
-            insertGrant connection readChild
-            bearer <- bearerFor zeroToken
-            readAt connection bearer articleIdentifier >>= assertSame (Right (Just articleFixture))
-            readAt connection bearer (articleId (storedArticle secondArticle)) >>= assertLeft StoreDenied
-            assertAutocommit connection
-            listAt connection bearer >>= assertLeft StoreDenied
-            assertAutocommit connection
-        , testCase "unknown and add-only bearers deny before any article query" . withReadDatabase $ \_ connection _ -> do
-            bearer <- bearerFor zeroToken
-            SQL.execute_ connection "PRAGMA foreign_keys = OFF"
-            SQL.execute_ connection "DROP TABLE article"
-            SQL.execute_ connection "PRAGMA foreign_keys = ON"
-            readAt connection bearer articleIdentifier >>= assertLeft StoreDenied
-            listAt connection bearer >>= assertLeft StoreDenied
-            let contributor = readChild{storedGrant = (storedGrant readChild){grantScope = WholeCollection, grantPermissions = Set.singleton AddArticles}}
-            SQL.execute_ connection "PRAGMA foreign_keys = OFF"
-            insertGrant connection contributor
-            SQL.execute_ connection "PRAGMA foreign_keys = ON"
-            readAt connection bearer articleIdentifier >>= assertLeft StoreDenied
-            listAt connection bearer >>= assertLeft StoreDenied
-            assertAutocommit connection
-        , testCase "unselected malformed articles are not loaded" . forM_ ["''", "CAST(x'ff' AS TEXT)"] $ \title -> withReadDatabase $ \_ connection bearer -> do
-            SQL.execute_ connection "PRAGMA ignore_check_constraints = ON"
-            SQL.execute connection ("UPDATE article SET title = " <> title <> " WHERE id = ?") . Only =<< requireRight (toArticleBytes (articleId (storedArticle secondArticle)))
-            readAt connection bearer articleIdentifier >>= assertSame (Right (Just articleFixture))
-            listAt connection bearer >>= assertLeft StoreCorrupt
-        , testCase "the clock is sampled inside each transaction with strict expiry" . withReadDatabase $ \_ connection _ -> do
-            insertGrant connection readChild
-            bearer <- bearerFor zeroToken
-            calls <- newIORef (0 :: Int)
-
-            forM_ [(fromTimestamp 1999999, True), (deadline, False), (fromTimestamp 2000001, False)] $ \(now, allowed) -> do
-                let clock = do
-                        Direct.getAutoCommit (connectionHandle connection) >>= (@?= False)
-                        modifyIORef' calls (+ 1)
-                        pure now
-
-                result <- readWithClock clock connection bearer articleIdentifier
-                if allowed then assertSame (Right (Just articleFixture)) result else assertLeft StoreDenied result
-
-            readIORef calls >>= (@?= 3)
-        , testCase "four delegation edges load and validate successfully" . withReadDatabase $ \_ connection _ -> do
-            installChain connection
-            bearer <- bearerFor zeroToken
-            listAt connection bearer >>= assertSame (Right [articleFixture, secondArticle])
-        , testCase "a sixth grant is not loaded beyond the ancestry bound" . withReadDatabase $ \_ connection _ -> do
-            installChain connection
-            let extra = GrantSnapshot (chainId 9) (Just rootIdentifier) WholeCollection (Set.fromList [ReadArticles, Delegate]) (Just deadline) 1 Nothing Nothing
-            insertGrant connection (StoredGrant extra (ByteString.replicate 32 9) Nothing)
-            identifier <- requireRight (toCapabilityBytes (chainId 9))
-            SQL.execute connection "UPDATE capability SET parent_id = ? WHERE depth = 1 AND id <> ?" (identifier, identifier)
-            SQL.execute_ connection "UPDATE capability SET petname = CAST(x'ff' AS TEXT) WHERE parent_id IS NULL"
-            bearer <- bearerFor zeroToken
-            await (listAt connection bearer) >>= assertLeft StoreDenied
-        , testCase "missing, cyclic, expired, and non-attenuating ancestors deny" $
-            forM_ chainCorruptions $ \mutation -> withReadDatabase $ \_ connection _ -> do
-                installChain connection
-                SQL.execute_ connection "PRAGMA foreign_keys = OFF"
-                SQL.execute_ connection mutation
-                SQL.execute_ connection "PRAGMA foreign_keys = ON"
-                bearer <- bearerFor zeroToken
-                await (listAt connection bearer) >>= assertLeft StoreDenied
-                assertAutocommit connection
-        ]
-
-------------------------------------------------------------------------
--- Stored state
-------------------------------------------------------------------------
-
-storageTests :: TestTree
-storageTests =
-    testGroup
-        "Stored state"
-        [ testCase "metadata and version are rechecked on every read" . withReadDatabase $ \_ connection bearer -> do
-            SQL.execute_ connection "PRAGMA user_version = 2"
-            listAt connection bearer >>= assertLeft StoreFault
-            SQL.execute connection "UPDATE collection_meta SET collection_id = ?" . Only =<< requireRight (toCollectionBytes otherCollection)
-            listAt connection bearer >>= assertLeft StoreCorrupt
-            assertAutocommit connection
-        , testCase "multiple roots are corruption" . withReadDatabase $ \_ connection bearer -> do
-            SQL.execute_ connection "DROP INDEX one_root"
-            insertGrant connection rootFixture{storedGrant = (storedGrant rootFixture){grantId = chainId 9}}
-            listAt connection bearer >>= assertLeft StoreCorrupt
-        , testCase "duplicate matches of the presented grant and of any ancestor are corruption" . forM_ [0 .. 4 :: Int] $ \depth -> withReadDatabase $ \_ connection _ -> do
-            installChain connection
-            SQL.execute_ connection "PRAGMA foreign_keys = OFF"
-            SQL.execute_ connection "CREATE TABLE copy AS SELECT * FROM capability"
-            SQL.execute_ connection "DROP TABLE capability"
-            SQL.execute_ connection "CREATE TABLE capability AS SELECT * FROM copy"
-            SQL.execute connection "INSERT INTO capability SELECT * FROM copy WHERE depth = ?" (Only depth)
-            SQL.execute_ connection "PRAGMA foreign_keys = ON"
-            bearer <- bearerFor zeroToken
-            listAt connection bearer >>= assertLeft StoreCorrupt
-        , testCase "malformed parent permissions and grant fields are corruption" $
-            forM_ ["UPDATE capability_permission SET permission = 'unknown' WHERE permission = 'read' AND capability_id = (SELECT id FROM capability WHERE depth = 2)", "UPDATE capability SET petname = CAST(x'ff' AS TEXT) WHERE depth = 2", "UPDATE capability SET depth = 99 WHERE depth = 2"] $ \mutation -> withReadDatabase $ \_ connection _ -> do
-                installChain connection
+        "Reads"
+        [ testCase "an article is returned with its revision, and a missing one as nothing" . withBoth $ \_ owner -> do
+            readArticle owner articleIdentifier >>= assertSame (Right (Just articleFixture))
+            readArticle owner otherIdentifier >>= assertSame (Right (Just otherArticle))
+            readArticle owner newIdentifier >>= assertSame (Right Nothing)
+        , testCase "a link to one article reads only this one" . withBoth $ \connection _ -> do
+            holder <- linkWith connection [ReadArticles] (OneArticle articleIdentifier)
+            readArticle holder articleIdentifier >>= assertSame (Right (Just articleFixture))
+            for_ [otherIdentifier, newIdentifier] $ readArticle holder >=> assertLeft StoreDenied
+        , testCase "a denial comes before any access to articles" . withBoth $ \connection owner -> do
+            holder <- linkWith connection (without ReadArticles) WholeCollection
+            withoutForeignKeys connection (SQL.execute_ connection "DROP TABLE article")
+            readArticle holder articleIdentifier >>= assertLeft StoreDenied
+            readArticle owner articleIdentifier >>= assertLeft StoreFault
+        , testCase "a malformed article is corruption, but not for a read of another one" $
+            forM_ ["''", "CAST(x'ff' AS TEXT)"] $ \title -> withBoth $ \connection owner -> do
                 SQL.execute_ connection "PRAGMA ignore_check_constraints = ON"
-                SQL.execute_ connection mutation
-                bearer <- bearerFor zeroToken
-                listAt connection bearer >>= assertLeft StoreCorrupt
-                assertAutocommit connection
-        , testCase "an unknown permission beside all known ones is corruption" . forM_ [2, 4 :: Int] $ \depth -> withReadDatabase $ \_ connection _ -> do
-            installChain connection
-            SQL.execute_ connection "PRAGMA ignore_check_constraints = ON"
-            SQL.execute connection "DELETE FROM capability_permission WHERE capability_id = (SELECT id FROM capability WHERE depth = ?)" (Only depth)
-            -- The unknown one sorts last, so a query for only as many rows as there are permissions would miss it.
-            SQL.execute connection "INSERT INTO capability_permission SELECT (SELECT id FROM capability WHERE depth = ?), permission FROM (SELECT permission FROM capability_permission JOIN capability ON capability_id = id WHERE depth = 0 UNION SELECT 'zzz')" (Only depth)
-            [Only count] <- SQL.query connection "SELECT count(*) FROM capability_permission JOIN capability ON capability_id = id WHERE depth = ?" (Only depth)
-            count @?= (10 :: Int)
-            bearer <- bearerFor zeroToken
-            listAt connection bearer >>= assertLeft StoreCorrupt
-        , testCase "duplicate article IDs fail both reads" . withReadDatabase $ \_ connection bearer -> do
-            loosenArticles connection
-            SQL.execute_ connection "INSERT INTO article SELECT * FROM copy"
-            listAt connection bearer >>= assertLeft StoreCorrupt
-            readAt connection bearer articleIdentifier >>= assertLeft StoreCorrupt
-        , testCase "malformed article values, SQL types, UTF-8, and revisions fail wholly" $
-            forM_ ["UPDATE article SET title = ''", "UPDATE article SET url = 'invalid'", "UPDATE article SET state = 'unknown'", "UPDATE article SET title = CAST(x'ff' AS TEXT)", "UPDATE article SET created_at = 'private stored value'", "UPDATE article SET revision = -1", "UPDATE article SET revision = 1.5", "UPDATE article SET id = x'00'", "UPDATE article_tag SET tag = upper(tag)", "UPDATE article_tag SET tag = tag || ' '", "INSERT INTO article_tag SELECT id, CAST(x'ff' AS TEXT) FROM article", "INSERT INTO article_tag SELECT id, 'tag ' || column1 FROM article, (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9))"] $ \mutation -> withReadDatabase $ \_ connection bearer -> do
-                loosenArticles connection
-                SQL.execute_ connection "PRAGMA foreign_keys = OFF"
-                SQL.execute_ connection mutation
-                SQL.execute_ connection "PRAGMA foreign_keys = ON"
-                listAt connection bearer >>= assertLeft StoreCorrupt
-                assertAutocommit connection
-        , testCase "missing article storage is a fault after authorization" . withReadDatabase $ \_ connection bearer -> do
-            SQL.execute_ connection "DROP TABLE article"
-            listAt connection bearer >>= assertLeft StoreFault
-            assertAutocommit connection
-        , testCase "a malformed article fails the read after its transaction has been committed" . withReadDatabase $ \_ connection bearer -> do
-            SQL.execute connection "UPDATE article SET url = 'invalid' WHERE id = ?" . Only =<< requireRight (toArticleBytes articleIdentifier)
+                SQL.execute_ connection ("UPDATE article SET title = " <> title <> " WHERE revision = 7")
+                readArticle owner articleIdentifier >>= assertSame (Right (Just articleFixture))
+                readArticle owner otherIdentifier >>= assertLeft StoreCorrupt
+        , testCase "two articles with the same identifier are corruption" . withBoth $ \connection owner -> do
+            replaceArticles connection "SELECT * FROM article UNION ALL SELECT * FROM article"
+            for_ (bothReads owner) (>>= assertLeft StoreCorrupt)
+        , testCase "every malformed value is corruption"
+            . forM_
+                [ "UPDATE article SET title = ''"
+                , "UPDATE article SET url = 'invalid'"
+                , "UPDATE article SET state = 'unknown'"
+                , "UPDATE article SET title = CAST(x'ff' AS TEXT)"
+                , "UPDATE article SET created_at = 'private stored value'"
+                , "UPDATE article SET revision = -1"
+                , "UPDATE article SET revision = 1.5"
+                , "UPDATE article SET id = x'00'"
+                , "UPDATE article_tag SET tag = upper(tag)"
+                , "UPDATE article_tag SET tag = tag || ' '"
+                , "INSERT INTO article_tag SELECT id, CAST(x'ff' AS TEXT) FROM article"
+                , "INSERT INTO article_tag SELECT id, 'tag ' || column1 FROM article, (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9))"
+                ]
+            $ \damage -> withBoth $ \connection owner -> do
+                replaceArticles connection "SELECT * FROM article"
+                withoutForeignKeys connection (SQL.execute_ connection damage)
+                result <- void <$> listArticles owner (unlimited Everything 1) Nothing
+                (damage, result) @?= (damage, Left StoreCorrupt)
+        , testCase "a malformed article fails the read after its transaction has been committed" . withBoth $ \connection owner -> do
+            SQL.execute_ connection "UPDATE article SET url = 'invalid ' || revision"
             -- Only a commit keeps this write, because a failure inside the transaction rolls it back.
-            let clock = SQL.execute_ connection "UPDATE article SET revision = 42" >> pure instant
-            forM_ [void <$> listWithClock clock connection bearer, void <$> readWithClock clock connection bearer articleIdentifier] $ \readMalformed -> do
+            let writing = owner{holderClock = instant <$ SQL.execute_ connection "UPDATE article SET revision = 42"}
+            for_ (bothReads writing) $ \readMalformed -> do
                 SQL.execute_ connection "UPDATE article SET revision = 0"
-                readMalformed >>= assertLeft StoreCorrupt
+                readMalformed >>= (@?= Left StoreCorrupt)
                 SQL.query_ connection "SELECT DISTINCT revision FROM article" >>= (@?= [Only (42 :: Int)])
-                assertAutocommit connection
         ]
-
-------------------------------------------------------------------------
--- Fixtures and database checks
-------------------------------------------------------------------------
-
-readChild :: StoredGrant
-readChild = childFixture{storedGrant = (storedGrant childFixture){grantExpiresAt = Just deadline}, storedTokenHash = zeroDigest}
-
-withReadDatabase :: (FilePath -> Connection -> Bearer -> IO a) -> IO a
-withReadDatabase = withOwner [articleFixture, secondArticle]
-
-readAt :: Connection -> Bearer -> ArticleId -> IO (Either StoreError (Maybe StoredArticle))
-readAt = readWithClock (pure instant)
-
-readWithClock :: IO UTCTime -> Connection -> Bearer -> ArticleId -> IO (Either StoreError (Maybe StoredArticle))
-readWithClock clock connection bearer = readArticle (Holder connection bearer clock)
-
-listAt :: Connection -> Bearer -> IO (Either StoreError [StoredArticle])
-listAt = listWithClock (pure instant)
-
-listWithClock :: IO UTCTime -> Connection -> Bearer -> IO (Either StoreError [StoredArticle])
-listWithClock clock connection bearer = fmap listingArticles <$> listArticles (Holder connection bearer clock) (unlimited Everything 1) Nothing
-
-chainId :: Int -> CapabilityId
-chainId depth = valid . parseCapabilityId $ "123e4567-e89b-42d3-a456-42661417401" <> Text.pack (show depth)
-
-installChain :: Connection -> IO ()
-installChain connection = forM_ [1 .. 4] $ \depth -> do
-    let parent = if depth == 1 then rootIdentifier else chainId (depth - 1)
-        grant = GrantSnapshot (chainId depth) (Just parent) WholeCollection (Set.fromList [ReadArticles, Delegate]) (Just deadline) depth Nothing Nothing
-        digest = if depth == 4 then zeroDigest else ByteString.replicate 32 (fromIntegral depth)
-    insertGrant connection (StoredGrant grant digest Nothing)
-
-chainCorruptions :: [SQL.Query]
-chainCorruptions =
-    [ "DELETE FROM capability WHERE depth = 0"
-    , "DELETE FROM capability WHERE depth = 1"
-    , "DELETE FROM capability WHERE depth = 2"
-    , "DELETE FROM capability WHERE depth = 3"
-    , "UPDATE capability SET parent_id = (SELECT id FROM capability WHERE depth = 4) WHERE depth = 2"
-    , "UPDATE capability SET depth = 1 WHERE depth = 2"
-    , "DELETE FROM capability_permission WHERE permission = 'delegate' AND capability_id = (SELECT id FROM capability WHERE depth = 2)"
-    , "DELETE FROM capability_permission WHERE permission = 'read' AND capability_id = (SELECT id FROM capability WHERE depth = 2)"
-    , "UPDATE capability SET expires_at = 1000000 WHERE depth = 2"
-    , "UPDATE capability SET expires_at = 1500000 WHERE depth = 2"
-    , "UPDATE capability SET expires_at = 1000000 WHERE depth = 4"
-    , "UPDATE capability SET scope_article_id = (SELECT id FROM article LIMIT 1) WHERE depth = 2"
-    ]
+  where
+    bothReads holder = [void <$> readArticle holder articleIdentifier, void <$> listArticles holder (unlimited Everything 1) Nothing]

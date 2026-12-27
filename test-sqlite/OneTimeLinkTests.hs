@@ -46,21 +46,21 @@ resultTests :: TestTree
 resultTests =
     testGroup
         "Results"
-        [ testCase "a link that nobody has opened shows only its deadline" . withUnopened $ \_ connection ->
+        [ testCase "a link that nobody has opened shows only its deadline" . withUnopened $ \connection ->
             describeGrant (holderOf connection 5) >>= (@?= Right (UnopenedGrant (DescribedUnopened instant (later 60))))
         , testCase "a link that nobody has opened permits no other operation" $
             forM_ (("deletion of the collection", deleteCollection) : drop 1 everyRead <> everyWrite) $ \(name, operation) ->
-                forM_ [Nothing, Just Opened, Just Unopened] $ \state -> withGrants (treeWith state 5) $ \_ connection -> do
+                forM_ [Nothing, Just Opened, Just Unopened] $ \state -> withGrants (treeWith state 5) $ \connection -> do
                     result <- operation (holderOf connection 5)
                     let denied = state == Just Unopened || name == "deletion of the collection"
                     (name, state, result) @?= (name, state, if denied then Left StoreDenied else Right ())
         , testCase "an opening changes only the hash and the state of its grant" $
-            forM_ [(5, treeWith (Just Unopened) 5), (7, treeWith (Just Unopened) 7), (4, chain)] $ \(number, grants) -> withGrants grants $ \_ connection -> do
+            forM_ [(5, treeWith (Just Unopened) 5), (7, treeWith (Just Unopened) 7), (4, chain)] $ \(number, grants) -> withGrants grants $ \connection -> do
                 articles <- articleRows connection
                 opened <- openLink (holderOf connection number) value >>= requireBearer
                 storedGrants connection >>= assertSame [if isNumber number stored then (inState (Just Opened) stored){storedTokenHash = bearerHash opened} else stored | stored <- grants]
                 articleRows connection >>= (@?= articles)
-        , testCase "the new bearer has the grant of the link, and the previous one is denied everything" . withUnopened $ \_ connection -> do
+        , testCase "the new bearer has the grant of the link, and the previous one is denied everything" . withUnopened $ \connection -> do
             opened <- openLink (holderOf connection 5) value >>= requireBearer
             describeGrant (Holder connection opened (pure instant)) >>= (@?= Right (UsableGrant (DescribedGrant instant (GrantSummary everyPermission WholeCollection (Just (later 60)) everyPermission Nothing))))
             describeGrant (Holder connection opened (pure (later 60))) >>= (@?= Left StoreDenied)
@@ -77,7 +77,7 @@ resultTests =
                 , (8, treeWith (Just Unopened) 5) -- It doesn’t exist.
                 , (4, take 2 chain <> map (inState (Just Unopened)) (drop 2 chain)) -- It is below an unopened one.
                 ]
-            $ \(number, grants) -> withGrants grants $ \_ connection -> do
+            $ \(number, grants) -> withGrants grants $ \connection -> do
                 openLink (holderOf connection number) value >>= (@?= Left StoreDenied)
                 openedLink (holderOf connection number) value >>= (@?= Left StoreDenied)
                 storedGrants connection >>= assertSame grants
@@ -92,17 +92,17 @@ resultTests =
                 opened <- openLink (Holder connection sent (pure instant)) value >>= requireBearer
                 describeGrant (Holder connection opened (pure instant)) >>= (@?= Right (UsableGrant (DescribedGrant instant grant)))
                 summaryAdditionsLeft grant @?= if issuer == 1 then Just 3 else Nothing
-        , testCase "the file contains the new hash, but neither the new secret nor the value" . withUnopened $ \path connection -> do
+        , testCase "the file contains the new hash, but neither the new secret nor the value" . withUnopened $ \connection -> do
             opened <- openLink (holderOf connection 5) value >>= requireBearer
             let secret = secretOf opened
                 values = [bearerHash opened, secret, Base64.encodeUnpadded secret, openingBytes value, encodeUtf8 (renderOpeningValue value)]
-            contents <- ByteString.readFile path
+            contents <- databasePath connection >>= ByteString.readFile
             map (`ByteString.isInfixOf` contents) values @?= [True, False, False, False, False]
         ]
   where
     -- A chain down to depth three, in which nobody has opened the last link.
     chain =
-        take 1 (treeWith Nothing 5)
+        [ownerLink]
             <> [atDepth 1 (link 1 2), atDepth 2 (link 2 3), inState (Just Unopened) (atDepth 3 (link 3 4))]
     link parent number = grantBelow parent number everyPermission WholeCollection 90 (Just "Tablet")
 
@@ -114,7 +114,7 @@ repetitionTests :: TestTree
 repetitionTests =
     testGroup
         "Repetitions"
-        [ testCase "only the value of the opening leads to the new bearer again, as long as this is valid" . withUnopened $ \_ connection -> do
+        [ testCase "only the value of the opening leads to the new bearer again, as long as this is valid" . withUnopened $ \connection -> do
             openedLink (holderOf connection 5) value >>= (@?= Left StoreDenied)
             opened <- openLink (holderOf connection 5) value >>= requireBearer
             stored <- storedGrants connection
@@ -132,7 +132,7 @@ repetitionTests =
         , testCase "no value for another link makes a used one work again" $ do
             let links = [2 .. 8]
                 unopened = [inState (Just Unopened) (grantBelow 1 number everyPermission WholeCollection 90 Nothing) | number <- links]
-            withGrants (take 1 (treeWith Nothing 5) <> unopened) $ \_ connection -> do
+            withGrants ([ownerLink] <> unopened) $ \connection -> do
                 first' <- openLink (holderOf connection 2) value >>= requireBearer
                 let used = bearerOf 2
                     chosen = [value, OpeningValue (secretOf used), OpeningValue (secretOf first'), OpeningValue (bearerHash used), OpeningValue (ByteString.replicate 32 0), OpeningValue (secretOf (bearerOf 8))]
@@ -152,33 +152,31 @@ orderTests =
     testGroup
         "Order with other operations"
         [ testCase "of two openings, the second one waits and is denied" $
-            forM_ [(value, True), (otherValue, False)] $ \(second, same) -> withUnopened $ \path connection -> do
-                result <- withFileAt path $ \other ->
-                    interleaved (\clock -> openLink (Holder connection (bearerOf 5) clock) value) (openLink (holderOf other 5) second)
-                (opened, denied) <- requireRight result
+            forM_ [(value, True), (otherValue, False)] $ \(second, same) -> withUnopened $ \connection -> do
+                (opened, denied) <- withAnother connection $ \other ->
+                    interleaved (\hold -> openLink (pausedBy (holderOf connection 5) hold) value) (openLink (holderOf other 5) second)
                 denied @?= Left StoreDenied
                 expected <- requireBearer opened
                 storedGrants connection >>= (@?= [bearerHash expected]) . map storedTokenHash . filter (isNumber 5)
                 openedLink (holderOf connection 5) second >>= (@?= if same then opened else Left StoreDenied)
         , testCase "an opening that waits for the end of its link is denied"
             $ forM_
-                [ ("revocation", \connection clock -> revokeLink (Holder connection (bearerOf 2) clock) (identifierOf 5))
-                , ("revocation of the parent", \connection clock -> revokeLink (Holder connection (bearerOf 1) clock) (identifierOf 2))
-                , ("deletion of the collection", \connection clock -> deleteCollection (Holder connection (bearerOf 1) clock))
+                [ ("revocation", \owner -> revokeLink owner (identifierOf 5))
+                , ("revocation of the parent", \owner -> revokeLink owner (identifierOf 2))
+                , ("deletion of the collection", deleteCollection)
                 ]
-            $ \(name, end) -> withUnopened $ \path connection -> do
-                result <- withFileAt path $ \other -> interleaved (end connection) (openLink (holderOf other 5) value)
-                (name, result) @?= (name :: String, Right (Right (), Left StoreDenied))
+            $ \(name, end) -> withUnopened $ \connection -> do
+                result <- withAnother connection $ \other -> interleaved (end . pausedBy (holderOf connection 1)) (openLink (holderOf other 5) value)
+                (name, result) @?= (name :: String, (Right (), Left StoreDenied))
                 assertEnded connection
         , testCase "a revocation that waits for an opening ends the new link" $
-            forM_ [(2, 5), (1, 2)] $ \(actor, target) -> withUnopened $ \path connection -> do
-                result <- withFileAt path $ \other ->
-                    interleaved (\clock -> openLink (Holder other (bearerOf 5) clock) value) (revokeLink (holderOf connection actor) (identifierOf target))
-                (opened, revoked) <- requireRight result
+            forM_ [(2, 5), (1, 2)] $ \(actor, target) -> withUnopened $ \connection -> do
+                (opened, revoked) <- withAnother connection $ \other ->
+                    interleaved (\hold -> openLink (pausedBy (holderOf other 5) hold) value) (revokeLink (holderOf connection actor) (identifierOf target))
                 void (requireBearer opened)
                 revoked @?= Right ()
                 assertEnded connection
-        , testCase "a link that was opened after a list was loaded can be revoked from this list" . withUnopened $ \_ connection -> do
+        , testCase "a link that was opened after a list was loaded can be revoked from this list" . withUnopened $ \connection -> do
             entries <- concatMap toList . listedLinks <$> (listLinks (holderOf connection 2) >>= requireRight)
             [target] <- pure [linkId entry | entry <- entries, linkOneTime entry == Just Unopened]
             opened <- openLink (holderOf connection 5) value >>= requireBearer
@@ -201,8 +199,9 @@ failureTests :: TestTree
 failureTests =
     testGroup
         "Failures"
-        [ testCase "an opening that was stored although its commit reported an error is found again" . withUnopened $ \path connection -> do
+        [ testCase "an opening that was stored although its commit reported an error is found again" . withUnopened $ \connection -> do
             -- Removing the journal is the last step of a commit.
+            path <- databasePath connection
             createFunction connection "remove_journal" (0 <$ removeFile (path <> "-journal") :: IO Int) >>= requireRight
             afterOpening connection "SELECT remove_journal()"
             openLink (holderOf connection 5) value >>= (@?= Left StoreUnconfirmed)
@@ -210,7 +209,7 @@ failureTests =
             opened <- openedLink (holderOf connection 5) value >>= requireBearer
             void (describeGrant (Holder connection opened (pure instant)) >>= requireRight >>= requireUsable)
             describeGrant (holderOf connection 5) >>= (@?= Left StoreDenied)
-        , testCase "a value with a wrong number of bytes opens nothing" . withUnopened $ \_ connection -> do
+        , testCase "a value with a wrong number of bytes opens nothing" . withUnopened $ \connection -> do
             stored <- storedGrants connection
             forM_ [0, 31, 33] $ \count -> forM_ [openLink, openedLink] $ \operation ->
                 operation (holderOf connection 5) (OpeningValue (ByteString.replicate count 7)) >>= (@?= Left StoreFault)
@@ -223,7 +222,7 @@ failureTests =
 -- Fixtures
 ------------------------------------------------------------------------
 
-withUnopened :: (FilePath -> Connection -> IO a) -> IO a
+withUnopened :: (Connection -> IO a) -> IO a
 withUnopened = withGrants (treeWith (Just Unopened) 5)
 
 value, otherValue :: OpeningValue

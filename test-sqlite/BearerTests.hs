@@ -25,7 +25,6 @@ import Eselsohr.Store.SQLite.Bearer
 import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Grants (describeGrant)
 import Eselsohr.Store.SQLite.Holder (Holder (..))
-import OwnedCollection
 import SqliteFixtures
 import Test.Tasty (TestTree, localOption, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
@@ -184,6 +183,26 @@ lookupTests =
     expiry = fromTimestamp 1
 
 ------------------------------------------------------------------------
+-- Bearers and their hashes
+------------------------------------------------------------------------
+
+goldenToken, otherToken, zeroToken, ffToken :: Text
+goldenToken = "v2.Ej5FZ-ibQtOkVkJmFBdAAA.AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+otherToken = "v2.Ej5FZ-ibQtOkVkJmFBdAAQ.AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+zeroToken = "v2.Ej5FZ-ibQtOkVkJmFBdAAA.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+ffToken = "v2.Ej5FZ-ibQtOkVkJmFBdAAA.__________________________________________8"
+
+-- | These hashes were computed without the tested code, over the specified prefix, the UUID bytes, and the secret.
+goldenDigest, otherDigest, zeroDigest, ffDigest :: ByteString
+goldenDigest = ByteString.pack [107, 18, 10, 209, 193, 206, 169, 58, 156, 28, 56, 130, 52, 91, 113, 24, 71, 105, 1, 75, 47, 246, 12, 29, 171, 181, 115, 70, 240, 171, 136, 81]
+otherDigest = ByteString.pack [68, 17, 238, 58, 238, 223, 67, 57, 53, 76, 93, 21, 167, 221, 77, 146, 248, 60, 220, 130, 19, 170, 32, 30, 50, 4, 145, 0, 102, 197, 181, 188]
+zeroDigest = ByteString.pack [221, 171, 236, 24, 2, 110, 188, 13, 113, 55, 73, 62, 88, 216, 148, 63, 237, 66, 5, 33, 25, 216, 86, 240, 157, 237, 79, 97, 141, 151, 237, 91]
+ffDigest = ByteString.pack [152, 126, 107, 251, 119, 15, 135, 73, 219, 201, 150, 210, 135, 177, 27, 63, 34, 33, 14, 98, 162, 155, 214, 211, 252, 70, 28, 174, 244, 49, 34, 200]
+
+bearerFor :: Text -> IO Bearer
+bearerFor = requireRight . parseBearer
+
+------------------------------------------------------------------------
 -- Fixtures and database checks
 ------------------------------------------------------------------------
 
@@ -196,20 +215,15 @@ present connection token = do
 withBearerDatabase :: CollectionId -> ByteString -> (Connection -> IO a) -> IO a
 withBearerDatabase owner digest use = withEmptyDatabaseFor owner $ \_ _ connection -> do
     createSchema connection owner
-    insertGrant connection (ownerFixture digest)
+    insertGrant connection rootFixture{storedTokenHash = digest}
     use connection
 
 withLooseDatabase :: (Connection -> IO a) -> IO a
 withLooseDatabase use = withBearerDatabase collection goldenDigest $ \connection -> do
-    SQL.execute_ connection "PRAGMA foreign_keys = OFF"
-    SQL.execute_ connection "DROP TABLE capability_permission"
-    SQL.execute_ connection "DROP TABLE capability"
+    withoutForeignKeys connection $ mapM_ (SQL.execute_ connection) ["DROP TABLE capability_permission", "DROP TABLE capability"]
     SQL.execute_ connection "CREATE TABLE capability (id ANY, token_hash ANY, parent_id ANY, scope_article_id ANY, expires_at ANY, depth ANY, petname ANY, one_time ANY, additions_left ANY) STRICT"
     SQL.execute_ connection "CREATE TABLE capability_permission (capability_id ANY, permission ANY) STRICT"
-    SQL.execute_ connection "PRAGMA foreign_keys = ON"
-
-    insertGrant connection (ownerFixture goldenDigest)
-
+    insertGrant connection rootFixture{storedTokenHash = goldenDigest}
     use connection
 
 ------------------------------------------------------------------------
