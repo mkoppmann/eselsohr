@@ -1,6 +1,3 @@
 {
-    "haskell.formattingProvider": "fourmolu",
-    "editor.tabSize": 4,
-    "editor.insertSpaces": true,
-    "editor.trimAutoWhitespace": true,
+    "haskell.formattingProvider": "fourmolu"
 }
