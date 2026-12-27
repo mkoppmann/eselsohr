@@ -1,7 +1,5 @@
 // Screenshots of the pages of Eselsohr with invented articles, for pull requests and the README.
-// It also fails if a page with extreme articles doesn’t fit a narrow phone, also with text of twice the size, if an article covers another one, if a link or control is covered or too small for a finger, if a line ends inside of a word of a button,
-// if the message about a stored URL doesn’t lead to its article, if a submission loses the place in its list or hides its message, if going back shows another tag or text than the list has, if a deletion or a revocation needs no confirmation, if the form for a link accepts a lifetime beyond the limits, if a new link doesn’t open its article, if a double click or a busy collection costs a one-time link, if a link for one article can’t be created, accepts another one, or loses it after a double click, if a link that only adds shows one, if a deleted collection still opens,
-// or if Chromium reports a problem, such as a style that the policy forbids.
+// It also tests the pages in the browser, such as their layout on a narrow phone, double clicks, and going back, and fails if one of its checks does or if Chromium reports a problem, such as a style that the policy forbids.
 // Usage: node scripts/screenshots.js DIRECTORY
 // Needs Playwright with Chromium, which the cloud environment provides, and a build of the executable.
 const assert = require('node:assert/strict')
@@ -446,9 +444,7 @@ async function checkLinks(browser, owner) {
   const named = issued(page, vietnamese)
   await checkSame(page, await area(page, named), named.locator('h2'), { overflow: 'visible' }, 'the name of a link loses accents')
   for (const fold of await page.getByText('Revoke', { exact: true }).and(page.locator('summary')).all()) await fold.click()
-  await checkLayout(page)
-  await enlargeText(page)
-  await checkLayout(page)
+  await checkBothSizes(page)
   const revoked = issued(page, names[1])
   const confirmation = revoked.getByLabel('Permanently revoke this link and the one that depends on it')
   await revoked.getByRole('button', { name: 'Revoke' }).click()
@@ -542,9 +538,7 @@ async function checkExtremes(browser, owner) {
   await page.goto(owner)
   await addAgain(page, extremes[0])
   for (const fold of await page.getByText('Edit', { exact: true }).all()) await fold.click()
-  await checkLayout(page)
-  await enlargeText(page)
-  await checkLayout(page)
+  await checkBothSizes(page)
   await page.close()
 }
 
@@ -562,9 +556,7 @@ async function checkPages(browser, owner) {
   await checkLayout(page)
   await page.getByRole('link', { name: 'Newer' }).click()
   await page.getByText('Page 2 of 3').waitFor()
-  await checkLayout(page)
-  await enlargeText(page)
-  await checkLayout(page)
+  await checkBothSizes(page)
   await page.close()
 }
 
@@ -607,9 +599,7 @@ async function checkLink(browser, owner) {
   await checkRefused(page, days, ['', '0', '1.5', '36501'])
   await days.fill('30')
   await createLink(page)
-  await checkLayout(page)
-  await enlargeText(page)
-  await checkLayout(page)
+  await checkBothSizes(page)
   const shown = page.getByRole('link', { name: new URL(owner).origin })
   const address = await shown.textContent()
   await shown.click()
