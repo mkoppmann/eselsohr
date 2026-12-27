@@ -14,7 +14,6 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Eselsohr.Article (ArticleState (..), setReadState)
 import Eselsohr.Capability (Permission (..))
-import Eselsohr.Id (renderCollectionId)
 import Eselsohr.Web.DeletionPage (renderDeletionPage)
 import Holders
 import Markup
@@ -119,7 +118,6 @@ submissionTests =
             store first (map numberedArticle [1 .. 3])
             (owner, logged) <- logging first
             let confirmed = submit owner "delete-collection" [("confirm", "yes")]
-                named problem = "Collection " <> renderCollectionId (collectionIdentifier (collectionOf owner)) <> " " <> problem <> "."
             unchanged owner . forM_ [holdExclusive, holdWriteLock] $ \hold ->
                 hold (collectionOf owner) confirmed >>= assertBusy
             logged >>= (@?= [])
@@ -128,7 +126,7 @@ submissionTests =
             unchanged owner (confirmed >>= assertStatus 500)
             damage (collectionOf owner) "DELETE FROM collection_meta"
             confirmed >>= assertStatus 500
-            logged >>= (@?= [named "is unavailable", named "has corrupt data"])
+            logged >>= (@?= map (messageAbout owner) ["is unavailable", "has corrupt data"])
         , testCase "a damaged article prevents the page with the number, but not a confirmed submission" . withOwner $ \owner -> do
             corruptArticle (collectionOf owner) "123e4567-e89b-42d3-a456-426614174002" (day 1)
             openAt owner "/delete-collection" >>= assertStatus 500

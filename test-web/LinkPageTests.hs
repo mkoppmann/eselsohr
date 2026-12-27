@@ -284,6 +284,3 @@ newLink presented response = case [(address, content link) | link <- elements ["
     links -> assertFailure ("unexpected links: " <> show links)
   where
     page = pageOf response
-
-secretOf :: Holder -> Text
-secretOf = Text.takeWhileEnd (/= '.') . bearerOf

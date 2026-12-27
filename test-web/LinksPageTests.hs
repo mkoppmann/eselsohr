@@ -3,35 +3,32 @@ Module      : LinksPageTests
 Description : Tests of the page that lists the links below the presented one
 
 The pure tests render invented trees and read the pages as trees of elements.
-The other tests create links through the application, as a holder does, and compare what each holder sees and can revoke.
+The other tests compare what each holder sees and can revoke.
 No page may contain a bearer except the presented one, or anything about the presented link, one above, or one beside it.
 -}
 module LinksPageTests (linksPageTests) where
 
 import Control.Monad (forM, forM_, zipWithM_, (>=>))
-import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as LazyByteString
 import Data.Foldable (toList)
 import Data.List qualified as List
-import Data.Maybe (fromMaybe, isJust, listToMaybe, mapMaybe)
+import Data.Maybe (isJust, listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Data.Tree (Tree (..))
 import Eselsohr.Article (mkTitle)
 import Eselsohr.Capability (OneTime (..), Permission (..), Scope (..))
-import Eselsohr.Id (CapabilityId, parseCapabilityId, renderArticleId, renderCapabilityId)
+import Eselsohr.Id (CapabilityId, parseCapabilityId, renderCapabilityId)
 import Eselsohr.Link (mkLinkName)
 import Eselsohr.Store (LinkList (..), LinkTarget (..), ListedLink (..))
-import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Web.LinksPage (renderLinksPage)
+import Holders
 import Markup
-import Network.HTTP.Types (renderSimpleQuery)
-import Network.Wai (Request (..))
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
+import Test.Tasty.HUnit (assertBool, testCase, (@?=))
 import WebFixtures
+import Prelude hiding (until)
 
 linksPageTests :: TestTree
 linksPageTests = testGroup "List of links" [renderedTests, holderTests, revocationTests]
@@ -46,7 +43,7 @@ renderedTests =
         "Pages"
         [ testCase "each link stands before those created with it, and names the one that it was created with" $ do
             let page = rendered 1 [Node (link 1) [Node (link 2) [Node (link 3) []], Node (link 4) []], Node (link 5) []]
-            [(nameOf item, map content (elements ["a"] [item]), count item) | item <- listed page]
+            [(nameOf item, contents ["a"] [item], count item) | item <- listed page]
                 @?= [ ("Link 1", [], ["3 links depend on it."])
                     , ("Link 2", ["Link 1"], ["1 link depends on it."])
                     , ("Link 3", ["Link 2"], [])
@@ -82,9 +79,9 @@ renderedTests =
         , testCase "an entry says whether a one-time link was opened, and what to do then as long as it can be used" $ do
             let once state = (link 1){linkPermissions = Set.singleton AddArticles, linkOneTime = Just state}
                 expired entry = entry{linkExpiresAt = day 0}
-                article = (once Unopened){linkPermissions = Set.singleton ReadArticles, linkTarget = SingleArticle Nothing}
-                trees = [Node each [] | each <- [once Unopened, once Opened, expired (once Unopened), expired (once Opened), article, article{linkTarget = SingleArticle (Just (valid (mkTitle "Title")))}]]
-                sentences page = [takeWhile (not . Text.isPrefixOf "It expire") (map content (elements ["p"] [item])) | item <- listed page]
+                single = (once Unopened){linkPermissions = Set.singleton ReadArticles, linkTarget = SingleArticle Nothing}
+                trees = [Node each [] | each <- [once Unopened, once Opened, expired (once Unopened), expired (once Opened), single, single{linkTarget = SingleArticle (Just (valid (mkTitle "Title")))}]]
+                sentences page = [takeWhile (not . Text.isPrefixOf "It expire") (contents ["p"] [item]) | item <- listed page]
                 opened = "Someone opened the link and got a new address, and the one that was sent stopped working."
                 advice remedy = " If this wasn’t the person it was meant for, or the new address was lost, " <> remedy <> " and create another one."
                 expected remedy =
@@ -146,7 +143,7 @@ renderedTests =
                     [attribute "value" field | field <- elements ["input"] [form], attribute "name" field == Just "link"] @?= [Just (renderCapabilityId number)]
                     attribute "method" form @?= Just "post"
                     [(attribute "type" field, attribute "required" field, attribute "name" field) | field <- filter isShown (elements ["input"] [form])] @?= [(Just "checkbox", Just "", Nothing)]
-                    Text.strip (Text.concat (map content (elements ["label"] [form]))) @?= case length revoked of
+                    Text.strip (Text.concat (contents ["label"] [form])) @?= case length revoked of
                         1 -> "Permanently revoke this link"
                         2 -> "Permanently revoke this link and the one that depends on it"
                         several -> "Permanently revoke this link and the " <> Text.show (several - 1) <> " that depend on it"
@@ -160,7 +157,7 @@ renderedTests =
             forM_ [renderedFor owner, rendered] $ \page ->
                 disconnected (page 1 [Node (link 1) [Node (link 2){linkName = Nothing} []], Node (link 3) []]) @?= []
         , testCase "only a holder with RevokeLinks sees forms, and what a revocation can’t take back" $ do
-            let warning page = [text | text <- map content (elements ["p"] page), "Nothing can take back what someone has already read or copied." `Text.isSuffixOf` text]
+            let warning page = [text | text <- contents ["p"] page, "Nothing can take back what someone has already read or copied." `Text.isSuffixOf` text]
             length (warning (renderedFor owner 1 (branches 2))) @?= 1
             (warning (rendered 1 (branches 2)), elements ["form", "details"] (rendered 1 (branches 2))) @?= ([], [])
         ]
@@ -173,8 +170,8 @@ renderedTests =
     subtrees tree = tree : concatMap subtrees (subForest tree)
     without number (Node root children) = [Node root (concatMap (without number) children) | linkId root /= number]
     addressOf number = "/b/token/links" <> (if number == (1 :: Int) then "" else "?page=" <> Text.show number)
-    nameOf item = Text.concat (map content (elements ["h2"] [item]))
-    count item = filter (" on it." `Text.isSuffixOf`) (map content (elements ["p"] [item]))
+    nameOf item = Text.concat (contents ["h2"] [item])
+    count item = filter (" on it." `Text.isSuffixOf`) (contents ["p"] [item])
 
 link :: Int -> ListedLink
 link number = ListedLink (numbered number) (Just (valid (mkLinkName ("Link " <> Text.show number)))) (Set.fromList [minBound .. maxBound]) EveryArticle (day 7) Nothing Nothing
@@ -190,83 +187,72 @@ holderTests :: TestTree
 holderTests =
     testGroup
         "Holders"
-        [ testCase "each holder sees the links below its own, and nothing about any other" . withCollections $ \_ host -> do
-            owner <- newCollection host
-            target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Secret title" "https://example.com/secret" (day 0)
-            let everything = ["read", "add", "title", "tags", "state", "delete", "delegate", "inspect", "revoke"]
-                article = encodeUtf8 (renderArticleId target)
-            tablet <- issue host (ownerToken owner) "Tablet" everything "collection"
-            neighbor <- issue host (ownerToken owner) "Neighbor" ["add", "delegate", "inspect"] "collection"
-            reader <- issue host tablet "Reader" ["read"] article
-            club <- issue host tablet "Club" everything article
-            guest <- issue host neighbor "Guest" [] article
-            member <- issue host club "Member" ["read"] article
-            let bearers = [ownerToken owner, tablet, neighbor, reader, club, guest, member]
-                items response = listed (parsePage (exchangeBody response))
-                nameAndIdentifier item = (Text.concat (map content (elements ["h2"] [item])), fromMaybe "" (attribute "id" item))
+        [ testCase "each holder sees the links below its own, and nothing about any other" . withOwner $ \owner -> do
+            let secret = article 1 "Secret title"
+                about chosen = (permitting chosen){onlyFor = Just secret}
+            store owner [secret]
+            tablet <- addLink owner (called "Tablet" (permitting everything))
+            neighbor <- addLink owner (called "Neighbor" (permitting [AddArticles, Delegate, InspectLinks]))
+            reader <- addLink tablet (called "Reader" (about [ReadArticles]))
+            club <- addLink tablet (called "Club" (about everything))
+            guest <- addLink neighbor (called "Guest" (about []))
+            member <- addLink club (called "Member" (about [ReadArticles]))
 
-            root <- renderCapabilityId <$> ownerIdentifier owner
-            links <- map nameAndIdentifier . items <$> linksPage host (ownerToken owner)
+            root <- linkOf owner
+            links <- entries <$> openAt owner "/links"
             map fst links @?= ["Neighbor", "Guest", "Tablet", "Club", "Member", "Reader"]
-            forM_ [(ownerToken owner, map fst links, True), (tablet, ["Club", "Member", "Reader"], True), (neighbor, ["Guest"], False), (club, ["Member"], True)] $ \(bearer, expected, readsTitle) -> do
-                response <- linksPage host bearer
-                let page = exchangeBody response
-                    (visible, hidden) = List.partition ((`elem` expected) . fst) links
-                exchangeStatus response @?= 200
-                map nameAndIdentifier (items response) @?= visible
-                forM_ hidden $ \(name, identifier) -> mapM_ (assertMissing page . encodeUtf8) [name, identifier]
-                forM_ (filter (/= bearer) bearers) (assertMissing page . encodeUtf8 . Text.takeWhileEnd (/= '.'))
-                (if readsTitle then assertContains else assertMissing) page "Secret title"
-                mapM_ (assertMissing page) [article, encodeUtf8 root]
-        , testCase "a holder who can’t inspect links gets its own page, and one with an expired link the invalid-link page" . withCollections $ \_ host -> do
-            owner <- newCollection host
-            _ <- issue host (ownerToken owner) "Neighbor" [] "collection"
-            let open bearer = answerOf host (pageRequest bearer)
-            open (ownerToken owner) >>= (@?= ["/b/" <> ownerToken owner <> "/links"]) . offered
-            let allBut permission = Set.delete permission (Set.fromList [minBound .. maxBound])
-            blind <- addGrant owner 1 (allBut InspectLinks) WholeCollection later
-            childless <- addGrant owner 2 (allBut Delegate) WholeCollection later
-            expired <- addGrant owner 3 (Set.fromList [minBound .. maxBound]) WholeCollection (day 0)
-            forM_ [blind, childless] $ \bearer -> do
-                page <- open bearer
-                offered page @?= []
-                linksPage host bearer >>= assertSameResponse page
-            unknown <- unknownBearer owner >>= open
-            exchangeStatus unknown @?= 404
-            linksPage host expired >>= assertSameResponse unknown
-        , testCase "an entry describes a link in the words of the page that showed it" . withCollections $ \_ running -> do
-            let host = running{hostClock = pure (day 0)}
-            owner <- newCollection host
-            target <- addArticle owner "123e4567-e89b-42d3-a456-426614174002" "Title" "https://example.com/" (day 0)
-            let choices = [(permissions, scope, kind) | kind <- [[], [("one-time", "yes")], [("additions", "3")]], permissions <- ["read add title tags state delete delegate inspect revoke", "read", "add state", "delete title", "delegate", "inspect"], scope <- ["collection", encodeUtf8 (renderArticleId target)]]
-                sentences page = map content (elements ["li"] page) <> [sentence | sentence <- map content (elements ["p"] page), any (`Text.isPrefixOf` sentence) ["Whoever ", "To ", "Without reading, ", "Adding "]] <> [Text.concat (drop 1 (Text.splitOn " expires " text)) | text <- map content (elements ["p"] page), " expires in " `Text.isInfixOf` text]
-                newOne page = map (Text.drop (Text.length "New ") . content) (elements ["h1"] page) <> sentences page
-                listedOne entry = map (Text.toLower . Text.dropWhileEnd (== ':') . content) (take 1 (elements ["p"] entry)) <> sentences entry
-            shown <- forM choices $ \(permissions, scope, kind) -> newOne . parsePage . exchangeBody <$> requestLink host (ownerToken owner) (kind <> [("permission", permissions)]) scope
-            entries <- listed . parsePage . exchangeBody <$> linksPage host (ownerToken owner)
-            map (listedOne . childrenOf) entries @?= reverse shown
-        , testCase "the address selects a page of the list, and a number outside the list the nearest one" . withCollections $ \_ host -> do
-            owner <- newCollection host
-            addLinks owner 60
+            forM_ [(owner, map fst links, contains), (tablet, ["Club", "Member", "Reader"], contains), (neighbor, ["Guest"], lacks), (club, ["Member"], contains)] $ \(holder, expected, containsOrLacks) -> do
+                response <- openAt holder "/links"
+                let (visible, hidden) = List.partition ((`elem` expected) . fst) links
+                assertStatus 200 response
+                entries response @?= visible
+                response `containsOrLacks` ["Secret title"]
+                response `lacks` concat [[name', identifier] | (name', identifier) <- hidden]
+                response `lacks` [secretOf other | other <- [owner, tablet, neighbor, reader, club, guest, member], bearerOf other /= bearerOf holder]
+                response `lacks` [identifierOf secret, root]
+        , testCase "a holder who can’t inspect links gets its own page, and one with an expired link is denied" . withOwner $ \owner -> do
+            _ <- addLink owner (permitting [])
+            open owner >>= (@?= ["/b/" <> bearerOf owner <> "/links"]) . offered
+            forM_ [InspectLinks, Delegate] $ \missing -> do
+                holder <- addLink owner (permitting (allBut [missing]))
+                own <- open holder
+                assertStatus 200 own
+                offered own @?= []
+                openAt holder "/links" >>= assertSameResponse own
+            expired <- addLink owner (permitting everything){until = day 0}
+            openAt expired "/links" >>= assertDenied
+        , testCase "an entry describes a link in the words of the page that showed it" . withOwner $ \present -> do
+            let owner = present `at` day 0
+                target = article 1 "Title"
+                kinds = [[], [("one-time", "yes")], [("additions", "3")]]
+                choices = ["read add title tags state delete delegate inspect revoke", "read", "add state", "delete title", "delegate", "inspect"]
+                sentences page = contents ["li"] page <> filter isPermission (contents ["p"] page) <> [Text.concat (drop 1 (Text.splitOn " expires " text)) | text <- contents ["p"] page, " expires in " `Text.isInfixOf` text]
+                isPermission sentence = any (`Text.isPrefixOf` sentence) ["Whoever ", "To ", "Without reading, ", "Adding "]
+                newOne page = map (Text.drop (Text.length "New ")) (contents ["h1"] page) <> sentences page
+                listedOne entry = map (Text.toLower . Text.dropWhileEnd (== ':')) (take 1 (contents ["p"] entry)) <> sentences entry
+            store owner [target]
+            shown <- forM [(kind, chosen, scope) | kind <- kinds, chosen <- choices, scope <- ["collection", identifierOf target]] $ \(kind, chosen, scope) ->
+                newOne . pageOf <$> submit owner "link" (kind <> [("permission", chosen), ("scope", scope), ("days", "7")])
+            list <- listed . pageOf <$> openAt owner "/links"
+            map (listedOne . childrenOf) list @?= reverse shown
+        , testCase "the address selects a page of the list, and a number outside the list the nearest one" . withOwner $ \owner -> do
+            addLinks (collectionOf owner) 60
             let page number = do
-                    response <- answerOf host (pageRequest (ownerToken owner)){pathInfo = ["b", ownerToken owner, "links"], queryString = [("page", Just number)]}
-                    exchangeStatus response @?= 200
-                    pure (map (attribute "id") (listed (parsePage (exchangeBody response))))
+                    response <- openAt owner ("/links?page=" <> number)
+                    assertStatus 200 response
+                    pure (map (attribute "id") (listed (pageOf response)))
             pages <- mapM page ["1", "2"]
             map length pages @?= [50, 10]
             Set.size (Set.fromList (concat pages)) @?= 60
             mapM page ["0", "-1", "nothing", "3", "100000000000000000000"] >>= (@?= map (pages !!) [0, 0, 0, 1, 1])
-        , testCase "a link that can only manage others which do nothing doesn’t offer the list" . withCollections $ \_ host -> do
-            owner <- newCollection host
-            manager <- issue host (ownerToken owner) "Manager" ["delegate", "inspect", "revoke"] "collection"
-            page <- answerOf host (pageRequest manager)
-            assertContains (exchangeBody page) "This link offers no actions on this page."
+        , testCase "a link that can only manage others which do nothing doesn’t offer the list" . withOwner $ \owner -> do
+            page <- addLink owner (permitting [Delegate, InspectLinks, RevokeLinks]) >>= open
+            page `contains` ["This link offers no actions on this page."]
             offered page @?= []
-        , testCase "a list without links says so" . withCollections $ \_ host -> do
-            owner <- newCollection host
-            response <- linksPage host (ownerToken owner)
-            exchangeStatus response @?= 200
-            assertContains (exchangeBody response) "No created links."
+        , testCase "a list without links says so" . withOwner $ \owner -> do
+            response <- openAt owner "/links"
+            assertStatus 200 response
+            response `contains` ["No created links."]
         ]
 
 ------------------------------------------------------------------------
@@ -277,120 +263,82 @@ revocationTests :: TestTree
 revocationTests =
     testGroup
         "Revocations"
-        [ testCase "the owner revokes a link, and again without a difference" . withCollections $ \_ host -> do
-            owner <- newCollection host
-            tablet <- issue host (ownerToken owner) "Tablet" ["read", "delegate"] "collection"
-            guest <- issue host tablet "Guest" ["read"] "collection"
-            other <- issue host (ownerToken owner) "Other" ["read"] "collection"
-            let open bearer = answerOf host (pageRequest bearer)
-            unknown <- unknownBearer owner >>= open
-            before <- mapM open [other, ownerToken owner]
+        [ testCase "the owner revokes a link, and again without a difference" . withOwner $ \owner -> do
+            tablet <- addLink owner (called "Tablet" (permitting [ReadArticles, Delegate]))
+            guest <- addLink tablet (called "Guest" (permitting [ReadArticles]))
+            other <- addLink owner (called "Other" (permitting [ReadArticles]))
+            before <- mapM open [other, owner]
 
-            page <- parsePage . exchangeBody <$> linksPage host (ownerToken owner)
-            [identifier] <- pure [identifier | item <- listed page, "Tablet" `elem` map content (elements ["h2"] [item]), Just identifier <- [attribute "id" item]]
-            revoked <- revoke host (ownerToken owner) [("link", identifier)]
-            (exchangeStatus revoked, lookup "Location" (exchangeHeaders revoked)) @?= (303, Just ("/b/" <> encodeUtf8 (ownerToken owner) <> "/links"))
-            forM_ [tablet, guest] $ open >=> assertSameResponse unknown
-            afterward <- mapM open [other, ownerToken owner]
-            zipWithM_ assertSameResponse before afterward
-            namesOf host (ownerToken owner) >>= (@?= ["Other"])
+            identifier <- linkOf tablet
+            openAt owner "/links" >>= (@?= Just identifier) . lookup "Tablet" . entries
+            submit owner "links" [("link", identifier)] >>= assertRedirect ("/b/" <> bearerOf owner <> "/links")
+            forM_ [tablet, guest] $ open >=> assertDenied
+            mapM open [other, owner] >>= zipWithM_ assertSameResponse before
+            listedNames owner >>= (@?= ["Other"])
 
-            revoke host (ownerToken owner) [("link", identifier)] >>= assertSameResponse revoked
-            namesOf host (ownerToken owner) >>= (@?= ["Other"])
-        , testCase "a one-time link that was opened after the list was loaded is revoked from this list" . withCollections $ \_ host -> do
-            owner <- newCollection host
-            [_, sent, unread] <- forM ["Usual", "Opened", "Unopened"] $ \name -> issue host (ownerToken owner) name ["read"] "collection"
-            mapM_ (closeGrant owner) [sent, unread]
-            unknown <- unknownBearer owner >>= answerOf host . pageRequest
-            let states = map (\item -> take 2 (map content (elements ["p"] [item]))) . listed . parsePage . exchangeBody <$> linksPage host (ownerToken owner)
+            submit owner "links" [("link", identifier)] >>= assertRedirect ("/b/" <> bearerOf owner <> "/links")
+            listedNames owner >>= (@?= ["Other"])
+        , testCase "a one-time link that was opened after the list was loaded is revoked from this list" . withOwner $ \owner -> do
+            _ <- addLink owner (called "Usual" (permitting [ReadArticles]))
+            sent <- addLink owner (unopened (called "Opened" (permitting [ReadArticles])))
+            _ <- addLink owner (unopened (called "Unopened" (permitting [ReadArticles])))
+            let states = map (map (Text.takeWhile (/= ',')) . take 2 . contents ["p"] . pure) . listed . pageOf <$> openAt owner "/links"
                 usual = ["Link to the collection", "Whoever has the link can"]
-                unopened = ["One-time link to the collection", "Nobody has opened the link yet."]
-            links <- parsedItems <$> linksPage host (ownerToken owner)
-            states >>= (@?= [unopened, unopened, usual])
+                waiting = ["One-time link to the collection", "Nobody has opened the link yet."]
+            identifier <- linkOf sent
+            states >>= (@?= [waiting, waiting, usual])
 
-            opened <- openGrant owner sent
-            states >>= (@?= [unopened, ["One-time link to the collection", "Someone opened the link and got a new address"], usual]) . map (map (Text.takeWhile (/= ',')))
-            answerOf host (pageRequest opened) >>= (@?= 200) . exchangeStatus
-            revoke host (ownerToken owner) [("link", fromMaybe "" (lookup "Opened" links))] >>= (@?= 303) . exchangeStatus
-            forM_ [sent, opened] $ answerOf host . pageRequest >=> assertSameResponse unknown
-            namesOf host (ownerToken owner) >>= (@?= ["Unopened", "Usual"])
-        , testCase "a holder revokes nothing but links below its own" . withCollections $ \_ host -> do
-            owner <- newCollection host
-            tablet <- issue host (ownerToken owner) "Tablet" everything "collection"
-            _ <- issue host (ownerToken owner) "Neighbor" [] "collection"
-            _ <- issue host tablet "Guest" [] "collection"
-            blind <- issue host tablet "Blind" ["read", "delegate", "inspect"] "collection"
-            _ <- issue host blind "Below" [] "collection"
-            unknown <- unknownBearer owner >>= linksPage host
-            identifiers <- parsedItems <$> linksPage host (ownerToken owner)
-            root <- renderCapabilityId <$> ownerIdentifier owner
-            let named name = fromMaybe "" (lookup name identifiers)
-                missing = "123e4567-e89b-42d3-a456-426614174099"
-            shown <- mapM (linksPage host) [tablet, blind]
-            map (length . elements ["form"] . parsePage . exchangeBody) shown @?= [3, 0]
-            before <- storedGrants owner
-            forM_ ([(tablet, target) | target <- [named "Tablet", named "Neighbor", root]] <> [(ownerToken owner, root)] <> [(blind, target) | target <- [named "Below", named "Guest", root, missing]]) $ \(bearer, target) ->
-                revoke host bearer [("link", target)] >>= assertSameResponse unknown
-            holdWriteLock owner (revoke host blind [("link", named "Below")] >>= assertSameResponse unknown)
-            storedGrants owner >>= (@?= before)
-            revoke host tablet [("link", named "Blind")] >>= (@?= 303) . exchangeStatus
-            namesOf host (ownerToken owner) >>= (@?= ["Neighbor", "Tablet", "Guest"])
-        , testCase "a malformed form gives 400 and revokes nothing" . withCollections $ \_ host -> do
-            owner <- newCollection host
-            _ <- issue host (ownerToken owner) "Tablet" [] "collection"
-            [(_, identifier)] <- parsedItems <$> linksPage host (ownerToken owner)
-            before <- storedGrants owner
-            forM_ [[], [("link", "")], [("link", Text.toUpper identifier)], [("link", identifier), ("link", identifier)], [("article", identifier)]] $ \fields ->
-                revoke host (ownerToken owner) fields >>= (@?= (fields, 400)) . (fields,) . exchangeStatus
-            storedGrants owner >>= (@?= before)
-        , testCase "the redirect leads to the page of the list, also for a holder who can’t see it" . withCollections $ \_ host -> do
-            owner <- newCollection host
-            blind <- issue host (ownerToken owner) "Blind" ["delegate", "revoke"] "collection"
-            forM_ [blind, ownerToken owner] $ \bearer -> do
-                request <- formRequest bearer "links" "link=123e4567-e89b-42d3-a456-426614174099&page=7"
-                response <- answerOf host request{queryString = [("all", Nothing), ("page", Just "3"), ("goto", Just "https://evil.example")]}
-                (exchangeStatus response, lookup "Location" (exchangeHeaders response)) @?= (303, Just ("/b/" <> encodeUtf8 bearer <> "/links?page=3"))
-        , testCase "a busy collection gives 503 and keeps the link" . withCollections $ \_ host -> do
-            owner <- newCollection host
-            _ <- issue host (ownerToken owner) "Tablet" [] "collection"
-            links <- parsedItems <$> linksPage host (ownerToken owner)
-            busy <- holdWriteLock owner (revoke host (ownerToken owner) [("link", identifier) | (_, identifier) <- links])
-            exchangeStatus busy @?= 503
-            namesOf host (ownerToken owner) >>= (@?= ["Tablet"])
-        , testCase "the owner makes room for another link" . withCollections $ \_ host -> do
-            owner <- newCollection host
-            _ <- issue host (ownerToken owner) "Oldest" [] "collection"
-            links <- parsedItems <$> linksPage host (ownerToken owner)
-            addLinks owner 998
-            let another = formRequest (ownerToken owner) "link" "scope=collection&days=7&name=Newest" >>= answerOf host
-            full <- another
-            exchangeStatus full @?= 409
-            revoke host (ownerToken owner) [("link", identifier) | (_, identifier) <- links] >>= (@?= 303) . exchangeStatus
-            another >>= (@?= 200) . exchangeStatus
+            opened <- openLink sent
+            states >>= (@?= [waiting, ["One-time link to the collection", "Someone opened the link and got a new address"], usual])
+            open opened >>= assertStatus 200
+            submit owner "links" [("link", identifier)] >>= assertStatus 303
+            forM_ [sent, opened] $ open >=> assertDenied
+            listedNames owner >>= (@?= ["Unopened", "Usual"])
+        , testCase "a holder revokes nothing but links below its own" . withOwner $ \owner -> do
+            tablet <- addLink owner (called "Tablet" (permitting everything))
+            neighbor <- addLink owner (called "Neighbor" (permitting []))
+            guest <- addLink tablet (called "Guest" (permitting []))
+            blind <- addLink tablet (called "Blind" (permitting [ReadArticles, Delegate, InspectLinks]))
+            below <- addLink blind (called "Below" (permitting []))
+            forM_ [(tablet, 3), (blind, 0)] $ \(holder, forms) -> openAt holder "/links" >>= (@?= forms) . length . elements ["form"] . pageOf
+
+            let revoke holder target = linkOf target >>= \identifier -> submit holder "links" [("link", identifier)]
+            unchanged owner $ do
+                forM_ [(owner, owner), (tablet, owner), (tablet, tablet), (tablet, neighbor), (blind, owner), (blind, guest), (blind, below)] $ \(holder, target) ->
+                    revoke holder target >>= assertDenied
+                submit blind "links" [("link", missingLink)] >>= assertDenied
+                holdWriteLock (collectionOf owner) (submit blind "links" [("link", missingLink)]) >>= assertDenied
+            revoke tablet blind >>= assertStatus 303
+            listedNames owner >>= (@?= ["Neighbor", "Tablet", "Guest"])
+        , testCase "a malformed form revokes nothing" . withOwner $ \owner -> do
+            identifier <- addLink owner (permitting []) >>= linkOf
+            unchanged owner . forM_ [[], [("link", "")], [("link", Text.toUpper identifier)], [("link", identifier), ("link", identifier)], [("article", identifier)]] $ \fields ->
+                submit owner "links" fields >>= (@?= (fields, 400)) . (fields,) . exchangeStatus
+        , testCase "the redirect leads to the page of the list, also for a holder who can’t see it" . withOwner $ \owner -> do
+            blind <- addLink owner (permitting [Delegate, RevokeLinks])
+            forM_ [blind, owner] $ \holder ->
+                submit holder "links?all&page=3&goto=https://evil.example" [("link", missingLink), ("page", "7")] >>= assertRedirect ("/b/" <> bearerOf holder <> "/links?page=3")
+        , testCase "a busy collection keeps the link" . withOwner $ \owner -> do
+            identifier <- addLink owner (permitting []) >>= linkOf
+            unchanged owner (holdWriteLock (collectionOf owner) (submit owner "links" [("link", identifier)]) >>= assertBusy)
+        , testCase "the owner makes room for another link" . withOwner $ \owner -> do
+            oldest <- addLink owner (permitting []) >>= linkOf
+            addLinks (collectionOf owner) 998
+            let another = submit owner "link" [("scope", "collection"), ("days", "7")]
+            another >>= assertStatus 409
+            submit owner "links" [("link", oldest)] >>= assertStatus 303
+            another >>= assertStatus 200
         ]
   where
-    everything = ["read", "add", "title", "tags", "state", "delete", "delegate", "inspect", "revoke"]
-    namesOf host bearer = map fst . parsedItems <$> linksPage host bearer
-    parsedItems response = [(Text.concat (map content (elements ["h2"] [item])), identifier) | item <- listed (parsePage (exchangeBody response)), Just identifier <- [attribute "id" item]]
+    listedNames holder = map fst . entries <$> openAt holder "/links"
+    missingLink = "123e4567-e89b-42d3-a456-426614174099"
 
-revoke :: CollectionHost -> Text -> [(ByteString, Text)] -> IO Exchange
-revoke host bearer fields = formRequest bearer "links" (renderSimpleQuery False (map (fmap encodeUtf8) fields)) >>= answerOf host
-
-linksPage :: CollectionHost -> Text -> IO Exchange
-linksPage host bearer = answerOf host (pageRequest bearer){pathInfo = ["b", bearer, "links"]}
-
-issue :: CollectionHost -> Text -> ByteString -> [ByteString] -> ByteString -> IO Text
-issue host bearer name permissions scope = do
-    response <- requestLink host bearer (("name", name) : map ("permission",) permissions) scope
-    case Text.breakOnAll "https://eselsohr.example/b/" (decodeUtf8 (exchangeBody response)) of
-        (_, found) : _ -> pure (Text.takeWhile (/= '"') (Text.drop (Text.length "https://eselsohr.example/b/") found))
-        [] -> assertFailure "no link was issued"
-
-requestLink :: CollectionHost -> Text -> [(ByteString, ByteString)] -> ByteString -> IO Exchange
-requestLink host bearer fields scope = formRequest bearer "link" (renderSimpleQuery False (fields <> [("scope", scope), ("days", "7")])) >>= answerOf host
+-- | The name and the identifier of each listed link.
+entries :: Exchange -> [(Text, Text)]
+entries response = [(Text.concat (contents ["h2"] [item]), identifier) | item <- listed (pageOf response), Just identifier <- [attribute "id" item]]
 
 offered :: Exchange -> [Text]
-offered = filter ("/links" `Text.isSuffixOf`) . mapMaybe (attribute "href") . elements ["a"] . parsePage . exchangeBody
+offered = filter ("/links" `Text.isSuffixOf`) . mapMaybe (attribute "href") . elements ["a"] . pageOf
 
 childrenOf :: Node -> [Node]
 childrenOf = \case

@@ -16,7 +16,6 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Eselsohr.Capability (Permission (..))
-import Eselsohr.Id (renderCollectionId)
 import Eselsohr.Link (OpeningValue (..))
 import Eselsohr.Store (DescribedUnopened (..))
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
@@ -166,7 +165,7 @@ failureTests =
             failed <- openWith 1 holder
             assertStatus 500 failed
             failed `contains` ["let the browser send the form again"]
-            logged >>= (@?= ["Collection " <> renderCollectionId (collectionIdentifier (collectionOf owner)) <> " is unavailable."])
+            logged >>= (@?= [messageAbout owner "is unavailable"])
 
             damage (collectionOf owner) "DROP TRIGGER reject_opening"
             open holder >>= valueOf >>= (@?= 64) . Text.length
