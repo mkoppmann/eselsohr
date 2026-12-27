@@ -105,11 +105,8 @@ editTests =
 deletionTests :: TestTree
 deletionTests =
     testCase "deleting an article needs only its identifier" $ do
-        decodeDeleteForm
-            `gives` [ (field <> "&edition=x&_method=PUT", Just article)
-                    , (field <> "&article=123e4567-e89b-42d3-a456-426614174003", Just article)
-                    ]
-        decodeDeleteForm `refuses` ["", "edition=123e4567-e89b-42d3-a456-426614174002.0", "article=", "article=x", "article=%FF"]
+        decodeDeleteForm `gives` [(field <> "&edition=x&_method=PUT", Just article)]
+        decodeDeleteForm `refuses` [field <> "&article=123e4567-e89b-42d3-a456-426614174003", "", "edition=123e4567-e89b-42d3-a456-426614174002.0", "article=", "article=x", "article=%FF"]
   where
     field = "article=123e4567-e89b-42d3-a456-426614174002"
 

@@ -168,7 +168,7 @@ Unless the article is gone, the submitted texts MUST appear again, escaped and i
 
 ### Requirement: Denied submissions
 A holder who may not add, edit, or delete an article MUST receive the invalid-link response, whatever values it submits and whatever articles are stored, also while another connection writes, unless a storage fault prevents this check.
-A malformed article identifier, revision, or read state, and an edit with neither a title nor tags or with one of them repeated, SHALL receive 400 instead.
+A malformed article identifier, revision, or read state, an edit with neither a title nor tags or with one of them repeated, and a deletion with more than one article SHALL receive 400 instead.
 
 #### Scenario: Denied addition during a write
 - **WHEN** a holder without AddArticles submits an addition while another connection holds the write lock without blocking readers
