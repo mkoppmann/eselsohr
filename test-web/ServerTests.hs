@@ -55,14 +55,12 @@ pageTests :: TestTree
 pageTests =
     testGroup
         "Pages"
-        [ testCase "the deletion notices" . withServer $ \send -> forM_ ["/deleted", "/deleted/collection"] $ \path -> do
-            response <- send (request "GET" path [] "")
-            rawStatus response @?= 200
-            assertPageHeaders response
-        , testCase "an unknown path is an invalid link" . withServer $ \send -> do
-            response <- send (request "GET" "/collections" [] "")
-            rawStatus response @?= 404
-            assertPageHeaders response
+        [ testCase "the deletion notices and the page of an invalid link" . withServer $ \send ->
+            forM_ [("/deleted", 200, "The article was deleted"), ("/deleted/collection", 200, "Backups of the server can still contain it."), ("/collections", 404, "or what it led to was deleted.")] $ \(path, status, text) -> do
+                response <- send (request "GET" path [] "")
+                rawStatus response @?= status
+                assertContains (rawBody response) text
+                assertPageHeaders response
         , testCase "bearer routes answer like unknown paths" . withServer $ \send -> do
             unknown <- send (request "GET" "/nothing" [] "")
             responses <-
@@ -319,7 +317,7 @@ secrecyTests =
             allFail host (ownerToken owner) 500 (named owner "is unavailable")
         , testCase "a corrupt article, for each request that reads it" . withStored $ \host owner -> do
             damage owner "UPDATE article SET title = ' Stored '"
-            forM_ [served | served <- servedRequests, servedStatus served /= 400, (servedPath served, servedStatus served) `notElem` [("/add", 303), ("/delete", 303), ("/link", 200), ("/open", 404), ("/delete-collection", 303)]] $ \served ->
+            forM_ [served | served <- servedRequests, (servedPath served, servedStatus served) `notElem` [("/add", 303), ("/delete", 303), ("/link", 200), ("/open", 404), ("/delete-collection", 303)]] $ \served ->
                 fails host (ownerToken owner) served 500 (named owner "has corrupt data")
         , testCase "a collection that can be read but not written" . withStored $ \host owner -> do
             forM_ ((,) <$> ["article", "capability"] <*> ["INSERT", "UPDATE", "DELETE"]) $ \(table, event) ->

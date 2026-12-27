@@ -18,6 +18,7 @@ module Markup
     , isShown
     , attribute
     , content
+    , contents
     ) where
 
 import Data.ByteString (ByteString)
@@ -85,6 +86,10 @@ content :: Node -> Text
 content = \case
     Element _ _ children -> Text.concat (map content children)
     Content text -> text
+
+-- | What each element with one of these names contains.
+contents :: [Text] -> [Node] -> [Text]
+contents names = map content . elements names
 
 ------------------------------------------------------------------------
 -- Parsing

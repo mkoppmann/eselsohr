@@ -30,6 +30,7 @@ module WebFixtures
     , holdWriteLock
     , holdAfterFirstTransaction
     , overtakenAt
+    , withDatabase
 
       -- * Times
     , day
@@ -103,6 +104,7 @@ import Eselsohr.Web.Form (AddInput (..), AddProblem (..), TitleRule (..), reject
 import Eselsohr.Web.Server qualified as Server
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)
 import GHC.IO.Handle (hDuplicate, hDuplicateTo)
+import GHC.Stack (HasCallStack)
 import ListingModel (listingOf)
 import Network.HTTP.Types (ResponseHeaders, statusCode)
 import Network.Wai (Application, Request, RequestBodyLength (..), defaultRequest, pathInfo, queryString, requestBodyLength, requestHeaders, requestMethod, responseHeaders, responseStatus, responseToStream, setRequestBodyChunks)
@@ -349,7 +351,7 @@ applicationWithTitles find' = Server.application testOrigin ignoreMessages (Just
 testOrigin :: PublicOrigin
 testOrigin = valid (parsePublicOrigin "https://eselsohr.example")
 
-runApplication :: Application -> Request -> IO Exchange
+runApplication :: (HasCallStack) => Application -> Request -> IO Exchange
 runApplication app request = do
     result <- newIORef Nothing
     _ <- app request $ \response -> do
@@ -446,15 +448,15 @@ withUnchangedPage host owner action = do
     ownerPage host owner >>= (@?= before)
     pure result
 
-assertSameResponse :: Exchange -> Exchange -> Assertion
+assertSameResponse :: (HasCallStack) => Exchange -> Exchange -> Assertion
 assertSameResponse expected response =
     (exchangeStatus response, exchangeHeaders response, exchangeBody response)
         @?= (exchangeStatus expected, exchangeHeaders expected, exchangeBody expected)
 
-assertContains :: ByteString -> ByteString -> Assertion
+assertContains :: (HasCallStack) => ByteString -> ByteString -> Assertion
 assertContains html needle = assertBool ("missing " <> Char8.unpack needle) (needle `ByteString.isInfixOf` html)
 
-assertMissing :: ByteString -> ByteString -> Assertion
+assertMissing :: (HasCallStack) => ByteString -> ByteString -> Assertion
 assertMissing html needle = assertBool ("unexpected " <> Char8.unpack needle) . not $ needle `ByteString.isInfixOf` html
 
 ------------------------------------------------------------------------
