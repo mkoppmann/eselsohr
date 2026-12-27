@@ -27,4 +27,3 @@ cabal.project.local~
 # An old checkout can still contain the data of version 1.
 data/
 .env
-result-doc

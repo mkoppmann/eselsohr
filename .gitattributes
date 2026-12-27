@@ -1,2 +1,3 @@
-# scripts/update-nix.sh writes this file, so GitHub folds it in a diff.
+# Scripts and tools write these files, so GitHub folds them in a diff.
 nix/hackage.nix linguist-generated
+nix/eselsohr.nix linguist-generated

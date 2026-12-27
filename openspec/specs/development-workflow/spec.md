@@ -6,7 +6,7 @@ How contributors build, test, and check Eselsohr 2 natively on Linux and macOS, 
 ## Requirements
 
 ### Requirement: One Cabal package
-The repository SHALL contain a single Cabal package, `eselsohr`, which builds and passes its tests with GHC 9.12.5 and Cabal 3.16.1.0.
+The repository SHALL contain a single Cabal package, `eselsohr`, which builds and passes its tests with the versions of GHC and Cabal in `scripts/versions.env`.
 
 #### Scenario: Build and test the package
 - **WHEN** a contributor runs `cabal build all` and `cabal test all --test-show-details=direct` in the root of the repository
@@ -53,7 +53,7 @@ It misses defects in other C code that a package contains, unless an advisory na
 - **THEN** the run fails instead of reporting that it found nothing
 
 ### Requirement: Formatting and linting
-Every Haskell source SHALL pass Fourmolu 0.20.1.0 with the root `fourmolu.yaml` and HLint 3.10 with its default hints, without broad suppressions.
+Every Haskell source SHALL pass Fourmolu with the root `fourmolu.yaml` and HLint with its default hints, without broad suppressions.
 Outside of the tests, HLint also checks with `scripts/module-rules.yaml` which modules may use certain modules and functions, as the [module-authority spec](../module-authority/spec.md) requires.
 A comment or pragma in a module MUST NOT turn these restrictions off.
 
@@ -62,7 +62,7 @@ A comment or pragma in a module MUST NOT turn these restrictions off.
 - **THEN** `scripts/check.sh quality` fails
 
 ### Requirement: Linting of Markdown
-Every Markdown file except for those that OpenSpec generates SHALL pass markdownlint-cli2 0.25.0 with the rules in `.markdownlint-cli2.yaml`.
+Every Markdown file except for those that OpenSpec generates SHALL pass markdownlint-cli2 with the rules in `.markdownlint-cli2.yaml`.
 These allow lines of any length, because every sentence is one line, and HTML only for images.
 Specs get further exceptions for the format of OpenSpec.
 A comment in a file MUST NOT turn a rule off.
