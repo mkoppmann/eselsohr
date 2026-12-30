@@ -184,8 +184,8 @@ A copy of the URL that was sent for a one-time link works until somebody opens i
 
 ### Requirement: Descendant metadata inspection
 Inspecting links SHALL require InspectLinks and show only the links below the presented one, also expired ones.
-Each appears with its name, permissions, scope, deadline, and additions left, whether a one-time link was opened, and the listed link below which it was issued, if any.
-The title of an article to which a link is limited MUST appear only if the holder may read this article.
+Each appears with its name, its place by age among equal names, permissions, scope, deadline, and additions left, whether a one-time link was opened, and the listed link below which it was issued, if any.
+The title of a link’s article MUST appear only if the holder may read it.
 Inspection MUST NOT reveal a bearer URL or anything about the presented link, its ancestors, or its siblings.
 
 #### Scenario: Inspection grants no Read

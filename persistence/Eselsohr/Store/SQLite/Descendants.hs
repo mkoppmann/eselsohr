@@ -10,7 +10,8 @@ A link that is malformed, or that permits more than its parent, fails the whole 
 The presented grant can read the article of a link below it exactly if it can read everything in its own scope, and otherwise the query returns no titles.
 The policy knows nothing about titles, so whether they appear depends only on the query and the check before it.
 
-Links with the same parent are listed from the newest to the oldest, by the order in which their rows were inserted, since no time is stored for them.
+The order in which their rows were inserted says which links are newer, since no time is stored for them.
+Links with the same parent are listed from the newest to the oldest.
 
 'revokeLink' deletes one of these links, and the schema deletes everything below it.
 The policy decides with the path of the link that the same transaction loads.
@@ -24,6 +25,7 @@ module Eselsohr.Store.SQLite.Descendants
     , revokeLink
     ) where
 
+import Control.Monad (zipWithM)
 import Data.Bifunctor (first)
 import Data.Either (isRight)
 import Data.List.NonEmpty qualified as NonEmpty
@@ -78,14 +80,14 @@ selectLinks (InspectionRequest chain mayRead) = do
 
 describeLinks :: ValidChain -> [LinkRow] -> Either StoreError LinkList
 describeLinks chain rows = do
-    links <- corrupt (traverse describeLink rows)
+    links <- corrupt (zipWithM describeLink [0 ..] rows)
     trees <- corrupt (inspectBelow chain fst links)
     pure (LinkList (chainCheckedAt chain) (map (fmap snd) trees))
   where
     corrupt = first (const StoreCorrupt)
 
-describeLink :: LinkRow -> Either CodecError (GrantSnapshot, ListedLink)
-describeLink (LinkRow row title) = do
+describeLink :: Int -> LinkRow -> Either CodecError (GrantSnapshot, ListedLink)
+describeLink rank (LinkRow row title) = do
     StoredGrant grant _ petname <- fromGrantRow row
     name <- traverse fromLinkNameText petname
     target <- case grantScope grant of
@@ -102,6 +104,7 @@ describeLink (LinkRow row title) = do
             , linkExpiresAt = deadline
             , linkOneTime = grantOneTime grant
             , linkAdditionsLeft = grantAdditionsLeft grant
+            , linkRank = rank
             }
         )
 

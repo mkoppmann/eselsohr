@@ -54,8 +54,8 @@ A GET request for the target of a form SHALL receive the page with this form if 
 - **THEN** it receives the invalid-link response instead of a redirect that contains the bearer
 
 ### Requirement: Query parameters
-The query SHALL only select what a page or feed shows, and never more than the grant permits: `all`, `tag`, and `search` select the list of articles, `page` its page or that of the issued links, `article` the article to share, `added` the notice after an addition, `opened` the one after the opening of a one-time link, and `url` and `title` the texts in the add form.
-Of these, only `tag` and `search` have an effect on the feed.
+The query SHALL only select what a page or feed shows, and never more than the grant permits: `all`, `tag`, and `search` select the list of articles, `page` its page or that of the issued links, `article` the article to share, `added`, `opened`, and `revoked` with `name` and `next` the notice after an addition, opening, or revocation, and `url` and `title` the texts in the add form.
+Of these, only `tag` and `search` affect the feed.
 Other parameters are ignored, and no query leads to an error.
 
 #### Scenario: Malformed values
@@ -89,9 +89,9 @@ GET and HEAD requests MUST NOT change stored state, and a HEAD request receives 
 - **THEN** no article, grant, or collection changes
 
 ### Requirement: Server-generated redirects
-After an accepted submission, the server SHALL redirect to an address that it generates itself, which MUST contain nothing from the request besides the bearer or its replacement, the list, its page number, and its limits in normalized and percent-encoded form.
-If a deletion removed the holder’s own grant, it redirects to a public notice, whose address and text contain nothing from the request.
-Only an issued link is shown directly, because a redirect would need the secret of someone else.
+After an accepted submission, the server SHALL redirect to an address that it generates, which MUST contain nothing from the request besides the bearer or its replacement and, normalized and percent-encoded, the list, its page and limits, and a revoked link’s identifier, name, and next link.
+If a deletion removed the holder’s own grant, it leads to a notice, whose address and text contain nothing from the request.
+Only an issued link is shown directly, because a redirect would need its secret.
 
 #### Scenario: Tag with characters that have a meaning in addresses
 - **WHEN** a holder edits an article in the list of the tag `c++ & co#1`
@@ -275,6 +275,15 @@ It refers to the entry of the link below which it was issued, also on another pa
 - **WHEN** a holder opens the third page of a list of 60 links
 - **THEN** it receives the second one
 
+### Requirement: Lost addresses and equal names
+The list of issued links SHALL say that no address can be shown again, and that a link whose address was lost should be revoked and replaced.
+If several links have the same name, or several have none, each of their entries SHALL say how many there are and which place it has among them by age, also if they stand on different pages.
+The descriptions of the controls for assistive technology contain this too.
+
+#### Scenario: Address lost before it was sent
+- **WHEN** an owner creates a link “Anna”, loses its address, creates another link “Anna”, and opens the list
+- **THEN** the entry of the lost link says that it is the oldest of 2 links with the same name
+
 ### Requirement: Descriptions of one-time and limited links
 The response with a new link and its entry in the list of issued links SHALL say whether it is a one-time link, how many articles it can add if this is limited, and, without ReadArticles, that a URL counts too if the collection already contains it, unless none can be added anymore.
 The list also says whether a one-time link was opened, that whoever opened it got a new address, and until it expires, that it should be revoked if this wasn’t the intended person or the new address was lost.
@@ -287,7 +296,6 @@ The list also says whether a one-time link was opened, that whoever opened it go
 Each entry of the list of issued links SHALL offer a holder with RevokeLinks a form, which says how many links end and makes the browser ask for a confirmation.
 Links created below the revoked one after the page was loaded end too, although this number lacks them.
 The page MUST say that a revocation can’t take back what someone has already read or copied.
-Afterward, the browser continues at the next link that remains, or else at the previous one.
 
 #### Scenario: Second submission
 - **WHEN** a holder submits the same revocation again
@@ -300,6 +308,19 @@ Afterward, the browser continues at the next link that remains, or else at the p
 #### Scenario: Holder without RevokeLinks
 - **WHEN** a holder without RevokeLinks submits a revocation
 - **THEN** it receives the invalid-link response, whether the link exists or not
+
+### Requirement: Notice after a revocation
+After a revocation, the browser SHALL continue at a notice before the link that followed in the list, or at the end of a page if this no longer exists, which names the revoked link and says that it no longer works.
+The notice also says how many other links with the same name remain, if there are some.
+There MUST be no notice about a link that the list still contains, whatever the address says.
+
+#### Scenario: Revoke the link of one friend
+- **WHEN** an owner revokes the link “Ben”, which stands between two others
+- **THEN** a notice between these two says that the link “Ben” was revoked, and nothing marks another link
+
+#### Scenario: Address of a revocation that failed
+- **WHEN** a revocation receives 503, because the collection is busy, and the owner then opens the address of this response
+- **THEN** the page shows the link and no notice
 
 ### Requirement: Page of an unopened link
 Every GET request with the bearer of an unopened link to an address that exists for bearers SHALL receive the same page, except for the random value in its form.

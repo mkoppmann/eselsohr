@@ -24,7 +24,7 @@ import Eselsohr.Listing (Limits, View)
 import Eselsohr.Store (GrantSummary)
 import Eselsohr.Web.Offer (coversCollection, mayReadArticles)
 import Eselsohr.Web.Route (Action (..), actionPath, bearerPath, feedAt)
-import Eselsohr.Web.View (renderLimits, renderShared, renderView)
+import Eselsohr.Web.View (Revoked, renderLimits, renderLinksQuery, renderShared, renderView)
 
 listAddress :: Text -> View -> Text
 listAddress bearer view = bearerPath bearer <> renderView view
@@ -38,9 +38,9 @@ returnAddress bearer view grant = \case
     Just identifier | mayReadArticles grant && coversCollection grant -> articleAddress bearer view identifier
     _ -> listAddress bearer view
 
--- | A page of the list of links.
-linksAddress :: Text -> Int -> Text
-linksAddress bearer page = actionPath bearer RevokeLink <> (if page > 1 then "?page=" <> Text.show page else "")
+-- | A page of the list of links, maybe with the notice about a revoked one.
+linksAddress :: Text -> Maybe Revoked -> Int -> Text
+linksAddress bearer revoked page = actionPath bearer RevokeLink <> renderLinksQuery revoked page
 
 -- | The feed of the articles within these limits.
 feedAddress :: Text -> Limits -> Text

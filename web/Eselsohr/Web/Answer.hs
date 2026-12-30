@@ -64,7 +64,7 @@ import Eselsohr.Web.NewLinkPage (renderNewLinkPage)
 import Eselsohr.Web.OpeningPage (renderOpeningPage)
 import Eselsohr.Web.Route (Action (..), Route (..), bearerPath, route)
 import Eselsohr.Web.SharePage (renderSharePage)
-import Eselsohr.Web.View (parseNotices, parseProposed, parseShared, parseView, renderAdded, renderOpened)
+import Eselsohr.Web.View (parseNotices, parseProposed, parseRevoked, parseShared, parseView, renderAdded, renderOpened)
 import Network.HTTP.Types
 import Network.Wai (Request, RequestBodyLength (..), Response, mapResponseHeaders, pathInfo, queryString, requestBodyLength, requestHeaders, requestMethod, responseLBS)
 
@@ -95,7 +95,7 @@ answer origin collections messages web nextChunk request
             showing
                 bearer
                 (\presented -> showLinks (presentedReader presented) (presentedInspector presented) view)
-                (reservedResponse (htmlResponse status200) (ownPage bearer) (uncurry (renderLinksPage bearer (viewPage view))))
+                (reservedResponse (htmlResponse status200) (ownPage bearer) (uncurry (renderLinksPage bearer (viewPage view) (parseRevoked query))))
         Just (DeletionPage bearer) ->
             showing
                 bearer
@@ -144,7 +144,7 @@ answer origin collections messages web nextChunk request
                 outcomeResponse own (createdResponse origin bearer view)
         RevokeLink ->
             submission decodeRevokeForm (submitRevocation grants (presentedRevoker presented)) $
-                \() -> redirect (linksAddress bearer (viewPage view))
+                \() -> redirect (linksAddress bearer (parseRevoked query) (viewPage view))
         DeleteCollection ->
             submission decodeConfirmation (submitCollectionDeletion grants reader (presentedDeleter presented) view) $ \case
                 CollectionDeleted -> redirect "/deleted/collection"
