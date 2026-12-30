@@ -30,10 +30,10 @@ segments = ["b", "B", "token", "add", "edit", "state", "delete", "link", "links"
 documented :: Map (Method, [Text]) Route
 documented =
     Map.fromList $
-        [((method, path), page) | method <- ["GET", "HEAD"], (path, page) <- notices <> concatMap pages segments]
+        [((method, path), page) | method <- ["GET", "HEAD"], (path, page) <- public <> concatMap pages segments]
             <> [(("POST", ["b", bearer, verb]), BearerAction bearer action) | bearer <- segments, (verb, action, _) <- actions]
   where
-    notices = [(["deleted"], DeletionNotice), (["deleted", "collection"], CollectionDeletionNotice)]
+    public = [([], Start), (["deleted"], DeletionNotice), (["deleted", "collection"], CollectionDeletionNotice)]
     pages bearer = (["b", bearer], BearerPage bearer) : [(["b", bearer, verb], page bearer) | (verb, _, page) <- actions]
     -- A form posts to its action, and the page at the same address appears if someone reloads the result.
     actions =

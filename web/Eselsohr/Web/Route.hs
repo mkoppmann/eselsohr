@@ -17,6 +17,7 @@ Description : The route table of the web interface
 > POST /b/<bearer>/links              BearerAction RevokeLink
 > POST /b/<bearer>/delete-collection  BearerAction DeleteCollection
 > POST /b/<bearer>/open               BearerAction OpenLink
+> GET  /                              Start
 > GET  /deleted                       DeletionNotice
 > GET  /deleted/collection            CollectionDeletionNotice
 
@@ -47,6 +48,8 @@ data Route
     | -- | The page with the form that deletes the collection.
       DeletionPage Text
     | BearerAction Text Action
+    | -- | The page for those who open the address of the server without a link.
+      Start
     | DeletionNotice
     | CollectionDeletionNotice
     deriving stock (Eq, Show)
@@ -65,6 +68,7 @@ route method segments = case segments of
                 RevokeLink -> LinksPage bearer
                 DeleteCollection -> DeletionPage bearer
                 _ -> BearerPage bearer
+    [] | readOnly -> Just Start
     ["deleted"] | readOnly -> Just DeletionNotice
     ["deleted", "collection"] | readOnly -> Just CollectionDeletionNotice
     _ -> Nothing

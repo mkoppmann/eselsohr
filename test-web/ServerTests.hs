@@ -57,8 +57,8 @@ pageTests :: TestTree
 pageTests =
     testGroup
         "Pages"
-        [ testCase "the deletion notices and the page of an invalid link" . withServer $ \send ->
-            forM_ [("/deleted", 200, "The article was deleted"), ("/deleted/collection", 200, "Backups of the server can still contain it."), ("/collections", 404, "or what it led to was deleted.")] $ \(path, status, text) -> do
+        [ testCase "the start page, the deletion notices, and the page of an invalid link" . withServer $ \send ->
+            forM_ [("/", 200, "Each collection on this server opens only with a link of its own."), ("/deleted", 200, "The article was deleted"), ("/deleted/collection", 200, "Backups of the server can still contain it."), ("/collections", 404, "or what it led to was deleted.")] $ \(path, status, text) -> do
                 response <- send (request "GET" path [] "")
                 exchangeStatus response @?= status
                 assertContains (exchangeBody response) text
