@@ -82,6 +82,14 @@ pageTests =
             assertPageHeaders head'
             header "Content-Length" head' @?= header "Content-Length" get
             exchangeBody head' @?= ""
+        , testCase "a feed is the same for every Host and forwarded header" . withStored $ \_ reader ->
+            forM_ [([], 200), (["If-None-Match: *"], 304)] $ \(known, status) -> do
+                replies <- forM [("localhost", known), ("evil.example", known <> foreignOrigin)] $ \(host, headers) -> do
+                    (Just reply, "") <- serveLogged (hostOf reader) (servedRequest host headers reader (Served "GET" "/feed" "" status))
+                    assertCommonHeaders reply
+                    exchangeStatus reply @?= status
+                    pure (exchangeBody reply, header "ETag" reply)
+                length (nub replies) @?= 1
         ]
 
 limitTests :: TestTree
@@ -462,6 +470,7 @@ servedRequests =
     , Served "GET" "/links" "" 200
     , Served "GET" "/delete-collection" "" 200
     , Served "GET" "/open" "" 200
+    , Served "GET" "/feed" "" 200
     , Served "GET" "?opened" "" 200
     , Served "POST" "/add" "url=https%3A%2F%2Fexample.com%2Fnew&title=New" 303
     , Served "POST" "/add" "url=https%3A%2F%2Fexample.com%2F1&title=New" 409

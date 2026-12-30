@@ -8,7 +8,7 @@ One pull request with a commit for each task.
   - Goal: the address of the server, which a feed names as its website, doesn’t say that a link is invalid.
   - Scope: a public page and its route.
   - Checks: HTTP tests of the page and the route table.
-- [ ] 1.2 Serve the feed.
+- [x] 1.2 Serve the feed.
   - Goal: a feed reader can follow a link that only reads, and learns nothing else.
   - Scope: the route, `Eselsohr.Web.Feed`, the condition in `Eselsohr.Web.Offer`, the `ETag`, the entry about the end, `docs/security-model.md`, and `docs/architecture.md`.
   - Non-goals: links on the pages.

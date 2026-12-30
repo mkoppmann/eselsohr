@@ -158,6 +158,7 @@ library web
         Eselsohr.Web.Address
         Eselsohr.Web.ArticleItems
         Eselsohr.Web.ArticleLists
+        Eselsohr.Web.Feed
         Eselsohr.Web.Handler
         Eselsohr.Web.NewLinkPage
     hs-source-dirs:   web
@@ -393,6 +394,7 @@ test-suite eselsohr-web-test
         DeletionPageTests
         EditFormTests
         Faults
+        FeedTests
         FlowTests
         FormTests
         Holders

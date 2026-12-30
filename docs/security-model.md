@@ -94,6 +94,17 @@ The number belongs to the link, so everyone who has it shares the additions that
 The transaction that stores an article also decreases the number, so two people can’t both use the last addition.
 Without `ReadArticles`, a URL that the collection already contains counts like a new one, because the number would otherwise reveal it.
 
+## Feeds
+
+A feed reader stores the address of a feed, often on the server of somebody else, and this address contains a link.
+So only a link that permits reading the whole collection and nothing else has a feed.
+Whoever runs the feed reader can still read the collection with it, also what is added later, until the link expires or is revoked.
+If each feed reader has a link of its own, revoking one doesn’t affect the others.
+
+Feed readers show parts of a feed to others, for example a shared entry.
+Apart from what the articles contain, a feed therefore contains neither its own address nor the identifiers of the collection and the articles, but hashes of these identifiers.
+It tells at what time an article was added, while the page shows only the day.
+
 ## Keeping links secret
 
 A link is an address, so it could end up wherever addresses are stored or sent:

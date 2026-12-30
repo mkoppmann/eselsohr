@@ -9,6 +9,7 @@ Description : The route table of the web interface
 > GET  /b/<bearer>/link               SharePage
 > GET  /b/<bearer>/links              LinksPage
 > GET  /b/<bearer>/delete-collection  DeletionPage
+> GET  /b/<bearer>/feed               Feed
 > POST /b/<bearer>/add                BearerAction AddArticle
 > POST /b/<bearer>/edit               BearerAction EditArticle
 > POST /b/<bearer>/state              BearerAction ChangeReadState
@@ -47,6 +48,8 @@ data Route
       LinksPage Text
     | -- | The page with the form that deletes the collection.
       DeletionPage Text
+    | -- | The newest articles for feed readers.
+      Feed Text
     | BearerAction Text Action
     | -- | The page for those who open the address of the server without a link.
       Start
@@ -60,6 +63,7 @@ data Action = AddArticle | EditArticle | ChangeReadState | DeleteArticle | Issue
 route :: Method -> [Text] -> Maybe Route
 route method segments = case segments of
     ["b", bearer] | readOnly -> Just (BearerPage bearer)
+    ["b", bearer, "feed"] | readOnly -> Just (Feed bearer)
     ["b", bearer, name]
         | method == "POST" -> BearerAction bearer <$> actionNamed name
         | readOnly ->

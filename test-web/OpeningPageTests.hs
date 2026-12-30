@@ -208,7 +208,7 @@ addressesOf :: Holder -> [Request]
 addressesOf holder =
     [ (requestTo holder (path <> query)){requestMethod = method}
     | method <- ["GET", "HEAD"]
-    , path <- ["", "/add", "/edit", "/state", "/delete", "/link", "/links", "/delete-collection", "/open"]
+    , path <- ["", "/add", "/edit", "/state", "/delete", "/link", "/links", "/delete-collection", "/open", "/feed"]
     , query <- ["", "?opened&all&url=https://example.com/", "?opening=" <> opening 1]
     ]
 
