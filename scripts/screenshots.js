@@ -150,6 +150,16 @@ const states = {
   'shared-': async (page, owner) => {
     await page.goto(await issue(owner, 'Book club', 7, 'read'))
   },
+  'feed-': async (page, owner) => {
+    await page.goto(await issue(owner, 'Book club', 7, 'read'))
+    await chooseTag(page, 'history')
+    const feed = page.getByRole('link', { name: 'Feed of new articles that match your search' })
+    await feed.scrollIntoViewIfNeeded()
+    const response = await fetch(new URL(await feed.getAttribute('href'), owner))
+    assert.equal(response.headers.get('content-type'), 'application/atom+xml; charset=utf-8')
+    const problem = await page.evaluate((xml) => new DOMParser().parseFromString(xml, 'application/xml').querySelector('parsererror')?.textContent, await response.text())
+    assert.equal(problem, undefined, 'the browser can’t parse the feed')
+  },
   // The contributor submits a stored URL, whose receipt is the same, because a new one would take the last free place.
   'contribute-': async (page, owner) => {
     await page.getByRole('button', { name: 'Share this collection' }).click()

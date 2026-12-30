@@ -55,6 +55,14 @@ holderTests =
                 page `lacks` ["Feed", "feed", "<link"]
                 openAt holder "/feed" >>= assertSameResponse page
                 openAt holder "/feed?all" >>= \response -> openAt holder "?all" >>= (`assertSameResponse` response)
+        , testCase "the page of the link leads to the feed in its head and its text, with the tag and the searched text of its list" . withReader $ \owner reader -> do
+            store owner [(if even number then tagged "c++ & c" else id) (numberedArticle number) | number <- [1 .. 120]]
+            forM_ [("", ""), ("?all&page=2", ""), ("?tag=c%2B%2B%20%26%20c&page=2", "?tag=c%2B%2B%20%26%20c"), ("?all&search=article+1&tag=c%2B%2B%20%26%20c", "?tag=c%2B%2B%20%26%20c&search=article%201")] $ \(query, limits) -> do
+                page <- pageOf <$> openAt reader query
+                let feed = "/b/" <> bearerOf reader <> "/feed" <> limits
+                [link | Element "link" link _ <- elements ["link"] page] @?= [[("rel", "alternate"), ("type", "application/atom+xml"), ("href", feed)]]
+                [text' | link <- elements ["a"] page, attribute "href" link == Just feed, let { text' = content link }] @?= ["Feed of new articles" <> (if limits == "" then "" else " that match your search")]
+                filter ("feed reader" `Text.isInfixOf`) (contents ["p"] page) @?= ["Copy the address of this feed into a feed reader to learn about new articles. Whoever runs the feed reader can then read this collection too."]
         , testCase "an expired, revoked, or unknown link is denied" . withOwner $ \owner -> do
             expired <- addLink owner (permitting [ReadArticles]){until = day 1}
             revoked <- addLink owner (permitting [ReadArticles])
