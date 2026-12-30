@@ -116,7 +116,10 @@ If a task is blocked, record what is missing and take the next one.
 
 ### Pull requests
 
-Each task gets its own branch from the default branch, with a short kebab-case name, and one pull request that a person can review in about ten minutes.
+Each pull request appears in the feed of everyone who follows the author, so open few of them.
+A complete feature gets one branch from the default branch, with a short kebab-case name, and one pull request with its plan, its tasks, and the archived change.
+Each task is at least one commit, which a person can review in about ten minutes.
+Collect small fixes in the pull request of a feature or in one of their own, and only repair the default branch at once.
 
 1. Run `scripts/check.sh`, which is also what CI runs. If the change replaces tests, let `scripts/check.sh mutations` break the code in the ways that the old ones caught, and show that the new ones fail.
 2. Let a subagent with a fresh context review the diff. It gets the spec and this file, but not the reasoning behind the change.
@@ -146,7 +149,7 @@ After the answer, write the result with its reason into the `design.md` of its c
 ### Failures and waiting
 
 - Read the error and fix its cause. Repeating the same command more than twice is not a fix.
-- Note what failed or cost time in the project memory, in one sentence. Whatever is there twice gets its own pull request before the next task, preferably with a script or a check.
+- Note what failed or cost time in the project memory, in one sentence. Fix the cause of whatever is there twice before the next task, preferably with a script or a check.
 - Run long builds in the background with a log file and a timeout. `scripts/check.sh` builds a copy, so you can go on editing. While CI runs, do something else or end the turn.
 - Put `timeout 60` before any short command that could wait, such as a server, `ghc` in a pipe, or a `cat` with a variable, and quote its variables.
 - Push unfinished work regularly, since a cloud sandbox can disappear between turns.
