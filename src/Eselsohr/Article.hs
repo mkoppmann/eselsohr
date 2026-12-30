@@ -26,6 +26,7 @@ module Eselsohr.Article
     , Tags
     , noTags
     , parseTags
+    , firstTags
     , renderTags
     , tagList
 
@@ -41,6 +42,8 @@ module Eselsohr.Article
     ) where
 
 import Data.Char (isControl, isSpace)
+import Data.Containers.ListUtils (nubOrd)
+import Data.Either (partitionEithers)
 import Data.Ix (inRange)
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -154,6 +157,13 @@ parseTags input
     | otherwise = do
         tags <- Set.fromList <$> sequence (filter (/= Left EmptyTag) (map mkTag (Text.split (== ',') input)))
         if Set.size tags > 10 then Left TooManyTags else Right (Tags tags)
+
+-- | The first 10 valid tags of a text that nobody can correct, and whether it contains any others.
+firstTags :: Text -> (Tags, Bool)
+firstTags input = (Tags (Set.fromList kept), any (/= EmptyTag) errors || not (null others))
+  where
+    (errors, tags) = partitionEithers (map mkTag (Text.split (== ',') input))
+    (kept, others) = splitAt 10 (nubOrd tags)
 
 renderTags :: Tags -> Text
 renderTags = Text.intercalate ", " . map renderTag . tagList
