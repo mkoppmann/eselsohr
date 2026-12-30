@@ -76,6 +76,7 @@ The forms that change an article contain the revision that their page showed, so
 Only a deletion ignores the revision.
 
 The operations on one collection run one after another, and each link has only one place in this [order](../runtime/Eselsohr/Store/Runtime/Turns.hs), so a busy link delays each operation of another one by at most one of its own.
+An import or an export of all articles needs more memory than a page, so only two of them [run at the same time](../web/Eselsohr/Web/Transfers.hs).
 
 The other commands work on the same files, also while the server runs.
 Only `restore` and `cleanup` need the collections for themselves, because they replace and remove files, and a [lock](../persistence/Eselsohr/Store/SQLite/Lock.hs) makes sure of this.

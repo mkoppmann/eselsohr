@@ -100,7 +100,10 @@ let
   withPort =
     let
       websites = (configure { services.eselsohr.listen = "[::1]:7000"; }).services.${proxy}.virtualHosts;
-      read = website: website.extraConfig + (website.locations."/".extraConfig or "");
+      read =
+        website:
+        website.extraConfig
+        + lib.concatMapStrings (location: location.extraConfig) (lib.attrValues website.locations or { });
     in
     lib.concatMapStrings read (lib.attrValues websites);
 
@@ -456,6 +459,19 @@ pkgs.testers.runNixOSTest {
         send(f"POST {query} HTTP/1.1\\r\\n{host}Content-Length: 100\\r\\n\\r\\nurl=", 443, "links.example.org")
         server.succeed(one_connection, "systemctl kill --signal=CONT eselsohr.service")
 
+    with subtest("An imported file can be larger than other forms, and passes on while it arrives"):
+        client.succeed(
+            "echo '<!DOCTYPE NETSCAPE-Bookmark-file-1><A HREF=https://example.org/imported>Imported</A>' >/tmp/bookmarks",
+            "head --bytes=15M /dev/zero >>/tmp/bookmarks",
+            "head --bytes=17M /dev/zero >/tmp/larger-file",
+        )
+        server.succeed("touch /root/before")
+        assert "1 article was added" in client.succeed(curl(f"--fail --form file=@/tmp/bookmarks {owner}/import"))
+        t.assertEqual(status(f"--form file=@/tmp/larger-file {owner}/import"), "413")
+        t.assertEqual(status(f"--form file=@/tmp/bookmarks {owner}/imports"), "413")
+        # Eselsohr rejects this link long before the file has arrived.
+        t.assertEqual(status(f"--limit-rate 50k --max-time 30 --form file=@/tmp/bookmarks {owner}x/import"), "404")
+
     with subtest("A client can leave before it has received the whole page"):
         article = f"--data url=https://example.org/$number --data title={'%22' * 490}"
         client.succeed(f"for number in $(seq 30); do {curl(f'--fail {article} {owner}/add')}; done")
@@ -467,9 +483,8 @@ pkgs.testers.runNixOSTest {
             server.wait_until_succeeds(interrupted, timeout=datetime.timedelta(seconds=30))
 
     if proxy == "nginx":
-        with subtest("nginx keeps forms and the pages for a slow browser in its memory"):
+        with subtest("nginx writes no form, no imported file, and no page for a slow browser to a temporary file"):
             # A temporary file changes the time of its directory, even once it is deleted.
-            server.succeed("touch /root/before")
             t.assertEqual(status(f"--data-binary @/tmp/full {owner}/add"), "422")
             t.assertEqual(status(f"--limit-rate 1k --max-time 10 {owner}"), "200")
             directories = server.succeed("find /tmp /var -type d -path '*nginx*' '(' -name '*proxy*' -o -name '*client_body*' ')'").split()

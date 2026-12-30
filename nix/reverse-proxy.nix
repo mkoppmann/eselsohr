@@ -108,7 +108,9 @@ in
           extraConfig =
             lib.concatMapStrings (name: "${name} off;\n") compressions
             + nginxSettings (block nginxFile "" "server") "    location /";
-          locations."/".extraConfig = adapt (block nginxFile "    " "location /");
+          locations = lib.genAttrs [ "/" "~ ^/b/[^/]+/import$" ] (path: {
+            extraConfig = adapt (block nginxFile "    " "location ${path}");
+          });
         };
       };
     };

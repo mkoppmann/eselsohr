@@ -5,6 +5,7 @@
 
 Eselsohr, German for dog-ear, is a self-hostable bookmark manager for web articles.
 Read them later or share access to your collection, which contains their URLs, titles, and tags, but not their text.
+You can import the bookmarks of a browser or another bookmark manager, and export them again.
 It’s meant as a research playground and showcase for [capability-based security](https://en.wikipedia.org/wiki/Capability-based_security) in web applications, so don’t use it in production.
 
 [Version 1](https://github.com/mkoppmann/eselsohr/tree/0ea57063ffea77251e83331b81a1fe87cf4294f0) shows the code base before LLMs touched it, and Eselsohr can’t open its collections.

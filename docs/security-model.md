@@ -125,6 +125,7 @@ A link for each device, which expires and can be revoked, is therefore safer tha
 - Titles, URLs, tags, and names have types of their own, which only accept valid values, and the pages escape them.
 - The text of all SQL statements is fixed, and values are only passed as parameters.
 - Rows from a file are validated again, and a malformed grant permits nothing.
+- The entries of an imported file have to fulfill the same rules as a submitted form, and the server only reads this file if the link permits the import.
 
 If an article is added without a title, the server requests a page that somebody else chose, which could lead it to an internal service.
 Therefore, [`Visit`](../src/Eselsohr/Fetch/Visit.hs) and [`Address`](../src/Eselsohr/Fetch/Address.hs) check each URL and all addresses of its host, also for every redirect, and only a checked address is connected to.
@@ -139,6 +140,6 @@ A server in the operator’s network that has a public address still looks like 
 - The operator can read and change every collection, and so can an attacker who controls the process or the data directory.
   Types and separate files only limit mistakes.
   The NixOS module, the service for systemd, and the container keep such a process from changing other files, but not from using the network.
-- The server can’t tell clients apart, so its limits for articles, links, connections, and fetches apply to all of them together.
+- The server can’t tell clients apart, so its limits for articles, links, connections, fetches, and imports apply to all of them together.
   Limiting a single client is left to the [reverse proxy](operating.md#reverse-proxy), which nginx does and Caddy doesn’t.
 - If the clock of the server is set back, expired links work again.
