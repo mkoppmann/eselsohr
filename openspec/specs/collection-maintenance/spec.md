@@ -1,7 +1,7 @@
 # collection-maintenance Specification
 
 ## Purpose
-How an operator backs up, restores, exports, and cleans up collections and replaces their owner links with commands of the executable, and how these commands and the running application stay out of each other’s way.
+How an operator backs up, restores, and cleans up collections and replaces their owner links with commands of the executable, and how these commands and the running application stay out of each other’s way.
 
 ## Requirements
 
@@ -41,9 +41,9 @@ The guidance SHALL show how to keep a file that `backup` refuses before a restor
 - **THEN** its message recommends restoring a backup, and deleting the file only if there is none
 
 ### Requirement: Commands beside the running application
-Backups, exports, and root resets SHALL work while the application runs, and leave it and its other collections usable.
-Backups and exports MUST hold a lock of the stored collection only while they copy it, and never while they check the copy or wait for their output.
-If the application blocks the collection, each of these commands waits for a limited time and then fails without output or changes.
+Backups and root resets SHALL work while the application runs, and leave it and its other collections usable.
+A backup MUST hold a lock of the stored collection only while it copies it, and never while it checks the copy or waits for its output.
+If the application blocks the collection, either of these commands waits for a limited time and then fails without output or changes.
 
 #### Scenario: Slow destination
 - **WHEN** a backup waits because nobody reads its output
@@ -100,8 +100,8 @@ This check doesn’t decode articles and grants, so it accepts malformed ones th
 - **THEN** the command fails and writes nothing to standard output
 
 ### Requirement: Collection after a backup
-Backups and exports MUST NOT change the articles and grants of the stored collection.
-`backup` and `export` only change its file where SQLite does this for every program that opens it: it undoes an interrupted transaction, and moves a write-ahead log, which Eselsohr doesn’t create, into the file.
+A backup MUST NOT change the articles and grants of the stored collection.
+`backup` only changes its file where SQLite does this for every program that opens it: it undoes an interrupted transaction, and moves a write-ahead log, which Eselsohr doesn’t create, into the file.
 Operator guidance MUST NOT offer copying the file of a collection in use as a backup.
 
 #### Scenario: Backup after an interrupted write
@@ -281,40 +281,6 @@ Preventing this needs external trusted state, as for revoked links, and operator
 - **WHEN** a backup taken before the opening of a one-time link is restored
 - **THEN** the list shows the link as not opened, and whoever has the sent URL can open it
 
-### Requirement: Article-only export
-An export SHALL write all articles of one collection, in the state between two transactions, to standard output as a file that browsers and bookmark managers can import.
-It contains the title, the URL, the tags, the read state, and the time of the addition in whole seconds of each article, unread and read ones in two folders and the newest first.
-It MUST NOT contain anything about grants, or the identifiers of the collection and its articles.
-Not every program keeps the folders and the tags.
-
-#### Scenario: Export a collection
-- **WHEN** the operator exports the articles of a collection that the application is using
-- **THEN** the export contains every article that was stored before the command started, and nothing about the grants of the collection
-
-#### Scenario: Collection without articles
-- **WHEN** the operator exports a new collection
-- **THEN** the export is a file without bookmarks
-
-### Requirement: Complete exports
-Before its first output, an export SHALL check a copy of the collection like a backup does and validate every article, and fail without output if one of these fails, so that no article is missing without a message.
-If its output fails, it MUST end with a failing status, because a program may import an incomplete file without noticing.
-Eselsohr can’t import an export.
-
-#### Scenario: Deleted collection
-- **WHEN** the operator exports a collection that its owner deleted
-- **THEN** the command fails, says that the collection has no owner link, and writes nothing to standard output
-
-#### Scenario: Malformed article
-- **WHEN** one of the stored articles can’t be decoded
-- **THEN** the command fails and writes nothing to standard output
-
-### Requirement: Texts in an export
-The texts of an article MUST NOT add another bookmark, a folder, or other markup to an export.
-
-#### Scenario: Text that looks like markup
-- **WHEN** the title of an article contains HTML that ends its bookmark and begins another one
-- **THEN** the export contains one bookmark for this article, whose title is this text
-
 ### Requirement: Root reset
 An operator command SHALL revoke every grant of a collection, also malformed ones, and issue a new root grant in the same transaction, with the write settings of protected operations.
 It shows the new owner URL once on standard output, while storage MUST keep only the hash of its secret, and the articles stay unchanged.
@@ -380,13 +346,13 @@ The command on NixOS SHALL name the directory of the daily backups, which it can
 - **WHEN** the operator runs the documented command for the container while the directory of the backups is missing
 - **THEN** the second container doesn’t start, and nothing is removed
 
-### Requirement: Commands of a deployed application
-The NixOS module SHALL install commands that back up, restore, and export a collection, reset its owner, and clean up, which only root can run, with the user, the configuration, and the restrictions of the service.
+### Requirement: Commands of an installation
+The NixOS module SHALL install commands that back up and restore a collection, reset its owner, and clean up, which only root can run, with the user, the configuration, and the restrictions of the service.
 The container image SHALL allow the same in the running container, or in a second one with its volume if a command needs the lock alone.
 Input and output MUST NOT appear in the journal or a container’s log, and a failure MUST reach the operator with its message and a failing status.
 
-#### Scenario: Backup and export
-- **WHEN** the operator backs up or exports a collection while the service or the container runs
+#### Scenario: Backup
+- **WHEN** the operator backs up a collection while the service or the container runs
 - **THEN** the output contains its articles, and the journal or the log of the container contains none of them
 
 #### Scenario: Reset

@@ -97,7 +97,7 @@ An addition never gives the holder a way to read articles, not even its own.
 ### Requirement: Collection quota
 The operator sets one quota for all collections, the number of articles that each can hold, and one that has reached it is full until it is below it again.
 Unless the link is used up, a permitted and valid addition to a full collection MUST store and fetch nothing, and its response SHALL say that the collection is full, the same for a stored and a new URL.
-The quota never restricts anything else or deletes an article, even if the operator lowers it or restores a backup with more articles.
+Besides, the quota only limits imports, and it never deletes an article, even if the operator lowers it or restores a backup with more.
 
 #### Scenario: Last free place
 - **WHEN** two additions with different URLs compete for the last free place

@@ -27,6 +27,9 @@ One pull request for all of them, with at least one commit for each.
 
 ## 2. Exit
 
-- [ ] 2.1 Try the import with files of other programs, compare it with the specs, and archive the change.
+- [x] 2.1 Try the import with files of other programs, compare it with the specs, and archive the change.
   - Scope: files in the formats of Firefox, Chromium, and linkding; how long an import of 5,000 articles blocks others; the memory of two transfers.
   - Checks: `scripts/check.sh`.
+  - Unverified, since everything ran on one machine:
+    - real exports of Firefox, Chromium, and linkding, because the files in the tests only imitate them
+    - real phones, and Safari
