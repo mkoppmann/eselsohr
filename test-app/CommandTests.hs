@@ -23,7 +23,7 @@ commandTests =
         [ testCase "--version prints the name and the version" $ do
             run [] ["--version"] >>= (@?= Finished ExitSuccess "eselsohr 2.0.0\n" "")
         , testCase "other arguments print the usage" $ do
-            let usage = "Usage: eselsohr serve | eselsohr create-collection | eselsohr backup COLLECTION | eselsohr backup-all [--days DAYS] DIRECTORY | eselsohr export COLLECTION | eselsohr reset-owner COLLECTION | eselsohr restore [--replace COLLECTION] | eselsohr cleanup [--backups DIRECTORY] | eselsohr --version"
+            let usage = "Usage: eselsohr serve | eselsohr create-collection | eselsohr backup COLLECTION | eselsohr backup-all [--days DAYS] DIRECTORY | eselsohr reset-owner COLLECTION | eselsohr restore [--replace COLLECTION] | eselsohr cleanup [--backups DIRECTORY] | eselsohr --version"
             forM_ otherArguments $ \arguments -> run [] arguments >>= (@?= (arguments, failed usage)) . (arguments,)
         , testCase "an unusable configuration starts nothing and creates nothing" . withSystemTempDirectory "eselsohr-executable" $ \directory -> do
             let empty = directory </> "empty"
@@ -72,7 +72,7 @@ commandTests =
   where
     otherArguments =
         [[], ["--help"], ["--version", "extra"], ["serve", "extra"], ["create-collection", "extra"]]
-            <> [["backup"], ["backup", someCollection, "extra"], ["export"], ["export", someCollection, "extra"], ["reset-owner"], ["reset-owner", someCollection, "extra"]]
+            <> [["backup"], ["backup", someCollection, "extra"], ["reset-owner"], ["reset-owner", someCollection, "extra"]]
             <> [["backup-all"], ["backup-all", "--days"], ["backup-all", "--days", "30"], ["backup-all", "directory", "extra"], ["backup-all", "--days", "30", "directory", "extra"]]
             <> [["restore", someCollection], ["restore", "--replace"], ["restore", "--replace", someCollection, "extra"]]
             <> [["cleanup", "directory"], ["cleanup", "--backups"], ["cleanup", "--backups", "directory", "extra"]]

@@ -29,7 +29,6 @@ module Eselsohr.Store.SQLite.Articles
 
       -- * Reading articles
     , readArticle
-    , articleColumns
 
       -- * Listing articles
     , listArticles

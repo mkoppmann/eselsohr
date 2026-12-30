@@ -9,7 +9,7 @@ One pull request for all of them, with at least one commit for each.
   - Scope: the counterpart of `renderBookmarkFile` in the domain, and the character references, which it shares with the titles of pages.
   - Checks: a property that reads every export again; tables of odd files, such as missing quotes and end tags, other cases of names, and invalid values; the time for large files without a single valid tag, and for numbers with thousands of digits.
   - Execution: a second reviewer tries to lose a bookmark without a message, and to make the function slow.
-- [ ] 1.2 Remove the command `export`.
+- [x] 1.2 Remove the command `export`.
   - Scope: the program, the NixOS module, the test of the container, and the guide for operators. The function that writes the file stays.
   - Checks: the usage of the executable, and the workflow `nix`.
 - [ ] 1.3 Read and import all articles of a collection through the Store.

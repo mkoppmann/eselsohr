@@ -12,7 +12,6 @@ import BackupTests (backupTests)
 import CleanupTests (cleanupTests)
 import CommandTests (commandTests)
 import CreationTests (creationTests)
-import ExportTests (exportTests)
 import LockTests (lockTests)
 import ResetTests (resetTests)
 import RestoreTests (restoreTests)
@@ -24,4 +23,4 @@ import Test.Tasty (localOption, testGroup)
 import Test.Tasty.Runners (NumThreads (..))
 
 main :: IO ()
-main = suiteMain . localOption (NumThreads 1) $ testGroup "Executable" [commandTests, creationTests, serveTests, stopTests, backupTests, storedBackupTests, exportTests, resetTests, restoreTests, cleanupTests, lockTests]
+main = suiteMain . localOption (NumThreads 1) $ testGroup "Executable" [commandTests, creationTests, serveTests, stopTests, backupTests, storedBackupTests, resetTests, restoreTests, cleanupTests, lockTests]

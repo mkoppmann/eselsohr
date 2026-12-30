@@ -98,7 +98,7 @@ let
       ) unit
     );
 
-  # systemd passes the standard input and output of a command to the unit, so a restore can read its backup, and neither the owner URL nor a backup or an export reaches the journal.
+  # systemd passes the standard input and output of a command to the unit, so a restore can read its backup, and neither the owner URL nor a backup reaches the journal.
   # With another type of service, a backup that systemd stops early would count as a success.
   commandIn =
     unit: name: description: arguments:
@@ -172,7 +172,6 @@ in
       (command "eselsohr-create-collection" "Create an Eselsohr collection" "create-collection")
       (command "eselsohr-backup" "Back up an Eselsohr collection" ''backup "$@"'')
       (command "eselsohr-restore" "Restore an Eselsohr collection" ''restore "$@"'')
-      (command "eselsohr-export" "Export the articles of an Eselsohr collection" ''export "$@"'')
       (command "eselsohr-reset-owner" "Reset the owner of an Eselsohr collection" ''reset-owner "$@"'')
       # It also looks for backups if the daily ones are off, because older ones can remain.
       (commandIn cleanup "eselsohr-cleanup" "Remove deleted Eselsohr collections"

@@ -81,7 +81,6 @@ library persistence
         Eselsohr.Store.SQLite.Create
         Eselsohr.Store.SQLite.Delete
         Eselsohr.Store.SQLite.Descendants
-        Eselsohr.Store.SQLite.Export
         Eselsohr.Store.SQLite.Grants
         Eselsohr.Store.SQLite.Holder
         Eselsohr.Store.SQLite.Links
@@ -307,7 +306,6 @@ test-suite eselsohr-sqlite-test
         CreateTests
         DescendantTests
         EditTests
-        ExportTests
         FetchedAdditionTests
         LinkTests
         LinkTree
@@ -455,7 +453,6 @@ test-suite eselsohr-app-test
         CommandTests
         CreationTests
         Executable
-        ExportTests
         LockTests
         ResetTests
         RestoreTests

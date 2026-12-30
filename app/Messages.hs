@@ -14,7 +14,6 @@ module Messages
       -- * Copying collections
     , backupFailure
     , storingFailure
-    , exportFailure
 
       -- * Replacing and removing collections
     , restoreFailure
@@ -31,7 +30,6 @@ import Eselsohr.Store.SQLite.Check (CopyError (..))
 import Eselsohr.Store.SQLite.Cleanup (Cleaned (..), CleanupError (..), CleanupProblem)
 import Eselsohr.Store.SQLite.Cleanup qualified as Cleanup
 import Eselsohr.Store.SQLite.Create (CreateError (..))
-import Eselsohr.Store.SQLite.Export (ExportError (..))
 import Eselsohr.Store.SQLite.Lock (LockError (..))
 import Eselsohr.Store.SQLite.Open (OpenError (..))
 import Eselsohr.Store.SQLite.Reset (ResetError (..))
@@ -97,12 +95,6 @@ storingFailure collection = \case
   where
     name = renderCollectionId collection
     missing reason = "There is no new backup of collection " <> name <> ". " <> reason
-
-exportFailure :: ExportError -> Text
-exportFailure err =
-    "Nothing was exported. " <> case err of
-        CopyFailed reason -> uncopied reason
-        MalformedArticle -> damaged
 
 ------------------------------------------------------------------------
 -- Replacing and removing collections

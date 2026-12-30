@@ -146,7 +146,7 @@ within message action = timeout 15000000 action >>= maybe (assertFailure message
 
 -- | The arguments of every command that opens collections.
 collectionCommands :: [[String]]
-collectionCommands = [["serve"], ["create-collection"], ["backup", someCollection], ["backup-all", "."], ["export", someCollection], ["reset-owner", someCollection], ["restore"], ["cleanup"]]
+collectionCommands = [["serve"], ["create-collection"], ["backup", someCollection], ["backup-all", "."], ["reset-owner", someCollection], ["restore"], ["cleanup"]]
 
 ------------------------------------------------------------------------
 -- Variables

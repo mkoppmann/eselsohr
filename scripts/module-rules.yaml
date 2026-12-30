@@ -90,8 +90,8 @@
     within: [Eselsohr.Store.SQLite.Backup, Eselsohr.Store.SQLite.Cleanup, Eselsohr.Store.SQLite.Create, Eselsohr.Store.SQLite.Holder, Eselsohr.Store.SQLite.Open, Eselsohr.Store.SQLite.Reset, Eselsohr.Store.SQLite.Restore]
     message: An operation for a link gets a holder instead of a connection.
 
-  - name: [allArticles, resetOwner, withBackup, withCheckedCopy, withSeparateBackup]
-    within: [Main, Eselsohr.Store.SQLite.Backup, Eselsohr.Store.SQLite.BackupDirectory, Eselsohr.Store.SQLite.Export, Eselsohr.Store.SQLite.Reset]
+  - name: [resetOwner, withBackup, withSeparateBackup]
+    within: [Main, Eselsohr.Store.SQLite.Backup, Eselsohr.Store.SQLite.BackupDirectory, Eselsohr.Store.SQLite.Reset]
     message: Only commands of the operator read or change a collection without a check of a grant.
 
   - name: oneWayCoercibleTrustMe

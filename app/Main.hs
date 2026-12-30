@@ -4,13 +4,13 @@ Description : Command entry point
 
 Every command except @--version@ loads the configuration from the environment and locks the collections directory with "Eselsohr.Store.SQLite.Lock".
 @restore@ and @cleanup@ hold this lock alone, while the others share it and can run at the same time.
-An old SQLite, or a problem with the configuration, the directory, or the listener, ends a command with a failing exit status, before it changes a collection, writes a backup or an export, or serves a request.
+An old SQLite, or a problem with the configuration, the directory, or the listener, ends a command with a failing exit status, before it changes a collection, writes a backup, or serves a request.
 
 @serve@ ends with a successful status at most nine seconds after SIGTERM or SIGINT, of which running requests have six to end.
 For fetching titles, it trusts the authorities whose certificates the system has at the start, or the variables @SSL_CERT_FILE@ and @SSL_CERT_DIR@ name.
 
 A command that can’t print an owner URL fails and names the collection, because nobody can open it without this URL.
-What arrived of an incomplete backup or export remains where it was written, although the command fails.
+What arrived of an incomplete backup remains where it was written, although the command fails.
 A problem with one collection doesn’t stop @backup-all@ or @cleanup@, but leads to a failing exit status.
 -}
 module Main (main) where
@@ -27,7 +27,6 @@ import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
 import Data.Time (getCurrentTime)
 import Data.X509.CertificateStore (isEmptyCertificateStore)
-import Eselsohr.BookmarkFile (renderBookmarkFile)
 import Eselsohr.Config (Config (..), PublicOrigin, bearerUrl, collectionsDirectory, loadConfig, ownVariables, parsePositive, publicHost, renderConfigError, settingText)
 import Eselsohr.Fetch.Connect (Connector, newConnector)
 import Eselsohr.Fetch.Http (publicWeb)
@@ -41,7 +40,6 @@ import Eselsohr.Store.SQLite.BackupDirectory (backUpAll)
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, renderBearer)
 import Eselsohr.Store.SQLite.Cleanup (cleanUp)
 import Eselsohr.Store.SQLite.Create (createCollection)
-import Eselsohr.Store.SQLite.Export (allArticles)
 import Eselsohr.Store.SQLite.Lock (ExclusiveLock, holdExclusiveLock, holdSharedLock)
 import Eselsohr.Store.SQLite.Open (CollectionDirectory, isLibrarySupported, mkCollectionDirectory)
 import Eselsohr.Store.SQLite.Reset (resetOwner)
@@ -76,14 +74,13 @@ main = do
         ["backup", Argument identifier] -> collectionNamed identifier >>= backup
         ["backup-all", Argument directory] | not ("-" `Text.isPrefixOf` settingText directory) -> backupAll 30 directory
         ["backup-all", "--days", Argument days, Argument directory] -> numberOfDays days >>= (`backupAll` directory)
-        ["export", Argument identifier] -> collectionNamed identifier >>= export
         ["reset-owner", Argument identifier] -> collectionNamed identifier >>= resetOwnerUrl
         ["restore"] -> restore Nothing
         ["restore", "--replace", Argument identifier] -> collectionNamed identifier >>= restore . Just
         ["cleanup"] -> cleanup Nothing
         ["cleanup", "--backups", Argument directory] -> cleanup (Just directory)
         _ -> do
-            hPutStrLn stderr "Usage: eselsohr serve | eselsohr create-collection | eselsohr backup COLLECTION | eselsohr backup-all [--days DAYS] DIRECTORY | eselsohr export COLLECTION | eselsohr reset-owner COLLECTION | eselsohr restore [--replace COLLECTION] | eselsohr cleanup [--backups DIRECTORY] | eselsohr --version"
+            hPutStrLn stderr "Usage: eselsohr serve | eselsohr create-collection | eselsohr backup COLLECTION | eselsohr backup-all [--days DAYS] DIRECTORY | eselsohr reset-owner COLLECTION | eselsohr restore [--replace COLLECTION] | eselsohr cleanup [--backups DIRECTORY] | eselsohr --version"
             exitFailure
 
 -- | The bytes of an argument, which are equal to a string literal in UTF-8, whatever the locale is.
@@ -257,13 +254,6 @@ backupAll days target = do
     unless (null problems) exitFailure
   where
     unreadable = "Nothing was backed up, because the directory for the backups or the one of the collections cannot be read."
-
-export :: CollectionId -> IO ()
-export collection = do
-    (_, directory, _) <- shareCollections
-    articles <- allArticles commandWait directory collection >>= orStop exportFailure
-    try @IOException (writeOutput (renderBookmarkFile articles))
-        >>= orStop (const "The articles could not be written completely. Delete what was written.")
 
 -- | Write to standard output and close it, because some file systems report only then that something is missing, and GHC would ignore it at the end of the process.
 writeOutput :: Lazy.ByteString -> IO ()

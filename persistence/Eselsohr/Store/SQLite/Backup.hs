@@ -1,15 +1,15 @@
 {- |
 Module      : Eselsohr.Store.SQLite.Backup
-Description : Copying a stored collection for a backup or an export
+Description : Copying a stored collection for a backup
 
 The functions with a callback copy a collection, which the application may use at the same time, into a file that loses its name before it is filled, so that nothing remains of the copy when the process ends for any reason.
 The callbacks can take their time, because nothing blocks the application anymore.
 No other connection of this process may use the collection, because closing a file releases all locks that the process holds on it.
 
 SQLite never opens the stored collection for 'withSeparateBackup'.
-'withBackup' and 'withCheckedCopy' let it do this before they copy, so that it undoes an interrupted write.
+'withBackup' lets it do this before it copies, so that it undoes an interrupted write.
 
-The backups are also rebuilt, which leaves behind everything that belongs to no row, and checked again, so their callbacks only get a file that a restore accepts.
+The copy is checked, rebuilt, which leaves behind everything that belongs to no row, and checked again, so the callbacks only get a file that a restore accepts.
 The first check comes before the rebuild, because SQLite would run the definitions of a foreign schema and could repair some damage without a word.
 The temporary file needs as much space as the collection, and the rebuild as much memory.
 -}
@@ -18,7 +18,6 @@ module Eselsohr.Store.SQLite.Backup
     , withBackup
     , withSeparateBackup
     , lockShared
-    , withCheckedCopy
     , leftoverCopies
     ) where
 
@@ -72,21 +71,9 @@ withSeparateBackup :: OsPath -> Wait -> CollectionDirectory -> CollectionId -> (
 withSeparateBackup temporary wait directory collection =
     withRebuiltCopy temporary collection (whileBlocked wait (== Left (NotOpened Busy)) . copyBytes (collectionPath directory collection))
 
--- | Pass a connection to the copy to the callback, which must not keep it.
-withCheckedCopy :: Wait -> CollectionDirectory -> CollectionId -> (Connection -> IO (Either BackupError a)) -> IO (Either BackupError a)
-withCheckedCopy wait directory collection use =
-    copyChecked (directoryPath directory) collection (copyRecovered wait directory collection) (const use)
-
+-- | Let the action write the copy to a file in the directory, and use it once it is rebuilt if it is the one of this collection and passes the check.
 withRebuiltCopy :: OsPath -> CollectionId -> (Handle -> IO (Either BackupError ())) -> (Handle -> IO a) -> IO (Either BackupError a)
-withRebuiltCopy temporary collection fill use = copyChecked temporary collection fill $ \file copy -> do
-    rebuilt <- inOrder [avoidJournal copy, databaseStep (Right () <$ SQL.execute_ copy "VACUUM"), check file collection copy]
-    case rebuilt of
-        Left err -> pure (Left err)
-        Right () -> hSeek file AbsoluteSeek 0 >> Right <$> use file
-
--- | Let the action write the copy to a file in the directory, and use it if it is the one of this collection and passes the check.
-copyChecked :: OsPath -> CollectionId -> (Handle -> IO (Either BackupError ())) -> (Handle -> Connection -> IO (Either BackupError a)) -> IO (Either BackupError a)
-copyChecked temporary collection fill use = withEmptyFile temporary $ \path file -> do
+withRebuiltCopy temporary collection fill use = withEmptyFile temporary $ \path file -> do
     let removeName = attempt NotCopied (removeFile path)
     used <- withExistingFile path $ \copy -> do
         made <-
@@ -95,10 +82,13 @@ copyChecked temporary collection fill use = withEmptyFile temporary $ \path file
                 , -- SQLite may read nothing before this step, because it would remember the encoding and the schema of the empty file.
                   fill file
                 , check file collection copy
+                , avoidJournal copy
+                , databaseStep (Right () <$ SQL.execute_ copy "VACUUM")
+                , check file collection copy
                 ]
         case made of
             Left err -> pure (Left err)
-            Right () -> use file copy
+            Right () -> hSeek file AbsoluteSeek 0 >> Right <$> use file
     case used of
         Left _ -> Left NotCopied <$ removeName
         Right result -> pure result
