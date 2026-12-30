@@ -21,7 +21,7 @@ One pull request for all of them, with at least one commit for each.
   - Scope: the routes, the larger request, the limit of transfers, the page with its messages, and the links to both.
   - Checks: tests of the application with a round trip, denied and unopened links, malformed, larger, slow, and cut-off requests, and parallel transfers; screenshots.
   - Execution: a second reviewer sends large requests without a link that permits an import.
-- [ ] 1.5 Let the reverse proxies pass on the larger request.
+- [x] 1.5 Let the reverse proxies pass on the larger request.
   - Scope: the configurations of nginx and Caddy, the NixOS module, and the guide for other proxies.
   - Checks: the workflow `nix` imports a file through each of them, and finds no temporary file and no larger limit at another address.
 

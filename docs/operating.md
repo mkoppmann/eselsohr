@@ -49,6 +49,7 @@ Any other proxy has to:
 * log no paths, queries, or `Location` headers, also not in messages about failed requests, and write no page to a temporary file
 * leave the pages uncompressed, because their length could reveal parts of the path
 * reject forms of more than 160 KiB, and connect to Eselsohr only once it has received the whole form, whose `Content-Length` it passes on
+* accept up to 16 MiB for a path like `/b/…/import`, and pass such a file on while it arrives, without writing it to a temporary file
 * read a page without waiting for the browser, because Eselsohr ends slow connections
 * limit the requests of each client if strangers can reach the server
 
