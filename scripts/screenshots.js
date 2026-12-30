@@ -127,7 +127,7 @@ const states = {
   'new-link-': async (page) => {
     await page.getByRole('button', { name: 'Share this collection' }).click()
     await page.getByLabel('mark articles as read').check()
-    await page.getByRole('textbox', { name: 'Name, such as “Book club”' }).fill('Neighbors')
+    await page.getByRole('textbox', { name: 'Name, such as “Ben”' }).fill('Neighbors')
     await createLink(page)
   },
   'new-one-time-link-': async (page) => {
@@ -186,7 +186,7 @@ const states = {
     await page.getByLabel('read all articles').uncheck()
     await page.getByLabel('add articles').check()
     await createLink(page)
-    await page.getByRole('link', { name: new URL(owner).origin }).click()
+    await page.goto(await page.getByRole('link', { name: new URL(owner).origin }).textContent())
     await add(page, [articles[0][0], 'A bell founder speaks'])
     await page.getByText('Your article was added, unless').waitFor()
     assert.equal(await page.getByRole('link').count(), 0, 'a link that only adds shows an article or a list')
@@ -306,7 +306,7 @@ async function createLink(page, button = 'Create link') {
 
 async function createOneTimeLink(page, name) {
   await page.getByLabel('Make it a one-time link').first().check()
-  await page.getByRole('textbox', { name: 'Name, such as “Book club”' }).fill(name)
+  await page.getByRole('textbox', { name: 'Name, such as “Ben”' }).fill(name)
   await createLink(page)
 }
 
@@ -314,7 +314,7 @@ async function createLimitedLink(page, additions) {
   await page.getByLabel('read all articles').uncheck()
   await page.getByLabel('add articles', { exact: true }).check()
   await page.getByLabel('Add at most this many articles').fill(`${additions}`)
-  await page.getByRole('textbox', { name: 'Name, such as “Book club”' }).fill('Potluck')
+  await page.getByRole('textbox', { name: 'Name, such as “Ben”' }).fill('Potluck')
   await createLink(page)
 }
 
@@ -631,6 +631,13 @@ async function checkRefused(page, field, values) {
   }
 }
 
+// Follow a new link, which opens in a new tab.
+async function follow(page, link) {
+  const [opened] = await Promise.all([page.waitForEvent('popup'), link.click()])
+  await opened.waitForLoadState()
+  return opened
+}
+
 // The browser only submits a lifetime within the limits. The shown link has to fit the page and to open the article that it was created for.
 async function checkLink(browser, owner) {
   const page = await open(browser, { viewport: { width: 320, height: 640 } })
@@ -643,10 +650,12 @@ async function checkLink(browser, owner) {
   await checkBothSizes(page)
   const shown = page.getByRole('link', { name: new URL(owner).origin })
   const address = await shown.textContent()
-  await shown.click()
-  await page.waitForURL(address)
-  assert.equal(await page.getByRole('listitem').getByRole('heading').textContent(), title)
-  assert.equal(await page.getByRole('button').count(), 0, 'a link that only reads offers a button')
+  const opened = await follow(page, shown)
+  assert.equal(opened.url(), address)
+  assert.equal(await opened.getByRole('listitem').getByRole('heading').textContent(), title)
+  assert.equal(await opened.getByRole('button').count(), 0, 'a link that only reads offers a button')
+  await opened.close()
+  assert.equal(await shown.textContent(), address, 'the page with the new link is gone after somebody tried this link')
   await page.close()
 }
 
@@ -690,7 +699,7 @@ async function checkOneTimeLink(browser, owner, collections) {
   await checkBothSizes(page)
   const shown = page.getByRole('link', { name: origin })
   const sent = await shown.textContent()
-  await shown.click()
+  await page.goto(sent)
   await page.getByRole('heading', { name: 'One-time link' }).waitFor()
   await checkBothSizes(page)
   for (const key of ['Tab', 'Enter']) await page.keyboard.press(key)

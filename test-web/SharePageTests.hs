@@ -43,7 +43,7 @@ renderedTests =
                 assertEqual (show (depth, chosen, scope)) [(value, value == "read", text) | (value, text) <- expected] (choices page)
                 contents ["legend"] page @?= ["Whoever has the link can"]
         , testCase "the page tells each holder what the link is about, for whom it works, and what follows from the own link" $ do
-            let everyone = "Everyone who has the link can use it until it expires, unless you make it a one-time link."
+            let everyone = "Everyone who has the link can use it until it expires, unless you make it a one-time link. Create a separate link for each person, so that each can be revoked without affecting the others."
                 once = ["Make it a one-time link, which only works for whoever opens it first", "A preview in a chat doesn’t use it up. Whoever opens it gets a new address with the same deadline, which works for everyone who has it."]
                 sharing' = ["Create link", "Back to your page"]
                 feed deadline =
@@ -53,17 +53,19 @@ renderedTests =
                     , days
                     ]
                         <> deadline
-                        <> [nameLike "Anna", if null deadline then "Whoever opens the link doesn’t see its name." else "Whoever opens the link doesn’t see its name, but those who gave you your own link may.", "Create feed link"]
+                        <> [nameLike "Anna", if null deadline then unseen <> "." else unseen <> seenAbove, "Create feed link"]
+                unseen = "The name tells the link apart from others, for example when it should be revoked. Whoever opens the link doesn’t see it"
+                seenAbove = ", but those who gave you your own link may."
                 days = "Days until the link expires"
                 nameLike example = "Name, such as “" <> example <> "” (optional)"
                 noChoice = "Without a choice, the link allows nothing."
                 told view = [Text.strip (content element) | (element, around) <- elementsIn ["h1", "h2", "p", "label", "button", "a"] view, null [() | Element "fieldset" _ _ <- around] || Text.strip (content element) == noChoice]
                 earlier = ["Your own link expires within 9 days, on 2026-01-10 at 00:00 UTC, and the new one no later."]
-                own = earlier <> once <> [nameLike "Book club", "Whoever opens the link doesn’t see its name, but those who gave you your own link may."]
+                own = earlier <> once <> [nameLike "Ben", unseen <> seenAbove]
             told (render ownerGrant SharedCollection)
                 @?= ["Share this collection", "With someone else", everyone, days]
                     <> once
-                    <> [nameLike "Book club", "Whoever opens the link doesn’t see its name.", "Create link"]
+                    <> [nameLike "Ben", unseen <> ".", "Create link"]
                     <> feed []
                     <> ["With one of your own devices", "Use the new link on your phone or computer instead of the owner link, with which you opened this page. Keep the owner link in a safe place, because it allows everything and never expires."]
                     <> ["The new link allows reading all articles with their tags, and adding, changing, and deleting articles, until it expires.", "Let the device create further links, which can’t do more than its own", days]

@@ -56,9 +56,9 @@ renderNewLinkPage back limits url request (IssuedLink _ instant granted) = rende
         WholeCollection -> (TheCollection, "the collection")
         OneArticle _ -> (TheArticle, "one article")
 
--- | An address to copy, which is a link so that it can be shared from a phone.
+-- | An address to copy, which is a link so that it can be shared from a phone, and opens in a new tab because this page is lost once the holder leaves it.
 address :: Text -> Html ()
-address url = a_ [href_ url, rel_ "noreferrer"] (toHtml url)
+address url = a_ [href_ url, rel_ "noreferrer", target_ "_blank"] (toHtml url)
 
 -- | What a link with these permissions and maybe a limit of additions allows, after the beginning of this sentence.
 permitted :: Html () -> Subject -> Maybe Natural -> Permissions -> Html ()

@@ -81,7 +81,7 @@ page heading address content = renderBS . document heading heading $ do
 
 shareForm :: Text -> Scope -> DescribedGrant -> Html ()
 shareForm action scope described@(DescribedGrant _ grant) = do
-    p_ "Everyone who has the link can use it until it expires, unless you make it a one-time link."
+    p_ "Everyone who has the link can use it until it expires, unless you make it a one-time link. Create a separate link for each person, so that each can be revoked without affecting the others."
     linkForm action scope $ do
         fieldset_ $ do
             legend_ "Whoever has the link can"
@@ -90,7 +90,7 @@ shareForm action scope described@(DescribedGrant _ grant) = do
             unless canRead (p_ [class_ "quiet"] "Without a choice, the link allows nothing.")
         limitedDaysField 7 "own-deadline" described
         oneTimeField "one-time"
-        sharedNameField "Book club" "name-readers" described
+        sharedNameField "Ben" "name-readers" described
         button_ [class_ "main"] "Create link"
   where
     offered = shareable grant scope
@@ -174,7 +174,7 @@ oneTimeField note = do
 sharedNameField :: Text -> Text -> DescribedGrant -> Html ()
 sharedNameField example note (DescribedGrant _ grant) = do
     nameField example [note]
-    p_ [class_ "quiet", id_ note] ("Whoever opens the link doesn’t see its name" <> if isOwner grant then "." else ", but those who gave you your own link may.")
+    p_ [class_ "quiet", id_ note] ("The name tells the link apart from others, for example when it should be revoked. Whoever opens the link doesn’t see it" <> if isOwner grant then "." else ", but those who gave you your own link may.")
 
 nameField :: Text -> [Text] -> Html ()
 nameField example context = label_ $ do

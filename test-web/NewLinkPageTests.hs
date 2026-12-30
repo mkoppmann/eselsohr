@@ -297,6 +297,8 @@ newLink presented response = case [(address, content link) | link <- elements ["
             (shown, Text.takeWhile (/= '#') back) @?= (address, "/b/" <> bearerOf presented)
             feeds @?= [(address <> "/feed", address <> "/feed") | _ <- feeds]
             externalLinks page @?= [(new', Just "noreferrer") | (new', _) <- (address, shown) : feeds]
+            -- Whoever tries the link and returns would otherwise find that this page is gone.
+            [attribute "target" link | link <- elements ["a"] page] @?= map (const (Just "_blank")) (address : map fst feeds) <> [Nothing]
             filter (ByteString.isInfixOf (encodeUtf8 (secretOf new)) . snd) (exchangeHeaders response) @?= []
             [Text.take (Text.length bearer) (Text.drop 3 found) | (_, found) <- Text.breakOnAll "/b/" (decodeUtf8 (exchangeBody response))] @?= concat [[bearer, bearer] | _ <- address : map fst feeds] <> [bearerOf presented]
             pure new
