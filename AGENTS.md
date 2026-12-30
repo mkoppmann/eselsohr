@@ -121,10 +121,11 @@ Each task gets its own branch from the default branch, with a short kebab-case n
 1. Run `scripts/check.sh`, which is also what CI runs. If the change replaces tests, let `scripts/check.sh mutations` break the code in the ways that the old ones caught, and show that the new ones fail.
 2. Let a subagent with a fresh context review the diff. It gets the spec and this file, but not the reasoning behind the change.
 3. For authorization, grants, bearers, storage, or fetching, a second subagent tries to break the property that the change should guarantee. Every hole it finds becomes a failing test first.
-4. Fold each fix into the commit it belongs to, since the rebase merge keeps every commit.
-5. Run `scripts/pull-request.sh macos` if the change depends on the platform, for example on files, sockets, or native dependencies, or touches the pins, `scripts/versions.env`, `scripts/check.sh`, `build.yml`, or `macos.yml`. Repeat it after later changes of this kind.
-6. Open the pull request with `scripts/pull-request.sh open` after the reviews, and use the same command for later pushes. Only if nothing but CI can test the change, open it as a draft before them.
-7. GitHub then merges it once `gate` is green. If it starts the workflow `advisories`, `nix`, or `release`, call `scripts/pull-request.sh merge` once this one is green too, also if another thread opened it. A pull request that isn’t ready, or that only the author may merge, is a draft or blocked.
+4. If the change adds something that people use, let a subagent that doesn’t know the plan try it from what they see first, such as the page of an owner, and report each step that is missing or in the way.
+5. Fold each fix into the commit it belongs to, since the rebase merge keeps every commit.
+6. Run `scripts/pull-request.sh macos` if the change depends on the platform, for example on files, sockets, or native dependencies, or touches the pins, `scripts/versions.env`, `scripts/check.sh`, `build.yml`, or `macos.yml`. Repeat it after later changes of this kind.
+7. Open the pull request with `scripts/pull-request.sh open` after the reviews, and use the same command for later pushes. Only if nothing but CI can test the change, open it as a draft before them.
+8. GitHub then merges it once `gate` is green. If it starts the workflow `advisories`, `nix`, or `release`, call `scripts/pull-request.sh merge` once this one is green too, also if another thread opened it. A pull request that isn’t ready, or that only the author may merge, is a draft or blocked.
 
 If the merge is refused, don’t look for another way around it.
 Call `scripts/pull-request.sh block`, since GitHub ignores the label `blocked`, and branch the next task from this pull request if it depends on the change.
