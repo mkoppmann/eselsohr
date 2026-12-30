@@ -33,6 +33,8 @@ module Eselsohr.Store.Runtime
 import Bluefin.Compound (useImplIn)
 import Bluefin.Eff (Eff, (:&), type (<:))
 import Bluefin.IO (IOE, effIO)
+import Control.Exception (evaluate)
+import Data.Foldable (traverse_)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Eselsohr.Id (CollectionId)
@@ -44,10 +46,12 @@ import Eselsohr.Store.Runtime.Turns (Step (..), inTurn)
 import Eselsohr.Store.SQLite.Articles (StoreError)
 import Eselsohr.Store.SQLite.Articles qualified as SQLite
 import Eselsohr.Store.SQLite.Bearer (Bearer, bearerCollection, parseBearer)
+import Eselsohr.Store.SQLite.Codec (StoredArticle (..))
 import Eselsohr.Store.SQLite.Delete qualified as Delete
 import Eselsohr.Store.SQLite.Descendants qualified as Descendants
 import Eselsohr.Store.SQLite.Grants qualified as Grants
 import Eselsohr.Store.SQLite.Holder (Holder, withHolder)
+import Eselsohr.Store.SQLite.Import qualified as Import
 import Eselsohr.Store.SQLite.Links qualified as Links
 import Eselsohr.Store.SQLite.Open qualified as Open
 
@@ -71,6 +75,7 @@ data Presented e = Presented
     , presentedGrant :: GrantReader e
     , presentedReader :: ArticleReader e
     , presentedWriter :: ArticleWriter e
+    , presentedImporter :: BookmarkImporter e
     , presentedIssuer :: LinkIssuer e
     , presentedOfferer :: OpeningOfferer e
     , presentedOpener :: LinkOpener e
@@ -91,14 +96,18 @@ bound io host bearer =
             ArticleReader
                 { readArticleImpl = \identifier -> fmap (fmap revised) <$> operation (`SQLite.readArticle` identifier)
                 , listArticlesImpl = \view focus -> fmap (fmap revised) <$> operation (\holder -> SQLite.listArticles holder view focus)
+                , readAllArticlesImpl = fmap (map storedArticle) <$> operation SQLite.readAllArticles
                 }
         , presentedWriter =
             ArticleWriter
                 { previewAdditionImpl = \url -> operation (\holder -> SQLite.previewAddition holder (hostQuota host) url)
-                , addArticleImpl = \url title -> operation (\holder -> SQLite.addArticle holder (hostQuota host) (SQLite.randomArticleId randomBytes) url title)
+                , addArticleImpl = \url title -> operation (\holder -> SQLite.addArticle holder (hostQuota host) randomArticle url title)
                 , editArticleImpl = \identifier changes (Revision expected) -> operation (\holder -> SQLite.editArticle holder identifier changes expected)
                 , deleteArticleImpl = \identifier -> operation (`SQLite.deleteArticle` identifier)
                 }
+        , presentedImporter = BookmarkImporter $ \bookmarks -> do
+            effIO io (traverse_ evaluate bookmarks)
+            operation (\holder -> Import.importBookmarks holder (hostQuota host) randomArticle bookmarks)
         , presentedIssuer = LinkIssuer $ \request -> operation (\holder -> Links.issueLink holder Links.linkLimits randomBytes request)
         , presentedOfferer = OpeningOfferer (OpeningValue <$> effIO io (randomBytes 32))
         , presentedOpener =
@@ -112,6 +121,7 @@ bound io host bearer =
         }
   where
     randomBytes = hostRandomBytes host
+    randomArticle = SQLite.randomArticleId randomBytes
 
     operation :: (Holder -> IO (Either StoreError a)) -> Eff es (Either Failure a)
     operation = operationAs Further

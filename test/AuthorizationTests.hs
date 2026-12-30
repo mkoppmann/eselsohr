@@ -74,6 +74,7 @@ mayPerform (actor :| above) operation = case operation of
     _ | unopened -> False
     ReadArticlesIn scope -> has ReadArticles && inside scope
     AddArticle -> has AddArticles && inside WholeCollection
+    ImportArticles -> all has [ReadArticles, AddArticles, ChangeTags, ChangeReadState] && isNothing (grantAdditionsLeft actor) && inside WholeCollection
     RenameArticle article -> has ReadArticles && has ChangeTitles && inside (OneArticle article)
     TagArticle article -> has ReadArticles && has ChangeTags && inside (OneArticle article)
     ChangeArticleReadState article -> has ReadArticles && has ChangeReadState && inside (OneArticle article)
@@ -300,7 +301,7 @@ operationsOf path@(actor :| _) =
 -- | The operations that mean the same for each grant.
 operationsWithoutLink :: [Operation]
 operationsWithoutLink =
-    [DescribeOwnGrant, InspectDescendants, RevokeDescendants, ReadArticlesIn WholeCollection, AddArticle, DeleteCollection]
+    [DescribeOwnGrant, InspectDescendants, RevokeDescendants, ReadArticlesIn WholeCollection, AddArticle, ImportArticles, DeleteCollection]
         <> concat
             [ [ReadArticlesIn (OneArticle article), RenameArticle article, TagArticle article, ChangeArticleReadState article, DeleteArticle article]
             | article <- [articleA, articleB]

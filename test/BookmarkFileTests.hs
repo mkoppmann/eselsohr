@@ -12,6 +12,7 @@ import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString.Char8 qualified as Char8
 import Data.ByteString.Lazy qualified as Lazy
+import Data.Either (rights)
 import Data.Foldable (fold, for_)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -121,6 +122,17 @@ bookmarkFileTests =
             stated `gives` [("0", [Read]), ("1", [Unread]), ("", [Unread]), ("yes", [Unread])]
         , testProperty "no text before a bookmark hides it" . forAll ((,) . Char8.concat <$> listOf (elements fragments) <*> elements ["<DT>", ""]) $ \(before, start) ->
             map snd (take 1 (reverse (found (before <> "\n" <> start <> "<A HREF=\"https://example.com/\">Title</A>\n")))) === [Just (plain "https://example.com/" "Title")]
+        , testCase "articles have the times of their bookmarks, or else the present, in the order of the file" $ do
+            let timed = Char8.unwords . map (\time -> "<A HREF=https://example.com/ ADD_DATE=" <> time <> ">Title</A>")
+                bookmarks = rights . entries . timed
+                times = map ((`diffUTCTime` epoch) . articleCreatedAt) . bookmarkedArticles (addUTCTime 1000.5 epoch) . map (articleId fixture,) . bookmarks
+            times
+                `gives` [ ([], [])
+                        , (["7"], [7])
+                        , (["7", "7", "8", "7"], [7.000003, 7.000002, 8.000001, 7])
+                        , (["1000", "0", "1001", ""], [1000.000003, 1000.499999, 1000.499998, 1000.499997])
+                        , (["0"], [1000.5])
+                        ]
         , testCase "a file of another format, with too many bookmarks, or without one is refused" $ do
             let bookmarks count = named (Char8.concat (replicate count "<A HREF=\"\">"))
             fmap length . readBookmarkFile
@@ -341,6 +353,9 @@ article url title tags state seconds = Article identifier (valid (mkTitle title)
   where
     identifier = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174002")
 
+fixture :: Article
+fixture = article "https://example.com/" "Title" "" Unread 0
+
 epoch :: UTCTime
 epoch = UTCTime (fromGregorian 1970 1 1) 0
 
@@ -353,7 +368,6 @@ genArticle = do
     microseconds <- chooseInteger (-(10 ^ (17 :: Int)), 10 ^ (17 :: Int))
     pure (Article (articleId fixture) title url tags state (addUTCTime (fromInteger microseconds / 1000000) epoch))
   where
-    fixture = article "https://example.com/" "Title" "" Unread 0
     rightToMaybe = either (const Nothing) Just
 
 genText :: Gen Text

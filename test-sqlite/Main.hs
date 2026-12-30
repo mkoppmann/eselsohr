@@ -22,6 +22,7 @@ import EditTests (editTests)
 import Eselsohr.SQLite (Only (..))
 import Eselsohr.SQLite qualified as SQL
 import FetchedAdditionTests (fetchedAdditionTests)
+import ImportTests (importTests)
 import LinkTests (linkTests)
 import ListingTests (listingTests)
 import LockTests (lockTests)
@@ -69,6 +70,7 @@ main = do
             , readTests
             , listingTests
             , additionTests
+            , importTests
             , editTests
             , articleDeletionTests
             , linkTests

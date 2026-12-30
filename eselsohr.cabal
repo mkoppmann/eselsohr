@@ -83,6 +83,7 @@ library persistence
         Eselsohr.Store.SQLite.Descendants
         Eselsohr.Store.SQLite.Grants
         Eselsohr.Store.SQLite.Holder
+        Eselsohr.Store.SQLite.Import
         Eselsohr.Store.SQLite.Links
         Eselsohr.Store.SQLite.Lock
         Eselsohr.Store.SQLite.Open
@@ -91,6 +92,7 @@ library persistence
         Eselsohr.Store.SQLite.Schema
         Eselsohr.Store.SQLite.Wait
     other-modules:
+        Eselsohr.Store.SQLite.Internal.ArticleRows
         Eselsohr.Store.SQLite.Internal.Authority
         Eselsohr.Store.SQLite.Internal.Files
         Eselsohr.Store.SQLite.Internal.GrantRows
@@ -307,6 +309,7 @@ test-suite eselsohr-sqlite-test
         DescendantTests
         EditTests
         FetchedAdditionTests
+        ImportTests
         LinkTests
         LinkTree
         ListingTests
