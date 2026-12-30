@@ -115,7 +115,7 @@ serveTests =
                     early <- timeout 300000 (readMVar answered)
                     assertBool "the server took too many connections" (null early)
                     mapM_ close (take 1 idle)
-                    takeMVar answered >>= either throwIO ((@?= 404) . exchangeStatus)
+                    takeMVar answered >>= either throwIO ((@?= 200) . exchangeStatus)
         , testCase "a second server leaves the socket to the first one" . withData $ \directory -> do
             owner <- createOwner directory
             let path = directory </> "socket"

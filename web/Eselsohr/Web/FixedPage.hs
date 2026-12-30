@@ -18,7 +18,8 @@ import Eselsohr.Web.Html (document)
 import Lucid
 
 data FixedPage
-    = InvalidLinkPage
+    = StartPage
+    | InvalidLinkPage
     | DeletionNoticePage
     | CollectionDeletionNoticePage
     | BadRequestPage
@@ -32,6 +33,8 @@ data FixedPage
 renderFixedPage :: FixedPage -> LazyByteString
 renderFixedPage =
     renderBS . \case
+        StartPage ->
+            layout "Collections of web articles" "Each collection on this server opens only with a link of its own."
         InvalidLinkPage ->
             document "Link not valid" "Link not valid" $ do
                 p_ "This link doesn’t lead to a collection. It may be mistyped, expired, or revoked, or what it led to was deleted."

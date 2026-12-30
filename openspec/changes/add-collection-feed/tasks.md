@@ -4,7 +4,7 @@ One pull request with a commit for each task.
 
 ## 1. Feed
 
-- [ ] 1.1 Add a start page.
+- [x] 1.1 Add a start page.
   - Goal: the address of the server, which a feed names as its website, doesn’t say that a link is invalid.
   - Scope: a public page and its route.
   - Checks: HTTP tests of the page and the route table.

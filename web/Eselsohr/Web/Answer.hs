@@ -75,6 +75,7 @@ answer origin collections messages web nextChunk request
     | tooLarge size = pure (pageResponse status413 BodyTooLargePage)
     | otherwise = case route (requestMethod request) (pathInfo request) of
         Nothing -> pure invalidLink
+        Just Start -> pure (pageResponse status200 StartPage)
         Just DeletionNotice -> pure (pageResponse status200 DeletionNoticePage)
         Just CollectionDeletionNotice -> pure (pageResponse status200 CollectionDeletionNoticePage)
         Just (BearerPage bearer) ->

@@ -493,7 +493,7 @@ pkgs.testers.runNixOSTest {
             t.assertEqual(status(from_address("2::1", f"--max-time 5 '{owner}?tag=ornithology'")), "000")
             server.succeed("systemctl kill --signal=CONT eselsohr.service")
             client.wait_until_fails("pgrep --exact curl", timeout=datetime.timedelta(seconds=60))
-            t.assertEqual(sorted(client.succeed("cat /tmp/statuses").split()), ["404"] * 50 + ["429"] * 10)
+            t.assertEqual(sorted(client.succeed("cat /tmp/statuses").split()), ["200"] * 50 + ["429"] * 10)
 
     if proxy == "nginx" and from_file:
         with subtest("nginx changes only the owner of its log files when it opens them again"):
