@@ -28,6 +28,8 @@ module Eselsohr.Web.Handler
     , showLinks
     , showDeletion
     , showFeed
+    , showImport
+    , showExport
     , Outcome (..)
     , submitAddition
     , submitEdit
@@ -39,13 +41,18 @@ module Eselsohr.Web.Handler
     , submitOpening
     , DeletionOutcome (..)
     , submitCollectionDeletion
+    , ImportOutcome (..)
+    , submitImport
     ) where
 
 import Bluefin.Eff (Eff, type (<:))
+import Data.ByteString (ByteString)
+import Data.Either (partitionEithers)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Eselsohr.Article (Article (..), Change (NewReadState))
+import Eselsohr.BookmarkFile (readBookmarkFile)
 import Eselsohr.Capability (Scope (..))
 import Eselsohr.Fetch (PublicWeb)
 import Eselsohr.Fetch.Addition (addWithFetchedTitle)
@@ -55,6 +62,7 @@ import Eselsohr.Listing (Filter (..), Focus (..), Listing (..), View (..))
 import Eselsohr.Store
 import Eselsohr.Web.BearerPage (Occasion (..), Readable (..))
 import Eselsohr.Web.Form (AddInput, AddProblem (..), EditField (..), EditInput (..), EditProblem (..), LinkProblem (..), RejectedEdit (..), StateInput (..), rejectedArticle, validateAdd, validateEdit)
+import Eselsohr.Web.ImportPage (ImportProblem (..), ImportReport (..))
 import Eselsohr.Web.Offer
 import Eselsohr.Web.SharePage (Shared (..))
 
@@ -125,6 +133,19 @@ showDeletion reader view = fmap (fmap content) . showPage reader view Nothing
 showFeed :: (e <: es) => ArticleReader e -> View -> DescribedGrant -> Eff es (Either Failure (Reserved (DescribedGrant, Listing (Revised Article))))
 showFeed reader view own@(DescribedGrant _ grant)
     | hasFeed grant = fmap (Reserved . (own,)) <$> listArticles reader view{viewFilter = Everything, viewPage = 1} Nothing
+    | otherwise = fmap OwnPage <$> showPage reader view Nothing own
+
+showImport :: (e <: es) => ArticleReader e -> View -> DescribedGrant -> Eff es (Either Failure (Reserved ()))
+showImport reader view own@(DescribedGrant _ grant)
+    | mayImportBookmarks grant = pure (Right (Reserved ()))
+    | otherwise = fmap OwnPage <$> showPage reader view Nothing own
+
+-- | Every article of the collection, for which the given action takes a place for an export if one is free.
+showExport :: (e <: es) => ArticleReader e -> Eff es Bool -> View -> DescribedGrant -> Eff es (Either Failure (Reserved [Article]))
+showExport reader takePlace view own@(DescribedGrant _ grant)
+    | mayExportArticles grant = do
+        taken <- takePlace
+        if taken then fmap Reserved <$> readAllArticles reader else pure (Left (Fault Busy))
     | otherwise = fmap OwnPage <$> showPage reader view Nothing own
 
 -- | Continue with the bound grant for a submission, which an unopened one never permits.
@@ -248,3 +269,26 @@ submitCollectionDeletion grants reader deleter view confirmed =
         if confirmed
             then fmap (const CollectionDeleted) <$> deleteCollection deleter
             else fmap DeletionUnconfirmed <$> withGrant grants (showDeletion reader view)
+
+data ImportOutcome refusal
+    = -- | The request contains no complete file.
+      FileRefused refusal
+    | ImportRejected ImportProblem
+    | ImportFinished ImportReport
+
+{- | Import the file that the given action receives, which only runs if the grant permits an import, because a file can be large.
+The whole file is read before the import waits for the collection.
+-}
+submitImport :: (e <: es) => GrantReader e -> BookmarkImporter e -> Eff es (Either Failure (Either refusal ByteString)) -> Eff es (Either Failure (ImportOutcome refusal))
+submitImport grants importer receive = whenPermitted grants mayImportBookmarks $ \_ -> do
+    received <- receive
+    case received of
+        Left failure -> pure (Left failure)
+        Right (Left refusal) -> pure (Right (FileRefused refusal))
+        Right (Right file) -> case partitionEithers <$> readBookmarkFile file of
+            Left problem -> pure (Right (ImportRejected (UnusableFile problem)))
+            Right (unusable, bookmarks) -> fmap (outcome unusable bookmarks) <$> importBookmarks importer bookmarks
+  where
+    outcome unusable bookmarks = \case
+        Imported added -> ImportFinished (ImportReport unusable (length bookmarks) added)
+        NotEnoughPlaces new free -> ImportRejected (TooFewPlaces new free)

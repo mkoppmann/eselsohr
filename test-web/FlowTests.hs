@@ -16,13 +16,13 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Eselsohr.Article (ArticleState (..), setReadState)
 import Eselsohr.Capability (Permission (..))
-import Holders (Holder (..), Link (..), addLink, article, at, permitting, respond, store, tagged, unchanged, unopened, withOwner)
+import Holders (Holder (..), Link (..), addLink, anotherOwner, article, at, permitting, respond, store, tagged, unchanged, unopened, withOwner)
 import Markup
 import Network.HTTP.Types (decodePath, renderSimpleQuery)
-import Network.Wai (Request, defaultRequest, pathInfo, queryString)
+import Network.Wai (Request, defaultRequest, pathInfo, queryString, requestHeaders)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
-import WebFixtures (Exchange (..), day, formRequest, numberedArticle)
+import WebFixtures (Exchange (..), day, formRequest, numberedArticle, uploadOf, uploadType)
 import Prelude hiding (until)
 
 flowTests :: TestTree
@@ -385,6 +385,18 @@ flowTests =
             (end, empty) <- listed "Neighbor" remaining >>= submitAt owner "Revoke" []
             (end, names empty) @?= (Just "The link “Neighbor” was revoked and no longer works.", [])
             map snd (navigation empty) @?= ["Back to your page"]
+        , testCase "somebody moves in from a browser, adds what was left out by hand, and moves out again" . withOwner $ \owner -> do
+            let bookmarks = "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<DT><A HREF=\"https://example.com/one\">One</A>\n<DT><A HREF=\"https://reader@example.com/two\">Two</A>\n<DT><A HREF=\"https://example.com/three\">Three</A>\n"
+            report <- ownPage owner >>= follow owner "Import bookmarks" >>= send owner "Import" [("file", bookmarks)]
+            contents ["li"] report @?= ["Two, https://reader@example.com/two (line 3)"]
+            page <- follow owner "Back to your page" report >>= submit owner "Add" [("url", "https://example.com/two"), ("title", "Two")]
+            map snd (links page) @?= ["Two", "One", "Three"]
+
+            exported <- follow owner "Delete this collection" page >>= download owner "Export bookmarks"
+            download owner "Export bookmarks" page >>= (@?= exported)
+            neighbor <- anotherOwner owner
+            imported <- ownPage neighbor >>= follow neighbor "Import bookmarks" >>= send neighbor "Import" [("file", exported)] >>= follow neighbor "Back to your page"
+            map snd (links imported) @?= ["Two", "One", "Three"]
         ]
   where
     target = article 1 "Target"
@@ -404,15 +416,25 @@ ownPage holder = open holder ("/b/" <> bearerOf holder)
 
 -- | Open any address on the server of the holder.
 open :: Holder -> Text -> IO [Node]
-open holder path = do
-    page <- respond holder (requestFor path defaultRequest)
-    exchangeStatus page @?= 200
-    pure (parsePage (exchangeBody page))
+open holder path = parsePage . encodeUtf8 <$> receive holder path
 
--- | Open the link to another list or page that has this text, also in a notice about the current one.
+receive :: Holder -> Text -> IO Text
+receive holder path = do
+    response <- respond holder (requestFor path defaultRequest)
+    exchangeStatus response @?= 200
+    pure (decodeUtf8 (exchangeBody response))
+
+-- | Open the only link of the page that has this text.
 follow :: Holder -> Text -> [Node] -> IO [Node]
-follow holder text page = case [address | (address, shown) <- navigation page <> addresses [notice | notice <- elements ["div"] page, attribute "class" notice == Just "notice"], shown == text] of
-    [address] -> open holder address
+follow holder text page = named text page >>= open holder
+
+-- | The file behind the only link of the page that has this text.
+download :: Holder -> Text -> [Node] -> IO Text
+download holder text page = named text page >>= receive holder
+
+named :: Text -> [Node] -> IO Text
+named text page = case [address | (address, shown) <- addresses page, shown == text] of
+    [address] -> pure address
     found -> assertFailure ("found " <> show (length found) <> " links to " <> show text)
 
 -- | This page and all that follow when a holder opens the link with this text until a page has none, which may take ten steps.
@@ -459,6 +481,7 @@ submitExpecting status holder button typed page = do
             Box chosen | chosen == any (`fills` field) typed -> Nothing
             _ -> Just (maybe (fieldValue field) snd (find (`fills` field) typed))
     request <- case formMethod form of
+        "post" | [(_, file)] <- fields, formUploads form -> (\request -> requestFor (formAction form) request{requestHeaders = [("Content-Type", uploadType)]}) <$> formRequest (uploadOf file)
         "post" -> requestFor (formAction form) <$> formRequest (renderSimpleQuery False fields)
         "get" -> pure (requestFor (formAction form <> decodeUtf8 (renderSimpleQuery True fields)) defaultRequest)
         method -> assertFailure ("a form with the method " <> show method)
@@ -487,6 +510,7 @@ requestFor address request = request{pathInfo = segments, queryString = query}
 data Form = Form
     { formMethod :: Text
     , formAction :: Text
+    , formUploads :: Bool
     , formFields :: [Field]
     , formButton :: Text
     , formSubmitter :: [(ByteString, ByteString)]
@@ -513,7 +537,7 @@ fills (name, text) field =
 -- | The form of each button, which can stand elsewhere and name its form.
 forms :: [Node] -> [Form]
 forms page =
-    [ Form (value "method" form) (value "action" form) (mapMaybe field (elements ["input", "select"] [form])) (content button) [(name, encodeUtf8 (value "value" button)) | Just name <- [nameOf button]]
+    [ Form (value "method" form) (value "action" form) (attribute "enctype" form == Just "multipart/form-data") (mapMaybe field (elements ["input", "select"] [form])) (content button) [(name, encodeUtf8 (value "value" button)) | Just name <- [nameOf button]]
     | (button, around) <- elementsIn ["button"] page
     , form <- case attribute "form" button of
         Just identifier -> [found | found <- elements ["form"] page, attribute "id" found == Just identifier]

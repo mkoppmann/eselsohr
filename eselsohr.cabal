@@ -144,6 +144,7 @@ library web
         Eselsohr.Web.FixedPage
         Eselsohr.Web.Form
         Eselsohr.Web.Html
+        Eselsohr.Web.ImportPage
         Eselsohr.Web.LinksPage
         Eselsohr.Web.Offer
         Eselsohr.Web.OpeningPage
@@ -152,7 +153,9 @@ library web
         Eselsohr.Web.SharePage
         Eselsohr.Web.Style
         Eselsohr.Web.SystemdSocket
+        Eselsohr.Web.Transfers
         Eselsohr.Web.UnixSocket
+        Eselsohr.Web.Upload
         Eselsohr.Web.View
         Eselsohr.Web.Wording
     other-modules:
@@ -413,6 +416,7 @@ test-suite eselsohr-web-test
         SharePageTests
         StructureTests
         StyleTests
+        TransferTests
         UnixSocketTests
         ViewTests
         WebFixtures

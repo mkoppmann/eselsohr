@@ -5,6 +5,7 @@ Description : Pages without request data
 No t'FixedPage' takes request data, so none can echo a bearer, a path, or submitted text.
 'InvalidLinkPage' answers an unknown route, an unusable bearer, and a submission that the grant doesn’t permit, without saying which.
 The two notices are for holders whose bearer ended with what they deleted.
+'BusyTransferPage' answers imports and exports, for which only a few can run at the same time, and 'FileNotReceivedPage' an import whose file took too long to arrive.
 'BusyOpeningPage' and 'FailedOpeningPage' answer the submission that opens a one-time link, because the link may be open already, and then only the same form leads to its new address.
 -}
 module Eselsohr.Web.FixedPage
@@ -28,6 +29,8 @@ data FixedPage
     | ServerErrorPage
     | BusyOpeningPage
     | FailedOpeningPage
+    | BusyTransferPage
+    | FileNotReceivedPage
     deriving stock (Eq, Show, Enum, Bounded)
 
 renderFixedPage :: FixedPage -> LazyByteString
@@ -46,7 +49,7 @@ renderFixedPage =
         BadRequestPage ->
             layout "Bad request" "The server could not understand the request."
         BodyTooLargePage ->
-            layout "Request too large" "The submitted form is larger than the server accepts."
+            layout "Request too large" "The submitted form or file is larger than the server accepts, so nothing was changed. Go back in the browser to send less. A bookmark file can have at most 16 MB."
         BusyPage ->
             layout "Busy" "The collection is busy. Please try again in a moment."
         ServerErrorPage ->
@@ -55,6 +58,10 @@ renderFixedPage =
             layout "Busy" "The collection is busy. Reload this page in a moment and let the browser send the form again, because the link may be open already, and only this form leads to its new address."
         FailedOpeningPage ->
             layout "Server error" "The request could not be completed. Reload this page later and let the browser send the form again, because the link may be open already, and only this form leads to its new address."
+        BusyTransferPage ->
+            layout "Busy" "The collection is busy, or too many others are importing or exporting bookmarks. Nothing was changed. Please try again in a moment."
+        FileNotReceivedPage ->
+            layout "File not received" "The file did not arrive within a minute, so nothing was imported. Please try again with a smaller file or a faster connection."
 
 layout :: Text -> Text -> Html ()
 layout heading = document heading heading . p_ . toHtml

@@ -30,7 +30,7 @@ offerTests =
         [ testCase "a page offers what the policy permits" $
             forEveryGrant $ \grant permitted -> do
                 let offers = summarize grant
-                    about = [(mayAddArticles, AddArticle), (mayInspectLinks, InspectDescendants), (mayRevokeLinks, RevokeDescendants)]
+                    about = [(mayAddArticles, AddArticle), (mayInspectLinks, InspectDescendants), (mayRevokeLinks, RevokeDescendants), (mayImportBookmarks, ImportArticles), (mayExportArticles, ReadArticlesIn WholeCollection)]
                     onArticle = [(mayChangeTitle, RenameArticle), (mayChangeTags, TagArticle), (mayChangeReadState, ChangeArticleReadState), (mayDeleteArticle, DeleteArticle)]
                 assertEqual (show grant) [permitted operation | (_, operation) <- about] [offered offers | (offered, _) <- about]
                 forM_ [article, otherArticle] $ \target ->

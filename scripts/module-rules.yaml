@@ -6,7 +6,7 @@
 - modules:
   # Some of their functions run IO without evaluating the IOE that they take, and whoever holds a file handle of Bluefin.System.IO can run any IO with it.
   - name: [Bluefin.CloneableHandle, Bluefin.IO, Bluefin.System.IO]
-    within: &adapters [Main, Eselsohr.Fetch.Connect, Eselsohr.Fetch.Http, Eselsohr.Fetch.Network, Eselsohr.SQLite, Eselsohr.SQLite.Foreign, Eselsohr.Store.Runtime.**, Eselsohr.Store.SQLite.**, Eselsohr.Web.Server, Eselsohr.Web.SystemdSocket, Eselsohr.Web.UnixSocket]
+    within: &adapters [Main, Eselsohr.Fetch.Connect, Eselsohr.Fetch.Http, Eselsohr.Fetch.Network, Eselsohr.SQLite, Eselsohr.SQLite.Foreign, Eselsohr.Store.Runtime.**, Eselsohr.Store.SQLite.**, Eselsohr.Web.Server, Eselsohr.Web.SystemdSocket, Eselsohr.Web.Transfers, Eselsohr.Web.UnixSocket]
     message: Only the executable and the adapters may use unrestricted IO.
 
   # Warp’s settings contain hooks in IO.

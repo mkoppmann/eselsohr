@@ -3,13 +3,13 @@ Module      : Eselsohr.Web.Server
 Description : The bridge to Warp, response headers, and Warp settings
 
 'application' is the only place where a request meets unrestricted IO.
-Each request starts a computation of its own, which receives the collections, a stream for operator messages, the capability to find titles, and the action that reads its body.
-So it shares no capability with another request, and no state except the turns of the collections and what limits the fetches of all.
+Each request starts a computation of its own, which receives the collections, a stream for operator messages, the capability to find titles, and the actions that read its body and take a place for an import or an export.
+So it shares no capability with another request, and no state except the turns of the collections, these places, and what limits the fetches of all.
 
 Every response carries 'securityHeaders'.
 The policy allows no resources except the embedded stylesheet, and it covers base URLs, forms, and framing separately, because @default-src@ doesn’t.
 The connection closes after each response, because a reverse proxy could otherwise send the requests of several holders over one, and the end of one request could be taken for the start of the next one.
-Warp then waits up to two seconds for the other side to close too, because closing while a rejected body still arrives resets the connection, and the response can get lost.
+Before that, it receives what remains of a rejected body, and Warp waits up to two seconds for the other side to close too, because closing earlier resets the connection, and the response can get lost.
 
 'serve' handles at most 200 connections at once, and further ones wait in the queue of the operating system.
 Once the given wait has ended, it accepts no more connections and closes those without a running request.
@@ -37,9 +37,10 @@ module Eselsohr.Web.Server
 import Bluefin.Capability.Yield (forEach)
 import Bluefin.IO (IOE, effIO, runEff)
 import Control.Concurrent (forkIO, forkIOWithUnmask, killThread, newEmptyMVar, putMVar, takeMVar, threadDelay)
-import Control.Exception (SomeAsyncException, SomeException (..), bracket, fromException, throw, throwIO, try)
+import Control.Exception (Handler (..), IOException, SomeAsyncException, SomeException (..), bracket, catches, fromException, throw, throwIO, try)
 import Control.Monad (unless, void, when)
 import Data.ByteString qualified as ByteString
+import Data.Maybe (isJust)
 import Data.String (fromString)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -52,6 +53,7 @@ import Eselsohr.Web.Answer (answer, pageResponse)
 import Eselsohr.Web.FixedPage (FixedPage (..))
 import Eselsohr.Web.Style (styleSource)
 import Eselsohr.Web.SystemdSocket (systemdSocket)
+import Eselsohr.Web.Transfers (Transfers, newTransfers, withPlace)
 import Eselsohr.Web.UnixSocket (withUnixSocket)
 import GHC.Conc (STM, atomically, newTVarIO, readTVar, readTVarIO, retry, throwSTM, writeTVar)
 import Network.HTTP.Types
@@ -59,19 +61,36 @@ import Network.Wai
 import Network.Wai.Handler.Warp
 import Network.Wai.Handler.Warp.Internal (AcceptStopped (..), settingsAccept)
 import System.IO (Handle)
+import System.Timeout (timeout)
 
 ------------------------------------------------------------------------
 -- Application
 ------------------------------------------------------------------------
 
-application :: PublicOrigin -> (Text -> IO ()) -> (forall e. Maybe (IOE e -> PublicWeb e)) -> CollectionHost -> Application
-application origin logMessage web host = withSecurityHeaders $ \request respond -> do
-    response <- runEff $ \io ->
-        withHost io host $ \collections ->
-            forEach
-                (\messages -> answer origin collections messages (fmap ($ io) web) (effIO io (getRequestBodyChunk request)) request)
-                (effIO io . logMessage)
-    respond response
+application :: PublicOrigin -> (Text -> IO ()) -> (forall e. Maybe (IOE e -> PublicWeb e)) -> Transfers -> CollectionHost -> Application
+application origin logMessage web transfers host = withSecurityHeaders $ \request respond -> do
+    -- Warp’s time for the arrival of a request, which a file may exceed, starts again with its first part.
+    received <- withPlace transfers (getRequestBodyChunk request <* pauseTimeout request) $ \takePlace -> do
+        response <- runEff $ \io ->
+            withHost io host $ \collections ->
+                forEach
+                    (\messages -> answer origin collections messages (fmap ($ io) web) (effIO io (getRequestBodyChunk request)) (fmap (fmap (effIO io)) . effIO io . takePlace) request)
+                    (effIO io . logMessage)
+        respond response
+    received <$ discardRest request
+
+{- | Read what remains of a body after the response, for at most five seconds.
+A reverse proxy passes on a file while it arrives, and answers with an error of its own if it can’t send the rest.
+A client that asked before sending a body gets no answer to this after the response.
+-}
+discardRest :: Request -> IO ()
+discardRest request =
+    unless (isJust (lookup hExpect (requestHeaders request))) . void $
+        timeout 5000000 discard `catches` [Handler (\(_ :: InvalidRequest) -> pure Nothing), Handler (\(_ :: IOException) -> pure Nothing)]
+  where
+    discard = do
+        chunk <- getRequestBodyChunk request
+        unless (ByteString.null chunk) discard
 
 ------------------------------------------------------------------------
 -- Response headers
@@ -101,15 +120,16 @@ addSecurityHeaders = mapResponseHeaders (securityHeaders <>)
 serve :: (String -> IO (Maybe String)) -> Config -> CollectionHost -> (forall e. Maybe (IOE e -> PublicWeb e)) -> (Text -> IO ()) -> IO () -> IO ()
 serve variable config host web logMessage awaitStop = do
     (state, settings) <- makeSettingsAndServerState
+    transfers <- newTransfers 5000000 60000000
     let listening address = runUntil awaitStop state (setBeforeMainLoop (logMessage (started address)) (serverSettings logMessage settings))
     case configListener config of
-        PortListener name port -> listening (portAddress name port) $ \settings' -> runSettings (setHost (fromString (Text.unpack name)) (setPort port settings')) served
-        SocketListener path -> listening (settingText path) $ \settings' -> withUnixSocket path $ \listener -> runSettingsSocket settings' listener served
+        PortListener name port -> listening (portAddress name port) $ \settings' -> runSettings (setHost (fromString (Text.unpack name)) (setPort port settings')) (served transfers)
+        SocketListener path -> listening (settingText path) $ \settings' -> withUnixSocket path $ \listener -> runSettingsSocket settings' listener (served transfers)
         SystemdListener -> do
             (address, listener) <- systemdSocket variable
-            listening (Text.pack (show address)) $ \settings' -> runSettingsSocket settings' listener served
+            listening (Text.pack (show address)) $ \settings' -> runSettingsSocket settings' listener (served transfers)
   where
-    served = application (configPublicOrigin config) logMessage web host
+    served transfers = application (configPublicOrigin config) logMessage web transfers host
     started address = "Eselsohr listens on " <> address <> " for " <> renderPublicOrigin (configPublicOrigin config) <> "."
     portAddress name port
         | Text.any (== ':') name = "[" <> name <> "]:" <> Text.pack (show port)

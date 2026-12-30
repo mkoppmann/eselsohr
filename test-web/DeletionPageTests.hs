@@ -37,13 +37,14 @@ renderedTests =
                         , "Deleting it removes every article permanently and ends every link to it, including the one that you are using."
                         , "Backups of the server can still contain the collection."
                         ]
+                        <> ["If you want to keep the articles, export them first. Firefox and Eselsohr can import the file with its tags, but Chrome ignores them." | count > 0]
         , testCase "the form posts a required confirmation to the address of the page" $ do
             let page = rendered False 2
             [(attribute "method" form, attribute "action" form, contents ["button"] [form]) | form <- elements ["form"] page]
                 @?= [(Just "post", Just "/b/token/delete-collection", ["Delete collection"])]
             [(attribute "type" field, attribute "name" field, attribute "value" field, isJust (attribute "required" field), isJust (attribute "checked" field), [Text.strip (content label) | label@(Element "label" _ _) <- around]) | (field, around) <- elementsIn ["input"] page]
                 @?= [(Just "checkbox", Just "confirm", Just "yes", True, False, ["Delete the collection with all its articles permanently"])]
-            [(attribute "href" link, content link) | link <- elements ["a"] page] @?= [(Just "/b/token", "Back to your page")]
+            [(attribute "href" link, content link) | link <- elements ["a"] page] @?= [(Just "/b/token/export", "Export bookmarks"), (Just "/b/token", "Back to your page")]
         , testCase "a missing confirmation is named in the title and at the checkbox" $ do
             let state unconfirmed =
                     let page = rendered unconfirmed 2

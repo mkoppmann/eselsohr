@@ -27,8 +27,8 @@ import Eselsohr.Web.ArticleItems (articleItems, articleLink, formsOn, stateText,
 import Eselsohr.Web.ArticleLists (articleLists, listTitle)
 import Eselsohr.Web.Form (AddInput (..), AddProblem, LinkProblem (..), RejectedEdit (..), TitleRule, rejectedArticle)
 import Eselsohr.Web.Html (documentWithFeed, hiddenView)
-import Eselsohr.Web.Offer (coversCollection, hasFeed, isUsedUp, mayAddArticles, mayDeleteArticle, mayDeleteCollection, mayInspectLinks, mayReadArticles, mayShare, mayShareFeed)
-import Eselsohr.Web.Route (Action (..), actionPath)
+import Eselsohr.Web.Offer (coversCollection, hasFeed, isUsedUp, mayAddArticles, mayDeleteArticle, mayDeleteCollection, mayExportArticles, mayImportBookmarks, mayInspectLinks, mayReadArticles, mayShare, mayShareFeed)
+import Eselsohr.Web.Route (Action (..), actionPath, exportPath)
 import Eselsohr.Web.View (Notice (..))
 import Eselsohr.Web.Wording (expiration)
 import Lucid
@@ -63,10 +63,7 @@ renderBearerPage bearer titleRule occasion (DescribedGrant instant grant) readab
         if isUsedUp grant
             then usedUpLink submitted
             else addForm bearer titleRule (summaryAdditionsLeft grant) addition listing
-    when (mayShare grant (summaryScope grant)) . div_ [class_ "actions"] $ do
-        shareButton bearer grant (listingView <$> listing)
-        -- A grant without the button needs no list, because it can create no links, or only for articles that this page doesn’t show.
-        when (mayInspectLinks grant) (a_ [href_ (linksAddress bearer Nothing 1)] "Created links")
+    unless (null actions) (div_ [class_ "actions"] (sequence_ actions))
     case readable of
         ReadableCollection list -> do
             articleLists bearer rejected grant list
@@ -82,6 +79,14 @@ renderBearerPage bearer titleRule occasion (DescribedGrant instant grant) readab
             OneArticle identifier | mayDeleteArticle grant identifier -> unseenArticle bearer identifier
             _ -> unless mayAdd (p_ "This link offers no actions on this page.")
   where
+    -- They stand above the list, because its end can be far away.
+    actions =
+        [shareButton bearer grant (listingView <$> listing) | sharesPage]
+            -- A grant without the button needs no list, because it can create no links, or only for articles that this page doesn’t show.
+            <> [a_ [href_ (linksAddress bearer Nothing 1)] "Created links" | sharesPage && mayInspectLinks grant]
+            <> [a_ [href_ (actionPath bearer ImportBookmarks)] "Import bookmarks" | mayImportBookmarks grant]
+            <> [a_ [href_ (exportPath bearer)] "Export bookmarks" | mayExportArticles grant && any ((> 0) . listingTotal) listing]
+    sharesPage = mayShare grant (summaryScope grant)
     mayAdd = mayAddArticles grant
     listing = case readable of
         ReadableCollection list -> Just list
