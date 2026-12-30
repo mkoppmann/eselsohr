@@ -70,7 +70,7 @@ stylesheet =
     li, li a, .error a, h2[dir], p[dir], bdi { overflow: clip; }
     .plain { margin: .5rem 0 .5rem 1.25rem; list-style: disc; }
     .plain li { margin: 0 0 .25rem; padding: 0; border: 0; overflow: visible; }
-    li:target { border: 1px solid var(--link); }
+    li:target { border-style: solid; border-color: var(--link); }
     li h2, li .quiet { margin: 0; }
     li a, .error a, .notice a, h2[dir] { display: block; padding: .1875rem 0; }
     li a { font-weight: normal; text-decoration: none; }

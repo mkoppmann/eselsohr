@@ -4,12 +4,15 @@ Description : Tests of the queries of a view
 -}
 module ViewTests (viewTests) where
 
-import Assertions (gives)
+import Assertions (gives, valid)
 import Control.Monad (forM_)
+import Data.ByteString (ByteString)
 import Data.Char (isAlphaNum, isAscii)
 import Data.Text qualified as Text
-import Data.Text.Encoding (encodeUtf8)
+import Data.Text.Encoding (decodeLatin1, encodeUtf8)
 import Eselsohr.Article (Article (..), Tag, mkTag)
+import Eselsohr.Id (CapabilityId, parseCapabilityId)
+import Eselsohr.Link (mkLinkName)
 import Eselsohr.Listing
 import Eselsohr.Web.Form (AddInput (..))
 import Eselsohr.Web.View
@@ -36,6 +39,19 @@ viewTests =
         , testCase "a query that names no article is told apart from one without the parameter" $ do
             map (parseShared . parseQuery) ["", "?all&page=2", "?Article=1"] @?= [Nothing, Nothing, Nothing]
             map (parseShared . parseQuery) ["?article", "?article=", "?article=collection", "?article=%FF", "?article=123E4567-E89B-42D3-A456-426614174002", "?article=&article=123e4567-e89b-42d3-a456-426614174002"] @?= replicate 6 (Just Nothing)
+        , testProperty "parsing the query of the list of links after a revocation returns its page and the notice" . forAll ((,) <$> choose (1, 1000) <*> revocations) $ \(page, revoked) -> do
+            let query = parseQuery (encodeUtf8 (renderLinksQuery (Just revoked) page))
+            (viewPage (parseView query), parseRevoked query) === (page, Just revoked)
+        , testCase "a query names the revoked link by its identifier, and an unusable name or next link counts as a missing one" $
+            (parseRevoked . parseQuery)
+                `gives` [ ("?page=2&name=Anna&next=" <> one, Nothing)
+                        , ("?revoked", Nothing)
+                        , ("?revoked=Anna", Nothing)
+                        , ("?revoked=" <> one, Just (Revoked (link one) Nothing Nothing))
+                        , ("?name=+&next=collection&revoked=" <> one, Just (Revoked (link one) Nothing Nothing))
+                        , ("?name=%FF&next=123E4567-E89B-42D3-A456-426614174002&revoked=" <> one, Just (Revoked (link one) Nothing Nothing))
+                        , ("?next=" <> two <> "&revoked=" <> one <> "&name=" <> encodeUtf8 (Text.replicate 101 "x"), Just (Revoked (link one) Nothing (Just (link two))))
+                        ]
         , testCase "a query with a URL fills the add form, maybe with a title" $
             (parseProposed . parseQuery)
                 `gives` [ ("?all&title=Title", Nothing)
@@ -89,6 +105,20 @@ viewTests =
 
 views :: Gen View
 views = View <$> elements [minBound .. maxBound] <*> (Limits <$> oneof [pure Nothing, Just <$> tags] <*> oneof [pure Nothing, Just <$> texts]) <*> choose (1, 1000)
+
+revocations :: Gen Revoked
+revocations = Revoked <$> links <*> oneof [pure Nothing, Just <$> names] <*> oneof [pure Nothing, Just <$> links]
+  where
+    links = elements (map link [one, two])
+    names = oneof [elements ["c++ & co", "a=b#c?d%20", "\x1f392", "<br>", Text.replicate 100 "é"], Text.pack <$> arbitrary] `suchThatMap` (either (const Nothing) Just . mkLinkName)
+
+-- | The identifiers of two links.
+one, two :: ByteString
+one = "123e4567-e89b-42d3-a456-426614174001"
+two = "123e4567-e89b-42d3-a456-426614174002"
+
+link :: ByteString -> CapabilityId
+link = valid . parseCapabilityId . decodeLatin1
 
 tags :: Gen Tag
 tags = oneof [elements ["c++ & co", "a=b#c?d%20", "\x1f392", "<br>", "all"], Text.pack <$> arbitrary] `suchThatMap` (either (const Nothing) Just . mkTag)

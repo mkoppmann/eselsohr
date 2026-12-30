@@ -135,7 +135,7 @@ It returns the new bearer, the description of the link, for a one-time link as i
 
 ### Requirement: Results of listing links
 Listing links SHALL return the time and the links below the bound grant, also expired ones, as trees, siblings newest first.
-An entry has the identifier, name, deadline, additions left, and the permissions the link describes once usable, and tells if a one-time link was opened and whether it reaches one article, with its title only if the bound grant may read it.
+An entry has the identifier, name, rank by age, deadline, additions left, and permissions the link describes once usable, and tells if a one-time link was opened and if it reaches one article, with its title only if the grant may read it.
 The result MUST NOT contain a bearer, a hash, an article’s identifier, or anything about the bound grant, its ancestors, or siblings.
 
 #### Scenario: Link to an article that the holder can’t read

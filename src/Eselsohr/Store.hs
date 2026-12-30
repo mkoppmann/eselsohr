@@ -369,6 +369,8 @@ data ListedLink = ListedLink
     -- ^ There is no value for a usual link.
     , linkAdditionsLeft :: Maybe Natural
     -- ^ How many articles the link can still add, if there is a limit.
+    , linkRank :: Int
+    -- ^ How many of the listed links are newer.
     }
     deriving stock (Eq, Show)
 

@@ -377,13 +377,13 @@ flowTests =
             list <- follow owner "Created links" start
             names list @?= ["Neighbor", "Book club", "Guest"]
             (place, remaining) <- listed "Book club" list >>= submitAt owner "Revoke" []
-            (place, names remaining) @?= (Just "Neighbor", ["Neighbor"])
+            (place, names remaining) @?= (Just "The link “Book club” was revoked and no longer works.", ["Neighbor"])
             mapM_ (assertInvalid owner) [club, guest]
             page <- open owner neighbor
             map formButton (forms page) @?= ["Add"]
 
-            (nowhere, empty) <- listed "Neighbor" remaining >>= submitAt owner "Revoke" []
-            (nowhere, names empty) @?= (Nothing, [])
+            (end, empty) <- listed "Neighbor" remaining >>= submitAt owner "Revoke" []
+            (end, names empty) @?= (Just "The link “Neighbor” was revoked and no longer works.", [])
             map snd (navigation empty) @?= ["Back to your page"]
         ]
   where
@@ -442,7 +442,7 @@ send holder button typed = fmap snd . submitExpecting 200 holder button typed
 submit :: Holder -> Text -> [(ByteString, Text)] -> [Node] -> IO [Node]
 submit holder button typed = fmap snd . submitAt holder button typed
 
--- | Submit a form like 'submit', and also return the title of the article at which a browser continues.
+-- | Submit a form like 'submit', and also return the title of the article or the notice at which a browser continues.
 submitAt :: Holder -> Text -> [(ByteString, Text)] -> [Node] -> IO (Maybe Text, [Node])
 submitAt = submitExpecting 303
 
@@ -470,7 +470,7 @@ submitExpecting status holder button typed page = do
     pure (targetOf (formAction form) shown, shown)
 
 targetOf :: Text -> [Node] -> Maybe Text
-targetOf address page = listToMaybe [Text.concat (map content (elements ["h2"] [item])) | item <- elements ["li"] page, attribute "id" item == Just place]
+targetOf address page = listToMaybe [maybe (content item) content (listToMaybe (elements ["h2"] [item])) | item <- elements ["li"] page, attribute "id" item == Just place]
   where
     place = Text.drop 1 (Text.dropWhile (/= '#') address)
 

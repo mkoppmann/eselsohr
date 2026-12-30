@@ -43,14 +43,14 @@ listTests :: TestTree
 listTests =
     testGroup
         "Lists"
-        [ testCase "the owner sees each link above those issued below it, the newest first" . withTree $ \connection -> do
+        [ testCase "the owner sees each link above those issued below it, the newest first, and how many are newer" . withTree $ \connection -> do
             let titled = SingleArticle . Just . articleTitle . storedArticle
                 expected =
-                    [ Node (ListedLink (identifierOf 6) Nothing (Set.fromList [AddArticles, Delegate, InspectLinks]) EveryArticle (later 80) Nothing Nothing) [Node (ListedLink (identifierOf 7) (Just (named "Contributor")) (Set.singleton AddArticles) (titled otherArticle) (later 70) Nothing Nothing) []]
+                    [ Node (ListedLink (identifierOf 6) Nothing (Set.fromList [AddArticles, Delegate, InspectLinks]) EveryArticle (later 80) Nothing Nothing 1) [Node (ListedLink (identifierOf 7) (Just (named "Contributor")) (Set.singleton AddArticles) (titled otherArticle) (later 70) Nothing Nothing 0) []]
                     , Node
-                        (ListedLink (identifierOf 2) (Just (named "Tablet")) everyPermission EveryArticle (later 90) Nothing Nothing)
-                        [ Node (ListedLink (identifierOf 5) Nothing everyPermission EveryArticle (later 60) Nothing Nothing) []
-                        , Node (ListedLink (identifierOf 3) (Just (named "Tablet")) everyPermission (titled articleFixture) (later (-10)) Nothing Nothing) [Node (ListedLink (identifierOf 4) Nothing (Set.fromList [ReadArticles, Delegate, InspectLinks]) (titled articleFixture) (later (-20)) Nothing Nothing) []]
+                        (ListedLink (identifierOf 2) (Just (named "Tablet")) everyPermission EveryArticle (later 90) Nothing Nothing 5)
+                        [ Node (ListedLink (identifierOf 5) Nothing everyPermission EveryArticle (later 60) Nothing Nothing 2) []
+                        , Node (ListedLink (identifierOf 3) (Just (named "Tablet")) everyPermission (titled articleFixture) (later (-10)) Nothing Nothing 4) [Node (ListedLink (identifierOf 4) Nothing (Set.fromList [ReadArticles, Delegate, InspectLinks]) (titled articleFixture) (later (-20)) Nothing Nothing 3) []]
                         ]
                     ]
             listLinks (holderOf connection 1) >>= (@?= Right (LinkList instant expected))
@@ -66,10 +66,11 @@ listTests =
                 SQL.execute connection "UPDATE capability SET additions_left = ? WHERE token_hash = ?" (number :: Int, bearerHash (bearerOf 5))
                 links <- listLinks (holderOf connection 1) >>= requireRight
                 [(linkId entry, linkAdditionsLeft entry) | entry <- concatMap toList (listedLinks links), isJust (linkAdditionsLeft entry)] @?= [(identifierOf 5, Just (fromIntegral number))]
-        , testCase "every link sees exactly those below it, unless it has expired or lacks InspectLinks" . withTree $ \connection ->
+        , testCase "every link sees exactly those below it with their order among these, unless it has expired or lacks InspectLinks" . withTree $ \connection ->
             forM_ listed $ \(number, expected) -> do
                 result <- listLinks (holderOf connection number)
-                (number, map (numberOf . linkId) . concatMap toList . listedLinks <$> result) @?= (number, maybe (Left StoreDenied) Right expected)
+                let ranked numbers = [(each, length (filter (> each) numbers)) | each <- numbers]
+                (number, map (\entry -> (numberOf (linkId entry), linkRank entry)) . concatMap toList . listedLinks <$> result) @?= (number, maybe (Left StoreDenied) (Right . ranked) expected)
         , testCase "a title appears only if the presented link may read this article" $
             forM_ [(permissions, scope, state) | permissions <- [everyPermission, Set.delete ReadArticles everyPermission], scope <- [WholeCollection, OneArticle articleIdentifier], state <- [Nothing, Just Unopened, Just Opened]] $ \(permissions, scope, state) -> withCollection $ \connection -> do
                 insertGrant connection (grantBelow 1 2 permissions scope 90 Nothing)

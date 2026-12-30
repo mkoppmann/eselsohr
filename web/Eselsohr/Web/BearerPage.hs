@@ -66,7 +66,7 @@ renderBearerPage bearer titleRule occasion (DescribedGrant instant grant) readab
     when (mayShare grant (summaryScope grant)) . div_ [class_ "actions"] $ do
         shareButton bearer grant (listingView <$> listing)
         -- A grant without the button needs no list, because it can create no links, or only for articles that this page doesn’t show.
-        when (mayInspectLinks grant) (a_ [href_ (linksAddress bearer 1)] "Created links")
+        when (mayInspectLinks grant) (a_ [href_ (linksAddress bearer Nothing 1)] "Created links")
     case readable of
         ReadableCollection list -> do
             articleLists bearer rejected grant list

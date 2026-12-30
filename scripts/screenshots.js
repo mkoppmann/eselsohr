@@ -111,6 +111,15 @@ const states = {
     await page.getByRole('link', { name: 'Created links' }).click()
     await issued(page, 'Phone').getByText('Revoke', { exact: true }).first().click()
   },
+  'same-name-': async (page, owner) => {
+    await openTwoLinks(page, owner, 'Anna')
+    await issued(page, 'Anna').last().getByText('Revoke', { exact: true }).first().click()
+  },
+  'revoked-': async (page, owner) => {
+    await openTwoLinks(page, owner, 'Anna')
+    await revoke(issued(page, 'Anna').last())
+    await page.getByText('The link “Anna” was revoked').waitFor()
+  },
   'delete-collection-': async (page) => {
     await openDeletion(page)
   },
@@ -378,6 +387,19 @@ function issued(page, name) {
   return page.locator('main > ul > li').filter({ has: page.getByRole('heading', { name, exact: true }) })
 }
 
+// Open the list of links, in which two have this name.
+async function openTwoLinks(page, owner, name) {
+  await page.goto(`${owner}/links`)
+  for (let count = await issued(page, name).count(); count < 2; count += 1) await issue(owner, name, 7, 'read')
+  await page.reload()
+}
+
+async function revoke(entry) {
+  await entry.locator('summary').click()
+  await entry.getByLabel('Permanently revoke this link').check()
+  await entry.getByRole('button', { name: 'Revoke' }).click()
+}
+
 // The page-design spec sets the width of the narrowest phone and the size of the smallest control.
 async function checkLayout(page) {
   const layout = await page.evaluate(() => {
@@ -493,8 +515,16 @@ async function checkLinks(browser, owner) {
   await confirmation.check()
   await revoked.getByRole('button', { name: 'Revoke' }).click()
   await revoked.waitFor({ state: 'detached' })
-  assert.equal(await page.locator('li:target').getByRole('heading').textContent(), names[0])
+  const notice = page.locator('li:target')
+  assert.ok((await notice.textContent()).includes(names[1]), 'the browser didn’t scroll to the notice about the revoked link')
   assert.equal((await fetch(above)).status, 404)
+  await checkPainting(page)
+  await checkUncovered(page, issued(page, names[0]), notice, 'the notice covers the next link')
+  for (const name of [names[0], vietnamese]) {
+    await revoke(issued(page, name))
+    await notice.getByText(name).waitFor()
+    await checkBothSizes(page)
+  }
   await page.close()
 }
 
