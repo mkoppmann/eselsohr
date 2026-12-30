@@ -22,7 +22,7 @@ Nothing can prevent this in the title of a page, so there a searched text and a 
 ### Requirement: One page per bearer
 Each bearer URL SHALL lead to one page, which only shows what the permissions and the scope of its grant allow, and MUST offer only the forms that the grant permits.
 The forms for links, the list of issued links, and the form that deletes the collection have pages of their own for the holders who can use them.
-The server renders every address, so a holder never has to construct one.
+The server renders every address, so a holder never has to construct one, except to fill the add form.
 
 #### Scenario: Add-only holder
 - **WHEN** a holder with only AddArticles on the whole collection and no limit opens its bearer URL
@@ -46,12 +46,21 @@ A GET request for the target of a form SHALL receive the page with this form if 
 - **THEN** it receives the invalid-link response instead of a redirect that contains the bearer
 
 ### Requirement: Query parameters
-The query SHALL only select what a page shows, and never more than the grant permits: `all`, `tag`, and `search` select the list of articles, `page` its page or that of the issued links, `article` the article to share, `added` the notice after an addition, and `opened` the one after the opening of a one-time link.
+The query SHALL only select what a page shows, and never more than the grant permits: `all`, `tag`, and `search` select the list of articles, `page` its page or that of the issued links, `article` the article to share, `added` the notice after an addition, `opened` the one after the opening of a one-time link, and `url` and `title` the texts in the add form.
 Other parameters are ignored, and no query leads to an error.
 
 #### Scenario: Malformed values
 - **WHEN** a holder opens its page with an unknown parameter, a page number that is no number, a tag that is too long, or a searched text that shows nothing
 - **THEN** it receives the page without them, with status 200
+
+### Requirement: Add form filled by an address
+If the address of the holder’s page contains the parameter `url`, and maybe `title`, the add form SHALL be unfolded and contain these texts, so that a phone or a browser can hand over a web page without running code in it.
+Only the submission of the form adds the article, and it validates the texts like typed ones.
+A holder without this form receives its usual page.
+
+#### Scenario: Web page from the share menu
+- **WHEN** a phone opens the URL of an add-only link followed by `?url=https%3A%2F%2Fexample.org%2F%3Fa%3D1%26b%3D2`
+- **THEN** the add form contains `https://example.org/?a=1&b=2`, and the collection contains this article only after the holder submits the form
 
 ### Requirement: Changes only through POST
 Every change SHALL need a POST request to a route of its own, and parameters such as `_method` MUST NOT select another method.

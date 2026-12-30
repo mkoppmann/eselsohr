@@ -9,6 +9,8 @@ Every query gives a view, because addresses are shortened by hand and extended b
 @all@ chooses all articles, whatever its value is, and only the first @tag@, @search@, and @page@ count.
 A malformed value of these, such as the empty one that the form sends for a field without a choice, counts as a missing one.
 
+The parameters @url@ and @title@ fill the add form, so that another application can hand over a web page by opening an address.
+
 The page with the forms for links keeps the view for the way back and names its article in the parameter @article@.
 'parseShared' tells a malformed identifier apart from a missing parameter, which stands for the whole collection, so a damaged identifier never leads to a form for more than one article.
 -}
@@ -23,6 +25,9 @@ module Eselsohr.Web.View
     , renderAdded
     , renderOpened
 
+      -- * An article from another application
+    , parseProposed
+
       -- * The page with the forms for links
     , parseShared
     , renderShared
@@ -32,22 +37,22 @@ import Control.Monad (join)
 import Data.ByteString (ByteString)
 import Data.ByteString.Char8 qualified as Char8
 import Data.Char (digitToInt, isDigit)
-import Data.Maybe (isJust)
+import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeLatin1, decodeUtf8')
 import Eselsohr.Article (mkTag, renderTag)
 import Eselsohr.Id (ArticleId, parseArticleId, renderArticleId)
 import Eselsohr.Listing (Filter (..), Limits (..), View (..), mkSearchText, renderSearchText, unlimited)
+import Eselsohr.Web.Form (AddInput (..))
 import Network.HTTP.Types (Query, QueryText, queryTextToQuery, renderQuery)
 
 parseView :: Query -> View
 parseView query = View chosen (Limits tag text) (maybe 1 parsePage (join (lookup "page" query)))
   where
     chosen = if any ((== "all") . fst) query then Everything else OnlyUnread
-    tag = parameter "tag" >>= rightToMaybe . mkTag
-    text = parameter "search" >>= rightToMaybe . mkSearchText
-    parameter name = join (lookup name query) >>= decoded
+    tag = parameter "tag" query >>= rightToMaybe . mkTag
+    text = parameter "search" query >>= rightToMaybe . mkSearchText
 
 -- The limit is far beyond the last page of any collection and prevents an overflow.
 parsePage :: ByteString -> Int
@@ -73,9 +78,17 @@ renderAdded chosen = render (viewFields (unlimited chosen 1) <> [("added", Nothi
 renderOpened :: Text
 renderOpened = render [("opened", Nothing)]
 
+-- | The unchecked texts for the add form, unless there is no URL.
+parseProposed :: Query -> Maybe AddInput
+parseProposed query = (\url -> AddInput url (fromMaybe "" (parameter "title" query))) <$> parameter "url" query
+
 -- | The article that the page with the forms for links is about, with 'Nothing' inside for a malformed identifier.
 parseShared :: Query -> Maybe (Maybe ArticleId)
 parseShared = fmap (\value -> value >>= decoded >>= parseArticleId) . lookup "article"
+
+-- | The first value of a parameter, unless it is missing or no text.
+parameter :: ByteString -> Query -> Maybe Text
+parameter name query = join (lookup name query) >>= decoded
 
 decoded :: ByteString -> Maybe Text
 decoded = rightToMaybe . decodeUtf8'
