@@ -37,6 +37,7 @@ library
         Eselsohr.Id
         Eselsohr.Link
         Eselsohr.Listing
+        Eselsohr.Markup
         Eselsohr.Store
         Eselsohr.Version
         Eselsohr.WebUrl
