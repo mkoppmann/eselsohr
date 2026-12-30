@@ -191,10 +191,10 @@ At the address of a form that it can’t use, a holder receives its own page.
 - **THEN** it receives its own page, which has no button for sharing
 
 ### Requirement: Page with the forms for links
-The page SHALL say whether the link is about the collection or one article, that it works for everyone who has it, unless it is one-time, and when the holder’s own link expires, which it can’t outlive.
-It offers a lifetime, a name, and only permissions that a page can use, and says what each allows, and that readers see the tags.
+The page SHALL say whether the link is about the collection or one article, that it works for everyone who has it, unless it is one-time, that each person should get one, and when the holder’s own link expires, which it can’t outlive.
+It offers a lifetime, a name, and only permissions that a page can use, and says what each allows and that readers see tags.
 For the collection, the owner also gets a form for a device.
-Each form MUST start with the defaults of the [link-sharing spec](../link-sharing/spec.md) and show them.
+Each form MUST show and start with the [defaults](../link-sharing/spec.md).
 
 #### Scenario: Holder who can’t pass on everything
 - **WHEN** a holder without ReadArticles opens the form
@@ -247,8 +247,8 @@ A malformed or repeated number MUST receive 400 and store nothing.
 
 ### Requirement: Response with a new link
 The response to a successful request for a link SHALL be the only one that shows its URL, but opening a one-time link leads to another one.
+This URL opens in a new tab, because a browser can’t return to this page.
 It also shows its scope, deadline, and name, and in the words of the form what it permits, so that the holder can check them before passing it on.
-If the article of the link no longer exists, or the collection has no place for another link, the response is 409 with the holder’s page and this reason, and in the second case the advice to revoke other links.
 
 #### Scenario: Link that permits nothing
 - **WHEN** a holder requests a link whose permissions allow nothing, such as only adding to one article or changing titles without ReadArticles
@@ -257,6 +257,13 @@ If the article of the link no longer exists, or the collection has no place for 
 #### Scenario: Reopened address
 - **WHEN** a holder opens the address that its browser shows after issuing a link, for example from its history
 - **THEN** it receives the forms for links without the new URL, and no other link is issued
+
+### Requirement: Links that can’t be created
+If the article of a requested link no longer exists, or the collection has no place for another link, the response SHALL be 409 with the holder’s page and this reason, and in the second case the advice to revoke other links.
+
+#### Scenario: No place left
+- **WHEN** a holder requests a link in a collection that has reached the limit of links
+- **THEN** the response is 409, and the page advises to revoke other links
 
 ### Requirement: Page of issued links
 At `/b/<bearer>/links`, a holder who can inspect links SHALL get the list of those below its own, 50 on a page and each before those issued below it, and anyone else its own page.
