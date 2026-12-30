@@ -150,6 +150,26 @@ const states = {
   'shared-': async (page, owner) => {
     await page.goto(await issue(owner, 'Book club', 7, 'read'))
   },
+  'feed-link-': async (page) => {
+    await openFeedForm(page)
+    await page.getByRole('textbox', { name: 'Name, such as “Anna”' }).fill('Anna')
+  },
+  'new-feed-link-': async (page) => {
+    await openFeedForm(page)
+    await createFeedLink(page)
+  },
+  // The tag of the list also limits the feed, but not the link.
+  'limited-feed-link-': async (page) => {
+    await chooseTag(page, 'history')
+    await openFeedForm(page)
+    await page.getByText('The feed only contains').waitFor()
+  },
+  'new-limited-feed-link-': async (page) => {
+    await chooseTag(page, 'history')
+    await openFeedForm(page)
+    await createFeedLink(page)
+    await page.getByRole('link', { name: '/feed?tag=history' }).waitFor()
+  },
   'feed-': async (page, owner) => {
     await page.goto(await issue(owner, 'Book club', 7, 'read'))
     await chooseTag(page, 'history')
@@ -267,6 +287,16 @@ async function submitUnconfirmed(page, button, confirmation) {
   page.off('request', record)
   assert.deepEqual(requests, [], 'the browser submitted a deletion without a confirmation')
   assert.ok(await confirmation.evaluate((element) => element === document.activeElement), 'the browser asked for no confirmation')
+}
+
+async function openFeedForm(page) {
+  await page.getByRole('link', { name: 'Create a feed link' }).click()
+  await page.getByRole('heading', { name: 'In a feed reader' }).waitFor()
+}
+
+async function createFeedLink(page) {
+  await createLink(page, 'Create feed link')
+  await page.getByText('For a feed reader').waitFor()
 }
 
 async function createLink(page, button = 'Create link') {

@@ -32,7 +32,7 @@ module Eselsohr.Web.Route
     , Action (..)
     , route
     , bearerPath
-    , feedPath
+    , feedAt
     , actionPath
     ) where
 
@@ -84,8 +84,9 @@ route method segments = case segments of
 bearerPath :: Text -> Text
 bearerPath bearer = "/b/" <> bearer
 
-feedPath :: Text -> Text
-feedPath bearer = bearerPath bearer <> "/feed"
+-- | The address of the feed for the address of the bearer’s page.
+feedAt :: Text -> Text
+feedAt = (<> "/feed")
 
 -- | The path to which a form of this action posts.
 actionPath :: Text -> Action -> Text

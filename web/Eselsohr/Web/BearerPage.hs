@@ -22,12 +22,12 @@ import Eselsohr.Capability (Scope (..))
 import Eselsohr.Listing (Listing (..), View (..), noLimits)
 import Eselsohr.Store (DescribedGrant (..), GrantSummary (..), Revised (..))
 import Eselsohr.Web.AddForm (addForm, usedUpLink)
-import Eselsohr.Web.Address (feedAddress, linksAddress)
+import Eselsohr.Web.Address (feedAddress, linksAddress, sharingAddress)
 import Eselsohr.Web.ArticleItems (articleItems, articleLink, formsOn, stateText, unseenArticle)
 import Eselsohr.Web.ArticleLists (articleLists, listTitle)
 import Eselsohr.Web.Form (AddInput (..), AddProblem, LinkProblem (..), RejectedEdit (..), TitleRule, rejectedArticle)
 import Eselsohr.Web.Html (documentWithFeed, hiddenView)
-import Eselsohr.Web.Offer (coversCollection, hasFeed, isUsedUp, mayAddArticles, mayDeleteArticle, mayDeleteCollection, mayInspectLinks, mayReadArticles, mayShare)
+import Eselsohr.Web.Offer (coversCollection, hasFeed, isUsedUp, mayAddArticles, mayDeleteArticle, mayDeleteCollection, mayInspectLinks, mayReadArticles, mayShare, mayShareFeed)
 import Eselsohr.Web.Route (Action (..), actionPath)
 import Eselsohr.Web.View (Notice (..))
 import Eselsohr.Web.Wording (expiration)
@@ -73,6 +73,9 @@ renderBearerPage bearer titleRule occasion (DescribedGrant instant grant) readab
             forM_ feed $ \address -> do
                 div_ [class_ "actions"] . a_ [href_ address] $ if viewLimits (listingView list) == noLimits then "Feed of new articles" else "Feed of new articles that match your search"
                 p_ [class_ "quiet"] "Copy the address of this feed into a feed reader to learn about new articles. Whoever runs the feed reader can then read this collection too."
+            when (mayShareFeed grant) $ do
+                div_ [class_ "actions"] (a_ [href_ (sharingAddress bearer (listingView list) Nothing <> "#feed")] "Create a feed link")
+                p_ [class_ "quiet"] "It lets others see new articles in their feed readers, and allows nothing but reading."
             when (mayDeleteCollection grant) (div_ [class_ "actions"] (a_ [href_ (actionPath bearer DeleteCollection)] "Delete this collection"))
         ReadableArticle _ -> articleItems rejected grant (map (formsOn bearer,) articles)
         NothingReadable -> case summaryScope grant of

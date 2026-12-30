@@ -46,20 +46,30 @@ renderedTests =
             let everyone = "Everyone who has the link can use it until it expires, unless you make it a one-time link."
                 once = ["Make it a one-time link, which only works for whoever opens it first", "A preview in a chat doesn’t use it up. Whoever opens it gets a new address with the same deadline, which works for everyone who has it."]
                 sharing' = ["Create link", "Back to your page"]
+                feed deadline =
+                    [ "In a feed reader"
+                    , "A feed shows the newest articles in a feed reader. Create a link for each person who wants one, so that each can be revoked without affecting the others."
+                    , "The new link only allows reading all articles with their tags, until it expires. Whoever runs the feed reader can use it too, so a link that allows more has no feed."
+                    , days
+                    ]
+                        <> deadline
+                        <> [nameLike "Anna", if null deadline then "Whoever opens the link doesn’t see its name." else "Whoever opens the link doesn’t see its name, but those who gave you your own link may.", "Create feed link"]
                 days = "Days until the link expires"
                 nameLike example = "Name, such as “" <> example <> "” (optional)"
                 noChoice = "Without a choice, the link allows nothing."
                 told view = [Text.strip (content element) | (element, around) <- elementsIn ["h1", "h2", "p", "label", "button", "a"] view, null [() | Element "fieldset" _ _ <- around] || Text.strip (content element) == noChoice]
-                own = ["Your own link expires within 9 days, on 2026-01-10 at 00:00 UTC, and the new one no later."] <> once <> [nameLike "Book club", "Whoever opens the link doesn’t see its name, but those who gave you your own link may."]
+                earlier = ["Your own link expires within 9 days, on 2026-01-10 at 00:00 UTC, and the new one no later."]
+                own = earlier <> once <> [nameLike "Book club", "Whoever opens the link doesn’t see its name, but those who gave you your own link may."]
             told (render ownerGrant SharedCollection)
                 @?= ["Share this collection", "With someone else", everyone, days]
                     <> once
                     <> [nameLike "Book club", "Whoever opens the link doesn’t see its name.", "Create link"]
+                    <> feed []
                     <> ["With one of your own devices", "Use the new link on your phone or computer instead of the owner link, with which you opened this page. Keep the owner link in a safe place, because it allows everything and never expires."]
                     <> ["The new link allows reading all articles with their tags, and adding, changing, and deleting articles, until it expires.", "Let the device create further links, which can’t do more than its own", days]
                     <> once
                     <> [nameLike "Phone", "Create link for a device", "Back to your page"]
-            told (render (childAt 1 everything) SharedCollection) @?= ["Share this collection", everyone, days] <> own <> sharing'
+            told (render (childAt 1 everything) SharedCollection) @?= ["Share this collection", "With someone else", everyone, days] <> own <> ["Create link"] <> feed earlier <> ["Back to your page"]
             told (render (childAt 1 everything) (SharedArticle target (Just title))) @?= ["Share this article", "<b>First</b> &amp; \x2069\x202e", everyone, days] <> own <> sharing'
             told (render (childAt 1 [AddArticles, Delegate]) SharedCollection) @?= ["Share this collection", everyone, noChoice, days] <> own <> sharing'
         , testCase "a browser accepts only the limits, lifetimes, and names that the server does" $
@@ -79,21 +89,22 @@ renderedTests =
                 ]
                 $ \(shared, others, expected) -> do
                     let page = render (childAt 1 (ReadArticles : Delegate : others)) shared
-                    [map content (described page box) | box <- elements ["input"] page, attribute "value" box == Just "read"] @?= [expected]
-        , testCase "only the owner gets a form for a device, and only for the collection" $ do
+                    [map content (described page box) | box <- elements ["input"] page, attribute "type" box == Just "checkbox", attribute "value" box == Just "read"] @?= [expected]
+        , testCase "whoever can pass on reading gets a form for a feed, and the owner one for a device, but only for the collection" $ do
             let shown page = (contents ["h2"] page, contents ["button"] page)
-            shown (render ownerGrant SharedCollection) @?= (["With someone else", "With one of your own devices"], ["Create link", "Create link for a device"])
+            shown (render ownerGrant SharedCollection) @?= (["With someone else", "In a feed reader", "With one of your own devices"], ["Create link", "Create feed link", "Create link for a device"])
             shown (render ownerGrant (SharedArticle target (Just title))) @?= ([], ["Create link"])
-            shown (render (childAt 1 everything) SharedCollection) @?= ([], ["Create link"])
+            shown (render (childAt 1 [ReadArticles, Delegate]) SharedCollection) @?= (["With someone else", "In a feed reader"], ["Create link", "Create feed link"])
+            shown (render (childAt 1 (allBut [ReadArticles])) SharedCollection) @?= ([], ["Create link"])
             [(attribute "value" field, attribute "type" field, isJust (attribute "checked" field)) | form <- drop 1 (elements ["form"] (render ownerGrant SharedCollection)), field <- elements ["input"] [form], attribute "name" field == Just "permission"]
-                @?= [(Just "read add title tags state delete", Just "hidden", False), (Just "delegate inspect revoke", Just "checkbox", False)]
-        , testCase "every form states its scope and lifetime once, and offers a one-time link without choosing it" . overEveryPage $ \shared page ->
+                @?= [(Just "read", Just "hidden", False), (Just "read add title tags state delete", Just "hidden", False), (Just "delegate inspect revoke", Just "checkbox", False)]
+        , testCase "every form states its scope and lifetime once, and all but the one for a feed offer a one-time link without choosing it" . overEveryPage $ \shared page ->
             forM_ (elements ["form"] page) $ \form -> do
                 let values name = [attribute "value" field | field <- elements ["input"] [form], attribute "name" field == Just name]
                 values "scope" @?= [Just (case shared of SharedArticle identifier _ -> renderArticleId identifier; _ -> "collection")]
                 length (values "days") @?= 1
                 [(attribute "type" field, attribute "value" field, attribute "checked" field, map (Text.isPrefixOf "A preview in a chat doesn’t use it up." . content) (described page field)) | field <- elements ["input"] [form], attribute "name" field == Just "one-time"]
-                    @?= [(Just "checkbox", Just "yes", Nothing, [True])]
+                    @?= [(Just "checkbox", Just "yes", Nothing, [True]) | contents ["button"] [form] /= ["Create feed link"]]
         , testCase "a form offers a limit of additions, which it leaves empty, exactly if it offers to let the link add articles" . overEveryPage $ \_ page ->
             forM_ (elements ["form"] page) $ \form -> do
                 let fields name node = [field | field <- elements ["input"] [node], attribute "name" field == Just name]
@@ -110,7 +121,7 @@ renderedTests =
                   where
                     page = parsePage (LazyByteString.toStrict (renderSharePage "token" (unlimited Everything 2) (DescribedGrant (day 0) grant) shared))
                 place = renderArticleId target
-            addresses SharedCollection reader @?= (["/b/token/link?all&page=2"], ["/b/token?all&page=2"])
+            addresses SharedCollection reader @?= (replicate 2 "/b/token/link?all&page=2", ["/b/token?all&page=2"])
             addresses (SharedArticle target (Just title)) reader @?= (["/b/token/link?all&page=2&article=" <> place], ["/b/token?all&page=2#" <> anchorOf target])
             addresses (SharedArticle target (Just title)) reader{summaryScope = one} @?= (["/b/token/link?all&page=2&article=" <> place], ["/b/token?all&page=2"])
             addresses (SharedArticle target Nothing) reader{summaryPermissions = Set.fromList [DeleteArticles, Delegate], summaryIssuable = Set.singleton DeleteArticles} @?= (["/b/token/link?all&page=2&article=" <> place], ["/b/token?all&page=2"])

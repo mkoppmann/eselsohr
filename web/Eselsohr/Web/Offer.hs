@@ -24,6 +24,7 @@ module Eselsohr.Web.Offer
     , mayInspectLinks
     , mayRevokeLinks
     , mayShare
+    , mayShareFeed
     , shareable
 
       -- * What a link can do
@@ -119,6 +120,10 @@ shareable grant scope = useful subject Nothing (if deletable then issuable else 
 
 mayShare :: GrantSummary -> Scope -> Bool
 mayShare grant = not . Set.null . shareable grant
+
+-- | Whether a link below the grant can have a feed.
+mayShareFeed :: GrantSummary -> Bool
+mayShareFeed grant = coversCollection grant && ReadArticles `Set.member` summaryIssuable grant
 
 ------------------------------------------------------------------------
 -- What a link can do

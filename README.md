@@ -13,6 +13,7 @@ There are no user accounts: whoever has a link has its access.
 The owner link of a collection allows everything, so keep it as safe as a password.
 With it, you can create links that allow less, for example only reading for a week or adding a single article, and revoke them again.
 A one-time link only works for whoever opens it first and gets a new address, so nobody can use the sent one later from the history of a chat.
+You can also give each of your friends a feed link, with which they see new articles in their feed reader.
 
 These screenshots show the page of an owner, the form for a new link, and what this link opens on a phone with dark colors:
 
