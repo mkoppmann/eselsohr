@@ -48,9 +48,10 @@ It passes each byte a fixed number of times at most, so it takes time in proport
 
 - A bookmark is an `A` element with `HREF`, wherever it stands, also in a comment or a description.
 - The names of tags and attributes can have any case, and the first of two equal attributes counts.
-- An element ends at its end tag, or else at the next bookmark, folder, description, or end of a list.
-- A tag is broken if a quoted value contains a line break, or if another tag begins between its attributes, because then a quote or its end is missing.
-  The search goes on right there, so a broken bookmark can’t hide the next one.
+- An element ends at its end tag, or else at the next bookmark, folder, description, or separator, or at the end of a list.
+  Without the end tag, its title is lost, because it can contain a tag that a program didn’t escape.
+- A tag is broken if a quoted value contains a line break or is followed by anything but a space, or if another tag begins between its attributes, because then a quote or its end is missing.
+  The bookmark is left out, and the search goes on inside of its tag, so that it can’t hide the next one.
 - A bookmark that isn’t complete at the end of the file is left out, so that importing the complete file adds it.
 
 Each value is read as UTF-8 and goes through the parser for submitted ones.

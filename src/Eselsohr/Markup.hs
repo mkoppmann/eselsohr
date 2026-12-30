@@ -74,10 +74,11 @@ tagPart text = case Char8.uncons part of
     (name, afterName) = ByteString.splitAt nameLength part
     next = Char8.dropWhile isBlank afterName
 
+-- | A value without quotes also ends at a @<@, unlike in a browser, so that a search which starts again at each tag doesn’t pass the same value for each of them.
 attributeValue :: ByteString -> (ByteString, ByteString)
 attributeValue text = case Char8.uncons text of
     Just (quote, quoted) | quote `elem` ("\"'" :: String) -> ByteString.drop 1 <$> Char8.break (== quote) quoted
-    _ -> Char8.break (\c -> isBlank c || c == '>') text
+    _ -> Char8.break (\c -> isBlank c || c `elem` ['<', '>']) text
 
 -- | What follows a tag, given the part after its name.
 afterTag :: ByteString -> ByteString

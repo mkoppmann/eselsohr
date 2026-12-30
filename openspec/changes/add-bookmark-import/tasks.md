@@ -4,7 +4,7 @@ One pull request each, in the order of the numbers.
 
 ## 1. Import
 
-- [ ] 1.1 Read bookmark files.
+- [x] 1.1 Read bookmark files.
   - Goal: a pure function turns the bytes of a file into bookmarks with valid values, and tells what it left out.
   - Scope: the counterpart of `renderBookmarkFile` in the domain, and the character references, which it shares with the titles of pages.
   - Checks: a property that reads every export again; tables of odd files, such as missing quotes and end tags, other cases of names, and invalid values; the time for large files without a single valid tag, and for numbers with thousands of digits.
