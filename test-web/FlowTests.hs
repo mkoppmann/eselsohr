@@ -307,12 +307,40 @@ flowTests =
             (map formButton (forms usedUp), last (map content (elements ["p"] usedUp))) @?= ([], "This link can’t add any more articles.")
             permitted >>= (@?= ["add no more articles"]) . drop 1
             ownPage owner >>= (@?= [("https://example.com/1", "The only one")]) . links
+        , testCase "two friends get a feed each, of which the owner revokes one" . withOwner $ \owner -> do
+            store owner [numberedArticle 1]
+            let today = owner `at` day 0
+                statusAt number address = exchangeStatus <$> respond (owner `at` day number) (requestFor address defaultRequest)
+            start <- ownPage today
+            forms' <- follow today "Create a feed link" start
+            [contents' | (address, "Create a feed link") <- navigation start, let { contents' = [content heading | heading <- elements ["h2"] forms', Just place <- [attribute "id" heading], ("#" <> place) `Text.isSuffixOf` address] }] @?= [["In a feed reader"]]
+            feeds <- forM ["Anna", "Ben"] $ \friend -> do
+                created <- send today "Create feed link" [("name", friend)] forms'
+                map content (elements ["li"] created) @?= ["read all articles with their tags, also those added later"]
+                newFeed created
+            mapM (statusAt 89) feeds >>= (@?= [200, 200])
+
+            _ <- follow today "Created links" start >>= listed "Anna" >>= submitAt today "Revoke" []
+            mapM (statusAt 89) feeds >>= (@?= [404, 200])
+            mapM (statusAt 90) feeds >>= (@?= [404, 404])
+        , testCase "a feed that the owner creates from the list of a tag only contains its articles, but its link reads the others too" . withOwner $ \owner -> do
+            store owner [tagged "cities" (numberedArticle 1), numberedArticle 2]
+            let limitsOn page = [content note | note <- elements ["p"] page, "match your search" `Text.isInfixOf` content note]
+            forms' <- open owner ("/b/" <> bearerOf owner <> "?tag=cities") >>= follow owner "Create a feed link"
+            limitsOn forms' @?= ["The feed only contains the articles that match your search, but the link allows reading all others too."]
+            created <- send owner "Create feed link" [] forms'
+            shared <- newLink created
+            feed <- newFeed created
+            (feed, limitsOn created) @?= (shared <> "/feed?tag=cities", ["For a feed reader, with only the articles that match your search: https://eselsohr.example" <> feed])
+            entries <- parseFeed . exchangeBody <$> respond owner (requestFor feed defaultRequest)
+            map content (elements ["title"] (elements ["entry"] entries)) @?= ["Article 1"]
+            open owner shared >>= (@?= ["Article 2", "Article 1"]) . map snd . links
         , testCase "a link that would outlive the one of its holder ends with it" . withOwner $ \owner -> do
             holder <- addLink owner (permitting [ReadArticles, Delegate]){until = day 5}
             let today = holder `at` day 0
             sharing <- ownPage today >>= send today "Share this collection" []
             [content note | field <- elements ["input"] sharing, attribute "name" field == Just "days", note <- described sharing field]
-                @?= ["Your own link expires within 5 days, on 2026-01-06 at 00:00 UTC, and the new one no later."]
+                @?= replicate 2 "Your own link expires within 5 days, on 2026-01-06 at 00:00 UTC, and the new one no later."
             shared <- send today "Create link" [] sharing >>= newLink
             page <- open (holder `at` day 4) shared
             expiration page @?= ["This link expires within 24 hours, on 2026-01-06 at 00:00 UTC."]
@@ -396,8 +424,13 @@ pagesToward holder text = go (10 :: Int)
         | steps == 0 = assertFailure ("the link " <> show text <> " never ends")
         | otherwise = (page :) <$> (follow holder text page >>= go (steps - 1))
 
-newLink :: [Node] -> IO Text
-newLink page = case [path | (address, shown) <- addresses (elements ["main"] page), address == shown, Just path <- [Text.stripPrefix "https://eselsohr.example" address]] of
+-- | The path of the new link on this page, and that of its feed.
+newLink, newFeed :: [Node] -> IO Text
+newLink = newAddress (not . ("/feed" `Text.isInfixOf`))
+newFeed = newAddress ("/feed" `Text.isInfixOf`)
+
+newAddress :: (Text -> Bool) -> [Node] -> IO Text
+newAddress wanted page = case [path | (address, shown) <- addresses (elements ["main"] page), address == shown, wanted address, Just path <- [Text.stripPrefix "https://eselsohr.example" address]] of
     [path] -> pure path
     found -> assertFailure ("found " <> show (length found) <> " new links")
 

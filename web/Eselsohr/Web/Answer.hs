@@ -234,7 +234,7 @@ outcomeResponse own applied = \case
 -- | The page with the new link, from which the holder returns to the article if the link is limited to one.
 createdResponse :: PublicOrigin -> Text -> View -> CreatedLink -> Response
 createdResponse origin bearer view (CreatedLink grant request link) =
-    htmlResponse status200 (renderNewLinkPage back (bearerUrl origin (issuedBearer link)) request link)
+    htmlResponse status200 (renderNewLinkPage back (viewLimits view) (bearerUrl origin (issuedBearer link)) request link)
   where
     back = returnAddress bearer view grant $ case summaryScope (issuedGrant link) of
         WholeCollection -> Nothing

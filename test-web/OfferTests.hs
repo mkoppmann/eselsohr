@@ -44,6 +44,9 @@ offerTests =
                 -- A grant with a limit can’t pass on AddArticles.
                 let something = ReadArticlesIn (grantScope grant) : [AddArticle | isNothing (grantAdditionsLeft grant)] <> [operation article | operation <- [RenameArticle, TagArticle, ChangeArticleReadState, DeleteArticle]]
                 assertEqual (show grant) (permitted (IssueChild (childOf grant)) && any permitted something) (mayIssueLinks (summarize grant))
+        , testCase "a holder may create a link for a feed if the policy permits it to pass on reading the collection" $
+            forEveryGrant $ \grant permitted ->
+                assertEqual (show grant) (permitted (IssueChild (childOf grant){grantScope = WholeCollection, grantPermissions = Set.singleton ReadArticles})) (mayShareFeed (summarize grant))
         , testCase "a page has no form for links that could show nothing to do" $
             (\(depth, permissions, scope) -> mayShare (summaryAt depth (Set.fromList permissions) WholeCollection (Just (day 1))) scope)
                 `gives` [ ((1, [ReadArticles, AddArticles], WholeCollection), False)

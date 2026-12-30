@@ -10,6 +10,7 @@ module Eselsohr.Web.Address
     , returnAddress
     , linksAddress
     , feedAddress
+    , sharingAddress
 
       -- * Places in a list
     , articlePlace
@@ -22,8 +23,8 @@ import Eselsohr.Id (ArticleId, renderArticleId)
 import Eselsohr.Listing (Limits, View)
 import Eselsohr.Store (GrantSummary)
 import Eselsohr.Web.Offer (coversCollection, mayReadArticles)
-import Eselsohr.Web.Route (Action (..), actionPath, bearerPath, feedPath)
-import Eselsohr.Web.View (renderLimits, renderView)
+import Eselsohr.Web.Route (Action (..), actionPath, bearerPath, feedAt)
+import Eselsohr.Web.View (renderLimits, renderShared, renderView)
 
 listAddress :: Text -> View -> Text
 listAddress bearer view = bearerPath bearer <> renderView view
@@ -43,7 +44,11 @@ linksAddress bearer page = actionPath bearer RevokeLink <> (if page > 1 then "?p
 
 -- | The feed of the articles within these limits.
 feedAddress :: Text -> Limits -> Text
-feedAddress bearer limits = feedPath bearer <> renderLimits limits
+feedAddress bearer limits = feedAt (bearerPath bearer) <> renderLimits limits
+
+-- | The page with the forms for links, about the collection or an article, which keeps the view for the way back.
+sharingAddress :: Text -> View -> Maybe ArticleId -> Text
+sharingAddress bearer view article = actionPath bearer IssueLink <> renderShared view article
 
 ------------------------------------------------------------------------
 -- Places in a list

@@ -97,9 +97,9 @@ Without `ReadArticles`, a URL that the collection already contains counts like a
 ## Feeds
 
 A feed reader stores the address of a feed, often on the server of somebody else, and this address contains a link.
-So only a link that permits reading the whole collection and nothing else has a feed.
+So only a link that permits reading the whole collection and nothing else has a feed, and whoever can pass on reading creates such a link for it.
 Whoever runs the feed reader can still read the collection with it, also what is added later, until the link expires or is revoked.
-If each feed reader has a link of its own, revoking one doesn’t affect the others.
+If each person has a feed link of their own, revoking one doesn’t affect the others.
 
 Feed readers show parts of a feed to others, for example a shared entry.
 Apart from what the articles contain, a feed therefore contains neither its own address nor the identifiers of the collection and the articles, but hashes of these identifiers.

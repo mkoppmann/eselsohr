@@ -18,7 +18,7 @@ One pull request with a commit for each task.
   - Goal: people find the feed, and know what a feed reader gets.
   - Scope: the link on the page and in its head, and the sentences beside it.
   - Checks: HTTP tests of the delta for `web-interface`; screenshots.
-- [ ] 1.4 Create a link for a feed.
+- [x] 1.4 Create a link for a feed.
   - Goal: from their own page, people give a feed to each friend in one form, and revoke one alone.
   - Scope: the form, the link to it below the list, the address of the feed on the page with a new link, and the README.
   - Checks: an HTTP test with two friends of whom one loses the feed; every combination of permissions; screenshots.

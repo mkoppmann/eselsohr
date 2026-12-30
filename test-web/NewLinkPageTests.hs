@@ -11,7 +11,7 @@ module NewLinkPageTests (newLinkPageTests) where
 import Control.Monad (foldM, forM, forM_)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
-import Data.List (sort, subsequences)
+import Data.List (partition, sort, subsequences)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
@@ -92,11 +92,16 @@ newLinkTests =
                 , ("title", "collection", "New one-time link to the collection", "Whoever opens the link can do nothing with it.")
                 ]
                 $ \(permission, scope, heading, whoever) -> do
-                    page <- pageOf <$> submit owner "link" (("one-time", "yes") : asking permission scope)
+                    response <- submit owner "link" (("one-time", "yes") : asking permission scope)
+                    shared <- newLink owner response
+                    let page = pageOf response
                     contents ["h1"] page @?= [heading]
                     take 1 (notesOn page) @?= [whoever]
-                    Text.concat [content part | Element _ [("class", "notice")] parts <- elements ["div"] page, part@(Content _) <- parts]
-                        @?= "Copy this link now. Eselsohr doesn’t store it and can’t show it again. Only the first person who opens it gets access, so don’t try it out here."
+                    noticeOn page @?= ["Copy this link now. Eselsohr doesn’t store it and can’t show it again. Only the first person who opens it gets access, so don’t try it out here.", urlOf shared]
+        , testCase "the page says for what each of the two addresses of a link is that only reads" . withOwner $ \owner -> do
+            response <- submit owner "link" (asking "read" "collection")
+            shared <- newLink owner response
+            noticeOn (pageOf response) @?= ["Copy this link now. Eselsohr doesn’t store it and can’t show it again.", "For a browser: " <> urlOf shared, "For a feed reader: " <> urlOf shared <> "/feed"]
         , testCase "the page says how many articles the link can add if this is limited, and that no further link can" . withOwner $ \owner -> do
             store owner [target]
             forM_ limitedTexts $ \(chosen, scope, number, items, notes) -> do
@@ -112,6 +117,7 @@ newLinkTests =
                     unseen = scope == "collection" && "delete" `elem` chosen
                 (choice, says "can do nothing with it" response) @?= (choice, says "This link offers no actions on this page." own && not unseen)
                 (choice, says "<li>create further links" response) @?= (choice, says ">Share this " own || unseen && "delegate inspect revoke" `elem` chosen)
+                (choice, says "/feed" response) @?= (choice, says "Feed of new articles" own)
                 (choice, says "<li>add articles" response, says "<li>add at most 3 more articles" response) @?= (choice, says "/add" own && number == "", says "This link can add at most 3 more articles." own)
         ]
 
@@ -157,9 +163,16 @@ readsAll = "read all articles with their tags, also those added later"
 delegates = "create further links, which can’t do more than this one"
 deletesUnseen = "Without reading, deleting only works for articles that someone knows from another link."
 
+-- | The text of the notice, and each address below it.
+noticeOn :: [Node] -> [Text]
+noticeOn page = [Text.strip (Text.concat (map content parts)) | Element _ [("class", "notice")] children <- elements ["div"] page, parts <- [text | text@(Content _) <- children] : [[part] | part@(Element "p" _ _) <- children]]
+
+urlOf :: Holder -> Text
+urlOf shared = "https://eselsohr.example/b/" <> bearerOf shared
+
 -- | The paragraphs about the permissions of the new link.
 notesOn :: [Node] -> [Text]
-notesOn page = [content note | note <- drop 1 (elements ["p"] page), attribute "class" note /= Just "quiet"]
+notesOn page = [content note | (note, around) <- elementsIn ["p"] page, attribute "class" note /= Just "quiet", Just "notice" `notElem` map (attribute "class") around]
 
 deniedTests :: TestTree
 deniedTests =
@@ -274,16 +287,19 @@ target, other :: Article
 target = article 1 "Target"
 other = article 2 "Other"
 
--- | The holder of the new link on this page, whose only links are the new one and the one back to the page of the presented one.
+-- | The holder of the new link on this page, whose only links are the new one, maybe its feed, and the one back to the page of the presented one.
 newLink :: Holder -> Exchange -> IO Holder
 newLink presented response = case [(address, content link) | link <- elements ["a"] page, Just address <- [attribute "href" link]] of
-    [(address, shown), (back, _)] | Just bearer <- Text.stripPrefix "https://eselsohr.example/b/" address -> do
-        let new = presented{bearerOf = bearer}
-        (shown, Text.takeWhile (/= '#') back) @?= (address, "/b/" <> bearerOf presented)
-        externalLinks page @?= [(address, Just "noreferrer")]
-        filter (ByteString.isInfixOf (encodeUtf8 (secretOf new)) . snd) (exchangeHeaders response) @?= []
-        [Text.take (Text.length bearer) (Text.drop 3 found) | (_, found) <- Text.breakOnAll "/b/" (decodeUtf8 (exchangeBody response))] @?= [bearer, bearer, bearerOf presented]
-        pure new
+    (address, shown) : rest
+        | Just bearer <- Text.stripPrefix "https://eselsohr.example/b/" address
+        , ([(back, _)], feeds) <- partition ((== "Back to your page") . snd) rest -> do
+            let new = presented{bearerOf = bearer}
+            (shown, Text.takeWhile (/= '#') back) @?= (address, "/b/" <> bearerOf presented)
+            feeds @?= [(address <> "/feed", address <> "/feed") | _ <- feeds]
+            externalLinks page @?= [(new', Just "noreferrer") | (new', _) <- (address, shown) : feeds]
+            filter (ByteString.isInfixOf (encodeUtf8 (secretOf new)) . snd) (exchangeHeaders response) @?= []
+            [Text.take (Text.length bearer) (Text.drop 3 found) | (_, found) <- Text.breakOnAll "/b/" (decodeUtf8 (exchangeBody response))] @?= concat [[bearer, bearer] | _ <- address : map fst feeds] <> [bearerOf presented]
+            pure new
     links -> assertFailure ("unexpected links: " <> show links)
   where
     page = pageOf response
