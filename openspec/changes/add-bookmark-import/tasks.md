@@ -1,25 +1,32 @@
 # Tasks
 
-One pull request each, in the order of the numbers.
+One pull request for all of them, with at least one commit for each.
 
-## 1. Import
+## 1. Import and export
 
 - [x] 1.1 Read bookmark files.
   - Goal: a pure function turns the bytes of a file into bookmarks with valid values, and tells what it left out.
   - Scope: the counterpart of `renderBookmarkFile` in the domain, and the character references, which it shares with the titles of pages.
   - Checks: a property that reads every export again; tables of odd files, such as missing quotes and end tags, other cases of names, and invalid values; the time for large files without a single valid tag, and for numbers with thousands of digits.
   - Execution: a second reviewer tries to lose a bookmark without a message, and to make the function slow.
-- [ ] 1.2 Add the command `import`.
-  - Goal: an operator can import a file beside a running server.
-  - Scope: the articles with their times, the transaction, the messages, and the documents: a section in `docs/operating.md`, the commands in `docs/architecture.md`, and the input from others in `docs/security-model.md`.
-  - Checks: SQLite tests of stored URLs, the last free places, a deleted collection, and failures in the middle and at the end; tests of the executable, with a round trip through `export`, a terminal, and a closed input.
-  - Execution: a second reviewer tries to change a stored article, exceed the quota, or store a part.
-- [ ] 1.3 Offer the import on NixOS and in the container.
-  - Scope: `eselsohr-import`, and both installations in the guide.
-  - Checks: the workflow `nix`, in which each of them imports an export, and neither the journal nor the log contains a title.
+- [ ] 1.2 Remove the command `export`.
+  - Scope: the program, the NixOS module, the test of the container, and the guide for operators. The function that writes the file stays.
+  - Checks: the usage of the executable, and the workflow `nix`.
+- [ ] 1.3 Read and import all articles of a collection through the Store.
+  - Goal: a link with the permissions can do both, each in one transaction.
+  - Scope: the policy, the two operations, and their capabilities.
+  - Checks: SQLite tests of stored URLs, the last free places, denied links, and failures in the middle and at the end; the lists of all operations in the tests.
+  - Execution: a second reviewer tries to change a stored article, exceed the quota, store a part, or import without a permission.
+- [ ] 1.4 Offer the export and the form.
+  - Scope: the routes, the larger request, the limit of transfers, the page with its messages, and the links to both.
+  - Checks: tests of the application with a round trip, denied and unopened links, malformed, larger, slow, and cut-off requests, and parallel transfers; screenshots.
+  - Execution: a second reviewer sends large requests without a link that permits an import.
+- [ ] 1.5 Let the reverse proxies pass on the larger request.
+  - Scope: the configurations of nginx and Caddy, the NixOS module, and the guide for other proxies.
+  - Checks: the workflow `nix` imports a file through each of them, and finds no temporary file and no larger limit at another address.
 
 ## 2. Exit
 
-- [ ] 2.1 Try the import with real programs, compare it with the specs, and archive the change.
-  - Scope: exports of Firefox, Chromium, and linkding; how long an import of 5,000 articles blocks submissions; the purpose of `collection-maintenance`, which should name the import.
+- [ ] 2.1 Try the import with files of other programs, compare it with the specs, and archive the change.
+  - Scope: files in the formats of Firefox, Chromium, and linkding; how long an import of 5,000 articles blocks others; the memory of two transfers.
   - Checks: `scripts/check.sh`.
