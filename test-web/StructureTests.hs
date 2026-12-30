@@ -50,7 +50,8 @@ structureTests =
                         , (([AddArticles], one), ["This link offers no actions on this page."])
                         , (([DeleteArticles], whole), ["This link offers no actions on this page."])
                         , (([DeleteArticles], one), ["This link lets you delete one article, but not see it."])
-                        , (([ReadArticles], whole), ["No articles yet."])
+                        , (([ReadArticles, ChangeTitles], whole), ["No articles yet."])
+                        , (([ReadArticles], whole), ["No articles yet.", feedNote])
                         ]
         , testCase "the URL and the title of the address open the add form and fill its fields without a message" $
             forM_ [([minBound .. maxBound], [([], "Add an article")]), ([AddArticles], [])] $ \(permissions, folds) -> do
@@ -91,7 +92,7 @@ structureTests =
                 forM_ rejections $ \(name, occasion, _, _) -> assertEqual name ["Not saved: " <> title <> " - Eselsohr", heading] (contents ["title", "h1"] (page occasion))
         , testCase "a listed article names its state, its host, and its day" $ do
             let page = render [ReadArticles] whole plainPage (unlimited Everything 1) [first', setReadState Read second']
-            contents ["p"] page @?= ["Unread, first.example, added 2026-01-03", "Tags: <i>economy</i>, \x2069\x202e trains", "Read, second.example, added 2026-01-02"]
+            contents ["p"] page \\ [feedNote] @?= ["Unread, first.example, added 2026-01-03", "Tags: <i>economy</i>, \x2069\x202e trains", "Read, second.example, added 2026-01-02"]
             map (attribute "class") (elements ["li"] page) @?= [Just "unread", Nothing]
         , testCase "a tag shares an element with the comma behind it, and a space outside of this element separates it from the next one" $ do
             let line names = [children | Element "p" [("class", "quiet tags")] children <- elements ["p"] (render [ReadArticles] whole plainPage firstPage [retag (valid (parseTags names)) second'])]
@@ -118,7 +119,7 @@ structureTests =
                 assertEqual (show (length articles, view, number)) ["/b/token/" <> verb <> query <> place target | (verb, query, target) <- others] (actions item)
                 take 1 (actions page) @?= ["/b/token/add" <> addition]
         , testCase "an empty list says whether the collection is empty too" $ do
-            let texts articles = map content (elements ["p"] (render [ReadArticles] whole plainPage firstPage articles))
+            let texts articles = contents ["p"] (render [ReadArticles] whole plainPage firstPage articles) \\ [feedNote]
             texts [] @?= ["No articles yet."]
             texts [setReadState Read first'] @?= ["No unread articles."]
         , testCase "a reader of the collection searches for a text and chooses one of the tags in use, and can clear both" $ do
@@ -127,7 +128,7 @@ structureTests =
                     ( [(attribute "role" found, attribute "method" found, attribute "action" found, attribute "autocomplete" found, [(attribute "name" field, attribute "value" field) | field <- elements ["input"] [found]]) | found <- elements ["form"] page]
                         , [(attribute "value" option, content option, isJust (attribute "selected" option)) | option <- elements ["option"] page]
                         , [(content message, map (attribute "href") (elements ["a"] [message])) | message <- elements ["div"] page, attribute "class" message == Just "notice"]
-                        , contents ["p"] page \\ ["Unread, second.example, added 2026-01-02"]
+                        , contents ["p"] page \\ [feedNote, "Unread, second.example, added 2026-01-02"]
                         )
                 form fields text = [(Just "search", Just "get", Just "/b/token", Just "off", [(Just name, Just "") | name <- fields] <> [(Just "search", Just text)])]
                 tagged name = retag (valid (parseTags name)) second'
@@ -373,6 +374,10 @@ render permissions scope occasion view = parsePage . renderedPage occasion view 
   where
     -- Only a used-up link has this problem.
     grant = (summaryOf (Set.fromList permissions) scope Nothing){summaryAdditionsLeft = case snd occasion of AdditionRejected _ UsedUpLink -> Just 0; _ -> Nothing}
+
+-- | The sentence beside the link to the feed.
+feedNote :: Text
+feedNote = "Copy the address of this feed into a feed reader to learn about new articles. Whoever runs the feed reader can then read this collection too."
 
 firstPage :: View
 firstPage = unlimited OnlyUnread 1

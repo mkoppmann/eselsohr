@@ -9,6 +9,7 @@ module Eselsohr.Web.Address
     , articleAddress
     , returnAddress
     , linksAddress
+    , feedAddress
 
       -- * Places in a list
     , articlePlace
@@ -18,11 +19,11 @@ module Eselsohr.Web.Address
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Eselsohr.Id (ArticleId, renderArticleId)
-import Eselsohr.Listing (View)
+import Eselsohr.Listing (Limits, View)
 import Eselsohr.Store (GrantSummary)
 import Eselsohr.Web.Offer (coversCollection, mayReadArticles)
-import Eselsohr.Web.Route (Action (..), actionPath, bearerPath)
-import Eselsohr.Web.View (renderView)
+import Eselsohr.Web.Route (Action (..), actionPath, bearerPath, feedPath)
+import Eselsohr.Web.View (renderLimits, renderView)
 
 listAddress :: Text -> View -> Text
 listAddress bearer view = bearerPath bearer <> renderView view
@@ -39,6 +40,10 @@ returnAddress bearer view grant = \case
 -- | A page of the list of links.
 linksAddress :: Text -> Int -> Text
 linksAddress bearer page = actionPath bearer RevokeLink <> (if page > 1 then "?page=" <> Text.show page else "")
+
+-- | The feed of the articles within these limits.
+feedAddress :: Text -> Limits -> Text
+feedAddress bearer limits = feedPath bearer <> renderLimits limits
 
 ------------------------------------------------------------------------
 -- Places in a list

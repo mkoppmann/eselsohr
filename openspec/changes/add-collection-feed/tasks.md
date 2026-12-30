@@ -14,7 +14,7 @@ One pull request with a commit for each task.
   - Non-goals: links on the pages.
   - Checks: HTTP tests of the scenarios in the deltas, and of every other kind of link; a property over titles and tags with any permitted character.
   - Execution: a second reviewer tries to get a feed with another link, to break the XML, and to find an identifier or a secret in a feed.
-- [ ] 1.3 Show the feed on the pages.
+- [x] 1.3 Show the feed on the pages.
   - Goal: people find the feed, and know what a feed reader gets.
   - Scope: the link on the page and in its head, and the sentences beside it.
   - Checks: HTTP tests of the delta for `web-interface`; screenshots.

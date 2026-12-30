@@ -7,6 +7,7 @@ Nobody records the language or the direction of a title or of the name of a link
 module Eselsohr.Web.Html
     ( -- * The frame of a page
       document
+    , documentWithFeed
     , backLink
     , pageLinks
     , pageTitle
@@ -44,13 +45,18 @@ import Lucid.Base (makeAttribute)
 
 -- | The frame of every page, which contains the stylesheet, so that no page needs a second request.
 document :: Text -> Text -> Html () -> Html ()
-document title heading content = do
+document = documentWithFeed Nothing
+
+-- | The same with the address of a feed, which feed readers find when they get the address of the page.
+documentWithFeed :: Maybe Text -> Text -> Text -> Html () -> Html ()
+documentWithFeed feed title heading content = do
     doctype_
     html_ [lang_ "en"] $ do
         head_ $ do
             meta_ [charset_ "utf-8"]
             meta_ [name_ "viewport", content_ "width=device-width, initial-scale=1"]
             title_ (toHtml title <> " - Eselsohr")
+            mapM_ (\address -> link_ [rel_ "alternate", type_ "application/atom+xml", href_ address]) feed
             style_ stylesheet
         body_ $ do
             header_ "Eselsohr"
