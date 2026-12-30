@@ -7,7 +7,6 @@ A wrong title is the worst that an untrusted page can cause, so this is a search
 A page with a mistake that browsers repair can therefore have no title or another one than in a browser, and so can XHTML in which an empty element such as @script@ has no end tag.
 
 The text has to be UTF-8, whatever encoding the page declares, because a wrong guess would give an unreadable title.
-Character references stay as they are unless they are numeric or in a list of common names.
 There is no title if the text breaks the rules of 'Eselsohr.Article.mkTitle' or if the end of the element is missing, for example because only a part of the page was read.
 
 > pageTitle "<title>Fish &amp; Chips</title>"
@@ -18,13 +17,10 @@ import Control.Monad (guard)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
-import Data.Char (chr, isAsciiLower, isAsciiUpper, isDigit, toLower)
-import Data.Maybe (fromMaybe)
-import Data.Text (Text)
-import Data.Text qualified as Text
+import Data.Char (isAsciiLower, isAsciiUpper, toLower)
 import Data.Text.Encoding (decodeUtf8')
-import Data.Text.Read (decimal, hexadecimal)
 import Eselsohr.Article (Title, mkTitle)
+import Eselsohr.Markup (afterTag, breakTag, endsName, resolveReferences)
 
 pageTitle :: ByteString -> Maybe Title
 pageTitle page = do
@@ -36,10 +32,6 @@ pageTitle page = do
 
 rightToMaybe :: Either err a -> Maybe a
 rightToMaybe = either (const Nothing) Just
-
-------------------------------------------------------------------------
--- Tags
-------------------------------------------------------------------------
 
 -- | What stands between the tags of the first title element that is outside of these many images and templates.
 titleContent :: Int -> ByteString -> Maybe ByteString
@@ -65,7 +57,7 @@ titleContent !depth page = do
         | otherwise = titleContent depth (afterTag attributes)
       where
         name = Char8.map toLower written
-        content = breakEndTag name (afterTag attributes)
+        content = breakTag ["/" <> name] (afterTag attributes)
 
     end (written, attributes)
         | Char8.map toLower written `elem` separate = titleContent (max 0 (depth - 1)) (afterTag attributes)
@@ -78,78 +70,3 @@ opaque = ["iframe", "noembed", "noframes", "noscript", "script", "style", "texta
 -- | Elements that contain other ones, but no title of the page.
 separate :: [ByteString]
 separate = ["svg", "template"]
-
-breakEndTag :: ByteString -> ByteString -> Maybe (ByteString, ByteString)
-breakEndTag name text = search 0
-  where
-    search start
-        | ByteString.null found = Nothing
-        | Char8.map toLower written == name && maybe False (endsName . fst) (Char8.uncons next) = Just (ByteString.splitAt end text)
-        | otherwise = search (end + 2)
-      where
-        (before, found) = ByteString.breakSubstring "</" (ByteString.drop start text)
-        end = start + ByteString.length before
-        (written, next) = ByteString.splitAt (ByteString.length name) (ByteString.drop 2 found)
-
--- | What follows a tag, given the part after its name. A @>@ in quotes doesn’t end the tag.
-afterTag :: ByteString -> ByteString
-afterTag attributes = case Char8.uncons (Char8.dropWhile (\c -> isBlank c || c == '/') attributes) of
-    Nothing -> ""
-    Just ('>', next) -> next
-    Just (_, rest) ->
-        let next = Char8.dropWhile isBlank (Char8.dropWhile (\c -> not (endsName c) && c /= '=') rest)
-         in afterTag (maybe next (afterValue . Char8.dropWhile isBlank) (ByteString.stripPrefix "=" next))
-  where
-    afterValue value = case Char8.uncons value of
-        Just (quote, quoted) | quote `elem` ("\"'" :: String) -> ByteString.drop 1 (Char8.dropWhile (/= quote) quoted)
-        _ -> Char8.dropWhile (\c -> not (isBlank c) && c /= '>') value
-
-endsName :: Char -> Bool
-endsName c = isBlank c || c == '/' || c == '>'
-
-isBlank :: Char -> Bool
-isBlank c = c `elem` (" \t\n\f\r" :: String)
-
-------------------------------------------------------------------------
--- Character references
-------------------------------------------------------------------------
-
-resolveReferences :: Text -> Text
-resolveReferences = Text.concat . pieces
-  where
-    pieces text = case Text.breakOn "&" text of
-        (before, "") -> [before]
-        (before, found) ->
-            let (name, rest) = Text.span (\c -> isAsciiLower c || isAsciiUpper c || isDigit c || c == '#') (Text.drop 1 found)
-                resolved = (,) <$> reference name <*> Text.stripPrefix ";" rest
-             in before : maybe (["&", name] <> pieces rest) (\(c, next) -> Text.singleton c : pieces next) resolved
-
-reference :: Text -> Maybe Char
-reference name = case Text.stripPrefix "#" name of
-    Nothing -> lookup name namedCharacters
-    Just number -> do
-        let digits = Text.toLower number
-        (code, rest) <- rightToMaybe (maybe (decimal digits) hexadecimal (Text.stripPrefix "x" digits))
-        -- The function for hexadecimal numbers also accepts a prefix of its own.
-        guard (Text.null rest && code <= 0x10FFFF && not ("x0x" `Text.isPrefixOf` digits))
-        pure (fromMaybe (chr (fromInteger code)) (lookup code windows1252))
-
--- | The numbers that HTML reads as Windows-1252, since they would otherwise be control characters.
-windows1252 :: [(Integer, Char)]
-windows1252 = zip [0x80 ..] "€\x81‚ƒ„…†‡ˆ‰Š‹Œ\x8dŽ\x8f\x90‘’“”•–—˜™š›œ\x9džŸ"
-
--- | The names for the characters of XML and Latin-1, and for the usual punctuation.
-namedCharacters :: [(Text, Char)]
-namedCharacters =
-    zip (Text.words latin1) ['\xA0' ..]
-        <> [("amp", '&'), ("lt", '<'), ("gt", '>'), ("quot", '"'), ("apos", '\'')]
-        <> [("ndash", '–'), ("mdash", '—'), ("lsquo", '‘'), ("rsquo", '’'), ("sbquo", '‚'), ("ldquo", '“'), ("rdquo", '”'), ("bdquo", '„')]
-        <> [("lsaquo", '‹'), ("rsaquo", '›'), ("bull", '•'), ("hellip", '…'), ("trade", '™'), ("euro", '€')]
-  where
-    latin1 =
-        "nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr \
-        \deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest \
-        \Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml \
-        \ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig \
-        \agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml \
-        \eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml"
