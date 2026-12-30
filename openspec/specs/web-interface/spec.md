@@ -29,12 +29,20 @@ The server renders every address, so a holder never has to construct one, except
 - **THEN** the page shows the add form and no article, count, or other form
 
 ### Requirement: No operation without a capability
-Every request SHALL present a well-formed bearer in its path, except for the public notices after a deletion.
+Every request SHALL present a well-formed bearer in its path, except for the start page and the public notices after a deletion.
 Any other request MUST receive the invalid-link response before a collection is opened, whatever its method or path, unless its body is rejected first.
 
 #### Scenario: Unknown action under a valid bearer
 - **WHEN** a request appends an unknown segment to a valid bearer URL
 - **THEN** it receives the invalid-link response and nothing changes
+
+### Requirement: Start page
+The address of the server without a path SHALL show a public page, which says that a collection opens only with a link and contains nothing from the request or a collection.
+Feeds name it as their website.
+
+#### Scenario: Website of a feed
+- **WHEN** somebody opens the website of a feed whose link still works
+- **THEN** the page doesn’t say that a link is invalid
 
 ### Requirement: Bearer URL form
 A bearer URL SHALL consist of the configured public origin, `/b/`, and the bearer.
@@ -46,7 +54,8 @@ A GET request for the target of a form SHALL receive the page with this form if 
 - **THEN** it receives the invalid-link response instead of a redirect that contains the bearer
 
 ### Requirement: Query parameters
-The query SHALL only select what a page shows, and never more than the grant permits: `all`, `tag`, and `search` select the list of articles, `page` its page or that of the issued links, `article` the article to share, `added` the notice after an addition, `opened` the one after the opening of a one-time link, and `url` and `title` the texts in the add form.
+The query SHALL only select what a page or feed shows, and never more than the grant permits: `all`, `tag`, and `search` select the list of articles, `page` its page or that of the issued links, `article` the article to share, `added` the notice after an addition, `opened` the one after the opening of a one-time link, and `url` and `title` the texts in the add form.
+Of these, only `tag` and `search` have an effect on the feed.
 Other parameters are ignored, and no query leads to an error.
 
 #### Scenario: Malformed values
@@ -61,6 +70,15 @@ A holder without this form receives its usual page.
 #### Scenario: Web page from the share menu
 - **WHEN** a phone opens the URL of an add-only link followed by `?url=https%3A%2F%2Fexample.org%2F%3Fa%3D1%26b%3D2`
 - **THEN** the add form contains `https://example.org/?a=1&b=2`, and the collection contains this article only after the holder submits the form
+
+### Requirement: Links to the feed
+The page of a link that has a [feed](../collection-feed/spec.md) SHALL link to it, with the tag and the searched text that limit the shown list, and name the same address in its head, where feed readers look for it.
+Beside this link, it says that whoever runs the feed reader can read the collection too.
+The response with a new link SHALL also show the address of its feed, if it has one and is no one-time link, with the limits of the list from which the holder came.
+
+#### Scenario: Subscribe to a tag
+- **WHEN** a holder whose link only allows reading the collection opens the list of a tag and gives the address of this page to a feed reader
+- **THEN** the feed reader finds the feed of the articles with this tag
 
 ### Requirement: Changes only through POST
 Every change SHALL need a POST request to a route of its own, and parameters such as `_method` MUST NOT select another method.
@@ -80,7 +98,7 @@ Only an issued link is shown directly, because a redirect would need the secret 
 - **THEN** the response redirects to the list of this tag, and its address contains no other parameters
 
 ### Requirement: Canonical public origin
-The URL of a new link SHALL start with the configured public origin, and all other links to pages of Eselsohr are root-relative.
+The URL of a new link, the address of its feed, and the website of a feed SHALL start with the configured public origin, and all other links to pages of Eselsohr are root-relative.
 None of these addresses may depend on the Host header or a forwarded header.
 
 #### Scenario: Spoofed Host header
@@ -175,7 +193,7 @@ At the address of a form that it can’t use, a holder receives its own page.
 ### Requirement: Page with the forms for links
 The page SHALL say whether the link is about the collection or one article, that it works for everyone who has it, unless it is one-time, and when the holder’s own link expires, which it can’t outlive.
 It offers a lifetime, a name, and only permissions that a page can use, and says what each allows, and that readers see the tags.
-For the collection, the owner gets a second form for a device.
+For the collection, the owner also gets a form for a device.
 Each form MUST start with the defaults of the [link-sharing spec](../link-sharing/spec.md) and show them.
 
 #### Scenario: Holder who can’t pass on everything
@@ -190,6 +208,16 @@ Without ReadArticles, the page MUST be the same whether the article exists or no
 - **WHEN** a holder opens the form from the button at an article and submits it
 - **THEN** the new link shows only this article, and the way back leads to its place in the list
 
+### Requirement: Form for a feed
+A holder who can issue a link that reads the collection SHALL find a form for a feed on the page with the forms for links, and a link to this form below its list.
+The form asks for a lifetime and a name, and says that the new link only allows reading and that whoever runs the feed reader can use it.
+It creates an ordinary link, so that each person can get one that is revoked alone.
+If a tag or a searched text limits this list, the form says that the link allows reading the other articles too.
+
+#### Scenario: Feeds for two friends
+- **WHEN** an owner creates a link for the feed of each of two friends and revokes one of them
+- **THEN** the feed of the other one still works
+
 ### Requirement: Requests for links
 A request for a link SHALL name its scope, its lifetime, and each permission, and MAY contain a name, the choice of a one-time link, and a limit of additions.
 If the scope or the lifetime is missing, repeated, or malformed, the name is repeated or malformed, or a permission is unknown, the request MUST receive 400 and store nothing, because a default could give the link more than the holder chose.
@@ -200,7 +228,7 @@ A request without permissions is valid, and its link permits nothing.
 - **THEN** the response is 400, and no link is stored
 
 ### Requirement: Choice of a one-time link
-Each form for a link SHALL offer to make it a one-time link, without choosing this itself, and say that it then only works for whoever opens it first, and that a preview doesn’t open it.
+Each form for a link, except the one for a feed, since a feed reader can’t open a one-time link, SHALL offer to make it a one-time link, without choosing this itself, and say that it then only works for whoever opens it first, and that a preview doesn’t open it.
 A malformed or repeated choice MUST receive 400 and store nothing.
 
 #### Scenario: Form without a change

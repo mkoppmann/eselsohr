@@ -25,6 +25,7 @@ One pull request with a commit for each task.
 
 ## 2. Exit
 
-- [ ] 2.1 Compare the feature with the specs, try real feed readers, and archive the change.
+- [x] 2.1 Compare the feature with the specs, try real feed readers, and archive the change.
   - Scope: Miniflux and FreshRSS with a new article, an edited one, a limit, an expired link, and a shared entry; 200 requests at the same moment, with one link and with 200, beside a page of the same and of another collection.
   - Checks: `scripts/check.sh`.
+  - Unverified, since everything ran on one machine: feed readers other than Miniflux and FreshRSS, and hosted ones.
