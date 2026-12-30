@@ -9,7 +9,7 @@ module RuntimeTests (runtimeTests) where
 
 import Bluefin.IO (runEff)
 import Control.Concurrent (forkIO, killThread, newEmptyMVar, putMVar, readMVar, takeMVar)
-import Control.Exception (bracket, bracket_, throwIO, try)
+import Control.Exception (bracket, bracket_, throw, throwIO, try)
 import Control.Monad (forM_, replicateM, void, (>=>))
 import Data.ByteString qualified as ByteString
 import Data.Foldable (toList)
@@ -21,6 +21,7 @@ import Data.Text qualified as Text
 import Data.Time (addUTCTime, nominalDay)
 import Database (withConnection)
 import Eselsohr.Article (Article (..), ArticleState (..), Change (..), Title, mkTitle, newArticle, rename, setReadState)
+import Eselsohr.BookmarkFile (Bookmark (..))
 import Eselsohr.Capability
 import Eselsohr.Id
 import Eselsohr.Link (LinkRequest (..), OpeningValue (..), mkLifetime, mkLinkName, renderLinkName)
@@ -122,6 +123,17 @@ operationTests =
             forM_ [preview, add] $ \attempt -> do
                 attempt 1 >>= (@?= Right CollectionFull)
                 attempt 2 >>= (@?= Right AlreadyStored)
+        , testCase "an import has the time, the identifiers, and the quota of the host, and an export returns what it added" . withCollection $ \_ host -> do
+            let owner = visitor host 1
+                generated = valid (parseArticleId "20212223-2425-4627-a829-2a2b2c2d2e2f")
+            importWith (visitor host{hostQuota = 1} 1) [newBookmark] >>= (@?= Right (Left (1, 0)))
+            importWith owner [newBookmark] >>= (@?= Right (Right 1))
+            exportWith owner >>= assertSame (Right [newArticle generated (bookmarkTitle newBookmark) newUrl instant, storedArticle articleFixture])
+        , testCase "every bookmark is evaluated before an import waits for the collection" . withCollection $ \_ host -> do
+            let importing bookmark = importWith (Visitor host elsewhere) [newBookmark, bookmark]
+            importing newBookmark >>= (@?= Left Denied)
+            forM_ [throw CallbackFailure, newBookmark{bookmarkUrl = throw CallbackFailure}] $ \unread ->
+                try (importing unread) >>= (@?= Left CallbackFailure)
         , testCase "a lowered quota keeps every article available until enough are deleted" . withCollection $ \_ host -> do
             let owner = visitor host 1
                 limited = visitor host{hostQuota = 1} 1
@@ -250,6 +262,8 @@ operationTests =
                 listWith other >>= assertLeft failure
                 previewWith other (articleUrl stored) >>= (@?= Left failure)
                 addWith other (articleUrl stored) (articleTitle stored) >>= (@?= Left failure)
+                exportWith other >>= assertLeft failure
+                importWith other [newBookmark] >>= (@?= Left failure)
                 issueWith other readRequest >>= assertLeft failure
                 inspectWith other >>= assertLeft failure
                 revokeWith other (identifierOf 2) >>= assertLeft failure
@@ -267,7 +281,7 @@ operationTests =
             let owner = visitor host 1
 
             listWith owner >>= assertLeft (Fault Unavailable)
-        , testCase "a read-only bearer can neither add nor change nor delete an article, nor issue, open, list, or revoke links, nor delete the collection" . withCollection $ \directory host -> do
+        , testCase "a read-only bearer can neither add nor import nor change nor delete an article, nor issue, open, list, or revoke links, nor delete the collection" . withCollection $ \directory host -> do
             addDelegatedReader (collectionFile directory collection)
             let reader = visitor host 3
                 owner = visitor host 1
@@ -276,6 +290,7 @@ operationTests =
 
             previewWith reader url >>= (@?= Left Denied)
             addWith reader url newTitle >>= (@?= Left Denied)
+            importWith reader [newBookmark] >>= (@?= Left Denied)
             changeWith reader articleIdentifier newTitle (Revision 0) >>= (@?= Left Denied)
             markWith reader articleIdentifier Read (Revision 0) >>= (@?= Left Denied)
             deleteWith reader articleIdentifier >>= (@?= Left Denied)
@@ -377,6 +392,8 @@ operationTests =
                     , ("edit", 1, void <$> withPresented owner (\presented -> editArticle (presentedWriter presented) articleIdentifier (NewTitle title :| [NewReadState Read]) (Revision 0)))
                     , ("preview", 1, void <$> previewWith owner url)
                     , ("addition", 2, void <$> addWith owner url title)
+                    , ("export", 1, void <$> exportWith owner)
+                    , ("import", 1, void <$> importWith owner [newBookmark{bookmarkUrl = url}])
                     , ("issuance", 3, void <$> issueWith owner readRequest)
                     , ("opening", 1, void <$> openWith link value)
                     , ("repeated opening", 1, void <$> openedWith link value)
@@ -472,6 +489,17 @@ changeWith holder identifier title expected = withPresented holder $ \presented 
 markWith :: Visitor -> ArticleId -> ArticleState -> Revision -> IO (Either Failure EditResult)
 markWith holder identifier state expected = withPresented holder $ \presented ->
     editArticle (presentedWriter presented) identifier (NewReadState state :| []) expected
+
+exportWith :: Visitor -> IO (Either Failure [Article])
+exportWith holder = withPresented holder $ \presented -> readAllArticles (presentedReader presented)
+
+-- | The number of new articles, or both numbers if there aren’t enough places.
+importWith :: Visitor -> [Bookmark] -> IO (Either Failure (Either (Int, Int) Int))
+importWith holder bookmarks = fmap summarized <$> withPresented holder (\presented -> importBookmarks (presentedImporter presented) bookmarks)
+  where
+    summarized = \case
+        Imported new -> Right (length new)
+        NotEnoughPlaces new free -> Left (new, free)
 
 deleteWith :: Visitor -> ArticleId -> IO (Either Failure ())
 deleteWith holder identifier = withPresented holder $ \presented -> deleteArticle (presentedWriter presented) identifier

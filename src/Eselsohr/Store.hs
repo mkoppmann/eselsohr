@@ -47,6 +47,7 @@ module Eselsohr.Store
     , ArticleReader (..)
     , readArticle
     , listArticles
+    , readAllArticles
 
       -- * Writing articles
     , ArticleWriter (..)
@@ -56,6 +57,11 @@ module Eselsohr.Store
     , EditResult (..)
     , editArticle
     , deleteArticle
+
+      -- * Importing bookmarks
+    , BookmarkImporter (..)
+    , ImportResult (..)
+    , importBookmarks
 
       -- * Issuing links
     , LinkIssuer (..)
@@ -93,6 +99,7 @@ import Data.Text (Text)
 import Data.Time (UTCTime)
 import Data.Tree (Tree)
 import Eselsohr.Article (Article, Change, Title)
+import Eselsohr.BookmarkFile (Bookmark)
 import Eselsohr.Capability (GrantSnapshot (..), OneTime, Permissions, Scope, effectivePermissions, issuablePermissions)
 import Eselsohr.Id (ArticleId, CapabilityId)
 import Eselsohr.Link (LinkName, LinkRequest, OpeningValue)
@@ -187,6 +194,7 @@ describeGrant = describeGrantImpl . mapHandle
 data ArticleReader e = ArticleReader
     { readArticleImpl :: ArticleId -> Eff e (Either Failure (Maybe (Revised Article)))
     , listArticlesImpl :: View -> Maybe Focus -> Eff e (Either Failure (Listing (Revised Article)))
+    , readAllArticlesImpl :: Eff e (Either Failure [Article])
     }
     deriving stock (Generic)
     deriving (Handle) via OneWayCoercibleHandle ArticleReader
@@ -201,6 +209,10 @@ readArticle = readArticleImpl . mapHandle
 -- | List the page of a view, which requires a grant for the whole collection.
 listArticles :: (e <: es) => ArticleReader e -> View -> Maybe Focus -> Eff es (Either Failure (Listing (Revised Article)))
 listArticles = listArticlesImpl . mapHandle
+
+-- | Read every article, the newest first, which requires a grant for the whole collection and the memory for all of them.
+readAllArticles :: (e <: es) => ArticleReader e -> Eff es (Either Failure [Article])
+readAllArticles = readAllArticlesImpl . mapHandle
 
 ------------------------------------------------------------------------
 -- Writing articles
@@ -256,6 +268,32 @@ editArticle = editArticleImpl . mapHandle
 -- | Delete an article and the grants scoped to it, with the same result if it no longer exists.
 deleteArticle :: (e <: es) => ArticleWriter e -> ArticleId -> Eff es (Either Failure ())
 deleteArticle = deleteArticleImpl . mapHandle
+
+------------------------------------------------------------------------
+-- Importing bookmarks
+------------------------------------------------------------------------
+
+newtype BookmarkImporter e = BookmarkImporter
+    { importBookmarksImpl :: [Bookmark] -> Eff e (Either Failure ImportResult)
+    }
+    deriving stock (Generic)
+    deriving (Handle) via OneWayCoercibleHandle BookmarkImporter
+
+instance (e <: es) => OneWayCoercible (BookmarkImporter e) (BookmarkImporter es) where
+    oneWayCoercibleImpl = gOneWayCoercible
+
+data ImportResult
+    = -- | The bookmarks that became articles.
+      Imported [Bookmark]
+    | -- | The number of new articles and the smaller one of free places, so nothing was added.
+      NotEnoughPlaces Int Int
+
+{- | Add an article for each bookmark whose URL is neither stored nor that of an earlier one, or none of them if they exceed the quota.
+This requires ReadArticles, AddArticles, ChangeTags, and ChangeReadState on the whole collection, and no limit of additions.
+Every bookmark is evaluated before the import waits for its turn, so that reading a file doesn’t keep others waiting.
+-}
+importBookmarks :: (e <: es) => BookmarkImporter e -> [Bookmark] -> Eff es (Either Failure ImportResult)
+importBookmarks = importBookmarksImpl . mapHandle
 
 ------------------------------------------------------------------------
 -- Issuing links

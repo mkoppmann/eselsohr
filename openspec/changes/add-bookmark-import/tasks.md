@@ -12,7 +12,7 @@ One pull request for all of them, with at least one commit for each.
 - [x] 1.2 Remove the command `export`.
   - Scope: the program, the NixOS module, the test of the container, and the guide for operators. The function that writes the file stays.
   - Checks: the usage of the executable, and the workflow `nix`.
-- [ ] 1.3 Read and import all articles of a collection through the Store.
+- [x] 1.3 Read and import all articles of a collection through the Store.
   - Goal: a link with the permissions can do both, each in one transaction.
   - Scope: the policy, the two operations, and their capabilities.
   - Checks: SQLite tests of stored URLs, the last free places, denied links, and failures in the middle and at the end; the lists of all operations in the tests.

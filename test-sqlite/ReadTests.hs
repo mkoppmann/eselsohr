@@ -4,13 +4,18 @@ Description : Tests of reading an article, and of reading malformed ones
 -}
 module ReadTests (readTests) where
 
+import CollectionFiles (addFillers)
 import Control.Monad (forM_, void, (>=>))
 import Data.Foldable (for_)
+import Data.List (sortOn)
+import Data.Ord (Down (..))
+import Eselsohr.Article (Article (..))
 import Eselsohr.Capability
 import Eselsohr.Listing (Filter (..), unlimited)
 import Eselsohr.SQLite (Only (..))
 import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store.SQLite.Articles
+import Eselsohr.Store.SQLite.Codec (StoredArticle (..))
 import Eselsohr.Store.SQLite.Holder (Holder (..))
 import LinkTree
 import SqliteFixtures
@@ -29,6 +34,17 @@ readTests =
             holder <- linkWith connection [ReadArticles] (OneArticle articleIdentifier)
             readArticle holder articleIdentifier >>= assertSame (Right (Just articleFixture))
             for_ [otherIdentifier, newIdentifier] $ readArticle holder >=> assertLeft StoreDenied
+        , testCase "every article is returned at once, the newest first" . withBoth $ \connection owner -> do
+            -- Some articles were added at the same time, and they fill more than one page of a list.
+            addFillers connection
+            SQL.execute_ connection "UPDATE article SET created_at = created_at / 3 WHERE title LIKE 'Filler%'"
+            stored <- storedArticles connection
+            length stored @?= 62
+            readAllArticles owner >>= assertSame (Right (sortOn (\(StoredArticle article _) -> (Down (articleCreatedAt article), articleId article)) stored))
+        , testCase "a link reads every article only with ReadArticles on the whole collection" . withBoth $ \connection _ -> do
+            linkWith connection [ReadArticles] WholeCollection >>= readAllArticles >>= requireRight >>= (@?= 2) . length
+            linkWith connection (without ReadArticles) WholeCollection >>= readAllArticles >>= assertLeft StoreDenied
+            linkWith connection [minBound .. maxBound] (OneArticle articleIdentifier) >>= readAllArticles >>= assertLeft StoreDenied
         , testCase "a denial comes before any access to articles" . withBoth $ \connection owner -> do
             holder <- linkWith connection (without ReadArticles) WholeCollection
             withoutForeignKeys connection (SQL.execute_ connection "DROP TABLE article")
@@ -61,13 +77,13 @@ readTests =
             $ \damage -> withBoth $ \connection owner -> do
                 replaceArticles connection "SELECT * FROM article"
                 withoutForeignKeys connection (SQL.execute_ connection damage)
-                result <- void <$> listArticles owner (unlimited Everything 1) Nothing
-                (damage, result) @?= (damage, Left StoreCorrupt)
+                results <- sequence [void <$> listArticles owner (unlimited Everything 1) Nothing, void <$> readAllArticles owner]
+                (damage, results) @?= (damage, [Left StoreCorrupt, Left StoreCorrupt])
         , testCase "a malformed article fails the read after its transaction has been committed" . withBoth $ \connection owner -> do
             SQL.execute_ connection "UPDATE article SET url = 'invalid ' || revision"
             -- Only a commit keeps this write, because a failure inside the transaction rolls it back.
             let writing = owner{holderClock = instant <$ SQL.execute_ connection "UPDATE article SET revision = 42"}
-            for_ (bothReads writing) $ \readMalformed -> do
+            for_ ((void <$> readAllArticles writing) : bothReads writing) $ \readMalformed -> do
                 SQL.execute_ connection "UPDATE article SET revision = 0"
                 readMalformed >>= (@?= Left StoreCorrupt)
                 SQL.query_ connection "SELECT DISTINCT revision FROM article" >>= (@?= [Only (42 :: Int)])

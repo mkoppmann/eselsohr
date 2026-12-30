@@ -1,5 +1,3 @@
-{-# LANGUAGE MultilineStrings #-}
-
 {- |
 Module      : Eselsohr.Store.SQLite.Articles
 Description : Protected article reads, additions, edits, and deletions
@@ -7,7 +5,7 @@ Description : Protected article reads, additions, edits, and deletions
 Each operation loads the current grants, samples the clock once, and checks permissions inside its transaction.
 Each check produces a request that only this module can construct, that retains the exact checked inputs, and whose transaction parameter keeps it from being used in another transaction.
 
-'readArticle' and 'listArticles' validate the stored articles after their transaction has ended, because no other connection can commit a change before.
+'readArticle', 'listArticles', and 'readAllArticles' validate the stored articles after their transaction has ended, because no other connection can commit a change before.
 One malformed article among those that they return, also one with a malformed tag, fails the whole read, while the tags in use only leave out such a tag.
 
 'addArticle' creates the article at the instant of its authorization truncated to the whole microseconds that storage keeps, and changes no article if the collection already stores the URL.
@@ -32,6 +30,7 @@ module Eselsohr.Store.SQLite.Articles
 
       -- * Listing articles
     , listArticles
+    , readAllArticles
 
       -- * Adding articles
     , previewAddition
@@ -57,7 +56,7 @@ import Data.Set qualified as Set
 import Data.Text.Encoding (decodeUtf8')
 import Data.Time (UTCTime)
 import Data.Traversable (for)
-import Eselsohr.Article (Article (..), Change (..), Tag, Title, applyChange, newArticle, renderTag, tagList)
+import Eselsohr.Article (Article (..), Change (..), Tag, Title, applyChange, newArticle, renderTag)
 import Eselsohr.Authorization (Operation (..))
 import Eselsohr.Capability (GrantSnapshot (..), Permission (..), Scope (..))
 import Eselsohr.Id (ArticleId)
@@ -66,6 +65,7 @@ import Eselsohr.SQLite (Named (..), Only (..), toValue)
 import Eselsohr.SQLite qualified as SQL
 import Eselsohr.Store (AddResult (..), EditResult (..))
 import Eselsohr.Store.SQLite.Codec
+import Eselsohr.Store.SQLite.Internal.ArticleRows (articleColumns, articleInsertion, insertTags)
 import Eselsohr.Store.SQLite.Internal.Authority (Authorized, Holder, authorize, authorizeAll, authorizeAt, followedBy, runReadTransaction, runWriteTransaction)
 import Eselsohr.Store.SQLite.Internal.Random (randomId)
 import Eselsohr.Store.SQLite.Internal.Transaction
@@ -96,17 +96,6 @@ selectRow :: ByteString -> Tx mode tx (Maybe ArticleRow)
 selectRow identifier = do
     rows <- query (articleColumns <> " WHERE id = ? LIMIT 2") (Only identifier)
     checked (atMostOne rows)
-
--- | The tags are joined like those of 'Eselsohr.Article.renderTags', so the decoded article shows whether each of them is valid.
-articleColumns :: SQL.Statement
-articleColumns =
-    """
-    SELECT
-      id, title, url,
-      (SELECT coalesce(group_concat(tag, ', ' ORDER BY tag), '') FROM article_tag WHERE article_id = article.id),
-      state, created_at, revision
-    FROM article
-    """
 
 ------------------------------------------------------------------------
 -- Listing articles
@@ -231,6 +220,20 @@ decodeListing rows = do
     unless (Set.size (Set.fromList (map (articleId . storedArticle) articles)) == length articles) (Left StoreCorrupt)
     pure listing
 
+type role ReadAllRequest nominal
+data ReadAllRequest tx = ReadAllRequest
+
+-- | Read every article, the newest first.
+readAllArticles :: Holder -> IO (Either StoreError [StoredArticle])
+readAllArticles holder =
+    (>>= first (const StoreCorrupt) . traverse fromArticleRow) <$> runReadTransaction holder (checkReadAll `followedBy` selectAll)
+
+checkReadAll :: Authorized ReadMode tx (ReadAllRequest tx)
+checkReadAll = ReadAllRequest <$ authorize (ReadArticlesIn WholeCollection)
+
+selectAll :: ReadAllRequest tx -> ReadTx tx [ArticleRow]
+selectAll ReadAllRequest = query (articleColumns <> " ORDER BY created_at DESC, id") ()
+
 ------------------------------------------------------------------------
 -- Adding articles
 ------------------------------------------------------------------------
@@ -294,17 +297,10 @@ writeArticle generate (AddRequest url title instant acting) = do
     identifier <- liftTxIO generate
     row <- decoded . toArticleRow $ StoredArticle (newArticle identifier title url (wholeMicroseconds instant)) 0
     -- A stored URL is replaced by itself, because a commit that writes nothing is much faster and would reveal it.
-    stored <- executeReturning statement row
+    stored <- executeReturning (articleInsertion <> " ON CONFLICT (url) DO UPDATE SET url = excluded.url RETURNING id") row
     if mayLearn acting && stored /= [Only (rowArticleId row)]
         then pure AlreadyStored
         else Accepted <$ countAddition acting
-  where
-    statement =
-        """
-        INSERT INTO article (id, title, title_folded, url, state, created_at, revision) VALUES (?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT (url) DO UPDATE SET url = excluded.url
-        RETURNING id
-        """
 
 countAddition :: GrantSnapshot -> WriteTx tx ()
 countAddition acting =
@@ -348,7 +344,7 @@ writeEdit (EditRequest identifier changes expected) = do
                     [toValue (rowTitle updated), toValue (foldText (rowTitle updated)), toValue (rowState updated), toValue (rowRevision updated), toValue bytes]
             when (articleTags edited /= articleTags article) $ do
                 execute "DELETE FROM article_tag WHERE article_id = ?" (Only bytes)
-                executeMany "INSERT INTO article_tag (article_id, tag) VALUES (?, ?)" [(bytes, renderTag tag) | tag <- tagList (articleTags edited)]
+                insertTags [(bytes, articleTags edited)]
             pure Edited
         _ -> pure EditConflict
   where

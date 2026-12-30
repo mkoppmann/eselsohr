@@ -43,6 +43,7 @@ module LinkTree
     , everyWrite
     , newIdentifier
     , newUrl
+    , newBookmark
     ) where
 
 import Control.Monad (void)
@@ -56,6 +57,7 @@ import Data.Time (UTCTime, addUTCTime)
 import Data.Tree (Tree (..))
 import Database (withTransaction)
 import Eselsohr.Article (Article (..), ArticleState (..), Change (..), mkTitle, newArticle, noTags, parseTags, retag, setReadState)
+import Eselsohr.BookmarkFile (Bookmark (..))
 import Eselsohr.Capability
 import Eselsohr.Id (ArticleId, CapabilityId, CollectionId, parseArticleId, parseCapabilityId)
 import Eselsohr.Link (LinkName, LinkRequest (..), mkLinkName)
@@ -68,6 +70,7 @@ import Eselsohr.Store.SQLite.Codec
 import Eselsohr.Store.SQLite.Descendants (listLinks, revokeLink)
 import Eselsohr.Store.SQLite.Grants (describeGrant)
 import Eselsohr.Store.SQLite.Holder (Holder (..), newHolder)
+import Eselsohr.Store.SQLite.Import (importBookmarks)
 import Eselsohr.Store.SQLite.Links (issueLink, linkLimits)
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)
 import SqliteFixtures
@@ -208,6 +211,7 @@ everyRead =
     [ ("description", fmap void . describeGrant)
     , ("article", \holder -> void <$> readArticle holder articleIdentifier)
     , ("list", \holder -> void <$> listArticles holder (unlimited Everything 1) Nothing)
+    , ("export", fmap void . readAllArticles)
     , ("preview", \holder -> void <$> previewAddition holder 5000 newUrl)
     , ("links", fmap void . listLinks)
     ]
@@ -215,6 +219,7 @@ everyWrite =
     [ ("edit", \holder -> void <$> editArticle holder articleIdentifier (NewTitle (articleTitle (storedArticle articleFixture)) :| [NewTags noTags]) 0)
     , ("read state", \holder -> void <$> editArticle holder otherIdentifier (NewReadState Unread :| []) 7)
     , ("addition", \holder -> void <$> addArticle holder 5000 (pure newIdentifier) newUrl (articleTitle (storedArticle articleFixture)))
+    , ("import", \holder -> void <$> importBookmarks holder 5000 (pure newIdentifier) [newBookmark])
     , ("issuance", \holder -> issueLink holder linkLimits fixedBytes readRequest{requestedScope = OneArticle articleIdentifier} >>= traverse (void . requireIssued . Right @StoreError))
     , ("revocation of a missing link", (`revokeLink` identifierOf 8))
     , ("article deletion", (`deleteArticle` articleIdentifier))
@@ -226,3 +231,6 @@ newIdentifier = valid (parseArticleId "123e4567-e89b-42d3-a456-426614174011")
 
 newUrl :: WebUrl
 newUrl = valid (parseWebUrl "https://example.com/new")
+
+newBookmark :: Bookmark
+newBookmark = Bookmark 1 newUrl (articleTitle (storedArticle articleFixture)) noTags Unread Nothing []

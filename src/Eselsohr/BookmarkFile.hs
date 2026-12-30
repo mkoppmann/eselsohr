@@ -1,3 +1,5 @@
+{-# LANGUAGE RecordWildCards #-}
+
 {- |
 Module      : Eselsohr.BookmarkFile
 Description : The file in which browsers and bookmark managers exchange bookmarks
@@ -26,9 +28,10 @@ module Eselsohr.BookmarkFile
     , Unusable (..)
     , FileError (..)
     , readBookmarkFile
+    , bookmarkedArticles
     ) where
 
-import Control.Monad (guard)
+import Control.Monad (guard, mfilter)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
@@ -39,9 +42,10 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8', encodeUtf8)
-import Data.Time (UTCTime)
+import Data.Time (UTCTime, addUTCTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
-import Eselsohr.Article (Article (..), ArticleState (..), Tags, Title, TitleError (..), firstTags, mkTitle, noTags, renderTag, renderTitle, tagList, urlTitle)
+import Eselsohr.Article (Article (..), ArticleState (..), Tags, Title, TitleError (..), firstTags, mkTitle, newArticle, noTags, renderTag, renderTitle, retag, setReadState, tagList, urlTitle)
+import Eselsohr.Id (ArticleId)
 import Eselsohr.Markup (TagPart (..), breakTag, endsName, resolveReferences, tagPart)
 import Eselsohr.WebUrl (WebUrl, parseWebUrl, renderWebUrl)
 
@@ -207,6 +211,19 @@ readTime digits = do
     (seconds, _) <- Char8.readInteger digits
     guard (seconds > 0)
     pure (posixSecondsToUTCTime (fromInteger seconds))
+
+{- | The articles for bookmarks that are added now.
+A bookmark without a time, or with one in the future, gets this one.
+The times differ by some microseconds, so that articles whose bookmarks have equal ones keep the order of the file.
+-}
+bookmarkedArticles :: UTCTime -> [(ArticleId, Bookmark)] -> [Article]
+bookmarkedArticles now bookmarks = zipWith article (reverse [0 .. longest]) bookmarks
+  where
+    longest = length bookmarks - 1
+    article delay (identifier, Bookmark{..}) =
+        retag bookmarkTags . setReadState bookmarkState . newArticle identifier bookmarkTitle bookmarkUrl $
+            after delay (fromMaybe (after (negate longest) now) (mfilter (<= now) bookmarkTime))
+    after microseconds = addUTCTime (fromIntegral microseconds / 1000000)
 
 rightToMaybe :: Either err a -> Maybe a
 rightToMaybe = either (const Nothing) Just
