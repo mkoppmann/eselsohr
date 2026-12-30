@@ -119,6 +119,7 @@ If a task is blocked, record what is missing and take the next one.
 Each pull request appears in the feed of everyone who follows the author, so open few of them.
 A complete feature gets one branch from the default branch, with a short kebab-case name, and one pull request with its plan, its tasks, and the archived change.
 Each task is at least one commit, which a person can review in about ten minutes.
+The plan of a feature starts with a walk through the pages as somebody who uses it: where they look for it, how many steps it takes, and what they see when something goes wrong.
 Collect small fixes in the pull request of a feature or in one of their own, and only repair the default branch at once.
 
 1. Run `scripts/check.sh`, which is also what CI runs. If the change replaces tests, let `scripts/check.sh mutations` break the code in the ways that the old ones caught, and show that the new ones fail.
