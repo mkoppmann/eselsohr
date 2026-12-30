@@ -6,7 +6,7 @@
 | --- | --- |
 | `src/`, `sqlite/`, `persistence/`, `runtime/`, `fetch/`, `web/`, `app/` | the [components](architecture.md#components) of the application |
 | `test*/` | the tests, see [below](#tests-and-checks) |
-| `docs/` | guides for operators, and explanations for those who want to understand the code |
+| `docs/` | guides for operators and users, and explanations for those who want to understand the code |
 | `openspec/` | what Eselsohr does, and the plans for changes, see [below](#specs-and-changes) |
 | `contrib/` | the files for systemd, nginx, and Caddy |
 | `nix/`, `flake.nix` | the package, the NixOS module, and the container image, with their tests |

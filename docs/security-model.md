@@ -104,6 +104,8 @@ A link is an address, so it could end up wherever addresses are stored or sent:
 - The content security policy allows no scripts and no resources from other addresses.
 - The server doesn’t start with a public origin without HTTPS, unless its host is the machine itself, such as `localhost`.
 
+A bookmarklet would show its link to the visited website, so [a phone or a browser](saving-pages.md) opens the filled add form instead.
+
 The history of the browser, chat applications that show a preview of a link, and copies that people make are beyond the control of Eselsohr.
 A link for each device, which expires and can be revoked, is therefore safer than the owner link, and a [one-time link](#one-time-links) is safer to send.
 

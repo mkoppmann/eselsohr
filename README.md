@@ -62,6 +62,7 @@ Without Nix, install the tools for building the [executable](docs/installing.md#
 
 ## Documentation
 
+* [Saving pages](docs/saving-pages.md): from the share menu of an iPhone or the address bar of a browser.
 * [Installing](docs/installing.md): on NixOS, in a container, or as an executable.
 * [Operating](docs/operating.md): reverse proxy, backups, updates, and other tasks.
 * [Architecture](docs/architecture.md): how the parts of the application work together.
