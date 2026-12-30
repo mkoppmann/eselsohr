@@ -1,6 +1,6 @@
 # Architecture
 
-Eselsohr is one executable, which answers requests with HTML pages and stores each collection in an SQLite file of its own.
+Eselsohr is one executable, which answers requests with HTML pages or feeds and stores each collection in an SQLite file of its own.
 It needs no database server and no JavaScript, and leaves HTTPS to a reverse proxy.
 
 The [security model](security-model.md) explains how links are checked and protected, and the [repository structure](repository-structure.md) where to find everything else.
@@ -25,7 +25,7 @@ flowchart TD
 - `persistence/` reads and writes the SQLite files, and makes and restores backups.
 - `runtime/` implements the interface to storage for the link of a request.
 - `fetch/` implements the interface to websites, which finds the title of a page.
-- `web/` turns requests into calls of these interfaces, and the results into pages, and validates the configuration.
+- `web/` turns requests into calls of these interfaces, and the results into pages and feeds, and validates the configuration.
   It doesn’t depend on `persistence/`, so it never sees SQL or a database connection.
 - `app/` contains the commands, such as `serve` and `backup`.
 

@@ -35,12 +35,15 @@ offerTests =
                 assertEqual (show grant) [permitted operation | (_, operation) <- about] [offered offers | (offered, _) <- about]
                 forM_ [article, otherArticle] $ \target ->
                     assertEqual (show grant) [permitted (operation target) | (_, operation) <- onArticle] [offered offers target | (offered, _) <- onArticle]
+        , testCase "a link has a feed if the policy permits it to read the collection and nothing else" $
+            forEveryGrant $ \grant permitted -> do
+                let others = [AddArticle, IssueChild (childOf grant), InspectDescendants, RevokeDescendants, DeleteCollection] <> [operation article | operation <- [RenameArticle, TagArticle, ChangeArticleReadState, DeleteArticle]]
+                assertEqual (show grant) (permitted (ReadArticlesIn WholeCollection) && not (any permitted others)) (hasFeed (summarize grant))
         , testCase "a holder may issue links if one of them could do something" $
             forEveryGrant $ \grant permitted -> do
-                let link = GrantSnapshot linkId (Just (grantId grant)) (grantScope grant) Set.empty (Just (day 1)) 2 Nothing Nothing
-                    -- A grant with a limit can’t pass on AddArticles.
-                    something = ReadArticlesIn (grantScope grant) : [AddArticle | isNothing (grantAdditionsLeft grant)] <> [operation article | operation <- [RenameArticle, TagArticle, ChangeArticleReadState, DeleteArticle]]
-                assertEqual (show grant) (permitted (IssueChild link) && any permitted something) (mayIssueLinks (summarize grant))
+                -- A grant with a limit can’t pass on AddArticles.
+                let something = ReadArticlesIn (grantScope grant) : [AddArticle | isNothing (grantAdditionsLeft grant)] <> [operation article | operation <- [RenameArticle, TagArticle, ChangeArticleReadState, DeleteArticle]]
+                assertEqual (show grant) (permitted (IssueChild (childOf grant)) && any permitted something) (mayIssueLinks (summarize grant))
         , testCase "a page has no form for links that could show nothing to do" $
             (\(depth, permissions, scope) -> mayShare (summaryAt depth (Set.fromList permissions) WholeCollection (Just (day 1))) scope)
                 `gives` [ ((1, [ReadArticles, AddArticles], WholeCollection), False)
@@ -52,6 +55,10 @@ offerTests =
                         , ((1, [AddArticles, Delegate], WholeCollection), True)
                         ]
         ]
+
+-- | A link below the grant that permits nothing.
+childOf :: GrantSnapshot -> GrantSnapshot
+childOf grant = GrantSnapshot linkId (Just (grantId grant)) (grantScope grant) Set.empty (Just (day 1)) 2 Nothing Nothing
 
 -- | Each grant below the root, with whether the policy permits it an operation.
 forEveryGrant :: (GrantSnapshot -> (Operation -> Bool) -> Assertion) -> Assertion

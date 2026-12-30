@@ -1,13 +1,14 @@
 {- |
 Module      : Markup
-Description : Reading rendered pages as trees of elements
+Description : Reading rendered pages and feeds as trees of elements
 
-'parsePage' reads a page as Lucid renders it, and fails if an attribute isn’t quoted or an element isn’t closed in the right place.
-It decodes the character references that Lucid writes, so a test compares the text that a holder sees or submits.
+'parsePage' and 'parseFeed' read what Lucid renders, and fail if an attribute isn’t quoted or an element isn’t closed in the right place.
+They decode the character references that Lucid writes, so a test compares the text that a holder sees or submits.
 -}
 module Markup
     ( Node (..)
     , parsePage
+    , parseFeed
     , elements
     , elementsIn
     , withAncestors
@@ -32,9 +33,16 @@ data Node = Element Text [(Text, Text)] [Node] | Content Text
     deriving stock (Eq, Show)
 
 parsePage :: ByteString -> [Node]
-parsePage html = case Text.stripPrefix "<!DOCTYPE HTML>" (decodeUtf8 html) of
-    Just document | (nodes, "") <- parseNodes document -> nodes
-    _ -> error "the page has no document type or an end tag without a start tag"
+parsePage = parseAfter "<!DOCTYPE HTML>" ["input", "link", "meta"]
+
+parseFeed :: ByteString -> [Node]
+parseFeed = parseAfter "<?xml version=\"1.0\" encoding=\"utf-8\"?>" []
+
+-- | Read a document that begins like this and in which the elements with these names have no end tags.
+parseAfter :: Text -> [Text] -> ByteString -> [Node]
+parseAfter start void markup = case Text.stripPrefix start (decodeUtf8 markup) of
+    Just document | (nodes, "") <- parseNodes void document -> nodes
+    _ -> error "the document has another start or an end tag without a start tag"
 
 -- | All elements with one of these names, in the order of their start tags.
 elements :: [Text] -> [Node] -> [Node]
@@ -96,23 +104,23 @@ contents names = map content . elements names
 ------------------------------------------------------------------------
 
 -- | The nodes up to the next unmatched end tag, and the rest from there.
-parseNodes :: Text -> ([Node], Text)
-parseNodes text
+parseNodes :: [Text] -> Text -> ([Node], Text)
+parseNodes void text
     | Text.null text || "</" `Text.isPrefixOf` text = ([], text)
     | Just tag <- Text.stripPrefix "<" text =
-        let (node, rest) = parseElement tag
-            (nodes, end) = parseNodes rest
+        let (node, rest) = parseElement void tag
+            (nodes, end) = parseNodes void rest
          in (node : nodes, end)
     | otherwise =
         let (characters, rest) = Text.breakOn "<" text
-            (nodes, end) = parseNodes rest
+            (nodes, end) = parseNodes void rest
          in (Content (unescape characters) : nodes, end)
 
-parseElement :: Text -> (Node, Text)
-parseElement text
-    | name `elem` ["input", "meta"] = (Element name attributes [], inside)
+parseElement :: [Text] -> Text -> (Node, Text)
+parseElement void text
+    | name `elem` void = (Element name attributes [], inside)
     | name == "style" = let (style, rest) = Text.breakOn end inside in (Element name attributes [Content style], afterEnd rest)
-    | otherwise = let (children, rest) = parseNodes inside in (Element name attributes children, afterEnd rest)
+    | otherwise = let (children, rest) = parseNodes void inside in (Element name attributes children, afterEnd rest)
   where
     (name, start) = Text.span (`notElem` [' ', '>']) text
     (attributes, inside) = parseAttributes start

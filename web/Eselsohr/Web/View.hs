@@ -17,6 +17,7 @@ The page with the forms for links keeps the view for the way back and names its 
 module Eselsohr.Web.View
     ( parseView
     , renderView
+    , renderLimits
     , viewFields
 
       -- * After a redirect
@@ -62,6 +63,10 @@ parsePage text
 
 renderView :: View -> Text
 renderView = render . viewFields
+
+-- | The query of a feed, which has one page and no choice between the lists.
+renderLimits :: Limits -> Text
+renderLimits limits = renderView (View OnlyUnread limits 1)
 
 -- | What the page of the bearer tells after a redirect to it.
 data Notice = ArticleSubmitted | LinkOpened

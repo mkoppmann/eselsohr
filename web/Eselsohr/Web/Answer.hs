@@ -35,11 +35,13 @@ module Eselsohr.Web.Answer
 import Bluefin.Capability.Yield (Yield, yield)
 import Bluefin.Eff (Eff, type (<:))
 import Control.Monad ((>=>))
+import Crypto.Hash.SHA256 qualified as SHA256
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
+import Data.ByteString.Base64 qualified as Base64
 import Data.ByteString.Char8 qualified as Char8
 import Data.ByteString.Lazy qualified as LazyByteString
-import Data.Maybe (isJust)
+import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
 import Data.Text.Encoding (encodeUtf8)
 import Data.Word (Word64)
@@ -53,9 +55,10 @@ import Eselsohr.Store.Runtime (Collections, Presented (..), present)
 import Eselsohr.Web.Address (linksAddress, listAddress, returnAddress)
 import Eselsohr.Web.BearerPage (Occasion (..), renderBearerPage)
 import Eselsohr.Web.DeletionPage (renderDeletionPage)
+import Eselsohr.Web.Feed (renderFeed)
 import Eselsohr.Web.FixedPage (FixedPage (..), renderFixedPage)
 import Eselsohr.Web.Form (AddProblem (..), EditProblem (..), RejectedEdit (..), TitleRule (..), decodeAddForm, decodeConfirmation, decodeDeleteForm, decodeEditForm, decodeLinkForm, decodeOpeningForm, decodeRevokeForm, decodeStateForm)
-import Eselsohr.Web.Handler (CreatedLink (..), DeletionOutcome (..), Outcome (..), PageContent (..), Reserved (..), Shown (..), showDeletion, showLinks, showPage, showShared, showUsable, submitAddition, submitCollectionDeletion, submitDeletion, submitEdit, submitLink, submitOpening, submitRevocation, submitState)
+import Eselsohr.Web.Handler (CreatedLink (..), DeletionOutcome (..), Outcome (..), PageContent (..), Reserved (..), Shown (..), showDeletion, showFeed, showLinks, showPage, showShared, showUsable, submitAddition, submitCollectionDeletion, submitDeletion, submitEdit, submitLink, submitOpening, submitRevocation, submitState)
 import Eselsohr.Web.LinksPage (renderLinksPage)
 import Eselsohr.Web.NewLinkPage (renderNewLinkPage)
 import Eselsohr.Web.OpeningPage (renderOpeningPage)
@@ -63,7 +66,7 @@ import Eselsohr.Web.Route (Action (..), Route (..), bearerPath, route)
 import Eselsohr.Web.SharePage (renderSharePage)
 import Eselsohr.Web.View (parseNotices, parseProposed, parseShared, parseView, renderAdded, renderOpened)
 import Network.HTTP.Types
-import Network.Wai (Request, RequestBodyLength (..), Response, mapResponseHeaders, pathInfo, queryString, requestBodyLength, requestMethod, responseLBS)
+import Network.Wai (Request, RequestBodyLength (..), Response, mapResponseHeaders, pathInfo, queryString, requestBodyLength, requestHeaders, requestMethod, responseLBS)
 
 ------------------------------------------------------------------------
 -- Requests
@@ -87,17 +90,23 @@ answer origin collections messages web nextChunk request
             showing
                 bearer
                 (\presented -> showShared (presentedReader presented) view (parseShared query))
-                (reservedResponse status200 (ownPage bearer) (uncurry (renderSharePage bearer view)))
+                (reservedResponse (htmlResponse status200) (ownPage bearer) (uncurry (renderSharePage bearer view)))
         Just (LinksPage bearer) ->
             showing
                 bearer
                 (\presented -> showLinks (presentedReader presented) (presentedInspector presented) view)
-                (reservedResponse status200 (ownPage bearer) (uncurry (renderLinksPage bearer (viewPage view))))
+                (reservedResponse (htmlResponse status200) (ownPage bearer) (uncurry (renderLinksPage bearer (viewPage view))))
         Just (DeletionPage bearer) ->
             showing
                 bearer
                 (\presented -> showDeletion (presentedReader presented) view)
-                (reservedResponse status200 (ownPage bearer) (renderDeletionPage bearer False))
+                (reservedResponse (htmlResponse status200) (ownPage bearer) (renderDeletionPage bearer False))
+        Just (Feed bearer) -> withPresented bearer $ \presented ->
+            showingTo
+                presented
+                bearer
+                (showFeed (presentedReader presented) view)
+                (reservedResponse (feedResponse request) (ownPage bearer) (uncurry (renderFeed origin (presentedCollection presented))))
         Just (BearerAction bearer action) -> withPresented bearer (perform bearer action)
   where
     size = requestBodyLength request
@@ -111,8 +120,11 @@ answer origin collections messages web nextChunk request
     withPresented bearer use = maybe (pure invalidLink) use (present collections bearer)
 
     showing :: Text -> (Presented e1 -> DescribedGrant -> Eff es (Either Failure content)) -> (content -> Response) -> Eff es Response
-    showing bearer content result = withPresented bearer $ \presented ->
-        showUsable (presentedGrant presented) (presentedOfferer presented) (content presented)
+    showing bearer content result = withPresented bearer $ \presented -> showingTo presented bearer (content presented) result
+
+    showingTo :: Presented e1 -> Text -> (DescribedGrant -> Eff es (Either Failure content)) -> (content -> Response) -> Eff es Response
+    showingTo presented bearer content result =
+        showUsable (presentedGrant presented) (presentedOfferer presented) content
             >>= respondWith usualFaults messages (presentedCollection presented) (shownResponse bearer result)
 
     perform :: Text -> Action -> Presented e1 -> Eff es Response
@@ -136,7 +148,7 @@ answer origin collections messages web nextChunk request
         DeleteCollection ->
             submission decodeConfirmation (submitCollectionDeletion grants reader (presentedDeleter presented) view) $ \case
                 CollectionDeleted -> redirect "/deleted/collection"
-                DeletionUnconfirmed content -> reservedResponse status422 own (renderDeletionPage bearer True) content
+                DeletionUnconfirmed content -> reservedResponse (htmlResponse status422) own (renderDeletionPage bearer True) content
         OpenLink ->
             submission decodeOpeningForm (submitOpening grants (presentedOpener presented)) $
                 \opened -> redirect (bearerPath opened <> renderOpened)
@@ -261,15 +273,23 @@ shownResponse bearer result = \case
     OpeningOffered unopened value -> htmlResponse status200 (renderOpeningPage bearer unopened value)
 
 -- | The page that the given function renders, or the page of the bearer for a holder who doesn’t get it.
-reservedResponse :: Status -> (Occasion -> PageContent -> Response) -> (content -> LazyByteString.LazyByteString) -> Reserved content -> Response
-reservedResponse status own render = \case
-    Reserved content -> htmlResponse status (render content)
+reservedResponse :: (LazyByteString.LazyByteString -> Response) -> (Occasion -> PageContent -> Response) -> (content -> LazyByteString.LazyByteString) -> Reserved content -> Response
+reservedResponse respond own render = \case
+    Reserved content -> respond (render content)
     OwnPage content -> own (Visited [] Nothing) content
 
-htmlResponse :: Status -> LazyByteString.LazyByteString -> Response
-htmlResponse status body = responseLBS status headers body
+-- | The feed, or 304 without it for a feed reader that already has it and names its hash.
+feedResponse :: Request -> LazyByteString.LazyByteString -> Response
+feedResponse request feed
+    | any (`elem` [hash, "*"]) known = responseLBS status304 [(hETag, hash)] ""
+    | otherwise = mapResponseHeaders ((hETag, hash) :) (contentTyped "application/atom+xml; charset=utf-8" status200 feed)
   where
-    headers =
-        [ (hContentType, "text/html; charset=utf-8")
-        , (hContentLength, Char8.pack (show (LazyByteString.length body)))
-        ]
+    hash = "\"" <> Base64.encode (SHA256.hashlazy feed) <> "\""
+    -- A proxy can mark the hash as weak with this prefix, which makes no difference here.
+    known = [fromMaybe tag (ByteString.stripPrefix "W/" tag) | (name, tags) <- requestHeaders request, name == hIfNoneMatch, tag <- map Char8.strip (Char8.split ',' tags)]
+
+htmlResponse :: Status -> LazyByteString.LazyByteString -> Response
+htmlResponse = contentTyped "text/html; charset=utf-8"
+
+contentTyped :: ByteString -> Status -> LazyByteString.LazyByteString -> Response
+contentTyped contentType status body = responseLBS status [(hContentType, contentType), (hContentLength, Char8.pack (show (LazyByteString.length body)))] body

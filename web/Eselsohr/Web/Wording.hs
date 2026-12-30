@@ -18,6 +18,7 @@ module Eselsohr.Web.Wording
     , withoutReading
     , additionsLeft
     , expiration
+    , renderTime
     ) where
 
 import Data.Maybe (isJust)
@@ -88,7 +89,7 @@ expiration now deadline
     | now < deadline = "expires within " <> timeLeft <> ", on " <> date
     | otherwise = "expired on " <> date
   where
-    date = Text.pack (formatTime defaultTimeLocale "%Y-%m-%d at %H:%M UTC" deadline)
+    date = renderTime deadline
     left = diffUTCTime deadline now
     timeLeft
         | left > 2 * day = counted day "days"
@@ -99,3 +100,6 @@ expiration now deadline
     day = 24 * hour
     hour = 60 * minute
     minute = 60
+
+renderTime :: UTCTime -> Text
+renderTime = Text.pack . formatTime defaultTimeLocale "%Y-%m-%d at %H:%M UTC"

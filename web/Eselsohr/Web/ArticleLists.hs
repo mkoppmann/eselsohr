@@ -9,6 +9,7 @@ This is the article of the form or, if the submission removes it from the list, 
 module Eselsohr.Web.ArticleLists
     ( articleLists
     , listTitle
+    , describeLimits
     ) where
 
 import Control.Monad (forM_, unless, when)
@@ -95,9 +96,12 @@ Only the name of the application follows the tag, because nothing in a title cou
 For the same reason, the searched text can change how the tag is shown.
 -}
 listTitle :: Listing article -> Text
-listTitle listing = pageTitle name page (listingPages listing) <> foldMap ((", search " <>) . renderSearchText) text <> foldMap ((", tag " <>) . renderTag) tag
+listTitle listing = pageTitle name page (listingPages listing) <> describeLimits limits
   where
-    View chosen (Limits tag text) page = listingView listing
+    View chosen limits page = listingView listing
     name = case chosen of
         OnlyUnread -> "Unread articles"
         Everything -> "All articles"
+
+describeLimits :: Limits -> Text
+describeLimits (Limits tag text) = foldMap ((", search " <>) . renderSearchText) text <> foldMap ((", tag " <>) . renderTag) tag

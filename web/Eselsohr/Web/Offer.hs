@@ -17,6 +17,7 @@ module Eselsohr.Web.Offer
     , mayChangeTags
     , mayChangeReadState
     , mayDeleteArticle
+    , hasFeed
 
       -- * Links
     , mayIssueLinks
@@ -70,6 +71,12 @@ mayChangeReadState = mayEdit ChangeReadState
 -- | Doesn’t need ReadArticles.
 mayDeleteArticle :: GrantSummary -> ArticleId -> Bool
 mayDeleteArticle = permitsOn [DeleteArticles]
+
+{- | Whether the link has a feed, which needs one that reads the whole collection and does nothing else.
+A feed reader stores the address, often on the server of somebody else, so it must not get any other permission.
+-}
+hasFeed :: GrantSummary -> Bool
+hasFeed grant = coversCollection grant && summaryPermissions grant == Set.singleton ReadArticles
 
 mayEdit :: Permission -> GrantSummary -> ArticleId -> Bool
 mayEdit permission = permitsOn [ReadArticles, permission]

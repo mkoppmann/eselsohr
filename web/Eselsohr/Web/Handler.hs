@@ -27,6 +27,7 @@ module Eselsohr.Web.Handler
     , showShared
     , showLinks
     , showDeletion
+    , showFeed
     , Outcome (..)
     , submitAddition
     , submitEdit
@@ -50,7 +51,7 @@ import Eselsohr.Fetch (PublicWeb)
 import Eselsohr.Fetch.Addition (addWithFetchedTitle)
 import Eselsohr.Id (ArticleId, CapabilityId)
 import Eselsohr.Link (LinkRequest, OpeningValue)
-import Eselsohr.Listing (Focus (..), Listing (..), View)
+import Eselsohr.Listing (Filter (..), Focus (..), Listing (..), View (..))
 import Eselsohr.Store
 import Eselsohr.Web.BearerPage (Occasion (..), Readable (..))
 import Eselsohr.Web.Form (AddInput, AddProblem (..), EditField (..), EditInput (..), EditProblem (..), LinkProblem (..), RejectedEdit (..), StateInput (..), rejectedArticle, validateAdd, validateEdit)
@@ -119,6 +120,12 @@ showDeletion reader view = fmap (fmap content) . showPage reader view Nothing
     content = \case
         PageContent (DescribedGrant _ grant) (ReadableCollection listing) | mayDeleteCollection grant -> Reserved (listingTotal listing)
         page -> OwnPage page
+
+-- | The newest articles within the limits of a view, also those marked as read, because feed readers would otherwise miss what somebody marks before their next request.
+showFeed :: (e <: es) => ArticleReader e -> View -> DescribedGrant -> Eff es (Either Failure (Reserved (DescribedGrant, Listing (Revised Article))))
+showFeed reader view own@(DescribedGrant _ grant)
+    | hasFeed grant = fmap (Reserved . (own,)) <$> listArticles reader view{viewFilter = Everything, viewPage = 1} Nothing
+    | otherwise = fmap OwnPage <$> showPage reader view Nothing own
 
 -- | Continue with the bound grant for a submission, which an unopened one never permits.
 withGrant :: (e <: es) => GrantReader e -> (DescribedGrant -> Eff es (Either Failure a)) -> Eff es (Either Failure a)
