@@ -86,18 +86,14 @@ owner=${owner#"$origin"}
 request "$owner/add" --data-urlencode url=https://example.org/birds --data-urlencode title='Migratory birds'
 [[ $(request "$owner") == *'Migratory birds'* ]] || die "The article is missing."
 
-echo "The container writes a backup and an export, or a message and a failing status"
+echo "The container writes a backup, or a message and a failing status"
 collection=$(docker cp "$name:/data/collections" - | tar --list | sed -n 's|.*/\(.*\)\.sqlite$|\1|p')
 docker exec "$name" eselsohr backup "$collection" >"$backup"
 titles=$(nix run --inputs-from . nixpkgs#sqlite -- "$backup" 'SELECT title FROM article')
 [ "$titles" = 'Migratory birds' ] || die "The backup contains: $titles"
-articles=$(docker exec "$name" eselsohr export "$collection")
-[[ $articles == *'>Migratory birds</A>'* ]] || die "The export contains: $articles"
-for command in backup export; do
-    if message=$(docker exec "$name" eselsohr "$command" 00000000-0000-4000-8000-000000000000 2>&1 >"$output"); then die "The $command ended without a failure."; fi
-    [[ $message == *'There is no collection with this identifier.'* ]] || die "The $command says: $message"
-    [ ! -s "$output" ] || die "The $command wrote something."
-done
+if message=$(docker exec "$name" eselsohr backup 00000000-0000-4000-8000-000000000000 2>&1 >"$output"); then die "It ended without a failure."; fi
+[[ $message == *'There is no collection with this identifier.'* ]] || die "It says: $message"
+[ ! -s "$output" ] || die "It wrote something."
 
 echo "A second container stores a backup of the collection beside the running one"
 message=$(back_up_all 2>&1) || die "It says: $message"
@@ -110,11 +106,11 @@ if message=$(offline restore --replace "$collection" 2>&1 <"$backup"); then die 
 [[ $message == *'Eselsohr or one of its commands is using the collections.'* ]] || die "It says: $message"
 [[ $(request "$owner") == *'Freshwater fish'* ]] || die "The article is missing."
 
-echo "Neither the owner URL nor the backup or the export reaches the log"
+echo "Neither the owner URL nor the backup reaches the log"
 log=$(docker logs "$name" 2>&1 | tr -d '\0')
 [[ $log == *"$origin"* ]] || die "The log is empty."
 [[ $log != *"${owner##*.}"* ]] || die "The log contains the owner URL."
-[[ $log != *'Migratory birds'* ]] || die "The log contains the backup or the export."
+[[ $log != *'Migratory birds'* ]] || die "The log contains the backup."
 
 echo "The container ends successfully, and another one opens the collection"
 for signal in INT TERM; do

@@ -86,12 +86,12 @@ backupTests =
                 finished @?= failed "A backup is not text. Redirect it to a file or a pipe."
         , testCase "a malformed identifier is refused before anything else" $
             forM_ ["", "../" <> someCollection, someCollection <> ".sqlite", map toUpper someCollection] $ \identifier -> do
-                finished <- mapM (run []) [["backup", identifier], ["export", identifier], ["reset-owner", identifier], ["restore", "--replace", identifier]]
+                finished <- mapM (run []) [["backup", identifier], ["reset-owner", identifier], ["restore", "--replace", identifier]]
                 (identifier, nub finished) @?= (identifier, pure $ failed "The collection has to be named by its identifier, which is the name of its file without .sqlite.")
         , testCase "a command that finds an empty file recommends a restore before the deletion" . withData $ \directory -> do
             owner <- createOwner directory
             writeFile (storedPath directory owner) ""
-            forM_ [("backup", "No backup was written. "), ("export", "Nothing was exported. "), ("reset-owner", "The links were not changed. ")] $ \(command, outcome) ->
+            forM_ [("backup", "No backup was written. "), ("reset-owner", "The links were not changed. ")] $ \(command, outcome) ->
                 runIn directory [command, identifierOf owner] >>= (@?= failed (outcome <> damagedFile))
         , testCase "a collection without a usable copy gives a message and no output" . withData $ \directory -> do
             let refuses identifier message = runIn directory ["backup", identifier] >>= (@?= failed ("No backup was written. " <> message))

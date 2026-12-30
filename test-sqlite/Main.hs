@@ -21,7 +21,6 @@ import DescendantTests (descendantTests)
 import EditTests (editTests)
 import Eselsohr.SQLite (Only (..))
 import Eselsohr.SQLite qualified as SQL
-import ExportTests (exportTests)
 import FetchedAdditionTests (fetchedAdditionTests)
 import LinkTests (linkTests)
 import ListingTests (listingTests)
@@ -83,7 +82,6 @@ main = do
             , backupDirectoryTests
             , restoreTests
             , cleanupTests
-            , exportTests
             , resetTests
             , -- What the server does with many collections
               turnTests

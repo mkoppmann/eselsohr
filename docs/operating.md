@@ -201,7 +201,7 @@ An [executable](installing.md#executable) without Nix uses libraries of the syst
    If one of them fails, look for the reason in the output of the command or in the messages of Eselsohr, which `journalctl --unit 'eselsohr*'` or `docker logs eselsohr` shows, or go back to the previous version.
 
 An update can change the format of the collections without converting them.
-The second backup then says that their tables differ, and only the previous version can use them, so go back to it, for example to [export](#exporting-the-articles) the articles.
+The second backup then says that their tables differ, and only the previous version can use them, so go back to it.
 
 After going back, the previous version opens the present collections with all their changes.
 Only if it can’t open one anymore, [restore](#restoring-a-backup) the first backup, which discards the changes since then and lets revoked links work again.
@@ -312,12 +312,3 @@ Without systemd, stop and start the server yourself.
 The command prints which files it removed or kept.
 A file stays until the last backup of its collection is gone, by default 30 days after the deletion, so run the command again then.
 If it can’t check a collection, for example because it is damaged, it keeps the file, names the collection, and ends with a failing status.
-
-## Exporting the articles
-
-The [command](#running-commands) `export`, for example `(umask 077; eselsohr-export COLLECTION > bookmarks.html)` on NixOS, writes all articles of a collection to a file that browsers and bookmark managers can import, also while Eselsohr runs.
-With `umask 077`, other users of the machine can’t read the file.
-Delete it if the command fails, because it may be incomplete.
-
-Unread and read articles are in two folders, and Chromium ignores the tags.
-The file doesn’t name the collection, so check the titles before you pass it on.
