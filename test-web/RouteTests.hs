@@ -25,7 +25,7 @@ routeTests =
 
 -- | What each segment of a path can be. The second one of a bearer’s page can be any of them.
 segments :: [Text]
-segments = ["b", "B", "token", "add", "edit", "state", "delete", "link", "links", "delete-collection", "open", "feed", "deleted", "collection", "article", "Add", "Deleted", "page", "b/", ""]
+segments = ["b", "B", "token", "add", "edit", "state", "delete", "link", "links", "delete-collection", "open", "feed", "import", "export", "deleted", "collection", "article", "Add", "Deleted", "page", "b/", ""]
 
 documented :: Map (Method, [Text]) Route
 documented =
@@ -34,7 +34,7 @@ documented =
             <> [(("POST", ["b", bearer, verb]), BearerAction bearer action) | bearer <- segments, (verb, action, _) <- actions]
   where
     public = [([], Start), (["deleted"], DeletionNotice), (["deleted", "collection"], CollectionDeletionNotice)]
-    pages bearer = (["b", bearer], BearerPage bearer) : (["b", bearer, "feed"], Feed bearer) : [(["b", bearer, verb], page bearer) | (verb, _, page) <- actions]
+    pages bearer = (["b", bearer], BearerPage bearer) : (["b", bearer, "feed"], Feed bearer) : (["b", bearer, "export"], Export bearer) : [(["b", bearer, verb], page bearer) | (verb, _, page) <- actions]
     -- A form posts to its action, and the page at the same address appears if someone reloads the result.
     actions =
         [ ("add", AddArticle, BearerPage)
@@ -45,4 +45,5 @@ documented =
         , ("link", IssueLink, SharePage)
         , ("links", RevokeLink, LinksPage)
         , ("delete-collection", DeleteCollection, DeletionPage)
+        , ("import", ImportBookmarks, ImportPage)
         ]

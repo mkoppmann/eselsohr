@@ -44,6 +44,24 @@ const extremes = [
   ['https://example.org/joined', '\u{1f468}\u200d'.repeat(250), ['\u{1f468}\u200d'.repeat(25)]],
 ]
 
+// What a browser exports, with a page of its own, a bookmarklet without a name, a website at a port, a title that is too long, and more tags than an article can have.
+const bookmark = (url, title, attributes = '') => `<DT><A HREF="${url}" ADD_DATE="1766600000"${attributes}>${title}</A>`
+const bookmarks = [
+  '<!DOCTYPE NETSCAPE-Bookmark-file-1>',
+  '<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">',
+  '<TITLE>Bookmarks</TITLE>',
+  '<H1>Bookmarks</H1>',
+  '<DL><p>',
+  bookmark('https://parks.example.org/benches', 'Who decides where a park bench goes'),
+  bookmark('about:config', 'Advanced preferences'),
+  bookmark('javascript:void(document.title)', ''),
+  bookmark('http://photos.example.org:5000/', 'Holiday photos'),
+  bookmark('https://shop.example.com/kettles?sort=price', 'Kettles '.repeat(80)),
+  bookmark('https://example.org/lost-umbrellas', 'What happens to lost umbrellas', ` TAGS="${Array.from({ length: 12 }, (_, index) => `umbrella ${index + 1}`)}"`),
+  bookmark('https://parks.example.org/benches', 'Park benches'),
+  '</DL><p>',
+].join('\n')
+
 const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
 const desktop = { viewport: { width: 1000, height: 720 }, deviceScaleFactor: 2 }
 const views = {
@@ -55,7 +73,7 @@ const views = {
 // The README also shows these screenshots, which WebP stores without loss in fewer bytes.
 const readme = ['phone-light', 'share-phone-light', 'shared-phone-dark']
 
-// What the owner does on the page before a screenshot, by the prefix of its name; `full-` shows a full collection instead.
+// What the owner does on the page before a screenshot, by the prefix of its name. Some of them show a full or a new collection instead.
 const states = {
   '': async () => {},
   'all-': async (page) => {
@@ -74,7 +92,7 @@ const states = {
   },
   // The server fetches titles because the system has certificates, so this one is optional.
   // The share menu of a phone opens such an address.
-  'add-': async (page, owner) => {
+  'add-': async (page, { owner }) => {
     await page.goto(`${owner}?url=${encodeURIComponent('https://parks.example.org/benches')}`)
     assert.equal(await page.getByLabel('URL', { exact: true }).inputValue(), 'https://parks.example.org/benches')
     assert.equal(await page.getByLabel('Title').first().getAttribute('required'), null, 'the form requires a title')
@@ -85,7 +103,7 @@ const states = {
   'stored-url-': async (page) => {
     await addAgain(page, letters[3])
   },
-  'stale-edit-': async (page, owner) => {
+  'stale-edit-': async (page, { owner }) => {
     await article(page, 5).getByText('Edit').click()
     await article(page, 5).getByLabel('Title').fill('The night train, and why it is so slow')
     const other = await open(page.context().browser())
@@ -97,7 +115,7 @@ const states = {
     await article(page, 5).getByRole('button', { name: 'Save' }).click()
     await page.getByText('This article changed').waitFor()
   },
-  'full-': async (page, _, full) => {
+  'full-': async (page, { full }) => {
     await page.goto(full)
     await page.getByText('Add an article').click()
     await add(page, ['https://parks.example.org/benches', 'Who decides where a park bench goes'])
@@ -111,19 +129,36 @@ const states = {
     await page.getByRole('link', { name: 'Created links' }).click()
     await issued(page, 'Phone').getByText('Revoke', { exact: true }).first().click()
   },
-  'same-name-': async (page, owner) => {
+  'same-name-': async (page, { owner }) => {
     await openTwoLinks(page, owner, 'Anna')
     await issued(page, 'Anna').last().getByText('Revoke', { exact: true }).first().click()
   },
-  'revoked-': async (page, owner) => {
+  'revoked-': async (page, { owner }) => {
     await openTwoLinks(page, owner, 'Anna')
     await revoke(issued(page, 'Anna').last())
     await page.getByText('The link “Anna” was revoked').waitFor()
   },
+  'start-': async (page, { create }) => {
+    await page.goto(create())
+  },
+  'import-': async (page) => {
+    await openImport(page)
+  },
+  'imported-': async (page, { create }) => {
+    await page.goto(create())
+    await openImport(page)
+    await importFile(page, bookmarks)
+    await page.getByRole('heading', { name: 'Import finished' }).waitFor()
+  },
+  'import-rejected-': async (page) => {
+    await openImport(page)
+    await importFile(page, bookmarks)
+    await page.getByText('Nothing was imported').waitFor()
+  },
   'delete-collection-': async (page) => {
     await openDeletion(page)
   },
-  'deleted-collection-': async (page, owner) => {
+  'deleted-collection-': async (page, { owner }) => {
     await page.goto(new URL('/deleted/collection', owner).href)
   },
   'share-': async (page) => {
@@ -147,16 +182,16 @@ const states = {
     await page.getByRole('button', { name: 'Share this collection' }).click()
     await createLimitedLink(page, 3)
   },
-  'one-time-': async (page, owner) => {
+  'one-time-': async (page, { owner }) => {
     await page.goto(await issue(owner, 'Alex', 7, 'read', 'collection', oneTime))
   },
-  'opened-': async (page, owner) => {
+  'opened-': async (page, { owner }) => {
     await page.goto(await issue(owner, 'Alex', 7, 'read', 'collection', oneTime))
     await page.getByRole('button', { name: 'Open the link' }).click()
     await page.getByText(openedNotice).waitFor()
   },
   // What a friend sees, who can’t change anything.
-  'shared-': async (page, owner) => {
+  'shared-': async (page, { owner }) => {
     await page.goto(await issue(owner, 'Book club', 7, 'read'))
   },
   'feed-link-': async (page) => {
@@ -179,7 +214,7 @@ const states = {
     await createFeedLink(page)
     await page.getByRole('link', { name: '/feed?tag=history' }).waitFor()
   },
-  'feed-': async (page, owner) => {
+  'feed-': async (page, { owner }) => {
     await page.goto(await issue(owner, 'Book club', 7, 'read'))
     await chooseTag(page, 'history')
     const feed = page.getByRole('link', { name: 'Feed of new articles that match your search' })
@@ -190,7 +225,7 @@ const states = {
     assert.equal(problem, undefined, 'the browser can’t parse the feed')
   },
   // The contributor submits a stored URL, whose receipt is the same, because a new one would take the last free place.
-  'contribute-': async (page, owner) => {
+  'contribute-': async (page, { owner }) => {
     await page.getByRole('button', { name: 'Share this collection' }).click()
     await page.getByLabel('read all articles').uncheck()
     await page.getByLabel('add articles').check()
@@ -201,16 +236,16 @@ const states = {
     assert.equal(await page.getByRole('link').count(), 0, 'a link that only adds shows an article or a list')
   },
   // These contributors submit a stored URL too, which counts like a new one.
-  'limited-': async (page, owner) => {
+  'limited-': async (page, { owner }) => {
     await page.goto(await issueLimited(owner, 3))
     await page.getByText('This link can add at most 3 more articles.').waitFor()
   },
-  'last-addition-': async (page, owner) => {
+  'last-addition-': async (page, { owner }) => {
     await page.goto(await issueLimited(owner, 1))
     await add(page, articles[0])
     await page.getByText('This link can’t add any more articles.').waitFor()
   },
-  'used-up-': async (page, owner) => {
+  'used-up-': async (page, { owner }) => {
     const link = await issueLimited(owner, 1)
     await page.goto(link)
     await submitAddition(link, articles[0])
@@ -218,7 +253,7 @@ const states = {
     await page.getByText(usedUp).waitFor()
   },
   // The last states, because each of their screenshots marks another article as read.
-  'stale-state-': async (page, owner) => {
+  'stale-state-': async (page, { owner }) => {
     const other = await open(page.context().browser())
     await other.goto(owner)
     for (const reader of [other, page]) await reader.getByRole('button', { name: 'Mark as read', exact: true }).nth(20).click()
@@ -284,6 +319,16 @@ async function shareFirst(page) {
 async function openDeletion(page) {
   await page.getByRole('link', { name: 'Delete this collection' }).click()
   await page.getByRole('heading', { name: 'Delete this collection' }).waitFor()
+}
+
+async function openImport(page) {
+  await page.getByRole('link', { name: 'Import bookmarks' }).click()
+  await page.getByRole('heading', { name: 'Import bookmarks' }).waitFor()
+}
+
+async function importFile(page, content) {
+  await page.getByLabel('Bookmark file').setInputFiles({ name: 'bookmarks.html', mimeType: 'text/html', buffer: Buffer.from(content) })
+  await page.getByRole('button', { name: 'Import' }).click()
 }
 
 // Press the button of a form with a required checkbox, which a browser only submits once it is checked.
@@ -821,6 +866,48 @@ async function checkDeletion(browser, owner) {
   await page.close()
 }
 
+// Move the bookmarks of a browser into a new collection and from there into another one, and look at each page on the way.
+async function checkMove(browser, create) {
+  const page = await open(browser, { viewport: { width: 320, height: 640 } })
+  await page.goto(create())
+  await checkBothSizes(page)
+  await openImport(page)
+  await checkBothSizes(page)
+  const requests = []
+  page.on('request', (request) => requests.push(request.method()))
+  await page.getByRole('button', { name: 'Import' }).click()
+  await page.waitForTimeout(500)
+  assert.deepEqual(requests, [], 'the browser submitted the form without a file')
+  await importFile(page, 'Not the right file')
+  await page.getByText('this is no file with exported bookmarks').waitFor()
+  await checkBothSizes(page)
+  // The report also shows the longest names.
+  await importFile(page, [bookmarks, bookmark(`ftp://${'w'.repeat(500)}`, 'W'.repeat(500)), bookmark(extremes[0][0], '')].join('\n'))
+  await page.getByText('4 articles were added').waitFor()
+  assert.deepEqual((await page.getByRole('listitem').allTextContents()).slice(0, 3), ['Holiday photos, http://photos.example.org:5000/ (line 9)', 'Advanced preferences, about:config (line 7)', 'javascript:void(document.title) (line 8)'])
+  await checkBothSizes(page)
+
+  await page.getByRole('link', { name: 'Back to your page' }).click()
+  await page.getByText('Unread (4)').waitFor()
+  const exported = await saved(page, 'Export bookmarks')
+  await openDeletion(page)
+  assert.equal(await saved(page, 'Export bookmarks'), exported)
+  await page.goto(create())
+  await openImport(page)
+  await importFile(page, exported)
+  await page.getByText('4 articles were added').waitFor()
+  await page.getByRole('link', { name: 'Back to your page' }).click()
+  assert.equal(await saved(page, 'Export bookmarks'), exported, 'the articles are different after a move')
+  await page.close()
+}
+
+// The text of the file that the browser saves after a click on this link.
+async function saved(page, name) {
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name }).click()])
+  assert.equal(download.suggestedFilename(), 'bookmarks.html')
+  return fs.readFileSync(await download.path(), 'utf8')
+}
+
 const problems = []
 
 // Chromium also reports the status of a rejected submission, which the states cause on purpose.
@@ -846,7 +933,8 @@ async function main(target) {
   let browser
   try {
     fs.mkdirSync(collections)
-    const [owner, extreme, full, unwanted] = [1, 2, 3, 4].map(() => execFileSync(executable, ['create-collection'], { env, encoding: 'utf8', timeout: 60000 }).match(/http:\S+/)[0])
+    const create = () => execFileSync(executable, ['create-collection'], { env, encoding: 'utf8', timeout: 60000 }).match(/http:\S+/)[0]
+    const [owner, extreme, full, unwanted] = [1, 2, 3, 4].map(create)
     server = spawn(executable, ['serve'], { env, stdio: ['ignore', 'ignore', 'pipe'] })
     await new Promise((resolve, reject) => {
       server.stderr.once('data', resolve)
@@ -866,7 +954,7 @@ async function main(target) {
     await checkOneTimeLink(browser, unwanted, collections)
     await checkLimitedLink(browser, extreme)
     await addLinks(owner)
-    await Promise.all([checkExtremes(browser, extreme), checkPages(browser, owner), checkPlace(browser, owner), checkLink(browser, owner), checkDeletion(browser, unwanted)])
+    await Promise.all([checkExtremes(browser, extreme), checkPages(browser, owner), checkPlace(browser, owner), checkLink(browser, owner), checkMove(browser, create), checkDeletion(browser, unwanted)])
     const reader = await open(browser)
     await reader.goto(owner)
     await reader.getByRole('button', { name: 'Mark as read', exact: true }).nth(1).click()
@@ -876,7 +964,7 @@ async function main(target) {
       for (const [name, options] of Object.entries(views)) {
         const page = await open(browser, options)
         await page.goto(owner)
-        await prepare(page, owner, full)
+        await prepare(page, { owner, full, create })
         await page.waitForLoadState()
         await page.screenshot({ path: path.join(target, `${prefix}${name}.png`), fullPage: ['share-', 'links-'].includes(prefix) })
         if (readme.includes(prefix + name)) {

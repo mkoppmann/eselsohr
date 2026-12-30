@@ -37,6 +37,8 @@ module Eselsohr.Web.Offer
     , coversCollection
     , isOwner
     , mayDeleteCollection
+    , mayExportArticles
+    , mayImportBookmarks
     ) where
 
 import Data.Maybe (isJust, isNothing)
@@ -177,3 +179,10 @@ isOwner = isNothing . summaryExpiresAt
 
 mayDeleteCollection :: GrantSummary -> Bool
 mayDeleteCollection = isOwner
+
+mayExportArticles :: GrantSummary -> Bool
+mayExportArticles grant = mayReadArticles grant && coversCollection grant
+
+-- | Unlike 'mayAddArticles', this asks for a grant without a limit of additions.
+mayImportBookmarks :: GrantSummary -> Bool
+mayImportBookmarks grant = all (`Set.member` summaryPermissions grant) [ReadArticles, AddArticles, ChangeTags, ChangeReadState] && coversCollection grant && isNothing (summaryAdditionsLeft grant)

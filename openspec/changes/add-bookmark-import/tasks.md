@@ -17,7 +17,7 @@ One pull request for all of them, with at least one commit for each.
   - Scope: the policy, the two operations, and their capabilities.
   - Checks: SQLite tests of stored URLs, the last free places, denied links, and failures in the middle and at the end; the lists of all operations in the tests.
   - Execution: a second reviewer tries to change a stored article, exceed the quota, store a part, or import without a permission.
-- [ ] 1.4 Offer the export and the form.
+- [x] 1.4 Offer the export and the form.
   - Scope: the routes, the larger request, the limit of transfers, the page with its messages, and the links to both.
   - Checks: tests of the application with a round trip, denied and unopened links, malformed, larger, slow, and cut-off requests, and parallel transfers; screenshots.
   - Execution: a second reviewer sends large requests without a link that permits an import.

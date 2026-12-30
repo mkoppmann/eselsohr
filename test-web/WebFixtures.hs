@@ -20,8 +20,12 @@ module WebFixtures
     , Exchange (..)
     , application
     , applicationFinding
+    , applicationWith
     , runApplication
     , formRequest
+    , uploadType
+    , uploadOf
+    , bookmarkFile
 
       -- * Messages
     , ignoreMessages
@@ -35,7 +39,7 @@ module WebFixtures
     ) where
 
 import Assertions (requireRight, valid)
-import Bluefin.IO (effIO)
+import Bluefin.IO (IOE, effIO)
 import Control.Exception (bracket)
 import Crypto.Random.Entropy (getEntropy)
 import Data.ByteString (ByteString)
@@ -55,6 +59,7 @@ import Eselsohr.Store.Runtime.Host (CollectionHost (..))
 import Eselsohr.Store.Runtime.Turns (newTurns)
 import Eselsohr.Store.SQLite.Open (mkCollectionDirectory)
 import Eselsohr.Web.Server qualified as Server
+import Eselsohr.Web.Transfers (Transfers, newTransfers)
 import Eselsohr.WebUrl (WebUrl, parseWebUrl)
 import GHC.IO.Handle (hDuplicate, hDuplicateTo)
 import GHC.Stack (HasCallStack)
@@ -115,9 +120,16 @@ application = applicationFinding Nothing
 
 -- | The application of a server that finds titles with this function, if there is one.
 applicationFinding :: Maybe (WebUrl -> IO (Maybe Title)) -> (Text -> IO ()) -> CollectionHost -> Application
-applicationFinding finding logMessage = Server.application testOrigin logMessage $ case finding of
-    Nothing -> Nothing
-    Just titleOf -> Just (\io -> PublicWeb (effIO io . titleOf))
+applicationFinding finding logMessage host received answer = do
+    transfers <- newTransfers 5000000 60000000
+    applicationWith transfers finding logMessage host received answer
+
+-- | The same with places for imports and exports that other requests can use too.
+applicationWith :: Transfers -> Maybe (WebUrl -> IO (Maybe Title)) -> (Text -> IO ()) -> CollectionHost -> Application
+applicationWith transfers finding logMessage = Server.application testOrigin logMessage web transfers
+  where
+    web :: Maybe (IOE e -> PublicWeb e)
+    web = (\titleOf io -> PublicWeb (effIO io . titleOf)) <$> finding
 
 testOrigin :: PublicOrigin
 testOrigin = valid (parsePublicOrigin "https://eselsohr.example")
@@ -150,6 +162,19 @@ formRequest body = do
             , requestHeaders = [("Content-Type", "application/x-www-form-urlencoded")]
             , requestBodyLength = KnownLength (fromIntegral (ByteString.length body))
             }
+
+-- | The type and the content of a body with this file, as a browser sends them.
+uploadType :: ByteString
+uploadType = "multipart/form-data; boundary=----WebKitFormBoundaryabcdefghijklmnop"
+
+uploadOf :: ByteString -> ByteString
+uploadOf file = boundary <> "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"bookmarks.html\"\r\nContent-Type: text/html\r\n\r\n" <> file <> "\r\n" <> boundary <> "--\r\n"
+  where
+    boundary = "------WebKitFormBoundaryabcdefghijklmnop"
+
+-- | A file with these bookmarks, which begins with the name of the format.
+bookmarkFile :: ByteString -> ByteString
+bookmarkFile = ("<!DOCTYPE NETSCAPE-Bookmark-file-1>" <>)
 
 ------------------------------------------------------------------------
 -- Messages

@@ -29,7 +29,7 @@ import Eselsohr.Capability (Permission (..))
 import Eselsohr.Config (Config (..), Listener (..), parsePublicOrigin)
 import Eselsohr.Fetch (PublicWeb (..))
 import Eselsohr.Store.Runtime.Host (CollectionHost (..))
-import Eselsohr.Web.Answer (bodyLimit, readDeclaredBody)
+import Eselsohr.Web.Answer (bodyLimit, importLimit, readDeclaredBody)
 import Eselsohr.Web.Route (Route (..), route)
 import Eselsohr.Web.Server hiding (application)
 import Faults
@@ -143,19 +143,25 @@ connectionTests =
     form = request "POST" ("/b/" <> encodeUtf8 wellFormed <> "/add")
 
 arrivalTests :: TestTree
-arrivalTests = testCase "connections whose request doesn’t arrive end after ten seconds" . withCollections $ \_ host ->
-    testWithApplicationSettings (serverSettings ignoreMessages defaultSettings) (pure (application ignoreMessages host)) $ \port -> do
+arrivalTests = testCase "connections whose request doesn’t arrive end after ten seconds, unless it is an import" . withOwner $ \owner ->
+    testWithApplicationSettings (serverSettings ignoreMessages defaultSettings) (pure (serverOf owner)) $ \port -> do
         let connected = withConnection AF_INET (loopback (fromIntegral port))
             form = request "POST" ("/b/" <> encodeUtf8 wellFormed <> "/add") ["Content-Length: 100000"] ""
-        connected $ \idle -> connected $ \header' -> connected $ \body -> do
+            file = uploadOf (bookmarkFile "<A HREF=\"https://example.com/\">Slow</A>")
+        connected $ \idle -> connected $ \header' -> connected $ \body -> connected $ \slow -> do
             sendAll header' "GET / HTTP/1.1\r\nCookie: "
             sendAll body form
+            sendAll slow (request "POST" (pathTo owner <> "/import") ["Content-Type: " <> uploadType, "Content-Length: " <> Char8.pack (show (ByteString.length file))] (ByteString.take 9 file))
             -- Neither small nor large parts extend the time.
-            forM_ (take 9 (cycle [1, 4096])) $ \size -> do
+            forM_ (zip [9 .. 17] (cycle [1, 4096])) $ \(second, size) -> do
                 mapM_ (`sendAll` Char8.replicate size 'a') [header', body]
+                sendAll slow (ByteString.take 1 (ByteString.drop second file))
                 threadDelay 1000000
             forM_ [idle, header', body] $ \client -> timeout 1000 (recv client 1) >>= (@?= Nothing)
             timeout 3000000 (mapM (`recv` 1) [idle, header', body]) >>= (@?= Just ["", "", ""])
+            threadDelay 1000000
+            sendAll slow (ByteString.drop 18 file)
+            timeout 5000000 (recv slow 65536) >>= maybe (assertFailure "no reply to the import within five seconds") (`assertContains` "1 article was added.")
 
 boundaryTests :: TestTree
 boundaryTests =
@@ -311,7 +317,7 @@ secrecyTests =
         , testCase "a rejected body" . withStored $ \owner _ ->
             forM_ servedActions $ \path -> do
                 let rejected headers body = assertSecret owner (requestAt "evil.example" "POST" (pathTo owner <> path) (headers <> foreignOrigin) body)
-                rejected ["Content-Length: " <> Char8.pack (show (bodyLimit + 1))] "" (Just 413) ""
+                rejected ["Content-Length: " <> Char8.pack (show ((if path == "/import" then importLimit else bodyLimit) + 1))] "" (Just 413) ""
                 rejected ["Transfer-Encoding: chunked"] "7\r\ntitle=a\r\n0\r\n\r\n" (Just 411) ""
                 rejected ["Content-Length: 21"] "title=%FF&confirm=%FF" (Just 400) ""
                 rejected ["Content-Length: 9"] "title=" Nothing ""
@@ -325,12 +331,13 @@ secrecyTests =
             allFail owner 500 (lineAbout "is unavailable" owner)
         , testCase "a corrupt article, for each request that reads it" . withStored $ \owner _ -> do
             damage owner "UPDATE article SET title = ' Stored '"
-            forM_ [served | served <- servedRequests, (servedPath served, servedStatus served) `notElem` [("/add", 303), ("/link", 200), ("/links", 200), ("/links", 303), ("/open", 404), ("/delete", 303), ("/delete-collection", 303)]] $ \served ->
+            forM_ [served | served <- servedRequests, (servedPath served, servedStatus served) `notElem` [("/add", 303), ("/link", 200), ("/links", 200), ("/import", 200), ("/import", 422), ("/links", 303), ("/open", 404), ("/delete", 303), ("/delete-collection", 303)]] $ \served ->
                 fails owner served 500 (lineAbout "has corrupt data" owner)
         , testCase "a collection that can be read but not written" . withStored $ \owner _ -> do
             forM_ ((,) <$> ["article", "capability"] <*> ["INSERT", "UPDATE", "DELETE"]) $ \(table, event) ->
                 damage owner ("CREATE TRIGGER reject_" <> table <> event <> " BEFORE " <> event <> " ON " <> table <> " BEGIN SELECT RAISE(ABORT, 'rejected'); END")
-            forM_ [served | served <- servedRequests, servedMethod served == "POST", servedStatus served < 400] $ \served ->
+            -- The import finds nothing new.
+            forM_ [served | served <- servedRequests, servedMethod served == "POST", servedPath served /= "/import", servedStatus served < 400] $ \served ->
                 fails owner served 500 (lineAbout "is unavailable" owner)
         , testCase "an opening that fails" . withStored $ \owner _ -> do
             recipient <- addLink owner (unopened (permitting [ReadArticles]))
@@ -469,6 +476,8 @@ servedRequests =
     , Served "GET" ("/link?article=" <> stored) "" 200
     , Served "GET" "/links" "" 200
     , Served "GET" "/delete-collection" "" 200
+    , Served "GET" "/import" "" 200
+    , Served "GET" "/export" "" 200
     , Served "GET" "/open" "" 200
     , Served "GET" "/feed" "" 200
     , Served "GET" "?opened" "" 200
@@ -487,15 +496,18 @@ servedRequests =
     , Served "POST" "/open" ("opening=" <> openingValue) 404
     , Served "POST" "/delete" ("article=" <> otherStored) 303
     , Served "POST" "/links" ("link=" <> storedReader) 303
+    , Served "POST" "/import" (uploadOf (bookmarkFile "<A HREF=\"https://example.com/1\">Stored</A>")) 200
+    , Served "POST" "/import" (uploadOf "") 422
     , Served "POST" "/delete-collection" "" 422
     , Served "POST" "/delete-collection" "confirm=yes" 303
     ]
 
 servedRequest :: ByteString -> [ByteString] -> Holder -> Served -> ByteString
 servedRequest host headers holder served =
-    requestAt host (servedMethod served) (pathTo holder <> servedPath served) (size : headers) (servedBody served)
+    requestAt host (servedMethod served) (pathTo holder <> servedPath served) (size : kind : headers) (servedBody served)
   where
     size = "Content-Length: " <> Char8.pack (show (ByteString.length (servedBody served)))
+    kind = "Content-Type: " <> if servedPath served == "/import" then uploadType else "application/x-www-form-urlencoded"
 
 pathTo :: Holder -> ByteString
 pathTo holder = "/b/" <> encodeUtf8 (bearerOf holder)

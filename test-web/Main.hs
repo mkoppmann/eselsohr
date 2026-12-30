@@ -29,9 +29,10 @@ import StyleTests (styleTests)
 import Suite (suiteMain)
 import Test.Tasty (localOption, testGroup)
 import Test.Tasty.Runners (NumThreads (..))
+import TransferTests (transferTests)
 import UnixSocketTests (unixSocketTests)
 import ViewTests (viewTests)
 import WordingTests (wordingTests)
 
 main :: IO ()
-main = suiteMain . localOption (NumThreads 1) $ testGroup "Web" [configTests, routeTests, htmlTests, styleTests, viewTests, wordingTests, formTests, offerTests, structureTests, bearerPageTests, listTests, feedTests, additionTests, editFormTests, deletionFormTests, sharePageTests, newLinkPageTests, linksPageTests, deletionPageTests, openingPageTests, flowTests, serverTests, unixSocketTests]
+main = suiteMain . localOption (NumThreads 1) $ testGroup "Web" [configTests, routeTests, htmlTests, styleTests, viewTests, wordingTests, formTests, offerTests, structureTests, bearerPageTests, listTests, feedTests, additionTests, editFormTests, deletionFormTests, sharePageTests, newLinkPageTests, linksPageTests, deletionPageTests, openingPageTests, transferTests, flowTests, serverTests, unixSocketTests]
