@@ -60,9 +60,9 @@ This clock can hold up a write transaction, so only trusted code may construct a
 - **THEN** each successful operation except offering an opening asks it once, inside of its transaction
 
 ### Requirement: Separate read and write interfaces
-Describing the bound grant, reading articles, writing them, issuing links, offering an opening, opening the bound link, listing links, revoking them, and deleting the collection SHALL be separate capabilities, and a function can use only those that its caller passes.
+Describing the bound grant, reading articles, writing them, importing bookmarks, issuing links, offering an opening, opening the bound link, listing links, revoking them, and deleting the collection SHALL be separate capabilities, and a function can use only those that its caller passes.
 Code with only the first two MUST NOT be able to change anything or to list links, whatever the bearer permits.
-Previewing an addition belongs to writing, which alone needs it.
+Previewing an addition belongs to writing.
 The compiler enforces this for cooperating code.
 
 #### Scenario: Read-only composition
