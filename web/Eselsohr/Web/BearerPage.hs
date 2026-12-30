@@ -39,9 +39,9 @@ data Readable
     | ReadableCollection (Listing (Revised Article))
     | ReadableArticle (Maybe (Revised Article))
 
--- | What led to the page of the bearer: a visit with the notices of its address, or a submission that changed nothing.
+-- | What led to the page of the bearer: a visit with the notices and the new article of its address, or a submission that changed nothing.
 data Occasion
-    = Visited [Notice]
+    = Visited [Notice] (Maybe AddInput)
     | AdditionRejected AddInput AddProblem
     | EditRejected RejectedEdit
     | NoLinkCreated LinkProblem
@@ -49,7 +49,7 @@ data Occasion
 renderBearerPage :: Text -> TitleRule -> Occasion -> DescribedGrant -> Readable -> LazyByteString
 renderBearerPage bearer titleRule occasion (DescribedGrant instant grant) readable = renderBS . document title heading $ do
     case occasion of
-        Visited notices -> mapM_ (p_ [class_ "notice"] . noticeText (mayReadArticles grant)) notices
+        Visited notices _ -> mapM_ (p_ [class_ "notice"] . noticeText (mayReadArticles grant)) notices
         -- The form shows the problem.
         AdditionRejected _ _ -> mempty
         -- The listing for a rejected edit is the page of its article, unless this no longer exists.
@@ -61,7 +61,7 @@ renderBearerPage bearer titleRule occasion (DescribedGrant instant grant) readab
     mapM_ (\deadline -> p_ [class_ "quiet"] ("This link " <> toHtml (expiration instant deadline) <> ".")) (summaryExpiresAt grant)
     when mayAdd $
         if isUsedUp grant
-            then usedUpLink (fst <$> addition)
+            then usedUpLink submitted
             else addForm bearer titleRule (summaryAdditionsLeft grant) addition listing
     when (mayShare grant (summaryScope grant)) . div_ [class_ "actions"] $ do
         shareButton bearer grant (listingView <$> listing)
@@ -85,13 +85,17 @@ renderBearerPage bearer titleRule occasion (DescribedGrant instant grant) readab
         ReadableCollection list -> listingArticles list
         ReadableArticle article -> toList article
     addition = case occasion of
-        AdditionRejected input problem -> Just (input, problem)
+        Visited _ proposed -> (,Nothing) <$> proposed
+        AdditionRejected input problem -> Just (input, Just problem)
+        _ -> Nothing
+    submitted = case occasion of
+        AdditionRejected input _ -> Just input
         _ -> Nothing
     rejected = case occasion of
         EditRejected edit -> Just edit
         _ -> Nothing
     unsaved = case occasion of
-        Visited _ -> False
+        Visited _ _ -> False
         _ -> True
     heading = if coversCollection grant then "Collection" else "Article"
     title = (if unsaved then "Not saved: " else "") <> maybe heading listTitle listing

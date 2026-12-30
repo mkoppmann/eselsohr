@@ -61,7 +61,7 @@ import Eselsohr.Web.NewLinkPage (renderNewLinkPage)
 import Eselsohr.Web.OpeningPage (renderOpeningPage)
 import Eselsohr.Web.Route (Action (..), Route (..), bearerPath, route)
 import Eselsohr.Web.SharePage (renderSharePage)
-import Eselsohr.Web.View (parseNotices, parseShared, parseView, renderAdded, renderOpened)
+import Eselsohr.Web.View (parseNotices, parseProposed, parseShared, parseView, renderAdded, renderOpened)
 import Network.HTTP.Types
 import Network.Wai (Request, RequestBodyLength (..), Response, mapResponseHeaders, pathInfo, queryString, requestBodyLength, requestMethod, responseLBS)
 
@@ -81,7 +81,7 @@ answer origin collections messages web nextChunk request
             showing
                 bearer
                 (\presented -> showPage (presentedReader presented) view Nothing)
-                (ownPage bearer (Visited (parseNotices query)))
+                (ownPage bearer (Visited (parseNotices query) (parseProposed query)))
         Just (SharePage bearer) ->
             showing
                 bearer
@@ -246,7 +246,7 @@ contentResponse bearer titleRule occasion (PageContent own readable) =
     htmlResponse status (renderBearerPage bearer titleRule occasion own readable)
   where
     status = case occasion of
-        Visited _ -> status200
+        Visited _ _ -> status200
         AdditionRejected _ (InvalidEntries _) -> status422
         AdditionRejected _ _ -> status409
         EditRejected (RejectedInput _ (InvalidFields _)) -> status422
@@ -263,7 +263,7 @@ shownResponse bearer result = \case
 reservedResponse :: Status -> (Occasion -> PageContent -> Response) -> (content -> LazyByteString.LazyByteString) -> Reserved content -> Response
 reservedResponse status own render = \case
     Reserved content -> htmlResponse status (render content)
-    OwnPage content -> own (Visited []) content
+    OwnPage content -> own (Visited [] Nothing) content
 
 htmlResponse :: Status -> LazyByteString.LazyByteString -> Response
 htmlResponse status body = responseLBS status headers body

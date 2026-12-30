@@ -27,7 +27,7 @@ import WebFixtures (day)
 
 -- | The page without a notice or a rejected submission, on which a new article needs a title.
 plainPage :: (TitleRule, Occasion)
-plainPage = (TitleRequired, Visited [])
+plainPage = (TitleRequired, Visited [] Nothing)
 
 {- | The page of the bearer @token@ with this grant, whose scope contains the articles, for a rule about the title of a new article and for an occasion.
 Like the handler, it lists the page of a rejected edit’s article instead of the view, and names the article of a stored URL.

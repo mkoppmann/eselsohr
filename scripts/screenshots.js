@@ -73,9 +73,10 @@ const states = {
     await searchFor(page, 'BIRDS')
   },
   // The server fetches titles because the system has certificates, so this one is optional.
-  'add-': async (page) => {
-    await page.getByText('Add an article').click()
-    await page.getByLabel('URL', { exact: true }).fill('https://parks.example.org/benches')
+  // The share menu of a phone opens such an address.
+  'add-': async (page, owner) => {
+    await page.goto(`${owner}?url=${encodeURIComponent('https://parks.example.org/benches')}`)
+    assert.equal(await page.getByLabel('URL', { exact: true }).inputValue(), 'https://parks.example.org/benches')
     assert.equal(await page.getByLabel('Title').first().getAttribute('required'), null, 'the form requires a title')
   },
   'edit-': async (page) => {

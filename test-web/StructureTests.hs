@@ -52,6 +52,13 @@ structureTests =
                         , (([DeleteArticles], one), ["This link lets you delete one article, but not see it."])
                         , (([ReadArticles], whole), ["No articles yet."])
                         ]
+        , testCase "the URL and the title of the address open the add form and fill its fields without a message" $
+            forM_ [([minBound .. maxBound], [([], "Add an article")]), ([AddArticles], [])] $ \(permissions, folds) -> do
+                let page = render permissions whole proposal firstPage [first', second']
+                openFolds page @?= folds
+                [(attribute "name" input, attribute "value" input) | form <- elements ["form"] page, attribute "action" form == Just "/b/token/add", input <- elements ["input"] [form]]
+                    @?= [(Just "url", Just "https://proposed.example/"), (Just "title", Just "Proposed")]
+                errors page @?= []
         , testCase "a rejected submission opens its fold, and its field refers to the message" $
             forM_ rejections $ \(name, occasion, folds, fields) -> do
                 let page = render [minBound .. maxBound] whole occasion firstPage [first', second']
@@ -63,7 +70,7 @@ structureTests =
                 let forms led = map fst (formsOf (render [minBound .. maxBound] scope led (unlimited Everything 1) [first', setReadState Read second']))
                 assertEqual name (filter (\form -> form /= "add" || name /= "used-up link") (forms plainPage)) (forms occasion)
         , testCase "the add form requires a title, or says next to an optional one what happens without it" $
-            forM_ ((,) <$> [TitleRequired, TitleOptional] <*> [Visited [], AdditionRejected (AddInput "" "") (InvalidEntries [TitleEntry])]) $ \occasion@(rule, _) -> do
+            forM_ ((,) <$> [TitleRequired, TitleOptional] <*> [Visited [] Nothing, AdditionRejected (AddInput "" "") (InvalidEntries [TitleEntry])]) $ \occasion@(rule, _) -> do
                 let page = render [AddArticles] whole occasion firstPage []
                 [(attribute "name" input, isJust (attribute "required" input), hinted page input) | input <- elements ["input"] page]
                     @?= [(Just "url", True, False), (Just "title", rule == TitleRequired, rule == TitleOptional)]
@@ -321,7 +328,11 @@ returnTable =
 
 -- | What leads to a page without a problem.
 visits :: [(TitleRule, Occasion)]
-visits = [plainPage, (TitleOptional, Visited []), (TitleRequired, Visited [ArticleSubmitted])]
+visits = [plainPage, (TitleOptional, Visited [] Nothing), (TitleRequired, Visited [ArticleSubmitted] Nothing), proposal]
+
+-- | A visit whose address contains a new article.
+proposal :: (TitleRule, Occasion)
+proposal = (TitleRequired, Visited [] (Just (AddInput "https://proposed.example/" "Proposed")))
 
 {- | What a rejected submission led to, the folds that it opens, and the fields that refer to a message.
 A fold has the titles that its label refers to, and a field whether it is marked as invalid and the start of the message.

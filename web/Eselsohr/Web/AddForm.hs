@@ -26,13 +26,13 @@ import Eselsohr.Web.Wording (additionsLeft)
 import Lucid
 import Numeric.Natural (Natural)
 
--- | The add form, folded unless it has a message or the holder sees no articles in the collection.
-addForm :: Text -> TitleRule -> Maybe Natural -> Maybe (AddInput, AddProblem) -> Maybe (Listing (Revised Article)) -> Html ()
-addForm bearer titleRule remaining rejected listing
+-- | The add form, folded unless it is filled, maybe with a message, or the holder sees no articles in the collection.
+addForm :: Text -> TitleRule -> Maybe Natural -> Maybe (AddInput, Maybe AddProblem) -> Maybe (Listing (Revised Article)) -> Html ()
+addForm bearer titleRule remaining filled listing
     | maybe 0 listingTotal listing == 0 = section_ $ do
         h2_ "Add an article"
         form
-    | otherwise = details_ [open_ "" | isJust rejected] $ do
+    | otherwise = details_ [open_ "" | isJust filled] $ do
         summary_ "Add an article"
         form
   where
@@ -46,7 +46,7 @@ addForm bearer titleRule remaining rejected listing
                 titled ["title-hint"] "Title (optional)" []
                 p_ [id_ "title-hint", class_ "quiet"] "Leave this empty to use the title of the web page, which can take a few seconds to find. If there is none, the title is the URL."
         button_ [class_ "main"] "Add"
-    (input, problem) = (fst <$> rejected, snd <$> rejected)
+    (input, problem) = (fst <$> filled, filled >>= snd)
     invalid field = case problem of
         Just (InvalidEntries fields) -> field `elem` fields
         _ -> False

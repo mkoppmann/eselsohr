@@ -35,7 +35,7 @@ import WebFixtures
 import Prelude hiding (until)
 
 additionTests :: TestTree
-additionTests = testGroup "Add form" [acceptedTests, rejectedTests, bodyTests, limitTests, deniedTests, titleTests]
+additionTests = testGroup "Add form" [acceptedTests, proposedTests, rejectedTests, bodyTests, limitTests, deniedTests, titleTests]
 
 acceptedTests :: TestTree
 acceptedTests =
@@ -63,6 +63,29 @@ acceptedTests =
             page `lacks` ["Another title"]
         , testCase "method override and redirect fields are ignored" . withOwner $ \owner ->
             submit owner "add" (validAddition <> [("_method", "DELETE"), ("goto", "https://evil.example/")]) >>= assertRedirect ("/b/" <> bearerOf owner <> "?added")
+        ]
+
+proposedTests :: TestTree
+proposedTests =
+    testGroup
+        "Articles from other applications"
+        [ testCase "the address fills the form with escaped texts and adds nothing" . withOwner $ \owner -> do
+            contributor <- addLink owner (permitting [AddArticles])
+            unchanged owner . forM_ [(holder, path) | holder <- [owner, contributor], path <- ["", "/add"]] $ \(holder, path) -> do
+                page <- openAt holder (path <> "?url=%22%3E%3Cscript%3E&title=%3Ci%3E")
+                assertStatus 200 page
+                page `contains` ["value=\"&quot;&gt;&lt;script&gt;\"", "value=\"&lt;i&gt;\""]
+                page `lacks` ["<script", "<i>", "nothing was added", "must be"]
+                assertSingleBearer holder page
+        , testCase "a holder without the form gets the usual page" . withOwner $ \owner -> do
+            store owner [stored]
+            usedUp <- addLink owner (permitting [AddArticles]){additionsLeft = Just 0}
+            reader <- addLink owner (permitting (allBut [AddArticles]))
+            single <- addLink owner (permitting everything){onlyFor = Just stored}
+            forM_ [usedUp, reader, single] $ \holder -> do
+                usual <- open holder
+                assertStatus 200 usual
+                openAt holder "?url=https%3A%2F%2Fexample.com%2Fnew&title=New" >>= assertSameResponse usual
         ]
 
 rejectedTests :: TestTree

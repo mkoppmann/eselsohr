@@ -16,7 +16,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Eselsohr.Article (ArticleState (..), setReadState)
 import Eselsohr.Capability (Permission (..))
-import Holders (Holder (..), Link (..), addLink, article, at, permitting, respond, store, tagged, unopened, withOwner)
+import Holders (Holder (..), Link (..), addLink, article, at, permitting, respond, store, tagged, unchanged, unopened, withOwner)
 import Markup
 import Network.HTTP.Types (decodePath, renderSimpleQuery)
 import Network.Wai (Request, defaultRequest, pathInfo, queryString)
@@ -287,6 +287,14 @@ flowTests =
             submit today "Add" [("url", "https://example.com/friend"), ("title", "From a friend")] friend >>= (@?= received <> shown) . texts . elements ["title", "main"]
             everything <- ownPage today
             sort (links everything) @?= [("https://example.com/1", "Article 1"), ("https://example.com/friend", "From a friend"), ("https://example.com/new", "New")]
+        , testCase "a phone opens the address of a contributor with a page from another application, and the contributor adds it" . withOwner $ \owner -> do
+            store owner [numberedArticle 1]
+            contributor <- addLink owner (permitting [AddArticles])
+            proposed <- unchanged owner (open contributor ("/b/" <> bearerOf contributor <> "?url=https%3A%2F%2Fexample.com%2F%3Fa%3D1%26b%3D2&title=New%20page"))
+            added <- submit contributor "Add" [] proposed
+            map (map fieldValue . formFields) (forms added) @?= [["", ""]]
+            everything <- ownPage owner
+            sort (links everything) @?= [("https://example.com/1", "Article 1"), ("https://example.com/?a=1&b=2", "New page")]
         , testCase "the owner lets someone add one article, and sees in the list that the link is used up" . withOwner $ \owner -> do
             start <- ownPage owner
             sent <- send owner "Share this collection" [] start >>= send owner "Create link" [("permission", "read"), ("permission", "add"), ("additions", "1")] >>= newLink

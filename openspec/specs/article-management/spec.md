@@ -188,8 +188,8 @@ The response MUST NOT reveal the contents of the article or, to a holder for the
 - **THEN** the page shows nothing of the article, the article is removed, and the response leads to a notice about the deletion
 
 ### Requirement: Folded forms
-The forms that change the title and tags of a listed article or delete it SHALL be folded until the holder opens them, and so is the add form if the holder can read articles of the collection, even if the list shows none.
-A fold MUST be open if it contains a message about a rejected submission, and all other forms are visible at once.
+The forms that change the title and tags of a listed article or delete it SHALL be folded, and so is the add form if the holder can read articles of the collection, even if the list shows none.
+A fold MUST be open if it contains a message about a rejected submission or texts from the address, and all other forms are visible at once.
 Before a deletion, the browser SHALL ask for a confirmation, which the server doesn’t check, because it protects against a mistake and not against a client.
 
 #### Scenario: Deletion without a confirmation

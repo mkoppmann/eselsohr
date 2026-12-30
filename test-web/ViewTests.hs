@@ -4,12 +4,14 @@ Description : Tests of the queries of a view
 -}
 module ViewTests (viewTests) where
 
+import Assertions (gives)
 import Control.Monad (forM_)
 import Data.Char (isAlphaNum, isAscii)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Eselsohr.Article (Article (..), Tag, mkTag)
 import Eselsohr.Listing
+import Eselsohr.Web.Form (AddInput (..))
 import Eselsohr.Web.View
 import Network.HTTP.Types (Query, parseQuery)
 import RenderedPages
@@ -34,6 +36,15 @@ viewTests =
         , testCase "a query that names no article is told apart from one without the parameter" $ do
             map (parseShared . parseQuery) ["", "?all&page=2", "?Article=1"] @?= [Nothing, Nothing, Nothing]
             map (parseShared . parseQuery) ["?article", "?article=", "?article=collection", "?article=%FF", "?article=123E4567-E89B-42D3-A456-426614174002", "?article=&article=123e4567-e89b-42d3-a456-426614174002"] @?= replicate 6 (Just Nothing)
+        , testCase "a query with a URL fills the add form, maybe with a title" $
+            (parseProposed . parseQuery)
+                `gives` [ ("?all&title=Title", Nothing)
+                        , ("?url&title=Title", Nothing)
+                        , ("?url=%FF&title=Title", Nothing)
+                        , ("?url=", Just (AddInput "" ""))
+                        , ("?url=https%3A%2F%2Fexample.org%2F%3Fa%3D1%26title%3D2%25%2B%23%C3%BC&title=+One+%26%20two", Just (AddInput "https://example.org/?a=1&title=2%+#ü" " One & two"))
+                        , ("?all&url=https://example.org/?a=1&title=%FF&url=other", Just (AddInput "https://example.org/?a=1" ""))
+                        ]
         , testCase "the query after an addition selects the first page of the list and the notice" $
             map renderAdded [OnlyUnread, Everything] @?= ["?added", "?all&added"]
         , testCase "the queries after a redirect give a notice, and no others do" $

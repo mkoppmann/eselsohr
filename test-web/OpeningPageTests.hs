@@ -209,7 +209,7 @@ addressesOf holder =
     [ (requestTo holder (path <> query)){requestMethod = method}
     | method <- ["GET", "HEAD"]
     , path <- ["", "/add", "/edit", "/state", "/delete", "/link", "/links", "/delete-collection", "/open"]
-    , query <- ["", "?opened&all", "?opening=" <> opening 1]
+    , query <- ["", "?opened&all&url=https://example.com/", "?opening=" <> opening 1]
     ]
 
 valueOf :: Exchange -> IO Text
