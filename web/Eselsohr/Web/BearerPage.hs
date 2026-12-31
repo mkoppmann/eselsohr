@@ -11,10 +11,11 @@ module Eselsohr.Web.BearerPage
     , renderBearerPage
     ) where
 
-import Control.Monad (forM_, unless, when)
+import Control.Monad (unless, when)
 import Data.ByteString.Lazy (LazyByteString)
 import Data.Foldable (toList)
 import Data.List (find)
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Eselsohr.Article (Article (..))
@@ -63,29 +64,32 @@ renderBearerPage bearer titleRule occasion (DescribedGrant instant grant) readab
         if isUsedUp grant
             then usedUpLink submitted
             else addForm bearer titleRule (summaryAdditionsLeft grant) addition listing
-    unless (null actions) (div_ [class_ "actions"] (sequence_ actions))
+    actions [] sharing
     case readable of
         ReadableCollection list -> do
             articleLists bearer rejected grant list
-            forM_ feed $ \address -> do
-                div_ [class_ "actions"] . a_ [href_ address] $ if viewLimits (listingView list) == noLimits then "Feed of new articles" else "Feed of new articles that match your search"
-                p_ [class_ "quiet"] "Copy the address of this feed into a feed reader to learn about new articles. Whoever runs the feed reader can then read this collection too."
-            when (mayShareFeed grant) $ do
-                div_ [class_ "actions"] (a_ [href_ (sharingAddress bearer (listingView list) Nothing <> "#feed")] "Create a feed link")
-                p_ [class_ "quiet"] "It lets others see new articles in their feed readers, and allows nothing but reading."
-            when (mayDeleteCollection grant) (div_ [class_ "actions"] (a_ [href_ (actionPath bearer DeleteCollection)] "Delete this collection"))
+            actions [id_ "more"] (aboutCollection list)
+            when (isJust feed) (p_ [class_ "quiet"] "Copy the address of this feed into a feed reader to learn about new articles. Whoever runs the feed reader can then read this collection too.")
         ReadableArticle _ -> articleItems rejected grant (map (formsOn bearer,) articles)
         NothingReadable -> case summaryScope grant of
             OneArticle identifier | mayDeleteArticle grant identifier -> unseenArticle bearer identifier
             _ -> unless mayAdd (p_ "This link offers no actions on this page.")
   where
-    -- They stand above the list, because its end can be far away.
-    actions =
+    actions attributes links = unless (null links) (div_ (class_ "actions" : attributes) (sequence_ links))
+    sharing =
         [shareButton bearer grant (listingView <$> listing) | sharesPage]
             -- A grant without the button needs no list, because it can create no links, or only for articles that this page doesn’t show.
             <> [a_ [href_ (linksAddress bearer Nothing 1)] "Created links" | sharesPage && mayInspectLinks grant]
-            <> [a_ [href_ (actionPath bearer ImportBookmarks)] "Import bookmarks" | mayImportBookmarks grant]
-            <> [a_ [href_ (exportPath bearer)] "Export bookmarks" | mayExportArticles grant && any ((> 0) . listingTotal) listing]
+            -- Whoever can read and share the collection has a link below the list, whose end can be many screens away.
+            <> [a_ [href_ "#more"] "More" | sharesPage, Just list <- [listing], not (null (listingArticles list))]
+    -- They stand below the list, because few visits need them.
+    aboutCollection list =
+        [a_ [href_ (actionPath bearer ImportBookmarks)] "Import bookmarks" | mayImportBookmarks grant]
+            <> [a_ [href_ (exportPath bearer)] "Export bookmarks" | mayExportArticles grant && listingTotal list > 0]
+            <> [a_ [href_ (sharingAddress bearer (listingView list) Nothing <> "#feed")] "Create a feed link" | mayShareFeed grant]
+            <> [a_ [href_ (actionPath bearer DeleteCollection)] "Delete this collection" | mayDeleteCollection grant]
+            -- It is the last one, because the note about it follows.
+            <> [a_ [href_ address] (if viewLimits (listingView list) == noLimits then "Feed of new articles" else "Feed of new articles that match your search") | Just address <- [feed]]
     sharesPage = mayShare grant (summaryScope grant)
     mayAdd = mayAddArticles grant
     listing = case readable of

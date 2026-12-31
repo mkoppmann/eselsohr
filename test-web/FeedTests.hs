@@ -63,7 +63,7 @@ holderTests =
                 [link | Element "link" link _ <- elements ["link"] page] @?= [[("rel", "alternate"), ("type", "application/atom+xml"), ("href", feed)]]
                 [text' | link <- elements ["a"] page, attribute "href" link == Just feed, let { text' = content link }] @?= ["Feed of new articles" <> (if limits == "" then "" else " that match your search")]
                 filter ("feed reader" `Text.isInfixOf`) (contents ["p"] page) @?= ["Copy the address of this feed into a feed reader to learn about new articles. Whoever runs the feed reader can then read this collection too."]
-        , testCase "whoever can create a link for a feed finds the form below the list, and nobody else" . withOwner $ \owner -> do
+        , testCase "whoever can create a link for a feed finds the form for it, and nobody else" . withOwner $ \owner -> do
             store owner (map (tagged "cities" . numberedArticle) [1 .. 120])
             let offers holder = elem "Create a feed link" . contents ["a"] . pageOf <$> open holder
                 every = [minBound .. maxBound]
@@ -74,7 +74,6 @@ holderTests =
             forM_ ["", "?all&page=2", "?tag=cities&search=article"] $ \query -> do
                 page <- pageOf <$> openAt owner query
                 [attribute "href" link | link <- elements ["a"] page, content link == "Create a feed link"] @?= [Just ("/b/" <> bearerOf owner <> "/link" <> query <> "#feed")]
-                filter ("feed reader" `Text.isInfixOf`) (contents ["p"] page) @?= ["It lets others see new articles in their feed readers, and allows nothing but reading."]
         , testCase "an expired, revoked, or unknown link is denied" . withOwner $ \owner -> do
             expired <- addLink owner (permitting [ReadArticles]){until = day 1}
             revoked <- addLink owner (permitting [ReadArticles])

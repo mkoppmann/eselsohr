@@ -53,6 +53,13 @@ structureTests =
                         , (([ReadArticles, ChangeTitles], whole), ["No articles yet."])
                         , (([ReadArticles], whole), ["No articles yet.", feedNote])
                         ]
+        , testCase "the links about sharing stand above the list of a collection, and all others about it below" $ do
+            let placed page = [if tag == "ul" then ["the list"] else contents ["a", "button"] children | node@(Element tag _ children) <- elements ["div", "ul"] page, tag == "ul" || attribute "class" node == Just "actions"]
+                ofOwner = render [minBound .. maxBound] whole plainPage firstPage
+                ofReader = parsePage (renderedPage plainPage firstPage (summaryOf (Set.singleton ReadArticles) whole (Just (day 9))) [Revised first' (Revision 3)])
+            placed (ofOwner [first', second']) @?= [["Share this collection", "Created links", "More"], ["the list"], ["Import bookmarks", "Export bookmarks", "Create a feed link", "Delete this collection"]]
+            placed (ofOwner []) @?= [["Share this collection", "Created links"], ["Import bookmarks", "Create a feed link", "Delete this collection"]]
+            placed ofReader @?= [["the list"], ["Export bookmarks", "Feed of new articles"]]
         , testCase "the URL and the title of the address open the add form and fill its fields without a message" $
             forM_ [([minBound .. maxBound], [([], "Add an article")]), ([AddArticles], [])] $ \(permissions, folds) -> do
                 let page = render permissions whole proposal firstPage [first', second']

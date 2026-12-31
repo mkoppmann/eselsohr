@@ -69,11 +69,11 @@ references = maybe [] Text.words . attribute "aria-describedby"
 described :: [Node] -> Node -> [Node]
 described page node = [element | reference <- references node, element <- allElements page, attribute "id" element == Just reference]
 
--- | Every identifier that several elements have, every description and form that an element refers to but that isn’t there, and every shown field without the text of a label.
+-- | Every identifier that several elements have, every description, form, and place on the page that an element refers to but that isn’t there, and every shown field without the text of a label.
 disconnected :: [Node] -> [(Text, Text)]
 disconnected page =
     [("repeated", identifier) | identifier <- identifiers \\ nub identifiers]
-        <> [("missing", reference) | element <- allElements page, reference <- maybeToList (attribute "form" element) <> references element, reference `notElem` identifiers]
+        <> [("missing", reference) | element <- allElements page, reference <- maybeToList (attribute "form" element) <> maybeToList (attribute "href" element >>= Text.stripPrefix "#") <> references element, reference `notElem` identifiers]
         <> [("unlabeled", Text.show field) | (field, around) <- elementsIn ["input", "select"] page, isShown field, null [() | Element "label" _ children <- around, not (all (Text.null . Text.strip . content) (filter (`notElem` elements ["select"] children) children))]]
   where
     identifiers = mapMaybe (attribute "id") (allElements page)
