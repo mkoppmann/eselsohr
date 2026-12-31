@@ -105,7 +105,7 @@ shareForm action scope described@(DescribedGrant _ grant) = do
 -- | The form for a link that only reads, which each person or feed reader should get for itself.
 feedForm :: Text -> Limits -> DescribedGrant -> Html ()
 feedForm action limits described = do
-    p_ "A feed shows the newest articles in a feed reader. Create a link for each person who wants one, so that each can be revoked without affecting the others."
+    p_ "A feed shows the newest articles in a feed reader. Create a separate link for each person, so that each can be revoked alone."
     p_ "The new link only allows reading all articles with their tags, until it expires. Whoever runs the feed reader can use it too, so a link that allows more has no feed."
     unless (limits == noLimits) (p_ "The feed only contains the articles that match your search, but the link allows reading all others too.")
     linkForm action WholeCollection $ do

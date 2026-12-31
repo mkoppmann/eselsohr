@@ -39,7 +39,7 @@ renderImportPage bearer problem = renderBS . document title heading $ do
         textField "file-problem" (toHtml . problemText <$> problem) ["file-limits"] "Bookmark file" [type_ "file", name_ "file", accept_ ".html,.htm,text/html", required_ ""]
         p_ [id_ "file-limits", class_ "quiet"] "At most 16 MB and 20,000 bookmarks."
         p_ "Tags are kept, but folders and descriptions are not, and the bookmarks of a browser become unread articles. Articles that this collection already contains stay as they are. All others are added together, even if you deleted them before, and can only be deleted one by one."
-        button_ "Import"
+        button_ [class_ "main"] "Import"
     backLink (bearerPath bearer)
   where
     heading = "Import bookmarks"

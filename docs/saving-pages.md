@@ -8,9 +8,9 @@ You then only have to press “Add”, or also enter a title if the server [fetc
 Create a separate link for this, because the device stores it and may synchronize it with your other devices:
 
 1. Open the owner link, or another one that can create further links, and choose “Share this collection”.
-2. In the list “Whoever has the link can”, check “add articles” and uncheck reading.
+2. Under “With someone else”, check “add articles” and uncheck reading.
 3. Enter for how many days you want to use the link, and a name such as “Phone menu”.
-4. Press “Create link”, not “Create link for a device”, whose link can also read, change, and delete all articles.
+4. Press “Create link”. A link from the form for your own devices could also read, change, and delete all articles.
 5. Copy the new link. A one-time link doesn’t work here, because its address changes when somebody opens it.
 
 Whoever finds this link can [only add articles](security-model.md#links-that-only-add), and you can revoke it under “Created links”.

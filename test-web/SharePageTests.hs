@@ -48,7 +48,7 @@ renderedTests =
                 sharing' = ["Create link", "Back to your page"]
                 feed deadline =
                     [ "In a feed reader"
-                    , "A feed shows the newest articles in a feed reader. Create a link for each person who wants one, so that each can be revoked without affecting the others."
+                    , "A feed shows the newest articles in a feed reader. Create a separate link for each person, so that each can be revoked alone."
                     , "The new link only allows reading all articles with their tags, until it expires. Whoever runs the feed reader can use it too, so a link that allows more has no feed."
                     , days
                     ]
