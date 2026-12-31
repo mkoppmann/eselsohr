@@ -1,7 +1,7 @@
 # Tasks
 
-Both wait until `nix eval --raw --inputs-from . nixpkgs#haskell.packages.ghc912.ghc.version` prints `9.12.5` after a `nix flake update`.
-A release candidate prints 9.12.4 with a date.
+Both wait until [nixos-unstable](https://github.com/NixOS/nixpkgs/blob/nixos-unstable/pkgs/development/compilers/ghc/9.12.5.nix) has the version `9.12.5`, while a release candidate has 9.12.4 with a date.
+They begin with `nix flake update`.
 
 - [ ] 1.1 Add the development shell.
   - Goal: a contributor with Nix needs neither GHCup nor `cabal update`.
