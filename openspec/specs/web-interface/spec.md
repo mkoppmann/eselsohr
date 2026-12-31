@@ -28,6 +28,14 @@ The server renders every address, so a holder never has to construct one, except
 - **WHEN** a holder with only AddArticles on the whole collection and no limit opens its bearer URL
 - **THEN** the page shows the add form and no article, count, or other form
 
+### Requirement: Links about the whole collection
+On the page of a collection, the links for sharing SHALL stand above the list, and all others about the whole collection below it, because few visits need them.
+Unless the list is empty, another link beside those for sharing leads to its end.
+
+#### Scenario: Owner who came to read
+- **WHEN** the owner of a collection with articles opens its page
+- **THEN** the links to import and export bookmarks, to create a feed link, and to delete the collection stand after the last article, where “More” above the list leads
+
 ### Requirement: No operation without a capability
 Every request SHALL present a well-formed bearer in its path, except for the start page and the public notices after a deletion.
 Any other request MUST receive the invalid-link response before a collection is opened, whatever its method or path, unless its body is rejected first.
@@ -209,7 +217,7 @@ Without ReadArticles, the page MUST be the same whether the article exists or no
 - **THEN** the new link shows only this article, and the way back leads to its place in the list
 
 ### Requirement: Form for a feed
-A holder who can issue a link that reads the collection SHALL find a form for a feed on the page with the forms for links, and a link to this form below its list.
+A holder who can issue a link that reads the collection SHALL find a form for a feed on the page with the forms for links, and its own page SHALL link to this form.
 The form asks for a lifetime and a name, and says that the new link only allows reading and that whoever runs the feed reader can use it.
 It creates an ordinary link, so that each person can get one that is revoked alone.
 If a tag or a searched text limits this list, the form says that the link allows reading the other articles too.
