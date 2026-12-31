@@ -97,56 +97,46 @@ data Reserved content
     = Reserved content
     | OwnPage PageContent
 
+reservedFor :: (e <: es) => (GrantSummary -> Bool) -> ArticleReader e -> View -> (DescribedGrant -> Eff es (Either Failure content)) -> DescribedGrant -> Eff es (Either Failure (Reserved content))
+reservedFor permits reader view content own@(DescribedGrant _ grant)
+    | permits grant = fmap Reserved <$> content own
+    | otherwise = fmap OwnPage <$> showPage reader view Nothing own
+
 {- | What the page with the forms for links needs, for the article of the bound grant or, if it covers the collection, for the article in the address or, without one, the collection.
 A malformed identifier or an article that is gone never leads to forms for the collection.
 -}
 showShared :: (e <: es) => ArticleReader e -> View -> Maybe (Maybe ArticleId) -> DescribedGrant -> Eff es (Either Failure (Reserved (DescribedGrant, Shared)))
-showShared reader view chosen own@(DescribedGrant _ grant) = do
-    let target = case (summaryScope grant, chosen) of
-            (WholeCollection, Just named) -> OneArticle <$> named
-            (scope, _) -> Just scope
-    if mayShare grant (fromMaybe WholeCollection target)
-        then
-            fmap (Reserved . (own,)) <$> case target of
-                Just WholeCollection -> pure (Right SharedCollection)
-                Just (OneArticle identifier) -> article identifier
-                Nothing -> pure (Right SharedNothing)
-        else fmap OwnPage <$> showPage reader view Nothing own
+showShared reader view chosen = reservedFor (\grant -> mayShare grant (fromMaybe WholeCollection (target grant))) reader view $ \own@(DescribedGrant _ grant) ->
+    fmap (own,) <$> case target grant of
+        Just WholeCollection -> pure (Right SharedCollection)
+        Just (OneArticle identifier) -> article grant identifier
+        Nothing -> pure (Right SharedNothing)
   where
-    article identifier
+    target grant = case (summaryScope grant, chosen) of
+        (WholeCollection, Just named) -> OneArticle <$> named
+        (scope, _) -> Just scope
+    article grant identifier
         | not (mayReadArticles grant) = pure (Right (SharedArticle identifier Nothing))
         | otherwise = fmap (maybe SharedNothing (SharedArticle identifier . Just . articleTitle . revisedValue)) <$> readArticle reader identifier
 
 showLinks :: (e <: es) => ArticleReader e -> LinkInspector e -> View -> DescribedGrant -> Eff es (Either Failure (Reserved (GrantSummary, LinkList)))
-showLinks reader inspector view own@(DescribedGrant _ grant)
-    | mayInspectLinks grant = fmap (Reserved . (grant,)) <$> listLinks inspector
-    | otherwise = fmap OwnPage <$> showPage reader view Nothing own
+showLinks reader inspector view = reservedFor mayInspectLinks reader view $ \(DescribedGrant _ grant) -> fmap (grant,) <$> listLinks inspector
 
 showDeletion :: (e <: es) => ArticleReader e -> View -> DescribedGrant -> Eff es (Either Failure (Reserved Int))
-showDeletion reader view = fmap (fmap content) . showPage reader view Nothing
-  where
-    content = \case
-        PageContent (DescribedGrant _ grant) (ReadableCollection listing) | mayDeleteCollection grant -> Reserved (listingTotal listing)
-        page -> OwnPage page
+showDeletion reader view = reservedFor mayDeleteCollection reader view $ \_ -> fmap listingTotal <$> listArticles reader view Nothing
 
 -- | The newest articles within the limits of a view, also those marked as read, because feed readers would otherwise miss what somebody marks before their next request.
 showFeed :: (e <: es) => ArticleReader e -> View -> DescribedGrant -> Eff es (Either Failure (Reserved (DescribedGrant, Listing (Revised Article))))
-showFeed reader view own@(DescribedGrant _ grant)
-    | hasFeed grant = fmap (Reserved . (own,)) <$> listArticles reader view{viewFilter = Everything, viewPage = 1} Nothing
-    | otherwise = fmap OwnPage <$> showPage reader view Nothing own
+showFeed reader view = reservedFor hasFeed reader view $ \own -> fmap (own,) <$> listArticles reader view{viewFilter = Everything, viewPage = 1} Nothing
 
 showImport :: (e <: es) => ArticleReader e -> View -> DescribedGrant -> Eff es (Either Failure (Reserved ()))
-showImport reader view own@(DescribedGrant _ grant)
-    | mayImportBookmarks grant = pure (Right (Reserved ()))
-    | otherwise = fmap OwnPage <$> showPage reader view Nothing own
+showImport reader view = reservedFor mayImportBookmarks reader view (\_ -> pure (Right ()))
 
 -- | Every article of the collection, for which the given action takes a place for an export if one is free.
 showExport :: (e <: es) => ArticleReader e -> Eff es Bool -> View -> DescribedGrant -> Eff es (Either Failure (Reserved [Article]))
-showExport reader takePlace view own@(DescribedGrant _ grant)
-    | mayExportArticles grant = do
-        taken <- takePlace
-        if taken then fmap Reserved <$> readAllArticles reader else pure (Left (Fault Busy))
-    | otherwise = fmap OwnPage <$> showPage reader view Nothing own
+showExport reader takePlace view = reservedFor mayExportArticles reader view $ \_ -> do
+    taken <- takePlace
+    if taken then readAllArticles reader else pure (Left (Fault Busy))
 
 -- | Continue with the bound grant for a submission, which an unopened one never permits.
 withGrant :: (e <: es) => GrantReader e -> (DescribedGrant -> Eff es (Either Failure a)) -> Eff es (Either Failure a)
