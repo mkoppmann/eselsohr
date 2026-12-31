@@ -41,7 +41,7 @@ import Eselsohr.Web.NewLinkPage (permitted)
 import Eselsohr.Web.Offer (Subject (..), mayRevokeLinks)
 import Eselsohr.Web.Route (bearerPath)
 import Eselsohr.Web.View (Revoked (..))
-import Eselsohr.Web.Wording (expiration)
+import Eselsohr.Web.Wording (counted, expiration)
 import Lucid
 
 -- | A link and its place in the whole list.
@@ -138,7 +138,7 @@ linkItem now address revocation heading rank (Entry (_, link) parent below) = li
     p_ (class_ "quiet" : [id_ deadline | nameless]) ("It " <> toHtml (expiration now (linkExpiresAt link)) <> ".")
     mapM_ (p_ [id_ age] . comparison) rank
     mapM_ createdWith parent
-    when (below > 0) (p_ [class_ "quiet"] (toHtml (if below == 1 then "1 link depends on it." else Text.show below <> " links depend on it.")))
+    when (below > 0) (p_ [class_ "quiet"] (toHtml (counted below "link" <> (if below == 1 then " depends on it." else " depend on it."))))
     mapM_ revokeForm revocation
   where
     expired = linkExpiresAt link <= now
