@@ -109,7 +109,7 @@ The integration branch is the default branch, `main`.
 1. Repair what slows everyone down: a red default branch, a failed nightly run or a stuck pull request (`scripts/pull-request.sh list` shows both), a flaky test, a broken tool, or a warm `gate` run above ten minutes.
 2. Apply answers that the author gave to open decisions.
 3. Take the next open task from `openspec/changes/`.
-4. Between two milestones, do a health pass: read the code, tests, specs, and docs of the finished one again, simplify, shorten, remove what is unused, close gaps in the tests, and run `nix flake update`.
+4. Between two milestones, do a health pass: read the code, tests, specs, and docs of the finished one again, simplify, shorten, remove what is unused, and close gaps in the tests.
 
 At most three pull requests are in progress at once, not counting blocked ones, and only one of them touches the manifests, the freeze file, or the schema.
 If a task is blocked, record what is missing and take the next one.
