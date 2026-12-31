@@ -90,6 +90,7 @@ renderedTests =
                 @?= [(Just "file", Just "file", True, False, ["At most 16 MB and 20,000 bookmarks."])]
             [(attribute "href" link, content link) | link <- elements ["a"] page] @?= [(Just "/b/token", "Back to your page")]
             (contents ["title"] page, disconnected page) @?= (["Import bookmarks - Eselsohr"], [])
+            length (filter ("folders and descriptions are not" `Text.isInfixOf`) (contents ["p"] page)) @?= 1
         , testCase "a rejected file is named in the title and at the field" $ do
             let problems problem = [content shown | shown <- allElements (rendered (renderImportPage "token" (Just problem))), attribute "class" shown == Just "error"]
                 places = " Remove some lines of the file with a text editor, or ask the operator of this server for more places."

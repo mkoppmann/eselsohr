@@ -46,6 +46,7 @@ fetchTitleTests =
         , testCase "the text of a title contains no tags, but can look like some" $ do
             "<title>The <b> element</b></title>" `hasTitle` "The <b> element</b>"
             "<title></titles></ title></</title>" `hasTitle` "</titles></ title></"
+            "<title>1 <</title>" `hasTitle` "1 <"
             "<title><!--</title>-->" `hasTitle` "<!--"
         , testCase "other titles than the one of the page are skipped" $
             for_ others $ \other -> do
