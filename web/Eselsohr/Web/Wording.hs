@@ -1,6 +1,6 @@
 {- |
 Module      : Eselsohr.Web.Wording
-Description : The words for what a link permits, how much it can still add, and when it expires
+Description : The words for what a link permits, how much it can still add, when it expires, and for numbers of things
 
 All pages use the same words, so that a holder recognizes on one what another one offered, and the words are for people who don’t know the names of the permissions.
 
@@ -19,6 +19,7 @@ module Eselsohr.Web.Wording
     , additionsLeft
     , expiration
     , renderTime
+    , counted
     ) where
 
 import Data.Maybe (isJust)
@@ -81,7 +82,7 @@ additionsLeft = \case
     number -> "This link can " <> addAtMost number <> "."
 
 addAtMost :: Natural -> Text
-addAtMost number = "add at most " <> Text.show number <> (if number == 1 then " more article" else " more articles")
+addAtMost number = "add at most " <> counted number "more article"
 
 -- | When a link with this deadline expires, or that it has expired, as of the time that comes first.
 expiration :: UTCTime -> UTCTime -> Text
@@ -92,14 +93,18 @@ expiration now deadline
     date = renderTime deadline
     left = diffUTCTime deadline now
     timeLeft
-        | left > 2 * day = counted day "days"
-        | left > 2 * hour = counted hour "hours"
-        | left > minute = counted minute "minutes"
+        | left > 2 * day = inUnits day "day"
+        | left > 2 * hour = inUnits hour "hour"
+        | left > minute = inUnits minute "minute"
         | otherwise = "a minute"
-    counted size units = Text.show (ceiling (left / size) :: Integer) <> " " <> units
+    inUnits size = counted (ceiling (left / size) :: Integer)
     day = 24 * hour
     hour = 60 * minute
     minute = 60
 
 renderTime :: UTCTime -> Text
 renderTime = Text.pack . formatTime defaultTimeLocale "%Y-%m-%d at %H:%M UTC"
+
+-- | A number and a noun, such as “no articles” or “1 article”.
+counted :: (Integral number, Show number) => number -> Text -> Text
+counted number noun = (if number == 0 then "no" else Text.show number) <> " " <> noun <> (if number == 1 then "" else "s")

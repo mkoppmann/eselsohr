@@ -21,6 +21,7 @@ import Eselsohr.Article (Title, renderTitle)
 import Eselsohr.BookmarkFile (Bookmark (..), FileError (..), Loss (..), Unusable (..))
 import Eselsohr.Web.Html (backLink, document, isolated, textField)
 import Eselsohr.Web.Route (Action (..), actionPath, bearerPath)
+import Eselsohr.Web.Wording (counted)
 import Lucid
 
 -- | Why nothing was imported.
@@ -50,7 +51,7 @@ problemText problem =
         UnusableFile OtherFormat -> "this is no file with exported bookmarks. Choose the HTML file that the browser or the bookmark manager exports, not a backup or the page of a website."
         UnusableFile NoBookmarks -> "the file contains no bookmarks."
         UnusableFile TooManyBookmarks -> "the file contains more than 20,000 bookmarks. Remove some lines of the file with a text editor."
-        TooFewPlaces new free -> "the file contains " <> counted new "new article" <> ", but the collection has " <> (if free == 0 then "no" else "only " <> Text.show free) <> " free " <> (if free == 1 then "place" else "places") <> ". Remove some lines of the file with a text editor, or ask the operator of this server for more places."
+        TooFewPlaces new free -> "the file contains " <> counted new "new article" <> ", but the collection has " <> (if free == 0 then "" else "only ") <> counted free "free place" <> ". Remove some lines of the file with a text editor, or ask the operator of this server for more places."
 
 -- | The unusable bookmarks, the number of the others, and those of them that became articles.
 data ImportReport = ImportReport [Unusable] Int [Bookmark]
@@ -90,7 +91,6 @@ listed found noun what = unless (null found) $ do
 
 -- | Such as “2 articles were added”.
 sentence :: Int -> Text -> Text -> Text
-sentence number noun what = counted number noun <> (if number == 1 then " was " else " were ") <> what
-
-counted :: Int -> Text -> Text
-counted number noun = (if number == 0 then "No" else Text.show number) <> " " <> noun <> (if number == 1 then "" else "s")
+sentence number noun what = Text.toTitle start <> rest <> (if number == 1 then " was " else " were ") <> what
+  where
+    (start, rest) = Text.splitAt 1 (counted number noun)

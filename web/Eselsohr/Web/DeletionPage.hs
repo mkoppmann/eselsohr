@@ -10,15 +10,15 @@ module Eselsohr.Web.DeletionPage (renderDeletionPage) where
 import Control.Monad (when)
 import Data.ByteString.Lazy (LazyByteString)
 import Data.Text (Text)
-import Data.Text qualified as Text
 import Eselsohr.Web.Html (backLink, checkbox, describedBy, document, invalidValue)
 import Eselsohr.Web.Route (Action (..), actionPath, bearerPath, exportPath)
+import Eselsohr.Web.Wording (counted)
 import Lucid
 
 -- | The page for the presented bearer, after a submission without a confirmation or before any, with the number of articles.
 renderDeletionPage :: Text -> Bool -> Int -> LazyByteString
 renderDeletionPage bearer unconfirmed count = renderBS . document title heading $ do
-    p_ ("This collection contains " <> articles <> ".")
+    p_ ("This collection contains " <> toHtml (counted count "article") <> ".")
     p_ "Deleting it removes every article permanently and ends every link to it, including the one that you are using."
     p_ "Backups of the server can still contain the collection."
     when (count > 0) $ do
@@ -35,7 +35,3 @@ renderDeletionPage bearer unconfirmed count = renderBS . document title heading 
     heading = "Delete this collection"
     title = (if unconfirmed then "Not deleted: " else "") <> heading
     problem = "confirm-problem"
-    articles = case count of
-        0 -> "no articles"
-        1 -> "1 article"
-        _ -> toHtml (Text.show count) <> " articles"
