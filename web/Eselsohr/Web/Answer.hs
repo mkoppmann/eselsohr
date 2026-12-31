@@ -92,49 +92,26 @@ answer origin collections messages web nextChunk takePlace request
         Just Start -> pure (pageResponse status200 StartPage)
         Just DeletionNotice -> pure (pageResponse status200 DeletionNoticePage)
         Just CollectionDeletionNotice -> pure (pageResponse status200 CollectionDeletionNoticePage)
-        Just (BearerPage bearer) ->
-            showing
-                usualFaults
-                bearer
-                (\presented -> showPage (presentedReader presented) view Nothing)
-                (ownPage bearer (Visited (parseNotices query) (parseProposed query)))
-        Just (SharePage bearer) ->
-            showing
-                usualFaults
-                bearer
-                (\presented -> showShared (presentedReader presented) view (parseShared query))
-                (reservedResponse (htmlResponse status200) (ownPage bearer) (uncurry (renderSharePage bearer view)))
-        Just (LinksPage bearer) ->
-            showing
-                usualFaults
-                bearer
-                (\presented -> showLinks (presentedReader presented) (presentedInspector presented) view)
-                (reservedResponse (htmlResponse status200) (ownPage bearer) (uncurry (renderLinksPage bearer (viewPage view) (parseRevoked query))))
-        Just (DeletionPage bearer) ->
-            showing
-                usualFaults
-                bearer
-                (\presented -> showDeletion (presentedReader presented) view)
-                (reservedResponse (htmlResponse status200) (ownPage bearer) (renderDeletionPage bearer False))
-        Just (ImportPage bearer) ->
-            showing
-                usualFaults
-                bearer
-                (\presented -> showImport (presentedReader presented) view)
-                (reservedResponse (htmlResponse status200) (ownPage bearer) (\() -> renderImportPage bearer Nothing))
-        Just (Export bearer) ->
-            showing
-                transferFaults
-                bearer
-                (\presented -> showExport (presentedReader presented) (isJust <$> takePlace (presentedCollection presented)) view)
-                (reservedResponse fileResponse (ownPage bearer) renderBookmarkFile)
+        Just (BearerPage bearer) -> withPresented bearer $ \presented ->
+            showing usualFaults bearer presented (showPage (presentedReader presented) view Nothing) (ownPage bearer (Visited (parseNotices query) (parseProposed query)))
+        Just (SharePage bearer) -> withPresented bearer $ \presented ->
+            showing usualFaults bearer presented (showShared (presentedReader presented) view (parseShared query)) $
+                reservedPage bearer (uncurry (renderSharePage bearer view))
+        Just (LinksPage bearer) -> withPresented bearer $ \presented ->
+            showing usualFaults bearer presented (showLinks (presentedReader presented) (presentedInspector presented) view) $
+                reservedPage bearer (uncurry (renderLinksPage bearer (viewPage view) (parseRevoked query)))
+        Just (DeletionPage bearer) -> withPresented bearer $ \presented ->
+            showing usualFaults bearer presented (showDeletion (presentedReader presented) view) $
+                reservedPage bearer (renderDeletionPage bearer False)
+        Just (ImportPage bearer) -> withPresented bearer $ \presented ->
+            showing usualFaults bearer presented (showImport (presentedReader presented) view) $
+                reservedPage bearer (\() -> renderImportPage bearer Nothing)
+        Just (Export bearer) -> withPresented bearer $ \presented ->
+            showing transferFaults bearer presented (showExport (presentedReader presented) (isJust <$> takePlace (presentedCollection presented)) view) $
+                reservedResponse fileResponse (ownPage bearer) renderBookmarkFile
         Just (Feed bearer) -> withPresented bearer $ \presented ->
-            showingTo
-                presented
-                usualFaults
-                bearer
-                (showFeed (presentedReader presented) view)
-                (reservedResponse (feedResponse request) (ownPage bearer) (uncurry (renderFeed origin (presentedCollection presented))))
+            showing usualFaults bearer presented (showFeed (presentedReader presented) view) $
+                reservedResponse (feedResponse request) (ownPage bearer) (uncurry (renderFeed origin (presentedCollection presented)))
         Just (BearerAction bearer action) -> withPresented bearer (perform bearer action)
   where
     destination = route (requestMethod request) (pathInfo request)
@@ -145,14 +122,14 @@ answer origin collections messages web nextChunk takePlace request
     ownPage :: Text -> Occasion -> PageContent -> Response
     ownPage bearer = contentResponse bearer (if isJust web then TitleOptional else TitleRequired)
 
+    reservedPage :: Text -> (content -> LazyByteString.LazyByteString) -> Reserved content -> Response
+    reservedPage bearer = reservedResponse (htmlResponse status200) (ownPage bearer)
+
     withPresented :: Text -> (Presented e1 -> Eff es Response) -> Eff es Response
     withPresented bearer use = maybe (pure invalidLink) use (present collections bearer)
 
-    showing :: FaultPages -> Text -> (Presented e1 -> DescribedGrant -> Eff es (Either Failure content)) -> (content -> Response) -> Eff es Response
-    showing faults bearer content result = withPresented bearer $ \presented -> showingTo presented faults bearer (content presented) result
-
-    showingTo :: Presented e1 -> FaultPages -> Text -> (DescribedGrant -> Eff es (Either Failure content)) -> (content -> Response) -> Eff es Response
-    showingTo presented faults bearer content result =
+    showing :: FaultPages -> Text -> Presented e1 -> (DescribedGrant -> Eff es (Either Failure content)) -> (content -> Response) -> Eff es Response
+    showing faults bearer presented content result =
         showUsable (presentedGrant presented) (presentedOfferer presented) content
             >>= respondWith faults messages (presentedCollection presented) (shownResponse bearer result)
 
